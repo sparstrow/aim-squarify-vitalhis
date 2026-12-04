@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, House, LogOut, Menu, Monitor, Moon, ScrollText, Sun, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Sun, Users, X, type LucideIcon } from 'lucide-react';
 import { can, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Logo } from '@/components/logo';
+import { Logo, LogoMark } from '@/components/logo';
 import { api } from '@/lib/api';
 import { useIdleLogout } from '@/lib/idle';
 import { useSession } from '@/lib/session';
@@ -22,7 +22,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/appointments' | '/audit-log';
+  to: '/' | '/appointments' | '/clients' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -33,10 +33,15 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
+  { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
 ];
 
-function NavLink({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
+/** Labels fade out on the collapsed rail but stay in the DOM, so links keep their accessible names. */
+const fade = (collapsed: boolean) =>
+  cn('truncate transition-opacity duration-(--dur-fast) ease-(--ease-standard)', collapsed && 'pointer-events-none opacity-0');
+
+function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate: () => void }) {
   const { data } = useSession();
   if (item.permission && !(data && can(data.user.role, item.permission))) return null;
   const Icon = item.icon;
@@ -45,10 +50,11 @@ function NavLink({ item, onNavigate }: { item: NavItem; onNavigate: () => void }
       to={item.to}
       onClick={onNavigate}
       activeOptions={{ exact: item.to === '/' }}
-      className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-sidebar-foreground/80 outline-none transition-colors duration-(--dur-fast) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+      title={collapsed ? item.label : undefined}
+      className="flex h-9 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 outline-none transition-colors duration-(--dur-fast) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
     >
-      <Icon className="size-4" aria-hidden="true" />
-      {item.label}
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
+      <span className={fade(collapsed)}>{item.label}</span>
     </Link>
   );
 }
@@ -69,7 +75,7 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: LucideIcon }[] = [
   { value: 'system', label: 'System', icon: Monitor },
 ];
 
-function UserMenu({ onSignOut }: { onSignOut: () => void }) {
+function UserMenu({ collapsed, onSignOut }: { collapsed: boolean; onSignOut: () => void }) {
   const { data } = useSession();
   const { theme, setTheme } = useTheme();
   if (!data) return null;
@@ -78,9 +84,9 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 px-2 py-1.5">
+        <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 overflow-hidden px-1.5 py-1.5" aria-label={`Account: ${user.name}`}>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
-          <span className="min-w-0 text-left">
+          <span className={cn('min-w-0 text-left', fade(collapsed))}>
             <span className="block truncate text-sm font-medium">{user.name}</span>
             <span className="block truncate text-xs text-muted-foreground">{ROLE_LABELS[user.role]}</span>
           </span>
@@ -109,42 +115,103 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
+const PINNED_KEY = 'vitalhis.sidebar.pinned';
+const DESKTOP = '(min-width: 768px)';
+
+function useDesktop() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia(DESKTOP).matches);
+  useEffect(() => {
+    const m = window.matchMedia(DESKTOP);
+    const on = () => setDesktop(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return desktop;
+}
+
+/**
+ * Desktop: the sidebar is pinned open (content sits beside it) or collapsed to an icon rail that
+ * widens over the content while hovered or focused. Ctrl/⌘+B toggles. Mobile: an off-canvas drawer.
+ */
 export function AppShell() {
   const { data } = useSession();
   const signOut = useSignOut();
+  const desktop = useDesktop();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pinned, setPinned] = useState(() => localStorage.getItem(PINNED_KEY) !== '0');
+  const [peek, setPeek] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useIdleLogout(data?.idleTimeoutSeconds ?? 900, () => void signOut('idle'));
   useEffect(() => setMobileOpen(false), [pathname]);
+  useEffect(() => localStorage.setItem(PINNED_KEY, pinned ? '1' : '0'), [pinned]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setPinned((p) => !p);
+        setPeek(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  const open = !desktop || pinned || peek;
+  const collapsed = !open;
+  // A short close delay so brushing past the edge doesn't flicker the rail.
+  const showPeek = () => {
+    clearTimeout(closeTimer.current);
+    if (!pinned) setPeek(true);
+  };
+  const hidePeek = () => {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => setPeek(false), 160);
+  };
+  const togglePin = () => {
+    setPinned((p) => !p);
+    setPeek(false);
+  };
 
   return (
     <div className="flex h-svh overflow-hidden">
       {mobileOpen && (
         <div className="fixed inset-0 z-30 bg-black/40 animate-in fade-in-0 duration-(--dur-base) md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
       )}
-      <aside
+      {/* Desktop spacer: reserves the pinned width, or just the rail when collapsed (the peek overlays content). */}
+      <div
+        className="relative z-40 hidden shrink-0 transition-[width] duration-(--dur-base) ease-(--ease-standard) md:block"
+        style={{ width: pinned ? '15rem' : '3.5rem' }}
+      >
+        <SidebarPanel
+          className="absolute inset-y-0 left-0"
+          style={{ width: open ? '15rem' : '3.5rem' }}
+          collapsed={collapsed}
+          overlay={!pinned && peek}
+          pinned={pinned}
+          onTogglePin={togglePin}
+          onPointerEnter={showPeek}
+          onPointerLeave={hidePeek}
+          onFocusIn={showPeek}
+          onFocusOut={hidePeek}
+          onSignOut={() => void signOut('signed-out')}
+          onNavigate={() => setPeek(false)}
+        />
+      </div>
+      {/* Mobile drawer. */}
+      <SidebarPanel
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-sidebar-border bg-sidebar transition-transform duration-(--dur-slow) ease-(--ease-decelerate) md:sticky md:top-0 md:h-svh md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 w-60 transition-transform duration-(--dur-slow) ease-(--ease-decelerate) md:hidden',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
-        aria-label="Main navigation"
-      >
-        <div className="flex h-14 items-center justify-between px-4">
-          <Logo />
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-            <X />
-          </Button>
-        </div>
-        <nav className="flex-1 space-y-0.5 px-2 py-2">
-          {NAV.map((item) => (
-            <NavLink key={item.to} item={item} onNavigate={() => setMobileOpen(false)} />
-          ))}
-        </nav>
-        <div className="border-t border-sidebar-border p-2">
-          <UserMenu onSignOut={() => void signOut('signed-out')} />
-        </div>
-      </aside>
+        collapsed={false}
+        overlay={false}
+        onClose={() => setMobileOpen(false)}
+        onSignOut={() => void signOut('signed-out')}
+        onNavigate={() => setMobileOpen(false)}
+      />
 
       <div className="flex h-svh min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 md:hidden">
@@ -161,5 +228,76 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+function SidebarPanel(props: {
+  className?: string;
+  style?: CSSProperties;
+  collapsed: boolean;
+  /** Peeking over the content: lift it with a shadow. */
+  overlay: boolean;
+  pinned?: boolean;
+  onTogglePin?: () => void;
+  onClose?: () => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  onFocusIn?: () => void;
+  onFocusOut?: () => void;
+  onSignOut: () => void;
+  onNavigate: () => void;
+}) {
+  const { collapsed } = props;
+  return (
+    <aside
+      className={cn(
+        'flex h-svh flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width,box-shadow] duration-(--dur-base) ease-(--ease-standard)',
+        props.overlay && 'shadow-xl',
+        props.className,
+      )}
+      style={props.style}
+      aria-label="Main navigation"
+      onPointerEnter={props.onPointerEnter}
+      onPointerLeave={props.onPointerLeave}
+      onFocus={props.onFocusIn}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && props.onFocusOut?.()}
+    >
+      <div className={cn('flex h-14 shrink-0 items-center gap-2', collapsed ? 'justify-center px-0' : 'justify-between px-3')}>
+        {collapsed ? (
+          <LogoMark className="size-7" />
+        ) : (
+          <span className="flex min-w-0 items-center gap-2 pl-1 font-semibold tracking-tight">
+            <LogoMark className="size-7 shrink-0" />
+            <span className="truncate">VitalHIS</span>
+          </span>
+        )}
+        {props.onTogglePin && !collapsed && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground"
+            onClick={props.onTogglePin}
+            aria-label={props.pinned ? 'Collapse sidebar' : 'Keep sidebar open'}
+            aria-pressed={props.pinned}
+            title={`${props.pinned ? 'Collapse sidebar' : 'Keep sidebar open'} (Ctrl+B)`}
+          >
+            {props.pinned ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </Button>
+        )}
+        {props.onClose && (
+          <Button variant="ghost" size="icon" onClick={props.onClose} aria-label="Close menu">
+            <X />
+          </Button>
+        )}
+      </div>
+      <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto px-2 py-2">
+        {NAV.map((item) => (
+          <NavLink key={item.to} item={item} collapsed={collapsed} onNavigate={props.onNavigate} />
+        ))}
+      </nav>
+      <div className="border-t border-sidebar-border p-2">
+        <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />
+      </div>
+    </aside>
   );
 }

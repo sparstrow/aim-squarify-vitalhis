@@ -1,0 +1,63 @@
+# Clients
+
+## Overview
+Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling.
+
+Screen: **Clients** (`/clients`).
+- **Filters:** status (Active / Archived / All), service (All services, No services picked, or one service) and search by name.
+- **Table:** client (with an Archived badge), services (up to three badges, then +n), last session and next session (date plus relative time).
+- **Pagination:** 100, 200 or 500 rows per page.
+- **Columns:** they follow the table's width; below 40rem the services show as a line under the name.
+
+Clicking a row opens the client's details pane beside the table. The pane holds:
+- **Services taken:** a searchable multi-select with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
+- Last and next session.
+- The 10 most recent sessions (date, time, duration, service, staff).
+- Sessions in the last 12 months, shown in the pane's subtitle.
+
+States: loading, no clients yet (they come from Clockify), no results (with Clear filters), error with retry, and no access.
+
+## Data model (`apps/api/migrations/0005_clients.sql`)
+- `clients`: one row per Clockify project (`workspace_id`, `clockify_project_id` unique), with `name` and `archived` following Clockify. PHI.
+  - Has `created_at`, `updated_at` and `deleted_at`.
+  - A project that disappears from Clockify gets `deleted_at`; if it comes back, that is cleared. Clients are never hard-deleted.
+- `services`: the catalogue, one row per distinct Clockify task name per workspace (whitespace collapsed). Not PHI.
+  - `active` is true while an active task on a non-archived project carries the name.
+  - Services are never deleted, only deactivated.
+- `client_services`: `(client_id, service_id)` plus `created_by` and timestamps. Ours only; never written to Clockify. PHI.
+  - Removing a service sets `deleted_at`; adding it back clears it.
+
+Sessions are matched to a client by `(workspace_id, clockify_project_id)`.
+
+## Sync
+Each Clockify sync run lists all projects with their tasks (`/projects?hydrated=true`, archived included) before the transaction. Inside the same transaction as the sessions, it:
+- upserts clients;
+- marks missing projects deleted;
+- upserts services and deactivates any no longer seen.
+
+An empty project list is treated as a bad response, and nothing is marked deleted. The sync run's audit event carries the project count (`clients`).
+
+Clockify gives almost every project the same template of ~21 tasks, so tasks don't say which services a client really takes. That is why the picks are kept here.
+
+## API
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `status` (`active` default, `archived`, `all`), `service` (a service id, or `none`), `page`, `pageSize` (100/200/500). POST so a name typed in search never lands in a URL. Returns `{ clients, page, pageSize, total }`; each client has `id`, `name`, `archived`, `services`, `lastSessionAt` and `nextSessionAt`, ordered by name. |
+| GET | `/api/clients/:id` | `clients.read` | The client plus `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
+| GET | `/api/services` | `clients.read` | The services catalogue `{ id, name, active }`. Not PHI, so not audited. |
+| PUT | `/api/clients/:id/services` | `clients.edit` | Body: `{ serviceIds }` (≤50), the full new list; returns the updated client. A newly added service must be active and in the client's workspace, or the request fails with 400 `bad_choice`. A service the client already has may stay even after it went inactive. Saving the same list does nothing. |
+
+No Clockify ids, notes or rates are returned.
+
+## Access & audit
+- **Roles:** owner and admin have `clients.read` and `clients.edit`. Staff have neither yet.
+- **Audited:**
+  - Every list read (`clients.viewed`): row count, page, status, whether a search was used (never the text) and the service filter kind (`all` / `none` / `one`).
+  - Opening a client (`client.viewed`).
+  - Every services change (`client.updated`): `{ changed: ['services'], added, removed }` as counts, written in the same transaction as the change.
+- The details pane is refreshed from the save's response, not refetched, so one save doesn't log an extra view.
+
+## Notes / not yet built
+- Clients can't be created or renamed here; that stays in Clockify.
+- Services are not yet used anywhere else. Scheduling will read `client_services`.
+- No other client fields yet (contact details, guardians, funding). Add them as they're asked for.

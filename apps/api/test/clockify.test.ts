@@ -59,6 +59,7 @@ class FakeClockify implements ClockifyClient {
   listTasks = async () => [];
   listTags = async () => [];
   deleteEntry = async () => {};
+  listProjectsForSync = async () => [];
   async detailedReport(ws: string, start: Date, end: Date) {
     if (this.fail) throw this.fail;
     return (this.entries.get(ws) ?? []).filter((e) => {

@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AppointmentPanel } from '@/components/appointment-panel';
+import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
 import { DateRangePicker } from '@/components/date-range-picker';
@@ -346,6 +346,7 @@ export function AppointmentsPage() {
   const search = useDebounced(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canSelect = canEdit || canDelete;
@@ -415,21 +416,21 @@ export function AppointmentsPage() {
   const rows = query.data?.appointments ?? [];
   const summary = query.data?.summary ?? null;
   const neverSynced = status.data && status.data.workspaces.every((w) => !w.lastSuccessAt);
-  const LOCATION_CELL = 'hidden max-w-32 truncate md:table-cell';
-  const ROOM_CELL = 'hidden max-w-28 truncate lg:table-cell';
+  const LOCATION_CELL = 'hidden max-w-32 truncate @[44rem]/table:table-cell';
+  const ROOM_CELL = 'hidden max-w-28 truncate @[62rem]/table:table-cell';
   // Responsive class per column, for the loading skeleton.
   const columnClasses = [
     ...(canSelect ? ['w-10'] : []),
     undefined,
-    'hidden xl:table-cell',
-    'hidden xl:table-cell',
+    'hidden @[70rem]/table:table-cell',
+    'hidden @[70rem]/table:table-cell',
     undefined,
-    'hidden 2xl:table-cell',
-    'hidden lg:table-cell',
+    'hidden @[92rem]/table:table-cell',
+    'hidden @[54rem]/table:table-cell',
     ...(locationsOn ? [LOCATION_CELL] : []),
     ...(roomsOn ? [ROOM_CELL] : []),
-    'hidden sm:table-cell',
-    'hidden 2xl:table-cell',
+    'hidden @[36rem]/table:table-cell',
+    'hidden @[92rem]/table:table-cell',
     undefined,
     undefined,
   ];
@@ -580,8 +581,9 @@ export function AppointmentsPage() {
                 </div>
               )}
               </div>
-              {/* contain:size: the card takes the space left on screen instead of growing with its rows. */}
-              <Card ref={tableRef} className="min-h-80 flex-1 gap-0 overflow-hidden py-0 [contain:size]">
+              {/* contain:size: the row takes the space left on screen instead of growing with the table's rows. */}
+              <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
+              <Card ref={tableRef} className="@container/table min-w-0 flex-1 gap-0 overflow-hidden py-0">
                 <Table
                   containerClassName={cn('min-h-0 flex-1 overflow-auto transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}
                 >
@@ -598,15 +600,15 @@ export function AppointmentsPage() {
                         </TableHead>
                       )}
                       <TableHead className="w-36">Date</TableHead>
-                      <TableHead className="hidden w-24 xl:table-cell">Start</TableHead>
-                      <TableHead className="hidden w-28 xl:table-cell">End</TableHead>
+                      <TableHead className="hidden w-24 @[70rem]/table:table-cell">Start</TableHead>
+                      <TableHead className="hidden w-28 @[70rem]/table:table-cell">End</TableHead>
                       <TableHead>Client</TableHead>
-                      <TableHead className="hidden 2xl:table-cell">Service</TableHead>
-                      <TableHead className="hidden lg:table-cell">Staff</TableHead>
-                      {locationsOn && <TableHead className="hidden w-32 md:table-cell">Location</TableHead>}
-                      {roomsOn && <TableHead className="hidden w-28 lg:table-cell">Room</TableHead>}
-                      <TableHead className="hidden w-28 sm:table-cell">Billable</TableHead>
-                      <TableHead className="hidden 2xl:table-cell">Tags</TableHead>
+                      <TableHead className="hidden @[92rem]/table:table-cell">Service</TableHead>
+                      <TableHead className="hidden @[54rem]/table:table-cell">Staff</TableHead>
+                      {locationsOn && <TableHead className="hidden w-32 @[44rem]/table:table-cell">Location</TableHead>}
+                      {roomsOn && <TableHead className="hidden w-28 @[62rem]/table:table-cell">Room</TableHead>}
+                      <TableHead className="hidden w-28 @[36rem]/table:table-cell">Billable</TableHead>
+                      <TableHead className="hidden @[92rem]/table:table-cell">Tags</TableHead>
                       <TableHead className="w-24 text-right">Duration</TableHead>
                       <TableHead className="w-28 text-right">Amount</TableHead>
                     </TableRow>
@@ -652,26 +654,26 @@ export function AppointmentsPage() {
                             )}
                             <TableCell className="whitespace-nowrap">
                               {formatDate(a.startAt)}
-                              <span className="block text-xs tabular-nums text-muted-foreground xl:hidden">{formatTimeRange(a.startAt, a.endAt)}</span>
+                              <span className="block text-xs tabular-nums text-muted-foreground @[70rem]/table:hidden">{formatTimeRange(a.startAt, a.endAt)}</span>
                             </TableCell>
-                            <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">{formatTime(a.startAt)}</TableCell>
-                            <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">
+                            <TableCell className="hidden whitespace-nowrap tabular-nums @[70rem]/table:table-cell">{formatTime(a.startAt)}</TableCell>
+                            <TableCell className="hidden whitespace-nowrap tabular-nums @[70rem]/table:table-cell">
                               <EndTime startAt={a.startAt} endAt={a.endAt} />
                             </TableCell>
                             <TableCell className="max-w-48 truncate font-medium" title={a.clientName ?? undefined}>
                               {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
-                              <span className="block truncate text-xs font-normal text-muted-foreground 2xl:hidden">{a.serviceName}</span>
+                              <span className="block truncate text-xs font-normal text-muted-foreground @[92rem]/table:hidden">{a.serviceName}</span>
                             </TableCell>
-                            <TableCell className="hidden max-w-56 truncate 2xl:table-cell" title={a.serviceName ?? undefined}>
+                            <TableCell className="hidden max-w-56 truncate @[92rem]/table:table-cell" title={a.serviceName ?? undefined}>
                               {a.serviceName ?? <span className="text-muted-foreground">—</span>}
                             </TableCell>
-                            <TableCell className="hidden max-w-44 truncate lg:table-cell">{a.staffName ?? '—'}</TableCell>
+                            <TableCell className="hidden max-w-44 truncate @[54rem]/table:table-cell">{a.staffName ?? '—'}</TableCell>
                             {locationsOn && <OptionCell value={a.location} className={LOCATION_CELL} />}
                             {roomsOn && <OptionCell value={a.room} className={ROOM_CELL} />}
-                            <TableCell className="hidden sm:table-cell">
+                            <TableCell className="hidden @[36rem]/table:table-cell">
                               <BillableBadge billable={a.billable} />
                             </TableCell>
-                            <TableCell className="hidden max-w-40 2xl:table-cell">
+                            <TableCell className="hidden max-w-40 @[92rem]/table:table-cell">
                               <Tags tags={a.tags} />
                             </TableCell>
                             <TableCell className="text-right whitespace-nowrap tabular-nums">{formatDuration(a.durationSeconds)}</TableCell>
@@ -692,11 +694,15 @@ export function AppointmentsPage() {
                   />
                 )}
               </Card>
+              {openId && (
+                <AppointmentDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} onEdit={() => setEditingId(openId)} />
+              )}
+              </div>
             </>
           )}
         </div>
       )}
-      <AppointmentPanel id={openId} onClose={() => setOpenId(null)} />
+      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
       <BulkEditPanel
         open={bulkOpen}
         rows={bulkRows}

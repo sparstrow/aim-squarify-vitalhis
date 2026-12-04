@@ -64,6 +64,23 @@ export interface EntryUpdate {
 
 const named = z.array(z.looseObject({ id: z.string(), name: z.string(), status: z.string().nullish(), archived: z.boolean().nullish() }));
 
+const projectsWithTasks = z.array(
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    archived: z.boolean().nullish(),
+    tasks: z.array(z.looseObject({ name: z.string(), status: z.string().nullish() })).nullish(),
+  }),
+);
+
+/** A project (= client) with its task names (= services), for the sync. */
+export interface ProjectForSync {
+  id: string;
+  name: string;
+  archived: boolean;
+  tasks: { name: string; active: boolean }[];
+}
+
 const reportResponseSchema = z.looseObject({ timeentries: z.array(z.unknown()).default([]) });
 const workspaceSchema = z.looseObject({ id: z.string(), name: z.string() });
 
@@ -92,6 +109,8 @@ export interface ClockifyClient {
   listTags(workspaceId: string): Promise<{ id: string; name: string }[]>;
   /** Permanently deletes a time entry in Clockify. */
   deleteEntry(workspaceId: string, entryId: string): Promise<void>;
+  /** Every project, archived included, with its tasks: one paged call (tasks come embedded). */
+  listProjectsForSync(workspaceId: string): Promise<ProjectForSync[]>;
 }
 
 export const REPORT_PAGE_SIZE = 1000; // Clockify's maximum
@@ -191,6 +210,23 @@ export function createClockifyClient(opts: {
     },
 
     listProjects: (workspaceId) => listAll(`${ws(workspaceId)}/projects?archived=false`),
+    async listProjectsForSync(workspaceId) {
+      const out: ProjectForSync[] = [];
+      for (let page = 1; ; page++) {
+        const body = await request(`${ws(workspaceId)}/projects?hydrated=true&page=${page}&page-size=${LIST_PAGE_SIZE}`, { method: 'GET' });
+        const parsed = projectsWithTasks.safeParse(body);
+        if (!parsed.success) throw new ClockifyError('Clockify returned projects in an unexpected format.', null);
+        for (const p of parsed.data) {
+          out.push({
+            id: p.id,
+            name: p.name,
+            archived: !!p.archived,
+            tasks: (p.tasks ?? []).map((t) => ({ name: t.name, active: !t.status || t.status === 'ACTIVE' })),
+          });
+        }
+        if (parsed.data.length < LIST_PAGE_SIZE) return out;
+      }
+    },
     listTasks: (workspaceId, projectId) => listAll(`${ws(workspaceId)}/projects/${encodeURIComponent(projectId)}/tasks?is-active=true`),
     listTags: (workspaceId) => listAll(`${ws(workspaceId)}/tags?archived=false`),
 

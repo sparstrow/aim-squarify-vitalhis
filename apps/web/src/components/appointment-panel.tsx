@@ -34,6 +34,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { SidePane } from '@/components/side-pane';
 import { cn } from '@/lib/utils';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -119,7 +120,7 @@ function durationChoices(current: number): number[] {
 
 // ─── Small pieces ───
 
-function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+export function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 border-b py-3 last:border-b-0">
       <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground [&>svg]:size-4" aria-hidden="true">
@@ -196,22 +197,32 @@ export function Combobox(props: { id: string; value: string; options: NamedOptio
   );
 }
 
-export function TagPicker(props: { id: string; value: string[]; options: NamedOption[]; onChange: (ids: string[]) => void }) {
+/** A multi-select: a searchable list, with the picks shown as removable badges. */
+export function TagPicker(props: {
+  id: string;
+  value: string[];
+  options: NamedOption[];
+  onChange: (ids: string[]) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  unknownLabel?: string;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const toggle = (id: string) => props.onChange(props.value.includes(id) ? props.value.filter((x) => x !== id) : [...props.value, id]);
-  const name = (id: string) => props.options.find((o) => o.id === id)?.name ?? 'Unknown tag';
+  const name = (id: string) => props.options.find((o) => o.id === id)?.name ?? props.unknownLabel ?? 'Unknown tag';
   return (
     <div className="space-y-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal">
-            <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : 'Add tags'}</span>
+          <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+            <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Add tags')}</span>
             <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
           <Command>
-            <CommandInput placeholder="Search tags…" />
+            <CommandInput placeholder={props.searchPlaceholder ?? 'Search tags…'} />
             <CommandList>
               <CommandEmpty>No match.</CommandEmpty>
               <CommandGroup>
@@ -231,7 +242,7 @@ export function TagPicker(props: { id: string; value: string[]; options: NamedOp
           {props.value.map((id) => (
             <Badge key={id} variant="secondary" className="max-w-full gap-1 pr-1 font-normal">
               <span className="truncate">{name(id)}</span>
-              <button type="button" onClick={() => toggle(id)} className="rounded-sm hover:bg-foreground/10" aria-label={`Remove ${name(id)}`}>
+              <button type="button" onClick={() => toggle(id)} disabled={props.disabled} className="rounded-sm hover:bg-foreground/10 disabled:pointer-events-none" aria-label={`Remove ${name(id)}`}>
                 <X className="size-3" aria-hidden="true" />
               </button>
             </Badge>
@@ -485,43 +496,131 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   );
 }
 
-// ─── Panel ───
+// ─── Viewing (inline pane) and editing (slide-over) ───
 
-/** Slides in from the right: session details, and (with appointments.edit) editing that saves to Clockify. */
-export function AppointmentPanel({ id, onClose }: { id: string | null; onClose: () => void }) {
+const detailQuery = (id: string | null) => ({
+  queryKey: ['appointments', 'detail', id],
+  queryFn: () => api<AppointmentDetail>(`/appointments/${id}`),
+  enabled: !!id,
+});
+
+/** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
+export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
   const canEdit = useCan('appointments.edit');
-  const [editing, setEditing] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  useEffect(() => {
-    setEditing(false);
-    setDirty(false);
-  }, [id]);
+  const detail = useQuery(detailQuery(id));
+  const a = detail.data;
 
-  const detail = useQuery({
-    queryKey: ['appointments', 'detail', id],
-    queryFn: () => api<AppointmentDetail>(`/appointments/${id}`),
-    enabled: !!id,
-  });
+  return (
+    <SidePane
+      label="Appointment details"
+      icon={<CalendarDays />}
+      title="Appointment details"
+      description={a ? longDate.format(new Date(a.startAt)) : 'Loading…'}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          {canEdit && (
+            <Button onClick={onEdit} disabled={!a || a.locked}>
+              <Pencil aria-hidden="true" />
+              Edit
+            </Button>
+          )}
+        </>
+      }
+    >
+      {detail.isError ? (
+        <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
+      ) : !a ? (
+        <div className="space-y-4">
+          <Skeleton className="h-28 w-full" />
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : (
+        <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
+          <SessionCard a={a} />
+          {a.locked && (
+            <Alert className="mt-4">
+              <Lock aria-hidden="true" />
+              <AlertTitle>Locked in Clockify</AlertTitle>
+              <AlertDescription>This session is approved or in a locked period, so it can’t be edited.</AlertDescription>
+            </Alert>
+          )}
+          <div className="mt-4">
+            <DetailRow icon={<CalendarDays />} label="Date">
+              {longDate.format(new Date(a.startAt))}
+            </DetailRow>
+            <DetailRow icon={<UserRound />} label="Staff">
+              {a.staffName ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<MapPin />} label="Location">
+              {a.location ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<DoorOpen />} label="Room">
+              {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<ReceiptText />} label="Billing">
+              {a.billable ? (
+                <span className="flex items-center gap-2">
+                  <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
+                    Billable
+                  </Badge>
+                  <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>
+                </span>
+              ) : (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  Non-billable
+                </Badge>
+              )}
+            </DetailRow>
+            <DetailRow icon={<Tag />} label="Tags">
+              {a.tags.length ? (
+                <span className="flex flex-wrap gap-1">
+                  {a.tags.map((t) => (
+                    <Badge key={t} variant="secondary" className="font-normal">
+                      {t}
+                    </Badge>
+                  ))}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">None</span>
+              )}
+            </DetailRow>
+          </div>
+        </div>
+      )}
+    </SidePane>
+  );
+}
+
+/** The edit form, sliding over the page. Saves to Clockify. */
+export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => setDirty(false), [id, open]);
+  const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
   const a = detail.data;
 
   const requestClose = () => {
-    if (editing && dirty && !window.confirm('Discard your unsaved changes?')) return;
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     onClose();
   };
 
   return (
-    <Sheet open={!!id} onOpenChange={(open) => !open && requestClose()}>
+    <Sheet open={open && !!id} onOpenChange={(o) => !o && requestClose()}>
       <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md" aria-describedby={undefined}>
         <SheetHeader className="flex-row items-center gap-3 pr-12">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
-            {editing ? <Pencil className="size-4" /> : <CalendarDays className="size-4" />}
+            <Pencil className="size-4" />
           </span>
           <div className="min-w-0">
-            <SheetTitle>{editing ? 'Edit appointment' : 'Appointment details'}</SheetTitle>
-            <SheetDescription>{editing ? 'Changes are saved to Clockify.' : a ? longDate.format(new Date(a.startAt)) : 'Loading…'}</SheetDescription>
+            <SheetTitle>Edit appointment</SheetTitle>
+            <SheetDescription>Changes are saved to Clockify.</SheetDescription>
           </div>
         </SheetHeader>
-
         {detail.isError ? (
           <div className="p-4">
             <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
@@ -533,73 +632,8 @@ export function AppointmentPanel({ id, onClose }: { id: string | null; onClose: 
               <Skeleton key={i} className="h-12 w-full" />
             ))}
           </div>
-        ) : editing ? (
-          <EditForm a={a} onDirty={setDirty} onDone={() => setEditing(false)} />
         ) : (
-          <>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-              <SessionCard a={a} />
-              {a.locked && (
-                <Alert className="mt-4">
-                  <Lock aria-hidden="true" />
-                  <AlertTitle>Locked in Clockify</AlertTitle>
-                  <AlertDescription>This session is approved or in a locked period, so it can’t be edited.</AlertDescription>
-                </Alert>
-              )}
-              <div className="mt-4">
-                <DetailRow icon={<CalendarDays />} label="Date">
-                  {longDate.format(new Date(a.startAt))}
-                </DetailRow>
-                <DetailRow icon={<UserRound />} label="Staff">
-                  {a.staffName ?? <NotSet />}
-                </DetailRow>
-                <DetailRow icon={<MapPin />} label="Location">
-                  {a.location ?? <NotSet />}
-                </DetailRow>
-                <DetailRow icon={<DoorOpen />} label="Room">
-                  {a.room ?? <NotSet />}
-                </DetailRow>
-                <DetailRow icon={<ReceiptText />} label="Billing">
-                  {a.billable ? (
-                    <span className="flex items-center gap-2">
-                      <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
-                        Billable
-                      </Badge>
-                      <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>
-                    </span>
-                  ) : (
-                    <Badge variant="outline" className="font-normal text-muted-foreground">
-                      Non-billable
-                    </Badge>
-                  )}
-                </DetailRow>
-                <DetailRow icon={<Tag />} label="Tags">
-                  {a.tags.length ? (
-                    <span className="flex flex-wrap gap-1">
-                      {a.tags.map((t) => (
-                        <Badge key={t} variant="secondary" className="font-normal">
-                          {t}
-                        </Badge>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">None</span>
-                  )}
-                </DetailRow>
-              </div>
-            </div>
-            <SheetFooter className="flex-row justify-end gap-2 border-t">
-              <Button variant="outline" onClick={onClose}>
-                Close
-              </Button>
-              {canEdit && (
-                <Button onClick={() => setEditing(true)} disabled={a.locked}>
-                  <Pencil aria-hidden="true" />
-                  Edit
-                </Button>
-              )}
-            </SheetFooter>
-          </>
+          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
         )}
       </SheetContent>
     </Sheet>

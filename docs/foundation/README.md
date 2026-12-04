@@ -5,6 +5,9 @@ The base every feature builds on: people sign in with email and password, get a 
 
 Screens: **Sign in** (`/login`), **Home** (`/`, empty until modules exist), **Audit log** (`/audit-log`, owner and admin only). The sidebar hides items the role can't use; the API enforces it regardless.
 
+## App shell
+The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon rail (3.5rem) with the button at its top or **Ctrl/⌘+B**. A collapsed rail widens over the page while hovered or focused, without moving the content, and closes shortly after the pointer leaves. The choice is remembered in `localStorage` (`vitalhis.sidebar.pinned`, not sensitive). Below 1024px the sidebar becomes a drawer opened from the top bar.
+
 ## Data model (`apps/api/migrations/0001_foundation.sql`)
 | Table | Purpose |
 |---|---|

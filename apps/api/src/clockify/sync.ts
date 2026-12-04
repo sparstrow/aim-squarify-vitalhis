@@ -3,7 +3,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
-import { ClockifyError, reportEntrySchema, type ClockifyClient } from './client.ts';
+import { ClockifyError, reportEntrySchema, type ClockifyClient, type ProjectForSync } from './client.ts';
+import type { DbClient } from '../db/pool.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -23,6 +24,8 @@ export interface WorkspaceSyncResult {
   inserted: number;
   updated: number;
   removed: number;
+  /** Clients (Clockify projects) seen this run. */
+  clients: number;
   error: string | null;
 }
 
@@ -186,6 +189,52 @@ const UPSERT_SQL = `
      OR clockify_time_entries.deleted_in_source_at IS NOT NULL
   RETURNING (xmax = 0) AS inserted`;
 
+/** Service names are matched after trimming and collapsing inner whitespace. */
+export const serviceName = (name: string) => name.trim().replace(/\s+/g, ' ');
+
+/**
+ * Clients follow Clockify's projects (name, archived; gone = deleted_at set, back = cleared).
+ * Services are the distinct task names; one is active while an active project has it as an active task.
+ * An empty project list is treated as a bad response, not "everything was deleted".
+ */
+export async function syncClients(db: DbClient, workspaceId: string, projects: ProjectForSync[]) {
+  if (!projects.length) return;
+  await db.query(
+    `INSERT INTO clients (workspace_id, clockify_project_id, name, archived)
+     SELECT $1, id, name, archived FROM jsonb_to_recordset($2::jsonb) AS r(id text, name text, archived boolean)
+     ON CONFLICT (workspace_id, clockify_project_id) DO UPDATE
+       SET name = EXCLUDED.name, archived = EXCLUDED.archived, deleted_at = NULL
+     WHERE clients.name IS DISTINCT FROM EXCLUDED.name
+        OR clients.archived IS DISTINCT FROM EXCLUDED.archived
+        OR clients.deleted_at IS NOT NULL`,
+    [workspaceId, JSON.stringify(projects.map((p) => ({ id: p.id, name: p.name.trim() || p.id, archived: p.archived })))],
+  );
+  await db.query(
+    `UPDATE clients SET deleted_at = now()
+      WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT (clockify_project_id = ANY($2::text[]))`,
+    [workspaceId, projects.map((p) => p.id)],
+  );
+
+  const services = new Map<string, boolean>();
+  for (const p of projects) {
+    for (const t of p.tasks) {
+      const name = serviceName(t.name);
+      if (name) services.set(name, (services.get(name) ?? false) || (t.active && !p.archived));
+    }
+  }
+  await db.query(
+    `INSERT INTO services (workspace_id, name, active)
+     SELECT $1, name, active FROM jsonb_to_recordset($2::jsonb) AS r(name text, active boolean)
+     ON CONFLICT (workspace_id, name) DO UPDATE SET active = EXCLUDED.active
+     WHERE services.active IS DISTINCT FROM EXCLUDED.active`,
+    [workspaceId, JSON.stringify([...services].map(([name, active]) => ({ name, active })))],
+  );
+  await db.query(`UPDATE services SET active = false WHERE workspace_id = $1 AND active AND NOT (name = ANY($2::text[]))`, [
+    workspaceId,
+    [...services.keys()],
+  ]);
+}
+
 function chunks(from: Date, to: Date): [Date, Date][] {
   const out: [Date, Date][] = [];
   for (let s = from.getTime(); s < to.getTime(); s += CHUNK_DAYS * DAY_MS) {
@@ -224,7 +273,7 @@ export async function syncWorkspace(
   opts: SyncOptions,
 ): Promise<WorkspaceSyncResult> {
   const { db } = deps;
-  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, error: null };
+  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, error: null };
 
   // One sync per workspace at a time, across all server instances and the CLI.
   const lockClient = await db.connect();
@@ -273,6 +322,10 @@ export async function syncWorkspace(
         // Unique entries: padded requests overlap.
         result.fetched = rows.size + invalid;
 
+        // Clients and services come from the project list (tasks embedded), fetched before the transaction.
+        const projects = await deps.client.listProjectsForSync(workspaceId);
+        result.clients = projects.length;
+
         const client = await db.connect();
         try {
           await client.query('BEGIN');
@@ -297,6 +350,7 @@ export async function syncWorkspace(
           // Location comes from a custom field: re-derive it for the whole workspace,
           // so existing rows follow a change of CLOCKIFY_LOCATION_FIELD_ID.
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId]);
+          await syncClients(client, workspaceId, projects);
           await client.query(
             `UPDATE clockify_sync_runs
                 SET status = 'succeeded', finished_at = now(),
@@ -312,7 +366,7 @@ export async function syncWorkspace(
             outcome: 'success',
             entityType: 'clockify_workspace',
             entityId: workspaceId,
-            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid },
+            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients },
           });
           await client.query('COMMIT');
         } catch (err) {

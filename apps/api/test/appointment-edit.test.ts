@@ -110,6 +110,9 @@ class FakeClockify implements ClockifyClient {
   async listTags() {
     return TAGS;
   }
+  async listProjectsForSync() {
+    return [];
+  }
 }
 
 let t: TestCtx;
