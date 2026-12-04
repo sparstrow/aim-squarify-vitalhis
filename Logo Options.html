@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<!-- @dsCard group="Brand" name="VitalHIS Logo Options" subtitle="ECG-signal marks — now on Clockify blue · tweakable accent" viewport="1400x900" -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VitalHIS — ECG Logo Options</title>
+<link rel="stylesheet" href="colors_and_type.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script type="text/babel" src="design-canvas.jsx"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #f0eee9; }
+  #root { height: 100vh; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<template id="__bundler_thumbnail">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <rect width="100" height="100" rx="20" fill="#0287c5"></rect>
+    <path d="M18 50 H34 L39 40 L44 50 H50 L55 62 L60 24 L66 76 L71 50 H78 L84 42 L88 50 H94"
+      fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>
+</template>
+
+<script type="text/babel">
+const { useState } = React;
+
+/* Tweak defaults — accent now follows the brand blue (was green). */
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "accent": "#0287c5",
+  "strokeWeight": 1.6,
+  "cornerRadius": 5,
+  "showWordmark": true
+}/*EDITMODE-END*/;
+
+/* ── ECG geometry on a 40×40 grid (baseline y=20) ───────────────── */
+// Full heartbeat: baseline · P-bump · QRS spike · T-bump · baseline
+const ECG = "M5 20 H11 L13 16.5 L15 20 H17.5 L19 24 L21 7 L23 28.5 L25 20 H27.5 L29.5 16 L31.5 20 H35";
+// R-peak only (for two-tone variants)
+const PEAK = "M19 24 L21 7 L23 28.5";
+// Tamer beat that stays inside a framed area (x7–33, y11–27)
+const ECG_TAME = "M7 20 H12 L14 17 L16 20 H18 L19.5 23 L21 11 L22.5 27 L24 20 H27 L29 16.5 L31 20 H33";
+// Filled-area outline (line, then close along the floor)
+const ECG_AREA = ECG + " V32 H5 Z";
+
+// Slightly lighten the accent so it stays legible on near-black tiles.
+function liftOnDark(hex) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  if (!m) return hex;
+  const mix = (c) => Math.round(parseInt(c, 16) + (255 - parseInt(c, 16)) * 0.34).toString(16).padStart(2, "0");
+  return `#${mix(m[1])}${mix(m[2])}${mix(m[3])}`;
+}
+
+/* ── The mark, all variants ─────────────────────────────────────── */
+function Mark({ variant, size = 64, accent = "#0287c5", sw = 2, rx = 8 }) {
+  const round = { strokeLinecap: "round", strokeLinejoin: "round" };
+  const accDk = liftOnDark(accent);            // accent variant for black tiles
+  const sq = (fill) => <rect width="40" height="40" rx={rx} fill={fill}></rect>;
+  let inner;
+
+  switch (variant) {
+    case "signal": // A · pure signal on black
+      inner = <>{sq("#000")}<path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/></>;
+      break;
+    case "pulse": // B · accent R-peak
+      inner = <>{sq("#000")}
+        <path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+        <path d={PEAK} fill="none" stroke={accDk} strokeWidth={sw + 0.4} {...round}/>
+      </>;
+      break;
+    case "lead": // C · accent electrode dot
+      inner = <>{sq("#000")}
+        <path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+        <circle cx="35" cy="20" r="2.6" fill={accDk}/>
+      </>;
+      break;
+    case "monitor": // D · framed screen
+      inner = <>{sq("#000")}
+        <rect x="6" y="9" width="28" height="22" rx="3.5" fill="none" stroke="#fff" strokeWidth="1.5" opacity="0.45"/>
+        <path d={ECG_TAME} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "ring": // E · circle containment
+      inner = <>{sq("#000")}
+        <circle cx="20" cy="20" r="14" fill="none" stroke="#fff" strokeWidth="1.5" opacity="0.4"/>
+        <path d={ECG_TAME} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "area": // F · filled signal
+      inner = <>{sq("#000")}
+        <path d={ECG_AREA} fill="#fff" fillOpacity="0.13"/>
+        <path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "outline": // G · light / inverse usage
+      inner = <>
+        <rect width="40" height="40" rx={rx} fill="#fff" stroke="#eaeaea" strokeWidth="1"/>
+        <path d={ECG} fill="none" stroke="#000" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "beacon": // H · mark reversed onto brand blue — the on-brand primary
+      inner = <>{sq(accent)}
+        <path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "beacon-area": // H1 · blue tile, white filled trace
+      inner = <>{sq(accent)}
+        <path d={ECG_AREA} fill="#fff" fillOpacity="0.16"/>
+        <path d={ECG} fill="none" stroke="#fff" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "ink-blue": // H2 · white tile, accent trace + faint accent fill (light surfaces)
+      inner = <>
+        <rect width="40" height="40" rx={rx} fill="#fff" stroke="#eaeaea" strokeWidth="1"/>
+        <path d={ECG_AREA} fill={accent} fillOpacity="0.08"/>
+        <path d={ECG} fill="none" stroke={accent} strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "area-light-ink": // F1 · white square, ink trace
+      inner = <>
+        <rect width="40" height="40" rx={rx} fill="#fff" stroke="#eaeaea" strokeWidth="1"/>
+        <path d={ECG_AREA} fill="#000" fillOpacity="0.06"/>
+        <path d={ECG} fill="none" stroke="#000" strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "area-light-green": // F2 · white square, accent trace + accent fill
+      inner = <>
+        <rect width="40" height="40" rx={rx} fill="#fff" stroke="#eaeaea" strokeWidth="1"/>
+        <path d={ECG_AREA} fill={accent} fillOpacity="0.1"/>
+        <path d={ECG} fill="none" stroke={accent} strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    case "area-tint": // F3 · soft accent tint square, accent trace + accent fill
+      inner = <>
+        <rect width="40" height="40" rx={rx} fill={accent} fillOpacity="0.1"/>
+        <path d={ECG_AREA} fill={accent} fillOpacity="0.16"/>
+        <path d={ECG} fill="none" stroke={accent} strokeWidth={sw} {...round}/>
+      </>;
+      break;
+    default:
+      inner = sq("#000");
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={`VitalHIS ${variant} mark`}>
+      {inner}
+    </svg>
+  );
+}
+
+/* ── Wordmark lockup ────────────────────────────────────────────── */
+function Lockup({ variant, markSize = 40, fontSize = 22, color = "#000", cfg }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <Mark variant={variant} size={markSize} accent={cfg.accent} sw={cfg.sw} rx={cfg.rx}/>
+      {cfg.showWordmark &&
+        <span style={{ font: "600 " + fontSize + "px/1 var(--font-ui)", letterSpacing: "-0.018em", color }}>VitalHIS</span>}
+    </div>
+  );
+}
+
+/* ── One option artboard ────────────────────────────────────────── */
+const lbl = { font: "500 10px/1 var(--font-mono)", letterSpacing: "0.04em", color: "#a3a3a3" };
+
+function Option({ variant, name, note, cfg }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: "#fff",
+      fontFamily: "var(--font-ui)" }}>
+      {/* hero */}
+      <div style={{ display: "flex", alignItems: "center", gap: 22, padding: "26px 26px 20px" }}>
+        <Mark variant={variant} size={84} accent={cfg.accent} sw={cfg.sw} rx={cfg.rx}/>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ font: "600 15px/1 var(--font-ui)", color: "#111", letterSpacing: "-0.01em" }}>{name}</span>
+          <span style={{ font: "400 12px/1.45 var(--font-ui)", color: "#666", maxWidth: 180 }}>{note}</span>
+        </div>
+      </div>
+      {/* lockup */}
+      <div style={{ padding: "0 26px 18px" }}>
+        <Lockup variant={variant} markSize={36} fontSize={20} cfg={cfg}/>
+      </div>
+      {/* on dark */}
+      <div style={{ margin: "0 26px 18px", background: "#0a0a0a", borderRadius: 10,
+        padding: "14px 18px", display: "flex", alignItems: "center", gap: 10 }}>
+        <Mark variant={/light|tint|outline|ink/.test(variant) ? "beacon" : variant} size={28} accent={cfg.accent} sw={cfg.sw} rx={cfg.rx}/>
+        {cfg.showWordmark &&
+          <span style={{ font: "600 16px/1 var(--font-ui)", letterSpacing: "-0.018em", color: "#fff" }}>VitalHIS</span>}
+      </div>
+      {/* size ladder */}
+      <div style={{ marginTop: "auto", borderTop: "1px solid #eaeaea", padding: "16px 26px",
+        display: "flex", alignItems: "flex-end", gap: 18 }}>
+        {[32, 24, 20, 16].map(s => (
+          <div key={s} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 7 }}>
+            <Mark variant={variant} size={s} accent={cfg.accent} sw={cfg.sw} rx={cfg.rx}/>
+            <span style={lbl}>{s}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ── Options data ───────────────────────────────────────────────── */
+const BLUE = [
+  { id: "beacon",      variant: "beacon",      name: "H · Beacon",      note: "Mark reversed onto brand blue — the primary, most on-brand lockup." },
+  { id: "beacon-area", variant: "beacon-area", name: "H1 · Beacon Area",note: "Blue tile with a filled trace for a bolder, heavier silhouette." },
+  { id: "ink-blue",    variant: "ink-blue",    name: "H2 · Blue Ink",   note: "White tile, blue trace. For light surfaces, docs and favicons." },
+  { id: "pulse",       variant: "pulse",       name: "B · Pulse",       note: "Black mark, blue R-peak — keeps the black tile with an on-brand accent." },
+];
+
+const OPTIONS = [
+  { id: "signal",  variant: "signal",  name: "A · Signal",  note: "Pure heartbeat trace. The core, most reduced mark." },
+  { id: "pulse",   variant: "pulse",   name: "B · Pulse",   note: "R-peak picked out in brand blue. Adds a point of focus." },
+  { id: "lead",    variant: "lead",    name: "C · Lead",    note: "Blue electrode dot terminates the trace — a vital reading." },
+  { id: "monitor", variant: "monitor", name: "D · Monitor", note: "Trace framed in a screen. Keeps a nod to the old card mark." },
+  { id: "ring",    variant: "ring",    name: "E · Ring",    note: "Signal inside a circle. Reads well as a round avatar." },
+  { id: "area",    variant: "area",    name: "F · Area",    note: "Filled under the trace for a fuller, bolder silhouette." },
+  { id: "outline", variant: "outline", name: "G · Outline", note: "Inverted for light surfaces, docs and favicons." },
+];
+
+const F_LIGHT = [
+  { id: "area",            variant: "area",            name: "F · Area (dark)",   note: "The original you picked, for reference." },
+  { id: "area-light-ink",  variant: "area-light-ink",  name: "F1 · Light Ink",   note: "White square, ink trace, faint ink fill. The straight light-mode invert." },
+  { id: "area-light-green",variant: "area-light-green",name: "F2 · Light Blue",  note: "White square with the trace and fill in brand blue." },
+  { id: "area-tint",       variant: "area-tint",       name: "F3 · Blue Tint",   note: "Soft blue tile, blue trace. Warmer, more branded on light UI." },
+];
+
+function App() {
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const cfg = { accent: t.accent, sw: t.strokeWeight, rx: t.cornerRadius, showWordmark: t.showWordmark };
+
+  return (
+    <>
+      <DesignCanvas>
+        <DCSection id="blue" title="On-brand · Blue"
+          subtitle="The new direction: accent recolored to Clockify blue, plus a blue-tile mark. H · Beacon is the recommended primary lockup.">
+          {BLUE.map(o => (
+            <DCArtboard key={o.id} id={"bl-" + o.id} label={o.name} width={380} height={372}>
+              <Option variant={o.variant} name={o.name} note={o.note} cfg={cfg}/>
+            </DCArtboard>
+          ))}
+        </DCSection>
+        <DCSection id="ecg" title="VitalHIS · ECG Logo Marks"
+          subtitle="Seven directions on the same DNA — rounded-square mark, Geist 600 wordmark, white round-cap strokes. B/C carry the blue accent.">
+          {OPTIONS.map(o => (
+            <DCArtboard key={o.id} id={o.id} label={o.name} width={380} height={372}>
+              <Option variant={o.variant} name={o.name} note={o.note} cfg={cfg}/>
+            </DCArtboard>
+          ))}
+        </DCSection>
+        <DCSection id="f-light" title="F · Area — Light Mode"
+          subtitle="The filled-signal mark adapted for light surfaces. Three treatments, plus the dark original for reference.">
+          {F_LIGHT.map(o => (
+            <DCArtboard key={o.id} id={"fl-" + o.id} label={o.name} width={380} height={372}>
+              <Option variant={o.variant} name={o.name} note={o.note} cfg={cfg}/>
+            </DCArtboard>
+          ))}
+        </DCSection>
+      </DesignCanvas>
+
+      <TweaksPanel>
+        <TweakSection label="Accent" />
+        <TweakColor label="Accent color" value={t.accent}
+          options={["#0287c5", "#03a9f4", "#18794e", "#111827"]}
+          onChange={(v) => setTweak("accent", v)} />
+        <TweakSection label="Mark" />
+        <TweakSlider label="Stroke weight" value={t.strokeWeight} min={1.4} max={3} step={0.1}
+          onChange={(v) => setTweak("strokeWeight", v)} />
+        <TweakSlider label="Corner radius" value={t.cornerRadius} min={0} max={18} step={1} unit="px"
+          onChange={(v) => setTweak("cornerRadius", v)} />
+        <TweakToggle label="Show wordmark" value={t.showWordmark}
+          onChange={(v) => setTweak("showWordmark", v)} />
+      </TweaksPanel>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>

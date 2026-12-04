@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="design_doc_mode" content="canvas">
+<title>VitalHIS — Weekly Availability, 3 directions</title>
+<link rel="stylesheet" href="colors_and_type.css">
+<script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; font-family: var(--font-ui); color: var(--fg); }
+  .frame-label { font-size: 13px; font-weight: 600; color: #18181b; }
+  .frame-sub { font-size: 12px; color: #71717a; margin-top: 2px; max-width: 620px; }
+  input[type="time"] { font-family: var(--font-ui); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+
+/* ── primitives ─────────────────────────────────────────────────────── */
+const Icon = ({ name, size = 14, sw = 1.75, color = 'currentColor', style }) => {
+  const svg = window.feather?.icons[name]?.toSvg({ width: size, height: size, 'stroke-width': sw, color });
+  if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex' }} />;
+  return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+};
+
+const useHover = () => {
+  const [h, setH] = useState(false);
+  return [h, { onMouseEnter: () => setH(true), onMouseLeave: () => setH(false) }];
+};
+
+const IconBtn = ({ icon, title, onClick, danger, size = 26 }) => {
+  const [hov, hp] = useHover();
+  return (
+    <button title={title} onClick={onClick} {...hp} style={{
+      width: size, height: size, borderRadius: 'var(--radius-md)', border: '1px solid ' + (hov ? 'var(--border-strong)' : 'transparent'),
+      background: hov ? (danger ? 'var(--status-error-subtle)' : 'var(--accent)') : 'transparent',
+      color: danger ? (hov ? 'var(--status-error)' : 'var(--fg-tertiary)') : (hov ? 'var(--fg)' : 'var(--fg-tertiary)'),
+      display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0,
+      transition: 'all 120ms ease' }}>
+      <Icon name={icon} size={13} />
+    </button>
+  );
+};
+
+const Btn = ({ children, variant = 'primary', size = 'sm', icon, onClick, disabled }) => {
+  const [hov, hp] = useHover();
+  const pad = size === 'sm' ? '5px 11px' : '7px 14px';
+  const base = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: pad, borderRadius: 'var(--radius-md)',
+    fontSize: 12.5, fontWeight: 500, fontFamily: 'var(--font-ui)', cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.5 : 1, border: '1px solid transparent', transition: 'all 120ms ease' };
+  const look = variant === 'primary'
+    ? { background: hov && !disabled ? 'var(--primary-hover)' : 'var(--primary)', color: 'var(--primary-fg)' }
+    : variant === 'danger'
+    ? { background: hov && !disabled ? 'var(--status-error-subtle)' : 'transparent', color: 'var(--status-error)', borderColor: 'var(--border)' }
+    : { background: hov && !disabled ? 'var(--accent)' : 'transparent', color: 'var(--fg)', borderColor: 'var(--border)' };
+  return <button onClick={disabled ? undefined : onClick} disabled={disabled} {...hp} style={{ ...base, ...look }}>
+    {icon && <Icon name={icon} size={12.5} />}{children}
+  </button>;
+};
+
+const Switch = ({ on, onChange }) => (
+  <button onClick={() => onChange(!on)} style={{
+    width: 32, height: 18, borderRadius: 9999, border: 'none', padding: 2, cursor: 'pointer', flexShrink: 0,
+    background: on ? 'var(--primary)' : 'var(--neutral-300)', transition: 'background 150ms ease', display: 'flex', alignItems: 'center' }}>
+    <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#fff', transform: on ? 'translateX(14px)' : 'translateX(0)', transition: 'transform 150ms ease', boxShadow: '0 1px 2px rgba(0,0,0,0.25)' }} />
+  </button>
+);
+
+/* ── shared data / helpers ──────────────────────────────────────────── */
+const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const initWeek = () => ([
+  { on: true,  start: '08:00', end: '16:00' },
+  { on: true,  start: '08:00', end: '16:00' },
+  { on: true,  start: '08:00', end: '16:00' },
+  { on: true,  start: '08:00', end: '16:00' },
+  { on: true,  start: '08:00', end: '15:00' },
+  { on: false, start: '09:00', end: '13:00' },
+  { on: false, start: '09:00', end: '13:00' },
+]);
+const toMin = (t) => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+const fmtH = (t) => { const [h,m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; const h12 = ((h+11)%12)+1; return m ? `${h12}:${String(m).padStart(2,'0')}${ap}` : `${h12}${ap}`; };
+const dur = (d) => d.on ? Math.max(0, toMin(d.end) - toMin(d.start)) / 60 : 0;
+const weekHrs = (week) => week.reduce((a,d) => a + dur(d), 0);
+const DAY_START = 7 * 60, DAY_END = 19 * 60; // 7am–7pm reference window for bars
+
+/* ── tiny anchored popover editor (shared by all 3 options) ───────────
+   Novel interaction vs. the current centered dialog: opens right next
+   to what you clicked, so editing stays contextual to the row/tile.  */
+const EditPopover = ({ anchor, day, dayName, onSave, onClear, onClose }) => {
+  const [f, setF] = useState({ ...day });
+  const ref = useRef(null);
+  useEffect(() => {
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, []);
+  if (!anchor) return null;
+  const valid = !f.on || toMin(f.end) > toMin(f.start);
+  const top = anchor.bottom + 8, left = Math.min(anchor.left, window.innerWidth - 300);
+  return (
+    <div ref={ref} style={{ position: 'fixed', top, left, width: 280, zIndex: 500,
+      background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)',
+      boxShadow: 'var(--shadow-xl)', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg)' }}>{dayName}</span>
+        <Switch on={f.on} onChange={(v) => setF(s => ({ ...s, on: v }))} />
+      </div>
+      {f.on ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11, color: 'var(--fg-tertiary)' }}>Starts</span>
+            <input type="time" value={f.start} onChange={(e) => setF(s => ({ ...s, start: e.target.value }))}
+              style={{ height: 32, borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--fg)', padding: '0 8px', fontSize: 12.5 }} />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11, color: 'var(--fg-tertiary)' }}>Ends</span>
+            <input type="time" value={f.end} onChange={(e) => setF(s => ({ ...s, end: e.target.value }))}
+              style={{ height: 32, borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--fg)', padding: '0 8px', fontSize: 12.5 }} />
+          </label>
+        </div>
+      ) : (
+        <div style={{ fontSize: 12, color: 'var(--fg-tertiary)' }}>Marked as a day off.</div>
+      )}
+      {!valid && <span style={{ fontSize: 11.5, color: 'var(--status-error)' }}>End time must be after start time.</span>}
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 4, borderTop: '1px solid var(--border)' }}>
+        <Btn variant="danger" icon="trash-2" onClick={() => { onClear(); onClose(); }}>Clear</Btn>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
+          <Btn variant="primary" icon="check" disabled={!valid} onClick={() => { onSave(f); onClose(); }}>Save</Btn>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const CardShell = ({ title, right, children }) => (
+  <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
+    <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icon name="clock" size={14} color="var(--fg-tertiary)" />
+        <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg)' }}>{title}</span>
+      </div>
+      {right}
+    </div>
+    <div style={{ padding: '8px 20px 18px' }}>{children}</div>
+  </div>
+);
+
+/* ══════════════════════════════════════════════════════════════════════
+   OPTION A — Refined rows: hover-revealed row actions + inline duration
+   bar riding behind the time pill. Closest to today's pattern, CRUD via
+   Edit / Clear per row, plus a one-click "Copy to weekdays".
+   ══════════════════════════════════════════════════════════════════════ */
+const OptionA = () => {
+  const [week, setWeek] = useState(initWeek);
+  const [edit, setEdit] = useState(null); // { i, anchor }
+  const save = (i, val) => setWeek(w => w.map((d, idx) => idx === i ? val : d));
+  const clear = (i) => setWeek(w => w.map((d, idx) => idx === i ? { ...d, on: false } : d));
+  const copyToWeekdays = () => setWeek(w => { const mon = w[0]; return w.map((d, i) => i < 5 ? { ...mon } : d); });
+  const hrs = weekHrs(week);
+  return (
+    <CardShell title="Weekly availability" right={
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ fontSize: 11.5, color: 'var(--fg-tertiary)' }}>{hrs}h / week</span>
+        <Btn variant="secondary" icon="copy" onClick={copyToWeekdays}>Copy Mon → weekdays</Btn>
+      </div>}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {week.map((d, i) => {
+          const [hov, hp] = useHover();
+          const pct = Math.min(100, (dur(d) / 8) * 100);
+          return (
+            <div key={i} {...hp} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 0',
+              borderBottom: i < 6 ? '1px solid var(--border)' : 'none' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--fg-secondary)', width: 84, flexShrink: 0 }}>{DAYS[i]}</span>
+              <div onClick={(e) => setEdit({ i, anchor: e.currentTarget.getBoundingClientRect() })} style={{
+                flex: 1, position: 'relative', height: 30, borderRadius: 'var(--radius-md)', cursor: 'pointer',
+                background: 'var(--muted)', overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
+                {d.on && <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: pct + '%', background: 'var(--primary-subtle)', transition: 'width 200ms ease' }} />}
+                <span style={{ position: 'relative', paddingLeft: 12, fontSize: 12.5, fontWeight: 500, fontVariantNumeric: 'tabular-nums',
+                  color: d.on ? 'var(--primary)' : 'var(--fg-tertiary)' }}>
+                  {d.on ? `${d.start} – ${d.end}` : 'Off'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 4, width: 62, justifyContent: 'flex-end', opacity: hov ? 1 : 0, transition: 'opacity 120ms ease' }}>
+                <IconBtn icon="edit-2" title="Edit" onClick={(e) => setEdit({ i, anchor: e.currentTarget.getBoundingClientRect() })} />
+                {d.on && <IconBtn icon="x" title="Clear" danger onClick={() => clear(i)} />}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {edit && <EditPopover anchor={edit.anchor} day={week[edit.i]} dayName={DAYS[edit.i]}
+        onSave={(v) => save(edit.i, v)} onClear={() => clear(edit.i)} onClose={() => setEdit(null)} />}
+    </CardShell>
+  );
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+   OPTION B — Timeline strip: each day is a horizontal 7am–7pm track with
+   a positioned bar for the shift. Best for scanning shape/overlap of the
+   week at a glance. Click the bar to edit, click empty track to add.
+   ══════════════════════════════════════════════════════════════════════ */
+const OptionB = () => {
+  const [week, setWeek] = useState(initWeek);
+  const [edit, setEdit] = useState(null);
+  const save = (i, val) => setWeek(w => w.map((d, idx) => idx === i ? val : d));
+  const clear = (i) => setWeek(w => w.map((d, idx) => idx === i ? { ...d, on: false } : d));
+  const hrs = weekHrs(week);
+  const span = DAY_END - DAY_START;
+  const marks = [7, 10, 13, 16, 19];
+  return (
+    <CardShell title="Weekly availability" right={<span style={{ fontSize: 11.5, color: 'var(--fg-tertiary)' }}>{hrs}h / week</span>}>
+      <div style={{ display: 'flex', paddingLeft: 84, marginBottom: 6 }}>
+        {marks.map(h => (
+          <span key={h} style={{ flex: h === marks[marks.length-1] ? '0 0 auto' : 1, fontSize: 10.5, color: 'var(--fg-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
+            {fmtH(String(h).padStart(2,'0') + ':00')}
+          </span>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {week.map((d, i) => {
+          const leftPct = d.on ? Math.max(0, (toMin(d.start) - DAY_START) / span * 100) : 0;
+          const widthPct = d.on ? Math.max(2, (toMin(d.end) - toMin(d.start)) / span * 100) : 0;
+          return (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--fg-secondary)', width: 74, flexShrink: 0 }}>{DAYS[i].slice(0,3)}</span>
+              <div onClick={(e) => setEdit({ i, anchor: e.currentTarget.getBoundingClientRect() })}
+                style={{ position: 'relative', flex: 1, height: 26, borderRadius: 'var(--radius-sm)', cursor: 'pointer',
+                background: 'repeating-linear-gradient(90deg, var(--muted) 0, var(--muted) calc(100%/12 - 1px), var(--border) calc(100%/12 - 1px), var(--border) calc(100%/12))' }}>
+                {d.on ? (
+                  <div style={{ position: 'absolute', top: 2, bottom: 2, left: leftPct + '%', width: widthPct + '%',
+                    background: 'var(--primary)', borderRadius: 'var(--radius-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    minWidth: 30, boxShadow: 'var(--shadow-xs)' }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--primary-fg)', whiteSpace: 'nowrap', padding: '0 6px' }}>
+                      {fmtH(d.start)}–{fmtH(d.end)}
+                    </span>
+                  </div>
+                ) : (
+                  <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'var(--fg-tertiary)' }}>
+                    Off · click to add
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {edit && <EditPopover anchor={edit.anchor} day={week[edit.i]} dayName={DAYS[edit.i]}
+        onSave={(v) => save(edit.i, v)} onClear={() => clear(edit.i)} onClose={() => setEdit(null)} />}
+    </CardShell>
+  );
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+   OPTION C — Day-grid strip: 7 compact calendar-like tiles in a row.
+   Densest / most "week at a glance"; toggle + edit live on each tile.
+   ══════════════════════════════════════════════════════════════════════ */
+const OptionC = () => {
+  const [week, setWeek] = useState(initWeek);
+  const [edit, setEdit] = useState(null);
+  const save = (i, val) => setWeek(w => w.map((d, idx) => idx === i ? val : d));
+  const clear = (i) => setWeek(w => w.map((d, idx) => idx === i ? { ...d, on: false } : d));
+  const hrs = weekHrs(week);
+  return (
+    <CardShell title="Weekly availability" right={<span style={{ fontSize: 11.5, color: 'var(--fg-tertiary)' }}>{hrs}h / week</span>}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 8 }}>
+        {week.map((d, i) => {
+          const [hov, hp] = useHover();
+          return (
+            <div key={i} {...hp} onClick={(e) => setEdit({ i, anchor: e.currentTarget.getBoundingClientRect() })} style={{
+              position: 'relative', borderRadius: 'var(--radius-lg)', border: '1px solid ' + (d.on ? 'var(--primary)' : 'var(--border)'),
+              background: d.on ? 'var(--primary-subtle)' : 'var(--muted)', padding: '10px 6px', minHeight: 88,
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+              cursor: 'pointer', transition: 'border-color 120ms ease' }}>
+              <span style={{ position: 'absolute', top: 6, left: 8, fontSize: 10, fontWeight: 700, letterSpacing: '.04em',
+                color: d.on ? 'var(--primary)' : 'var(--fg-tertiary)', textTransform: 'uppercase' }}>{DAYS[i].slice(0,3)}</span>
+              {hov && <span style={{ position: 'absolute', top: 4, right: 4 }}><IconBtn icon="edit-2" size={20} title="Edit" /></span>}
+              {d.on ? (
+                <div style={{ textAlign: 'center', marginTop: 8 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>{fmtH(d.start)}</div>
+                  <div style={{ width: 14, height: 1, background: 'var(--border-strong)', margin: '4px auto' }} />
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>{fmtH(d.end)}</div>
+                </div>
+              ) : (
+                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 11, color: 'var(--fg-tertiary)' }}>Off</span>
+                  <Icon name="plus" size={12} color="var(--fg-tertiary)" />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {edit && <EditPopover anchor={edit.anchor} day={week[edit.i]} dayName={DAYS[edit.i]}
+        onSave={(v) => save(edit.i, v)} onClear={() => clear(edit.i)} onClose={() => setEdit(null)} />}
+    </CardShell>
+  );
+};
+
+/* ── canvas layout ──────────────────────────────────────────────────── */
+const FRAME_W = 620;
+const Frame = ({ x, label, sub, children }) => (
+  <div style={{ position: 'absolute', left: x, top: 40, width: FRAME_W }}>
+    <div className="frame-label">{label}</div>
+    <div className="frame-sub">{sub}</div>
+    <div style={{ marginTop: 14 }}>{children}</div>
+  </div>
+);
+
+const App = () => (
+  <React.Fragment>
+    <Frame x={40} label="A — Refined rows" sub="Closest to current pattern · hover reveals Edit/Clear · one-click copy to weekdays">
+      <OptionA />
+    </Frame>
+    <Frame x={40 + FRAME_W + 60} label="B — Timeline strip" sub="7am–7pm track per day · click the bar to edit, click empty track to add a shift">
+      <OptionB />
+    </Frame>
+    <Frame x={40 + (FRAME_W + 60) * 2} label="C — Day-grid strip" sub="7 compact tiles, calendar-style · densest, best for scanning the whole week">
+      <OptionC />
+    </Frame>
+  </React.Fragment>
+);
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

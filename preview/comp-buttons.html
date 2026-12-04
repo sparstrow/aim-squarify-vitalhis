@@ -1,0 +1,139 @@
+<!-- @dsCard group="Components" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 20px 24px 24px; background: #fff; font-family: 'Geist', sans-serif; }
+
+  .panels { display: flex; gap: 14px; }
+  .panel {
+    flex: 1; min-width: 0;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-base);
+    padding: 16px 16px 18px;
+  }
+  .panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .panel-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
+  .panel-title { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-secondary); }
+  .panel-tag { margin-left: auto; font-family: 'Geist Mono', monospace; font-size: 10px; color: var(--fg-tertiary); }
+
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .row:last-child { margin-bottom: 0; }
+  .rowlabel { font-size: 9.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--fg-tertiary); min-width: 56px; }
+
+  button {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: 'Geist', sans-serif; font-weight: 500; cursor: pointer;
+    border-radius: 6px; border: none;
+    transition: background 150ms ease, box-shadow 150ms ease;
+    letter-spacing: 0;
+  }
+  .btn-sm  { padding: 6px 12px;  font-size: 13px; height: 30px; }
+  .btn-md  { padding: 7px 14px;  font-size: 14px; height: 34px; }
+  .btn-lg  { padding: 9px 18px;  font-size: 15px; height: 40px; }
+
+  /* Primary — Blue (flips shade via --primary token) */
+  .btn-primary   { background: var(--primary); color: var(--primary-fg); }
+  .btn-primary:hover   { background: var(--primary-hover); }
+  /* Secondary — surface with border (inverse of primary) */
+  .btn-secondary { background: var(--bg-surface); color: var(--fg); border: 1px solid var(--border-strong); }
+  .btn-secondary:hover { background: var(--bg-hover); }
+  /* Ghost */
+  .btn-ghost     { background: transparent; color: var(--fg); }
+  .btn-ghost:hover     { background: var(--bg-hover); }
+  /* Accent / Success */
+  .btn-accent    { background: var(--accent); color: var(--accent-fg); }
+  .btn-accent:hover    { background: var(--accent-hover); }
+  /* Danger */
+  .btn-danger    { background: var(--status-error-subtle); color: var(--status-error); }
+  /* Disabled */
+  .btn-disabled  { background: var(--bg-active); color: var(--fg-disabled); cursor: not-allowed; }
+
+  svg { display: block; }
+</style>
+</head>
+<body>
+  <div class="panels">
+
+    <!-- LIGHT MODE -->
+    <div class="panel" data-theme="light">
+      <div class="panel-head">
+        <span class="panel-dot"></span>
+        <span class="panel-title">Light mode</span>
+        <span class="panel-tag">--primary&nbsp;·&nbsp;#0287c5</span>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Sizes</span>
+        <button class="btn-primary btn-sm">Small</button>
+        <button class="btn-primary btn-md">Medium</button>
+        <button class="btn-primary btn-lg">Large</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Variants</span>
+        <button class="btn-primary btn-md">Primary</button>
+        <button class="btn-secondary btn-md">Secondary</button>
+        <button class="btn-ghost btn-md">Ghost</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">&nbsp;</span>
+        <button class="btn-accent btn-md">Accent</button>
+        <button class="btn-danger btn-md">Danger</button>
+        <button class="btn-disabled btn-md" disabled>Disabled</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Icon</span>
+        <button class="btn-primary btn-md">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Create Appointment
+        </button>
+        <button class="btn-secondary btn-md">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export
+        </button>
+      </div>
+    </div>
+
+    <!-- DARK MODE -->
+    <div class="panel" data-theme="dark">
+      <div class="panel-head">
+        <span class="panel-dot"></span>
+        <span class="panel-title">Dark mode</span>
+        <span class="panel-tag">--primary&nbsp;·&nbsp;#03a9f4</span>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Sizes</span>
+        <button class="btn-primary btn-sm">Small</button>
+        <button class="btn-primary btn-md">Medium</button>
+        <button class="btn-primary btn-lg">Large</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Variants</span>
+        <button class="btn-primary btn-md">Primary</button>
+        <button class="btn-secondary btn-md">Secondary</button>
+        <button class="btn-ghost btn-md">Ghost</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">&nbsp;</span>
+        <button class="btn-accent btn-md">Accent</button>
+        <button class="btn-danger btn-md">Danger</button>
+        <button class="btn-disabled btn-md" disabled>Disabled</button>
+      </div>
+      <div class="row">
+        <span class="rowlabel">Icon</span>
+        <button class="btn-primary btn-md">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Create Appointment
+        </button>
+        <button class="btn-secondary btn-md">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export
+        </button>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>

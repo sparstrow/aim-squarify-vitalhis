@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VitalHIS — Dropdown Prototypes</title>
+  <link rel="stylesheet" href="colors_and_type.css">
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg-base); font-family: var(--font-ui); color: var(--fg); }
+    #root { min-height: 100vh; }
+    @keyframes dropIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 9999px; border: 3px solid var(--bg-surface); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useRef, useEffect, useMemo, useCallback } = React;
+
+    /* ── primitives ───────────────────────────────────────────── */
+    const Ic = ({ name, size = 16, sw = 1.75, color = 'currentColor', style }) => {
+      const svg = window.feather?.icons[name]?.toSvg({ width: size, height: size, 'stroke-width': sw, color });
+      if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex' }} />;
+      return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+    };
+
+    const useOutside = (open, close) => {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+      }, [open, close]);
+      return ref;
+    };
+
+    const AV = [
+      ['#E3F4FC','#0287c5'], ['#EDE9FE','#7C3AED'], ['#EBF5EF','#2E7D52'],
+      ['#FEF3C7','#B45309'], ['#FCE7F3','#DB2777'], ['#FEE2E2','#C0392B'],
+    ];
+    const Avatar = ({ name = '', size = 24 }) => {
+      const initials = name.split(' ').filter(w => !w.endsWith('.')).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+      const [bg, fg] = AV[(name.charCodeAt(0) || 0) % AV.length];
+      return <div style={{ width: size, height: size, borderRadius: '50%', background: bg, color: fg, flexShrink: 0,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.4, fontWeight: 600 }}>{initials}</div>;
+    };
+
+    /* shared trigger look — shadcn h-9 control */
+    const triggerStyle = (open, focusable = true) => ({
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+      width: '100%', height: 38, padding: '0 12px', cursor: 'pointer',
+      background: 'var(--bg-surface)', color: 'var(--fg)',
+      border: `1px solid ${open ? 'var(--ring)' : 'var(--input)'}`,
+      borderRadius: 'var(--radius-md)', fontFamily: 'var(--font-ui)', fontSize: 14,
+      boxShadow: open ? 'var(--shadow-focus)' : 'var(--shadow-xs)',
+      transition: 'border-color 140ms ease, box-shadow 140ms ease', outline: 'none', textAlign: 'left',
+    });
+    const panelStyle = (align = 'stretch') => ({
+      position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 'var(--z-dropdown)',
+      background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)',
+      boxShadow: 'var(--shadow-lg)', padding: 4, animation: 'dropIn 140ms var(--ease-standard)',
+      maxHeight: 280, overflowY: 'auto',
+    });
+    const Chevron = ({ open }) => (
+      <span style={{ transition: 'transform 180ms var(--ease-standard)', transform: open ? 'rotate(180deg)' : 'none', flexShrink: 0, color: 'var(--fg-tertiary)' }}>
+        <Ic name="chevron-down" size={16} />
+      </span>
+    );
+
+    /* item row */
+    const Item = ({ active, selected, onClick, onMouseEnter, children, height = 34 }) => (
+      <div role="option" aria-selected={selected} onMouseDown={(e) => e.preventDefault()} onClick={onClick} onMouseEnter={onMouseEnter}
+        style={{ display: 'flex', alignItems: 'center', gap: 9, minHeight: height, padding: '0 8px',
+          borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: 14,
+          background: active ? 'var(--accent)' : 'transparent', color: 'var(--fg)',
+          transition: 'background 100ms ease' }}>
+        {children}
+      </div>
+    );
+    const Check = ({ on }) => (
+      <span style={{ marginLeft: 'auto', flexShrink: 0, opacity: on ? 1 : 0, color: 'var(--primary)', transition: 'opacity 100ms' }}>
+        <Ic name="check" size={16} sw={2.5} />
+      </span>
+    );
+
+    /* keyboard nav hook for a list */
+    const useListNav = (count, open, onPick) => {
+      const [active, setActive] = useState(0);
+      useEffect(() => { if (open) setActive(0); }, [open]);
+      const onKey = useCallback((e) => {
+        if (!open) return;
+        if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(count - 1, a + 1)); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)); }
+        else if (e.key === 'Enter') { e.preventDefault(); onPick(active); }
+      }, [open, count, active, onPick]);
+      return [active, setActive, onKey];
+    };
+
+    /* ════════════════════════════════════════════════════════════
+       A — Classic Select  (shadcn canonical)
+    ════════════════════════════════════════════════════════════ */
+    const PROVIDERS = ['Dr. Emma Chen', 'Dr. Marcus Rivera', 'Sarah Kim', 'Dr. James Okafor', 'Dr. Priya Nair', 'Dr. Leo Bianchi'];
+    function SelectClassic({ options, value, onChange, placeholder = 'Select…' }) {
+      const [open, setOpen] = useState(false);
+      const close = useCallback(() => setOpen(false), []);
+      const ref = useOutside(open, close);
+      const [active, setActive, onKey] = useListNav(options.length, open, (i) => { onChange(options[i]); setOpen(false); });
+      return (
+        <div ref={ref} style={{ position: 'relative' }} onKeyDown={onKey}>
+          <button style={triggerStyle(open)} onClick={() => setOpen(o => !o)} aria-haspopup="listbox" aria-expanded={open}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: value ? 'var(--fg)' : 'var(--fg-tertiary)' }}>{value || placeholder}</span>
+            <Chevron open={open} />
+          </button>
+          {open && (
+            <div role="listbox" style={panelStyle()}>
+              {options.map((o, i) => (
+                <Item key={o} active={i === active} selected={o === value} onMouseEnter={() => setActive(i)} onClick={() => { onChange(o); setOpen(false); }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o}</span>
+                  <Check on={o === value} />
+                </Item>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ════════════════════════════════════════════════════════════
+       B — Rich Select  (avatar + secondary text)
+    ════════════════════════════════════════════════════════════ */
+    const STAFF = [
+      { name: 'Dr. Emma Chen', role: 'Physiotherapist · Downtown' },
+      { name: 'Dr. Marcus Rivera', role: 'Chiropractor · Downtown' },
+      { name: 'Sarah Kim', role: 'Massage Therapist · Eastside' },
+      { name: 'Dr. James Okafor', role: 'GP · Downtown' },
+      { name: 'Dr. Priya Nair', role: 'Osteopath · Westend' },
+    ];
+    function SelectRich({ options, value, onChange }) {
+      const [open, setOpen] = useState(false);
+      const close = useCallback(() => setOpen(false), []);
+      const ref = useOutside(open, close);
+      const [active, setActive, onKey] = useListNav(options.length, open, (i) => { onChange(options[i]); setOpen(false); });
+      const sel = options.find(o => o.name === value);
+      return (
+        <div ref={ref} style={{ position: 'relative' }} onKeyDown={onKey}>
+          <button style={{ ...triggerStyle(open), height: 48 }} onClick={() => setOpen(o => !o)}>
+            {sel ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                <Avatar name={sel.name} size={28} />
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontWeight: 500, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sel.name}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--fg-secondary)', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sel.role}</span>
+                </span>
+              </span>
+            ) : <span style={{ color: 'var(--fg-tertiary)' }}>Select a provider…</span>}
+            <Chevron open={open} />
+          </button>
+          {open && (
+            <div role="listbox" style={panelStyle()}>
+              {options.map((o, i) => (
+                <Item key={o.name} height={44} active={i === active} selected={o.name === value} onMouseEnter={() => setActive(i)} onClick={() => { onChange(o.name); setOpen(false); }}>
+                  <Avatar name={o.name} size={28} />
+                  <span style={{ minWidth: 0 }}>
+                    <span style={{ display: 'block', fontWeight: 500, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--fg-secondary)', lineHeight: 1.3 }}>{o.role}</span>
+                  </span>
+                  <Check on={o.name === value} />
+                </Item>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ════════════════════════════════════════════════════════════
+       C — Searchable Combobox
+    ════════════════════════════════════════════════════════════ */
+    function Combobox({ options, value, onChange, placeholder = 'Select…' }) {
+      const [open, setOpen] = useState(false);
+      const [q, setQ] = useState('');
+      const close = useCallback(() => { setOpen(false); setQ(''); }, []);
+      const ref = useOutside(open, close);
+      const inputRef = useRef(null);
+      const filtered = useMemo(() => options.filter(o => o.toLowerCase().includes(q.toLowerCase())), [options, q]);
+      const [active, setActive, onKey] = useListNav(filtered.length, open, (i) => { if (filtered[i]) { onChange(filtered[i]); close(); } });
+      useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 10); }, [open]);
+      useEffect(() => { setActive(0); }, [q]);
+      return (
+        <div ref={ref} style={{ position: 'relative' }} onKeyDown={onKey}>
+          <button style={triggerStyle(open)} onClick={() => setOpen(o => !o)}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: value ? 'var(--fg)' : 'var(--fg-tertiary)' }}>{value || placeholder}</span>
+            <Chevron open={open} />
+          </button>
+          {open && (
+            <div style={{ ...panelStyle(), padding: 0, maxHeight: 320 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
+                <Ic name="search" size={15} color="var(--fg-tertiary)" />
+                <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…"
+                  style={{ border: 'none', outline: 'none', background: 'transparent', fontFamily: 'var(--font-ui)', fontSize: 14, color: 'var(--fg)', flex: 1 }} />
+              </div>
+              <div style={{ padding: 4, maxHeight: 250, overflowY: 'auto' }}>
+                {filtered.length === 0 ? (
+                  <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 13, color: 'var(--fg-tertiary)' }}>No results found</div>
+                ) : filtered.map((o, i) => (
+                  <Item key={o} active={i === active} selected={o === value} onMouseEnter={() => setActive(i)} onClick={() => { onChange(o); close(); }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o}</span>
+                    <Check on={o === value} />
+                  </Item>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ════════════════════════════════════════════════════════════
+       D — Grouped Select  (section headers + leading icons)
+    ════════════════════════════════════════════════════════════ */
+    const SERVICE_GROUPS = [
+      { label: 'Consultations', icon: 'message-circle', items: ['Initial consultation', 'Follow-up visit', 'Telehealth call'] },
+      { label: 'Treatments', icon: 'activity', items: ['Physiotherapy session', 'Massage therapy', 'Chiropractic adjustment'] },
+      { label: 'Assessments', icon: 'clipboard', items: ['Movement assessment', 'Posture screening'] },
+    ];
+    function SelectGrouped({ groups, value, onChange }) {
+      const [open, setOpen] = useState(false);
+      const close = useCallback(() => setOpen(false), []);
+      const ref = useOutside(open, close);
+      const flat = useMemo(() => groups.flatMap(g => g.items.map(it => ({ group: g.label, icon: g.icon, item: it }))), [groups]);
+      const [active, setActive, onKey] = useListNav(flat.length, open, (i) => { onChange(flat[i].item); setOpen(false); });
+      let idx = -1;
+      return (
+        <div ref={ref} style={{ position: 'relative' }} onKeyDown={onKey}>
+          <button style={triggerStyle(open)} onClick={() => setOpen(o => !o)}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: value ? 'var(--fg)' : 'var(--fg-tertiary)' }}>{value || 'Select a service…'}</span>
+            <Chevron open={open} />
+          </button>
+          {open && (
+            <div style={panelStyle()}>
+              {groups.map((g, gi) => (
+                <div key={g.label}>
+                  {gi > 0 && <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 4px', fontSize: 11, fontWeight: 600,
+                    letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--fg-tertiary)' }}>
+                    <Ic name={g.icon} size={12} /> {g.label}
+                  </div>
+                  {g.items.map(it => {
+                    idx++; const i = idx;
+                    return (
+                      <Item key={it} active={i === active} selected={it === value} onMouseEnter={() => setActive(i)} onClick={() => { onChange(it); setOpen(false); }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it}</span>
+                        <Check on={it === value} />
+                      </Item>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    /* ── layout chrome ────────────────────────────────────────── */
+    const Field = ({ label, hint, children, z = 1 }) => (
+      <div style={{ position: 'relative', zIndex: z }}>
+        <label style={{ display: 'block', fontSize: 13, fontWeight: 500, color: 'var(--fg)', marginBottom: 7 }}>{label}</label>
+        {children}
+        {hint && <div style={{ fontSize: 12, color: 'var(--fg-tertiary)', marginTop: 6 }}>{hint}</div>}
+      </div>
+    );
+
+    const VARIANTS = [
+      { id: 'A', name: 'Classic Select', tag: 'Drop-in replacement',
+        blurb: 'Direct, like-for-like upgrade of every existing native <select>. Check on the selected row, hover highlight, full keyboard nav, animated open.' },
+      { id: 'B', name: 'Rich Select', tag: 'People & entities',
+        blurb: 'Avatar + name + secondary line. Ideal for Provider, Branch manager, Client owner — anywhere a row needs more than a label.' },
+      { id: 'C', name: 'Searchable Combobox', tag: 'Long lists',
+        blurb: 'Type-to-filter with an empty state. Use when a list runs long (clients, staff, services across branches).' },
+      { id: 'D', name: 'Grouped Select', tag: 'Categorised options',
+        blurb: 'Section headers, separators and leading icons. Good for services by category, rooms by floor, timezones by region.' },
+    ];
+
+    function Card({ v, children }) {
+      return (
+        <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)',
+          boxShadow: 'var(--shadow-sm)', padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <span style={{ flexShrink: 0, width: 30, height: 30, borderRadius: 'var(--radius-md)', background: 'var(--primary)', color: 'var(--primary-fg)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 14, fontFamily: 'var(--font-mono)' }}>{v.id}</span>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{v.name}</h3>
+                <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 9999, background: 'var(--primary-subtle)', color: 'var(--primary)' }}>{v.tag}</span>
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5, color: 'var(--fg-secondary)' }}>{v.blurb}</p>
+            </div>
+          </div>
+          {children}
+        </div>
+      );
+    }
+
+    function App() {
+      const [dark, setDark] = useState(false);
+      useEffect(() => { document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light'); }, [dark]);
+
+      const [a, setA] = useState('Dr. Emma Chen');
+      const [b, setB] = useState('Dr. Emma Chen');
+      const [c, setC] = useState('');
+      const [d, setD] = useState('');
+
+      return (
+        <div style={{ maxWidth: 1080, margin: '0 auto', padding: '40px 28px 120px' }}>
+          {/* header */}
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20, marginBottom: 8, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--primary)', marginBottom: 8 }}>VitalHIS · Design System</div>
+              <h1 style={{ fontSize: 30, fontWeight: 600, margin: 0, letterSpacing: '-0.02em' }}>Dropdown prototypes</h1>
+              <p style={{ margin: '8px 0 0', fontSize: 15, color: 'var(--fg-secondary)', maxWidth: 560 }}>
+                Four directions to replace the native <code style={{ fontFamily: 'var(--font-mono)', fontSize: 13, background: 'var(--muted)', padding: '1px 5px', borderRadius: 4 }}>&lt;select&gt;</code>. All keyboard-navigable, themed, animated. Pick one and I'll promote it into the system so it applies everywhere.
+              </p>
+            </div>
+            <button onClick={() => setDark(v => !v)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '8px 14px',
+              border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface)', color: 'var(--fg)',
+              fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 500, cursor: 'pointer', boxShadow: 'var(--shadow-xs)' }}>
+              <Ic name={dark ? 'sun' : 'moon'} size={15} /> {dark ? 'Light' : 'Dark'}
+            </button>
+          </div>
+
+          {/* before strip */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '28px 0 24px', padding: '12px 16px',
+            background: 'var(--muted)', border: '1px dashed var(--border-strong)', borderRadius: 'var(--radius-lg)' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--fg-tertiary)' }}>Before</span>
+            <select defaultValue="Dr. Emma Chen" style={{ height: 38, padding: '0 10px', borderRadius: 6, border: '1px solid var(--input)',
+              background: 'var(--bg-surface)', color: 'var(--fg)', fontFamily: 'var(--font-ui)', fontSize: 14, minWidth: 220 }}>
+              {PROVIDERS.map(p => <option key={p}>{p}</option>)}
+            </select>
+            <span style={{ fontSize: 13, color: 'var(--fg-secondary)' }}>— OS-native list, no theming, no avatars, no search.</span>
+          </div>
+
+          {/* grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))', gap: 20 }}>
+            <Card v={VARIANTS[0]}>
+              <Field label="Provider" z={4}><SelectClassic options={PROVIDERS} value={a} onChange={setA} /></Field>
+            </Card>
+            <Card v={VARIANTS[1]}>
+              <Field label="Provider" z={3}><SelectRich options={STAFF} value={b} onChange={setB} /></Field>
+            </Card>
+            <Card v={VARIANTS[2]}>
+              <Field label="Client" hint="Try typing a name" z={2}><Combobox options={[...PROVIDERS, 'Olivia Bradley', 'Noah Mitchell', 'Ava Thompson', 'Liam Carter', 'Mia Rossi']} value={c} onChange={setC} placeholder="Search clients…" /></Field>
+            </Card>
+            <Card v={VARIANTS[3]}>
+              <Field label="Service" z={1}><SelectGrouped groups={SERVICE_GROUPS} value={d} onChange={setD} /></Field>
+            </Card>
+          </div>
+
+          <p style={{ marginTop: 36, fontSize: 13, color: 'var(--fg-tertiary)', textAlign: 'center' }}>
+            Reply with the letter you want (A / B / C / D) — or mix, e.g. “A as default, B for people, C searchable”.
+          </p>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

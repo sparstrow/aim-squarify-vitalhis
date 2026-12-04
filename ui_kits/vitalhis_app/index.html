@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<!-- @dsCard group="UI Kit — Vitalhis App" name="VitalHIS App UI Kit" subtitle="Dashboard · Calendar · Clients · Staff · Invoices — light + dark theme" viewport="1280x800" -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VitalHIS — App UI Kit</title>
+  <link rel="stylesheet" href="../../colors_and_type.css">
+  <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('vitalhis_theme') || 'light');</script>
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <!-- Design system bundle — shared DS components (FilterDrawer, StatusBadge, …) -->
+  <script src="../../_ds_bundle.js"></script>
+  <!-- Global layer — shared everywhere. Load order matters: components → data → nav, then pages. -->
+  <script type="text/babel" src="shared.jsx"></script>
+  <script type="text/babel" src="data.jsx"></script>
+  <!-- Central audit log (HIPAA audit-controls store) — loads early since every
+       feature below may call window.logAudit(...) from an event handler. -->
+  <script type="text/babel" src="pages/AuditLogKit.jsx"></script>
+  <!-- Fixed-field value lists (appointment status/type, client status) — source of truth
+       for every picklist, badge and filter below, so it loads before all of them.
+       The editor UI for these lists is pages/Configuration.jsx. -->
+  <script type="text/babel" src="pages/FixedFields.jsx"></script>
+  <!-- Settings.jsx defines the terminology store/term()/useTerms() used by Navigation.jsx's
+       nav labels and MobileShell.jsx's tabs \u2014 must load before both.
+       SettingsCatalog.jsx (pure data: settings IA) loads first \u2014 Settings.jsx renders
+       from it and Navigation.jsx builds SUBNAV.settings + label fallbacks from it. -->
+  <script type="text/babel" src="pages/SettingsCatalog.jsx"></script>
+  <script type="text/babel" src="pages/Settings.jsx"></script>
+  <script type="text/babel" src="Navigation.jsx"></script>
+  <!-- Browser-style multi-tab workspace strip (desktop) — loads after Navigation.jsx (reads SUBNAV/topOf/labelOf) -->
+  <script type="text/babel" src="TabStrip.jsx"></script>
+  <script type="text/babel" src="MobileShell.jsx"></script>
+  <!-- Locations feature kit (shared before pages) -->
+  <script type="text/babel" src="pages/LocationKit.jsx"></script>
+  <!-- One file per page. Add a new page by dropping a pages/*.jsx file + a SCREEN_MAP entry below. -->
+  <script type="text/babel" src="pages/Dashboard.jsx"></script>
+  <script type="text/babel" src="pages/RecurrenceKit.jsx"></script>
+  <script type="text/babel" src="pages/CalendarKit.jsx"></script>
+  <script type="text/babel" src="pages/AppointmentForm.jsx"></script>
+  <script type="text/babel" src="pages/Calendar.jsx"></script>
+  <script type="text/babel" src="pages/CalendarFloor.jsx"></script>
+  <script type="text/babel" src="pages/CalendarStaff.jsx"></script>
+  <script type="text/babel" src="pages/CalendarClient.jsx"></script>
+  <script type="text/babel" src="pages/Appointments.jsx"></script>
+  <!-- Clients feature kit (kit → views → screen) -->
+  <script type="text/babel" src="pages/ClientsKit.jsx"></script>
+  <script type="text/babel" src="pages/ClientsViews.jsx"></script>
+  <!-- Full-page client create/edit (replaces the old drawer) -->
+  <script type="text/babel" src="pages/ClientForm.jsx"></script>
+  <!-- Client availability: profile Schedule tab + its org settings + booking fit check -->
+  <script type="text/babel" src="pages/ClientAvailability.jsx"></script>
+  <script type="text/babel" src="pages/Clients.jsx"></script>
+  <!-- Staff feature kit (kit → screen) -->
+  <script type="text/babel" src="pages/StaffKit.jsx"></script>
+  <script type="text/babel" src="pages/StaffDocuments.jsx"></script>
+  <script type="text/babel" src="pages/Staff.jsx"></script>
+  <script type="text/babel" src="pages/LocationFloorEditor.jsx"></script>
+  <script type="text/babel" src="pages/LocationSettings.jsx"></script>
+  <script type="text/babel" src="pages/Locations.jsx"></script>
+  <script type="text/babel" src="pages/Invoices.jsx"></script>
+  <script type="text/babel" src="pages/Services.jsx"></script>
+  <!-- Rates & Discounts (shared billing kit → screens) -->
+  <script type="text/babel" src="pages/BillingKitUiKit.jsx"></script>
+  <script type="text/babel" src="pages/PricingHistoryKit.jsx"></script>
+  <script type="text/babel" src="pages/Rates.jsx"></script>
+  <script type="text/babel" src="pages/Discounts.jsx"></script>
+  <!-- Forms feature kit (kit → field render → builder → screen) -->
+  <script type="text/babel" src="pages/FormsKit.jsx"></script>
+  <script type="text/babel" src="pages/FormFieldRender.jsx"></script>
+  <script type="text/babel" src="pages/FormBuilder.jsx"></script>
+  <script type="text/babel" src="pages/Forms.jsx"></script>
+  <script type="text/babel" src="pages/Placeholder.jsx"></script>
+  <!-- Global record search (⌘K) — jump to any record by its displayNo (docs/record-numbering) -->
+  <script type="text/babel" src="pages/CommandPalette.jsx"></script>
+  <!-- Keyboard-shortcut registry + reference overlay (?) — single source of truth -->
+  <script type="text/babel" src="pages/Shortcuts.jsx"></script>
+  <!-- Audit log screen (Settings \u2192 Security & data \u2192 Audit log) -->
+  <script type="text/babel" src="pages/AuditLog.jsx"></script>
+  <!-- Configuration screen (Settings \u2192 Organization \u2192 Configuration) — fixed-field value lists -->
+  <script type="text/babel" src="pages/Configuration.jsx"></script>
+  <!-- Tweaks: expressive feel controls (Shape / Accent / Depth) -->
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <script type="text/babel" src="Tweaks.jsx"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+    #root { height: 100vh; }
+    button { cursor: pointer; }
+    input[type="checkbox"] { cursor: pointer; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--neutral-300); border-radius: 9999px; }
+    [data-theme="dark"] ::-webkit-scrollbar-thumb { background: var(--neutral-700); }
+    /* Theme-aware logo swap */
+    .brand-mark--dark { display: none; }
+    [data-theme="dark"] .brand-mark--light { display: none; }
+    [data-theme="dark"] .brand-mark--dark { display: block; }
+    @keyframes floorPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    /* ── Boot loader (app-shell skeleton shown until React mounts) ──────── */
+    #vh-loader { position: fixed; inset: 0; z-index: 9999; display: flex; background: var(--bg-base);
+      transition: opacity var(--dur-slower) var(--ease-accelerate), transform var(--dur-slower) var(--ease-accelerate); }
+    #vh-loader.vh-loader-out { opacity: 0; transform: scale(1.03); }
+    .vh-sk { background: var(--muted); position: relative; overflow: hidden; }
+    .vh-sk::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+      animation: vh-shimmer 1.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
+    [data-theme="dark"] .vh-sk::after { background: linear-gradient(90deg, transparent, rgba(255,255,255,.07), transparent); }
+    @keyframes vh-shimmer { 100% { transform: translateX(100%); } }
+    @keyframes vh-ecg-draw { 0% { stroke-dashoffset: 1; } 60% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 0; } }
+    .vh-ecg-path { animation: vh-ecg-draw 1.3s linear infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .vh-sk::after { animation: none; display: none; }
+      .vh-ecg-path { animation: none; stroke-dashoffset: 0; }
+      #vh-loader { transition: opacity 0.01ms linear; }
+    }
+    /* Tab strip: thin, unobtrusive horizontal scrollbar */
+    .vh-tabstrip-scroll::-webkit-scrollbar { height: 0; }
+    .vh-tabstrip-scroll { scrollbar-width: none; }
+
+    /* ── Mobile shell: reflow desktop pages into a single phone column ────────
+       Pages are inline-styled, so we override the most common desktop patterns
+       with attribute-substring selectors scoped to the mobile content column. */
+    .vh-mobile-main { -webkit-tap-highlight-color: transparent; }
+    /* Tighter page padding on phone */
+    .vh-mobile-main [style*="padding: 28px"],
+    .vh-mobile-main [style*="padding: 24px"] { padding: 16px 16px 24px !important; }
+    /* Stat / card rows and header action rows: stack vertically */
+    .vh-mobile-main [style*="display: flex"][style*="gap: 12px"],
+    .vh-mobile-main [style*="display: flex"][style*="gap: 14px"],
+    .vh-mobile-main [style*="display: flex"][style*="gap: 16px"] { flex-wrap: wrap !important; }
+    /* Stat cards: 2-up grid instead of a cramped single row */
+    .vh-mobile-main [style*="padding: 18px 20px"][style*="flex: 1"] { flex: 1 1 calc(50% - 6px) !important; }
+    /* Page headers: let title + actions stack instead of squeezing */
+    .vh-mobile-main [style*="justify-content: space-between"][style*="align-items: flex-start"] {
+      flex-wrap: wrap !important; gap: 12px !important; }
+    /* Any element that declares a min-width shouldn't force horizontal overflow */
+    .vh-mobile-main [style*="min-width: 0"] { min-width: 0 !important; }
+    /* Wide fixed-width blocks (tables, calendars) scroll rather than clip */
+    .vh-mobile-main { scroll-padding-bottom: 80px; }
+  </style>
+</head>
+<body>
+  <div id="vh-loader">
+    <div style="width:72px;flex-shrink:0;border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding:16px 0;gap:22px">
+      <img class="brand-mark--light" src="../../assets/logo-mark.svg" width="26" height="26" alt="" />
+      <img class="brand-mark--dark" src="../../assets/logo-mark-white.svg" width="26" height="26" alt="" />
+      <div style="display:flex;flex-direction:column;gap:16px;margin-top:8px">
+        <div class="vh-sk" style="--d:.02s;width:22px;height:22px;border-radius:var(--radius-md)"></div>
+        <div class="vh-sk" style="--d:.06s;width:22px;height:22px;border-radius:var(--radius-md)"></div>
+        <div class="vh-sk" style="--d:.1s;width:22px;height:22px;border-radius:var(--radius-md)"></div>
+        <div class="vh-sk" style="--d:.14s;width:22px;height:22px;border-radius:var(--radius-md)"></div>
+        <div class="vh-sk" style="--d:.18s;width:22px;height:22px;border-radius:var(--radius-md)"></div>
+      </div>
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+      <div style="height:56px;flex-shrink:0;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 24px">
+        <div class="vh-sk" style="width:160px;height:16px;border-radius:var(--radius-sm)"></div>
+        <div style="display:flex;gap:8px">
+          <div class="vh-sk" style="--d:.05s;width:32px;height:32px;border-radius:var(--radius-md)"></div>
+          <div class="vh-sk" style="--d:.1s;width:32px;height:32px;border-radius:var(--radius-md)"></div>
+        </div>
+      </div>
+      <div style="flex:1;padding:28px;overflow:hidden">
+        <div class="vh-sk" style="width:220px;height:22px;border-radius:var(--radius-sm);margin-bottom:10px"></div>
+        <div class="vh-sk" style="width:320px;height:13px;border-radius:var(--radius-sm);margin-bottom:24px;opacity:.7"></div>
+        <div style="display:flex;gap:14px;margin-bottom:24px">
+          <div style="flex:1;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl)">
+            <div class="vh-sk" style="--d:0s;width:70px;height:11px;border-radius:var(--radius-sm);margin-bottom:10px"></div>
+            <div class="vh-sk" style="--d:.04s;width:50px;height:20px;border-radius:var(--radius-sm)"></div>
+          </div>
+          <div style="flex:1;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl)">
+            <div class="vh-sk" style="--d:.08s;width:70px;height:11px;border-radius:var(--radius-sm);margin-bottom:10px"></div>
+            <div class="vh-sk" style="--d:.12s;width:50px;height:20px;border-radius:var(--radius-sm)"></div>
+          </div>
+          <div style="flex:1;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl)">
+            <div class="vh-sk" style="--d:.16s;width:70px;height:11px;border-radius:var(--radius-sm);margin-bottom:10px"></div>
+            <div class="vh-sk" style="--d:.2s;width:50px;height:20px;border-radius:var(--radius-sm)"></div>
+          </div>
+          <div style="flex:1;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius-xl)">
+            <div class="vh-sk" style="--d:.24s;width:70px;height:11px;border-radius:var(--radius-sm);margin-bottom:10px"></div>
+            <div class="vh-sk" style="--d:.28s;width:50px;height:20px;border-radius:var(--radius-sm)"></div>
+          </div>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:var(--radius-xl);overflow:hidden">
+          <div style="display:flex;gap:16px;padding:12px 18px;border-bottom:1px solid var(--border)">
+            <div class="vh-sk" style="width:26%;height:11px;border-radius:var(--radius-sm)"></div>
+            <div class="vh-sk" style="width:18%;height:11px;border-radius:var(--radius-sm)"></div>
+            <div class="vh-sk" style="width:18%;height:11px;border-radius:var(--radius-sm)"></div>
+            <div class="vh-sk" style="width:14%;height:11px;border-radius:var(--radius-sm)"></div>
+          </div>
+          <div id="vh-loader-rows"></div>
+        </div>
+      </div>
+    </div>
+    <div style="position:absolute;left:50%;bottom:32px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 16px;border-radius:999px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow-md)">
+      <svg width="22" height="14" viewBox="0 0 40 18" style="flex-shrink:0"><path class="vh-ecg-path" d="M0,9 L4,9 Q6,3 8,9 L14,9 L15.5,12 L17,1 L18.5,16 L20,9 L27,9 Q30,2 33,9 L40,9" pathLength="1" fill="none" stroke="var(--primary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="1" /></svg>
+      <span id="vh-loader-status" style="font:var(--type-label);color:var(--fg-secondary);transition:opacity .18s ease;white-space:nowrap">Loading VitalHIS…</span>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var rows = document.getElementById('vh-loader-rows');
+      for (var r = 0; r < 6; r++) {
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:16px;padding:13px 18px' + (r < 5 ? ';border-bottom:1px solid var(--border)' : '') + ';opacity:' + (1 - r * 0.08);
+        [26, 18, 18, 14].forEach(function (w, ci) {
+          var cell = document.createElement('div');
+          cell.className = 'vh-sk';
+          cell.style.cssText = 'width:' + w + '%;height:11px;border-radius:var(--radius-sm)';
+          cell.style.setProperty('--d', (r * 0.05 + ci * 0.02) + 's');
+          row.appendChild(cell);
+        });
+        rows.appendChild(row);
+      }
+      window.__vhLoaderStart = Date.now();
+      var MIN_MS = 450;
+      var phrases = ['Loading VitalHIS…', 'Preparing your dashboard…', 'Syncing schedules…', 'Loading patient records…'];
+      var i = 0;
+      var statusEl = document.getElementById('vh-loader-status');
+      var cycle = setInterval(function () {
+        i = (i + 1) % phrases.length;
+        if (!statusEl) return;
+        statusEl.style.opacity = 0;
+        setTimeout(function () { if (statusEl) { statusEl.textContent = phrases[i]; statusEl.style.opacity = 1; } }, 180);
+      }, 1300);
+      window.__vhLoaderReady = function () {
+        clearInterval(cycle);
+        var elapsed = Date.now() - window.__vhLoaderStart;
+        var wait = Math.max(0, MIN_MS - elapsed);
+        setTimeout(function () {
+          var loader = document.getElementById('vh-loader');
+          if (!loader) return;
+          loader.style.pointerEvents = 'none';
+          loader.classList.add('vh-loader-out');
+          setTimeout(function () { loader.remove(); }, 550);
+        }, wait);
+      };
+    })();
+  </script>
+  <div id="root"></div>
+  <script type="text/babel">
+    const SCREEN_MAP = {
+      dashboard:    (nav) => <DashboardScreen onNavigate={nav} />,
+      calendar:     (nav) => <CalendarScreen onNavigate={nav} />,
+      clients:      (nav) => <ClientsScreen onNavigate={nav} />,
+      staff:        (nav) => <StaffScreen onNavigate={nav} />,
+      locations:    (nav) => <LocationsScreen onNavigate={nav} />,
+      forms:        (nav) => <FormsScreen onNavigate={nav} />,
+      services:     (nav) => <ServicesScreen onNavigate={nav} />,
+      rates:        (nav) => <RatesScreen onNavigate={nav} />,
+      invoices:     (nav) => <InvoicesScreen onNavigate={nav} />,
+      discounts:    (nav) => <DiscountsScreen onNavigate={nav} />,
+      settings:     (nav) => <SettingsScreen route="settings" onNavigate={nav} />,
+    };
+
+    // ── Multi-tab workspace state (desktop) ─────────────────────────────────────
+    // Each tab holds one open page ROUTE; the active tab drives the rendered screen.
+    // Persisted as route strings only (no PHI — see TabStrip.jsx / docs/tabs).
+    const TABS_KEY = 'vitalhis_tabs';
+    const ATID_KEY = 'vitalhis_active_tab';
+    let _tidSeq = 0;
+    const mkTid = () => 't' + Date.now().toString(36) + '_' + (_tidSeq++);
+    const loadTabs = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(TABS_KEY));
+        if (Array.isArray(raw) && raw.length && raw.every((t) => t && typeof t.route === 'string')) {
+          return raw.map((t) => ({ tid: typeof t.tid === 'string' ? t.tid : mkTid(), route: t.route }));
+        }
+      } catch (e) {}
+      return [{ tid: mkTid(), route: localStorage.getItem('vitalhis_screen') || 'dashboard' }];
+    };
+
+    const App = () => {
+      // Resolve tabs + active id ONCE (loadTabs mints fresh tids, so never call it twice).
+      const initRef = React.useRef(null);
+      if (!initRef.current) {
+        const t = loadTabs();
+        const saved = localStorage.getItem(ATID_KEY);
+        initRef.current = { tabs: t, atid: t.some((x) => x.tid === saved) ? saved : t[0].tid };
+      }
+      const [tabs, setTabs] = React.useState(initRef.current.tabs);
+      const [activeTid, setActiveTid] = React.useState(initRef.current.atid);
+      const activeTab = tabs.find((t) => t.tid === activeTid) || tabs[0];
+      const screen = activeTab.route;
+      // Live mirrors so the tab-action callbacks can stay identity-stable (deps []).
+      const tabsRef = React.useRef(tabs); tabsRef.current = tabs;
+      const activeRef = React.useRef(activeTid); activeRef.current = activeTid;
+      const [theme, setTheme] = React.useState(
+        () => localStorage.getItem('vitalhis_theme') || 'light'
+      );
+
+      // Platform shell (desktop | mobile) is driven by the Platform tweak.
+      // Initial value comes from the same defaults the Tweaks panel reads; live
+      // changes arrive via the 'tweakchange' event that setTweak fires.
+      const [platform, setPlatform] = React.useState(
+        () => (window.VH_TWEAK_DEFAULTS && window.VH_TWEAK_DEFAULTS.platform) || 'desktop'
+      );
+      React.useEffect(() => {
+        const onTweak = (e) => {
+          if (e.detail && 'platform' in e.detail) setPlatform(e.detail.platform);
+        };
+        window.addEventListener('tweakchange', onTweak);
+        return () => window.removeEventListener('tweakchange', onTweak);
+      }, []);
+
+      // ── tab operations ────────────────────────────────────────────────────────
+      const openInNewTab = React.useCallback((route) => {
+        const tid = mkTid();
+        const prev = tabsRef.current;
+        const idx = prev.findIndex((t) => t.tid === activeRef.current);
+        const arr = [...prev]; arr.splice(idx + 1, 0, { tid, route });
+        setTabs(arr); setActiveTid(tid);
+      }, []);
+      const closeTab = React.useCallback((tid) => {
+        const prev = tabsRef.current;
+        if (prev.length <= 1) { const fresh = { tid: mkTid(), route: 'dashboard' }; setTabs([fresh]); setActiveTid(fresh.tid); return; }
+        const idx = prev.findIndex((t) => t.tid === tid);
+        const arr = prev.filter((t) => t.tid !== tid);
+        setTabs(arr);
+        if (tid === activeRef.current) setActiveTid(arr[Math.min(idx, arr.length - 1)].tid);
+      }, []);
+      const closeOthers = React.useCallback((tid) => { setTabs(tabsRef.current.filter((t) => t.tid === tid)); setActiveTid(tid); }, []);
+      const closeRight = React.useCallback((tid) => {
+        const idx = tabsRef.current.findIndex((t) => t.tid === tid); if (idx < 0) return;
+        const keep = tabsRef.current.slice(0, idx + 1);
+        const stays = keep.some((t) => t.tid === activeRef.current);
+        setTabs(keep); if (!stays) setActiveTid(tid);
+      }, []);
+      const closeAll = React.useCallback(() => { const fresh = { tid: mkTid(), route: 'dashboard' }; setTabs([fresh]); setActiveTid(fresh.tid); }, []);
+      const duplicateTab = React.useCallback((tid) => {
+        const newTid = mkTid();
+        const prev = tabsRef.current; const idx = prev.findIndex((t) => t.tid === tid); if (idx < 0) return;
+        const arr = [...prev]; arr.splice(idx + 1, 0, { tid: newTid, route: prev[idx].route });
+        setTabs(arr); setActiveTid(newTid);
+      }, []);
+      const moveTab = React.useCallback((tid, toIndex) => {
+        setTabs((prev) => {
+          const from = prev.findIndex((t) => t.tid === tid); if (from < 0) return prev;
+          const arr = [...prev]; const [it] = arr.splice(from, 1);
+          arr.splice(Math.max(0, Math.min(toIndex, arr.length)), 0, it); return arr;
+        });
+      }, []);
+      const tabActions = React.useMemo(() => ({
+        onSelect: setActiveTid, onNew: () => openInNewTab('dashboard'), onCloseTab: closeTab,
+        onCloseOthers: closeOthers, onCloseRight: closeRight, onCloseAll: closeAll,
+        onDuplicate: duplicateTab, onMove: moveTab,
+      }), [openInNewTab, closeTab, closeOthers, closeRight, closeAll, duplicateTab, moveTab]);
+
+      // Navigate the ACTIVE tab; Ctrl/⌘-click a nav item opens it in a NEW tab.
+      const navigate = React.useCallback((id, e) => {
+        if (e && (e.metaKey || e.ctrlKey || e.button === 1)) { openInNewTab(id); return; }
+        setTabs(tabsRef.current.map((t) => t.tid === activeRef.current ? { ...t, route: id } : t));
+      }, [openInNewTab]);
+
+      // Persist workspace (route strings + active id only — no PHI).
+      React.useEffect(() => { localStorage.setItem(TABS_KEY, JSON.stringify(tabs.map((t) => ({ tid: t.tid, route: t.route })))); }, [tabs]);
+      React.useEffect(() => { localStorage.setItem(ATID_KEY, activeTid); localStorage.setItem('vitalhis_screen', screen); }, [activeTid, screen]);
+      // Safety net: active id must always point at a live tab.
+      React.useEffect(() => { if (!tabs.some((t) => t.tid === activeTid)) setActiveTid(tabs[0].tid); }, [tabs, activeTid]);
+
+      const toggleTheme = React.useCallback(() => {
+        setTheme(t => {
+          const next = t === 'light' ? 'dark' : 'light';
+          localStorage.setItem('vitalhis_theme', next);
+          return next;
+        });
+      }, []);
+
+      // Dark-theme tokens are scoped to `[data-theme="dark"]`, and the app shell
+      // carries that attribute on an inner wrapper div — not <html>. Portalled UI
+      // (Select dropdowns, comboboxes, drawers-in-portals) mounts into
+      // document.body, which sits *outside* that wrapper in the DOM tree, so it
+      // never inherited the dark overrides. Mirroring the attribute onto <html>
+      // keeps :root-level resolution correct for anything portalled to body.
+      React.useEffect(() => {
+        document.documentElement.setAttribute('data-theme', theme);
+      }, [theme]);
+
+      // Signal the boot loader (static HTML shown before this bundle finished
+      // loading/transpiling) that the real shell has mounted, so it can fade out.
+      React.useEffect(() => { if (window.__vhLoaderReady) window.__vhLoaderReady(); }, []);
+
+      const top = topOf(screen);                                   // section id for the rail
+      const sub = screen === top ? 'overview' : screen.slice(top.length + 1); // sub-route key
+      const mobile = platform === 'mobile';
+
+      // Tab keyboard shortcuts (desktop). Guarded against typing + any open dialog
+      // (palette / shortcuts overlay / drawers) so they never fire mid-input.
+      // Registered in window.SHORTCUTS (pages/Shortcuts.jsx, scope "Tabs").
+      React.useEffect(() => {
+        if (mobile) return;
+        const typing = (t) => t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+        const onKey = (e) => {
+          if (typing(e.target) || document.querySelector('[role="dialog"]')) return;
+          const mod = e.metaKey || e.ctrlKey;
+          if (mod && (e.key === 't' || e.key === 'T')) { e.preventDefault(); openInNewTab('dashboard'); return; }
+          if (mod && (e.key === 'w' || e.key === 'W')) { e.preventDefault(); closeTab(activeRef.current); return; }
+          if (e.ctrlKey && e.key === 'Tab') {
+            e.preventDefault();
+            const arr = tabsRef.current; const i = arr.findIndex((t) => t.tid === activeRef.current);
+            const n = e.shiftKey ? (i - 1 + arr.length) % arr.length : (i + 1) % arr.length;
+            setActiveTid(arr[n].tid); return;
+          }
+          if (mod && /^[1-9]$/.test(e.key)) {
+            const arr = tabsRef.current;
+            const idx = e.key === '9' ? arr.length - 1 : Math.min(parseInt(e.key, 10) - 1, arr.length - 1);
+            if (arr[idx]) { e.preventDefault(); setActiveTid(arr[idx].tid); }
+          }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+      }, [mobile, openInNewTab, closeTab]);
+
+      // Render the current screen. Locations consumes the sub-route; other sections
+      // render their real page on the section root and a placeholder for extra sub-pages.
+      const renderScreen = () => {
+        if (top === 'appointments') return <AppointmentsScreen route={sub} onNavigate={navigate} />;
+        if (top === 'locations') return <LocationsScreen route={sub} onNavigate={navigate} />;
+        if (top === 'clients') return <ClientsScreen route={sub} onNavigate={navigate} />;
+        if (top === 'forms') return <FormsScreen route={sub} onNavigate={navigate} />;
+        if (top === 'staff') return <StaffScreen route={sub} onNavigate={navigate} />;
+        if (top === 'services') return <ServicesScreen route={sub} onNavigate={navigate} />;
+        if (top === 'rates') return <RatesScreen route={sub} onNavigate={navigate} />;
+        if (top === 'discounts') return <DiscountsScreen route={sub} onNavigate={navigate} />;
+        if (top === 'settings') return <SettingsScreen route={screen} onNavigate={navigate} />;
+        if (screen === 'calendar.floor') return <CalendarFloorScreen onNavigate={navigate} />;
+        if (screen === 'calendar.staff') return <CalendarStaffScreen onNavigate={navigate} />;
+        if (screen === 'calendar.client') return <CalendarClientScreen onNavigate={navigate} />;
+        if (screen === top) {
+          const make = SCREEN_MAP[top];
+          return make ? make(navigate) : <PlaceholderScreen title={labelOf(screen)} />;
+        }
+        return <PlaceholderScreen title={labelOf(screen)} />;
+      };
+
+      return (
+        <div data-theme={theme} style={{
+          display: 'flex', height: '100vh',
+          background: 'var(--bg-base)',
+          fontFamily: 'var(--font-ui)',
+          color: 'var(--fg)',
+        }}>
+          <VitalHISTweaks />
+          {window.ShortcutsOverlay && <ShortcutsOverlay current={screen} />}
+          {mobile ? (
+            /* Phone stage: center a fixed phone-sized viewport on a dim backdrop */
+            <div style={{
+              flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              padding: 20, overflow: 'hidden',
+              background: theme === 'dark' ? 'var(--neutral-950, #0a0a0a)' : 'var(--neutral-200)',
+            }}>
+              <div style={{
+                width: 390, height: 844, maxHeight: '100%', maxWidth: '100%',
+                borderRadius: 24, overflow: 'hidden', background: 'var(--bg-base)',
+                border: '1px solid var(--border)',
+                boxShadow: '0 24px 60px -16px rgba(0,0,0,0.35)',
+                display: 'flex', flexDirection: 'column',
+              }}>
+                <MobileShell
+                  current={top} route={screen}
+                  title={(SUBNAV[top] && SUBNAV[top].title) || labelOf(top) || 'VitalHIS'}
+                  theme={theme} onThemeToggle={toggleTheme} onNavigate={navigate}>
+                  <ErrorBoundary resetKey={screen} onBack={() => navigate('dashboard')}>
+                    {renderScreen()}
+                  </ErrorBoundary>
+                </MobileShell>
+              </div>
+            </div>
+          ) : (
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
+              <TabStrip tabs={tabs} activeTid={activeTid} actions={tabActions} />
+              <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden' }}>
+                <Sidebar current={top} route={screen} onNavigate={navigate} />
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+                  <AppHeader current={screen} theme={theme} onThemeToggle={toggleTheme} onNavigate={navigate} />
+                  <main style={{ flex: 1, overflowY: 'auto' }}>
+                    <ErrorBoundary resetKey={screen} onBack={() => navigate('dashboard')}>
+                      {renderScreen()}
+                    </ErrorBoundary>
+                  </main>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

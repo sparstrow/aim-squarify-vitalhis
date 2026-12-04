@@ -1,0 +1,91 @@
+<!-- @dsCard group="Components" viewport="920x560" name="AdvancedFilter" subtitle="AND/OR condition builder — typed operators, round-trips with QuickFilter" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../colors_and_type.css">
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script src="../_ds_bundle.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 24px; background: var(--bg-base); font-family: var(--font-ui); color: var(--fg); }
+    .hint { font-size: 12px; color: var(--fg-tertiary); margin-bottom: 16px; max-width: 560px; line-height: 1.5; }
+    .code { font-size: 12px; color: var(--fg-secondary); margin-top: 18px; font-family: var(--font-mono); white-space: pre-wrap; }
+    .toolbar { display: flex; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useMemo } = React;
+    const { AdvancedFilter, AdvancedFilterModel, QuickFilter } = window.VitalHISDesignSystem_865c6e;
+
+    const PRACTITIONERS = ['Dr. Emma Chen','Dr. Marcus Rivera','Sarah Kim','Dr. James Okafor','Dr. Grace Osei'];
+    const TYPES = [['consultation','Consultation'],['treatment','Physiotherapy'],['followup','Follow-up'],['assessment','Assessment']];
+    const ROOMS = ['Room 1','Room 2','Room 3','Treatment A'];
+    const STATUSES = ['confirmed','pending','cancelled','completed'];
+    const rnd = (i) => { let x = Math.sin(i * 997) * 1e4; return x - Math.floor(x); };
+    const ROWS = Array.from({ length: 60 }, (_, i) => ({
+      id: i, staff: PRACTITIONERS[Math.floor(rnd(i + 1) * PRACTITIONERS.length)], type: TYPES[Math.floor(rnd(i + 2) * TYPES.length)][0],
+      room: ROOMS[Math.floor(rnd(i + 3) * ROOMS.length)], status: STATUSES[Math.floor(rnd(i + 4) * STATUSES.length)],
+      duration: [15, 30, 45, 60, 90][Math.floor(rnd(i + 5) * 5)], start: new Date(2026, 6, 1 + Math.floor(rnd(i + 6) * 40)),
+      notes: ['post-op review', 'first visit', 'follow up', ''][Math.floor(rnd(i + 7) * 4)],
+    }));
+
+    const enumOpts = (arr, labels) => arr.map((v) => ({ value: v, label: labels ? labels[v] : v[0].toUpperCase() + v.slice(1) }));
+    const FIELDS = [
+      { key: 'status', label: 'Status', kind: 'enum', options: enumOpts(STATUSES) },
+      { key: 'staff', label: 'Provider', kind: 'enum', options: enumOpts(PRACTITIONERS) },
+      { key: 'type', label: 'Type', kind: 'enum', options: TYPES.map(([value, label]) => ({ value, label })) },
+      { key: 'room', label: 'Room', kind: 'enum', options: enumOpts(ROOMS) },
+      { key: 'notes', label: 'Notes', kind: 'text' },
+      { key: 'start', label: 'Date', kind: 'date' },
+      { key: 'duration', label: 'Duration (min)', kind: 'number', unit: 'minutes' },
+    ];
+    const QUICK_SECTIONS = FIELDS.filter((f) => f.kind === 'enum');
+    const valueOf = (r, k) => r[k];
+
+    const Demo = () => {
+      const [filters, setFilters] = useState({ status: [], staff: [], type: [], room: [] });
+      const [filterOps, setFilterOps] = useState({});
+      const [advanced, setAdvanced] = useState(AdvancedFilterModel.EMPTY);
+      const advActive = AdvancedFilterModel.count(advanced) > 0;
+
+      const rows = useMemo(() => ROWS.filter((r) => advActive
+        ? AdvancedFilterModel.matches(r, advanced, FIELDS, valueOf)
+        : QUICK_SECTIONS.every((s) => { const v = filters[s.key] || []; if (!v.length) return true; const hit = v.includes(r[s.key]); return filterOps[s.key] === 'is not' ? !hit : hit; })
+      ), [filters, filterOps, advanced, advActive]);
+
+      const previewCount = (draft) => ROWS.filter((r) => AdvancedFilterModel.matches(r, draft, FIELDS, valueOf)).length;
+
+      return (
+        <div>
+          <div className="hint">A nested boolean group builder — each group has its own <b>Match All / Any</b>, and a rule can be a condition <i>or</i> another group, so you can build <b>(A and B) or (C and D)</b>. Shares state with QuickFilter for the trivial case: open <b>Advanced</b> and it seeds from the chips; a flat all-AND / enum-only result collapses back to chips on apply, anything with a group, OR, a range, or a text match stays advanced.</div>
+          <div className="toolbar">
+            {advActive ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8, height: 30, padding: '0 6px 0 11px', border: '1px solid var(--primary)', borderRadius: 7, background: 'var(--primary-subtle)', color: 'var(--primary)', fontSize: 12.5, fontWeight: 600 }}>
+                Advanced · {AdvancedFilterModel.count(advanced)} condition{AdvancedFilterModel.count(advanced) > 1 ? 's' : ''} · match {advanced.match}
+                <button onClick={() => setAdvanced(AdvancedFilterModel.EMPTY)} style={{ display: 'flex', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--primary)', padding: 4 }}>✕</button>
+              </span>
+            ) : (
+              <QuickFilter sections={QUICK_SECTIONS} value={filters} operators={filterOps} onChange={(v, o) => { setFilters(v); setFilterOps(o); }} icons={{ status: 'circle', staff: 'user', type: 'tag', room: 'pin' }} />
+            )}
+            <AdvancedFilter fields={FIELDS} value={advanced} previewCount={previewCount} resultNoun="rows"
+              onOpen={() => { if (!advActive) setAdvanced(AdvancedFilterModel.fromQuick(filters, filterOps, FIELDS)); }}
+              onApply={(model) => {
+                if (AdvancedFilterModel.isSimple(model, FIELDS)) {
+                  const { filters: f, filterOps: o } = AdvancedFilterModel.toQuick(model, FIELDS);
+                  setFilters({ status: [], staff: [], type: [], room: [], ...f }); setFilterOps(o); setAdvanced(AdvancedFilterModel.EMPTY);
+                } else { setAdvanced(model); setFilters({ status: [], staff: [], type: [], room: [] }); setFilterOps({}); }
+              }} />
+          </div>
+          <div className="code">{rows.length} of {ROWS.length} rows match</div>
+        </div>
+      );
+    };
+    ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+  </script>
+</body>
+</html>

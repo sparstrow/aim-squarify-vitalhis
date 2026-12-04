@@ -1,0 +1,82 @@
+<!-- @dsCard group="Components" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 20px 24px 24px; background: #fff; font-family: 'Geist', sans-serif; }
+  .section { margin-bottom: 16px; }
+  .section:last-child { margin-bottom: 0; }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #97979F; margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  /* Base badge */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 9999px;
+    font-size: 12px; font-weight: 500; line-height: 1;
+    white-space: nowrap;
+  }
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  /* Status badges */
+  .b-confirmed  { background:#e3f4fc; color:#0287c5; } .b-confirmed  .badge-dot { background:#0287c5; }
+  .b-active     { background:#EBF5EF; color:#2A7A4F; } .b-active     .badge-dot { background:#2A7A4F; }
+  .b-completed  { background:#EBF5EF; color:#2A7A4F; } .b-completed  .badge-dot { background:#2A7A4F; }
+  .b-pending    { background:#FEF3C7; color:#B45309; } .b-pending    .badge-dot { background:#B45309; }
+  .b-cancelled  { background:#FEE2E2; color:#C0392B; } .b-cancelled  .badge-dot { background:#C0392B; }
+  .b-draft      { background:#F2F2F6; color:#56565F; } .b-draft      .badge-dot { background:#97979F; }
+  .b-overdue    { background:#FEE2E2; color:#C0392B; } .b-overdue    .badge-dot { background:#C0392B; }
+  /* Appointment type tags — no dot, pill style */
+  .tag-chip {
+    display: inline-flex; align-items: center;
+    padding: 4px 10px; border-radius: 4px;
+    font-size: 12px; font-weight: 500; line-height: 1;
+    white-space: nowrap;
+  }
+  .t-consultation { background:#e3f4fc; color:#0287c5; }
+  .t-treatment    { background:#EDE9FE; color:#7C3AED; }
+  .t-followup     { background:#EBF5EF; color:#2E7D52; }
+  .t-assessment   { background:#FEF3C7; color:#B45309; }
+  .t-group        { background:#FCE7F3; color:#DB2777; }
+  /* Count badge */
+  .count { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 6px; border-radius:9999px; font-size:11px; font-weight:600; }
+  .count-primary { background:var(--primary); color:var(--primary-fg); }
+  .count-neutral { background:#DCDCE4; color:#56565F; }
+  .count-error   { background:#FEE2E2; color:#C0392B; }
+</style>
+</head>
+<body>
+  <div class="section">
+    <div class="label">Appointment Status</div>
+    <div class="row">
+      <span class="badge b-confirmed"><span class="badge-dot"></span>Confirmed</span>
+      <span class="badge b-active"><span class="badge-dot"></span>Active</span>
+      <span class="badge b-completed"><span class="badge-dot"></span>Completed</span>
+      <span class="badge b-pending"><span class="badge-dot"></span>Pending</span>
+      <span class="badge b-cancelled"><span class="badge-dot"></span>Cancelled</span>
+      <span class="badge b-draft"><span class="badge-dot"></span>Draft</span>
+      <span class="badge b-overdue"><span class="badge-dot"></span>Overdue</span>
+    </div>
+  </div>
+  <div class="section">
+    <div class="label">Appointment Types</div>
+    <div class="row">
+      <span class="tag-chip t-consultation">Consultation</span>
+      <span class="tag-chip t-treatment">Treatment</span>
+      <span class="tag-chip t-followup">Follow-up</span>
+      <span class="tag-chip t-assessment">Assessment</span>
+      <span class="tag-chip t-group">Group Session</span>
+    </div>
+  </div>
+  <div class="section">
+    <div class="label">Count Badges</div>
+    <div class="row">
+      <span class="count count-primary">12</span>
+      <span class="count count-primary">3</span>
+      <span class="count count-neutral">240</span>
+      <span class="count count-error">5</span>
+      <span style="font-size:13px;color:#56565F;">→ used in nav items, table headers</span>
+    </div>
+  </div>
+</body>
+</html>

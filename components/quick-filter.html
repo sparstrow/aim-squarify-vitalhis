@@ -1,0 +1,56 @@
+<!-- @dsCard group="Components" viewport="900x520" name="QuickFilter" subtitle="Inline filter-chip builder — field → operator → value, editable in place" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../colors_and_type.css">
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script src="../_ds_bundle.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 24px; background: var(--bg-base); font-family: var(--font-ui); color: var(--fg); }
+    .hint { font-size: 12px; color: var(--fg-tertiary); margin-bottom: 16px; max-width: 520px; line-height: 1.5; }
+    .code { font-size: 12px; color: var(--fg-secondary); margin-top: 18px; font-family: var(--font-mono); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useMemo } = React;
+    const { QuickFilter } = window.VitalHISDesignSystem_865c6e;
+
+    const PRACTITIONERS = ['Dr. Emma Chen','Dr. Marcus Rivera','Sarah Kim','Dr. James Okafor','Dr. Fatima Siddiqui','Dr. Grace Osei','Dr. Ravi Nair'];
+    const TYPES = [['consultation','Consultation','#0287c5'],['treatment','Physiotherapy','#7C3AED'],['followup','Follow-up','#2E7D52'],['assessment','Assessment','#B45309'],['group','Group therapy','#DB2777']];
+    const ROOMS = ['Room 1','Room 2','Room 3','Treatment A','Treatment B','Studio'];
+    const STATUSES = ['confirmed','pending','cancelled','completed'];
+
+    const SECTIONS = [
+      { key: 'status', label: 'Status', options: STATUSES.map(v => ({ value: v, label: v[0].toUpperCase()+v.slice(1), count: 6, swatch: { kind: 'status', status: v } })) },
+      { key: 'practitioner', label: 'Provider', options: PRACTITIONERS.map(v => ({ value: v, count: 3, swatch: { kind: 'avatar' } })) },
+      { key: 'type', label: 'Type', options: TYPES.map(([value,label,color]) => ({ value, label, count: 4, swatch: { kind: 'dot', color } })) },
+      { key: 'room', label: 'Room', options: ROOMS.map(v => ({ value: v, count: 2 })) },
+    ];
+    const ICONS = { status: 'circle', practitioner: 'user', type: 'tag', room: 'pin' };
+    const EMPTY = { status: [], practitioner: [], type: [], room: [] };
+
+    const Demo = () => {
+      const [value, setValue] = useState({ ...EMPTY, status: ['confirmed'] });
+      const [ops, setOps] = useState({});
+      const summary = SECTIONS.filter(s => (value[s.key]||[]).length)
+        .map(s => `${s.label} ${ops[s.key] === 'is not' ? 'is not' : (value[s.key].length>1?'is any of':'is')} ${value[s.key].map(v => (s.options.find(o=>o.value===v)||{}).label||v).join(', ')}`);
+      return (
+        <div>
+          <div className="hint">Add a facet from the “Filter” palette — it drops in as an editable chip. Click the operator to flip is / is any of / is not; click the value to open the checklist; ✕ removes the chip. Fully controlled: the host holds value + operators. Status/Provider/Type carry a per-option <code>swatch</code> (status dot, avatar, custom-colored dot) so the checklist and chip match how the field is already shown in the table — Room has none, since it isn't badge-styled elsewhere.</div>
+          <QuickFilter sections={SECTIONS} value={value} operators={ops} icons={ICONS}
+            groups={[['status','practitioner','type','room']]}
+            onChange={(nextVal, nextOps) => { setValue(nextVal); setOps(nextOps); }} />
+          <div className="code">{summary.length ? summary.join('  ·  ') : 'No filters applied'}</div>
+        </div>
+      );
+    };
+    ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+  </script>
+</body>
+</html>

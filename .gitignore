@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+Thumbs.db
+# Phone photos of a work monitor - unrelated to the project, kept out of the public repo
+uploads/IMG_*.jpeg

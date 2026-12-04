@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="design_doc_mode" content="canvas">
+  <title>VitalHIS — Column Filter Options</title>
+  <link rel="stylesheet" href="colors_and_type.css">
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: #eef0f2; font-family: var(--font-ui); color: var(--fg); }
+    .badge-id { position: absolute; top: -13px; left: 20px; font: 600 12px/1 var(--font-ui); letter-spacing:.04em;
+      background: var(--fg); color: var(--bg-surface); padding: 4px 9px; border-radius: 999px; z-index: 5; }
+    @keyframes dropIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    @keyframes rowIn { from { opacity:0; transform: translateY(-3px); } to { opacity:1; transform: translateY(0); } }
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 9999px; border: 2px solid var(--bg-surface); }
+    select, input { font-family: var(--font-ui); }
+  </style>
+  <template id="__bundler_thumbnail">
+    <svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
+      <rect width="120" height="80" fill="#0287c5"/>
+      <rect x="20" y="24" width="80" height="10" rx="3" fill="white" opacity="0.85"/>
+      <circle cx="94" cy="29" r="3" fill="#0287c5"/>
+      <rect x="20" y="42" width="80" height="7" rx="3" fill="white" opacity="0.5"/>
+      <rect x="20" y="54" width="80" height="7" rx="3" fill="white" opacity="0.35"/>
+    </svg>
+  </template>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useRef, useEffect, useMemo } = React;
+
+    /* ── primitives ─────────────────────────────────────────────── */
+    const Ic = ({ name, size = 14, sw = 1.75, color = 'currentColor', style }) => {
+      const svg = window.feather?.icons[name]?.toSvg({ width: size, height: size, 'stroke-width': sw, color });
+      if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex' }} />;
+      return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, flexShrink:0, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+    };
+    const useOutside = (open, close) => {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+      }, [open, close]);
+      return ref;
+    };
+    const AV = [['#E3F4FC','#0287c5'],['#EDE9FE','#7C3AED'],['#EBF5EF','#2E7D52'],['#FEF3C7','#B45309'],['#FCE7F3','#DB2777'],['#FEE2E2','#C0392B']];
+    const Avatar = ({ name = '', size = 26 }) => {
+      const initials = name.split(' ').filter(w=>!w.endsWith('.')).slice(0,2).map(w=>w[0]).join('').toUpperCase() || '?';
+      const [bg, fg] = AV[(name.charCodeAt(0)||0) % AV.length];
+      return <div style={{ width:size, height:size, borderRadius:'50%', background:bg, color:fg, flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', fontSize:size*0.38, fontWeight:600 }}>{initials}</div>;
+    };
+    const TYPE_TONE = { Consultation:['#E3F4FC','#0968A6'], Physiotherapy:['#EBF5EF','#217A43'], 'Follow-up':['#EDE9FE','#6D28D9'], Assessment:['#FEF3C7','#B45309'], 'Group Therapy':['#FCE7F3','#BE1C6E'] };
+    const STATUS_TONE = { confirmed:['#E7F6EC','#217A43'], pending:['#FEF3C7','#B45309'], cancelled:['#FEE2E2','#C0392B'] };
+    const Chip = ({ tone, children }) => {
+      const [bg, fg] = tone || ['var(--muted)','var(--fg-secondary)'];
+      return <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:11, fontWeight:600, padding:'2px 7px', borderRadius:999, background:bg, color:fg, whiteSpace:'nowrap' }}>{children}</span>;
+    };
+    const cap = (s) => s[0].toUpperCase()+s.slice(1);
+
+    /* ── mock appointments dataset ─────────────────────────────── */
+    const PROVIDERS = ['Dr. Emma Chen','Dr. Marcus Rivera','Sarah Kim','Dr. James Okafor','Dr. Fatima Siddiqui','Liam Chevalier','Dr. Grace Osei'];
+    const TYPES = ['Consultation','Physiotherapy','Follow-up','Assessment','Group Therapy'];
+    const STATUSES = ['confirmed','pending','cancelled'];
+    const ROOMS = ['Room 1','Room 2','Room 3','Suite A','Suite B','Pool'];
+    const SERVICES = ['Initial consult','Manual therapy','Gait assessment','Post-op review','Group session','Dry needling'];
+    const FIRST = ['Sarah','James','Linda','Robert','Maria','Tom','Nadia','Oliver','Grace','Ethan','Chloe','Ravi','Priya','Daniel','Hannah','Marcus','Ines','Carlos','Simone','Liam','Fatima','Alex','Emma','Jason','Nina','Owen','Farah','Wesley','Zoe','Paul'];
+    const LAST = ['Mitchell','Porter','Chen','Zhao','Santos','Bradley','Bennett','Osei','Brooks','Martins','Nair','Patel','Moore','Whitfield','Webb','Fischer','Mendoza','Laurent','Morgan','Reyes','Park','Ahmadi','Cole','Fitzgerald','Haddad','Reid','Frost','Lyons','Vance','Byrne'];
+    const rnd = (i) => { let x = Math.sin(i*997)*10000; return x - Math.floor(x); };
+    const today = new Date(2026,6,21);
+    const APPTS = FIRST.map((f,i) => {
+      const d = new Date(today); d.setDate(d.getDate() + Math.floor(rnd(i+3)*40) - 14);
+      const dur = [15,30,45,60,90][Math.floor(rnd(i+7)*5)];
+      const st = rnd(i+9) < 0.16 ? 'pending' : rnd(i+13) < 0.14 ? 'cancelled' : 'confirmed';
+      return { id:'ap-'+i, client:`${f} ${LAST[i]}`, provider: PROVIDERS[Math.floor(rnd(i+1)*PROVIDERS.length)],
+        type: TYPES[Math.floor(rnd(i+2)*TYPES.length)], status: st, room: ROOMS[Math.floor(rnd(i+4)*ROOMS.length)],
+        service: SERVICES[Math.floor(rnd(i+5)*SERVICES.length)], date: d, dur };
+    });
+    const dOnly = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const fmtDate = (d) => d.toLocaleDateString('en-US',{ month:'short', day:'numeric' });
+    const withCount = (values, key, pool) => { const c={}; pool.forEach(r=>c[r[key]]=(c[r[key]]||0)+1); return values.map(v=>({ value:v, count:c[v]||0 })); };
+
+    /* ── field registry ────────────────────────────────────────── */
+    const FIELDS = {
+      client:   { label:'Client', kind:'text' },
+      type:     { label:'Type', kind:'enum', options:TYPES },
+      status:   { label:'Status', kind:'enum', options:STATUSES },
+      provider: { label:'Provider', kind:'enum', options:PROVIDERS },
+      service:  { label:'Service', kind:'text' },
+      room:     { label:'Room', kind:'enum', options:ROOMS },
+      date:     { label:'Date', kind:'date' },
+      dur:      { label:'Duration', kind:'number' },
+    };
+    const OPS = {
+      text:   [['contains','contains'],['ncontains',"doesn't contain"],['is','is exactly']],
+      date:   [['on','is on'],['before','is before'],['after','is after'],['between','is between']],
+      number: [['eq','='],['gt','>'],['lt','<'],['between','between']],
+    };
+
+    /* ── per-column filter model (shared by all modes) ──────────── */
+    const blankFilter = (kind) => kind==='enum' ? { kind, vals:[] } : { kind, op: OPS[kind][0][0], value:'', value2:'' };
+    const colActive = (f, cf) => { if (!cf) return false; if (cf.kind==='enum') return cf.vals.length>0; return cf.value!=='' && cf.value!=null || (cf.op==='between' && cf.value2!==''); };
+    function colMatch(a, f, cf) {
+      const v = a[f];
+      if (cf.kind==='enum') return cf.vals.includes(v);
+      if (cf.kind==='text') { const s=String(v).toLowerCase(), q=String(cf.value).toLowerCase(); if(cf.op==='contains') return s.includes(q); if(cf.op==='ncontains') return !s.includes(q); return s===q; }
+      if (cf.kind==='number') { const n=+v, x=+cf.value, y=+cf.value2; if(cf.op==='gt') return n>x; if(cf.op==='lt') return n<x; if(cf.op==='between') return n>=x&&n<=y; return n===x; }
+      if (cf.kind==='date') { const t=dOnly(a.date), d1=cf.value?new Date(cf.value).getTime():null, d2=cf.value2?new Date(cf.value2).getTime():null; if(cf.op==='before') return d1!=null&&t<d1; if(cf.op==='after') return d1!=null&&t>d1; if(cf.op==='between') return d1!=null&&d2!=null&&t>=d1&&t<=d2; return d1!=null&&t===d1; }
+      return true;
+    }
+    const opLabel = (kind, op) => (OPS[kind].find(o=>o[0]===op)||[,''])[1];
+
+    /* ── shared filter control (enum checklist / text / date / number) ── */
+    const inputStyle = { height:30, border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)', fontSize:12.5, color:'var(--fg)', padding:'0 8px', outline:'none', minWidth:0 };
+    const Sel = ({ value, onChange, children, w }) => (
+      <select value={value} onChange={e=>onChange(e.target.value)} style={{ ...inputStyle, cursor:'pointer', width:w||'100%' }}>{children}</select>
+    );
+    const FilterControl = ({ field, cf, onChange }) => {
+      const def = FIELDS[field];
+      if (def.kind==='enum') {
+        const opts = withCount(def.options, field, APPTS);
+        const toggle = (v) => onChange({ ...cf, vals: cf.vals.includes(v) ? cf.vals.filter(x=>x!==v) : [...cf.vals, v] });
+        return (
+          <div style={{ display:'flex', flexDirection:'column', gap:1, maxHeight:220, overflowY:'auto' }}>
+            {opts.map(o => (
+              <label key={o.value} style={{ display:'flex', alignItems:'center', gap:8, padding:'6px 6px', borderRadius:'var(--radius-sm)', cursor:'pointer', fontSize:12.5 }}>
+                <input type="checkbox" checked={cf.vals.includes(o.value)} onChange={()=>toggle(o.value)} style={{ margin:0, accentColor:'var(--primary)' }} />
+                <span style={{ flex:1, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{field==='status'?cap(o.value):o.value}</span>
+                <span style={{ fontSize:11, color:'var(--fg-tertiary)' }}>{o.count}</span>
+              </label>
+            ))}
+          </div>
+        );
+      }
+      const ops = OPS[def.kind];
+      const between = cf.op==='between';
+      const t = def.kind==='number' ? 'number' : def.kind==='date' ? 'date' : 'text';
+      return (
+        <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
+          <Sel value={cf.op} onChange={op=>onChange({ ...cf, op, value:'', value2:'' })}>{ops.map(([k,l])=><option key={k} value={k}>{l}</option>)}</Sel>
+          <input type={t} value={cf.value} placeholder={def.kind==='number'?'minutes':'value…'} onChange={e=>onChange({ ...cf, value:e.target.value })} style={inputStyle} />
+          {between && <><span style={{ fontSize:11, color:'var(--fg-tertiary)' }}>and</span><input type={t} value={cf.value2} placeholder="upper" onChange={e=>onChange({ ...cf, value2:e.target.value })} style={inputStyle} /></>}
+        </div>
+      );
+    };
+
+    /* ── column defs / renderers ───────────────────────────────── */
+    const ALL_COLS = [
+      { key:'client', label:'Client', w:'minmax(150px,1fr)', pin:true, render:a=>(<div style={{ display:'flex', alignItems:'center', gap:9, minWidth:0 }}><Avatar name={a.client} size={26} /><span style={{ fontSize:13, fontWeight:500, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{a.client}</span></div>) },
+      { key:'type', label:'Type', w:'106px', render:a=><Chip tone={TYPE_TONE[a.type]}>{a.type}</Chip> },
+      { key:'status', label:'Status', w:'90px', render:a=><Chip tone={STATUS_TONE[a.status]}>{cap(a.status)}</Chip> },
+      { key:'provider', label:'Provider', w:'128px', render:a=><span style={{ fontSize:12.5, color:'var(--fg-secondary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{a.provider}</span> },
+      { key:'service', label:'Service', w:'128px', render:a=><span style={{ fontSize:12.5, color:'var(--fg-secondary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{a.service}</span> },
+      { key:'room', label:'Room', w:'78px', render:a=><span style={{ fontSize:12.5, color:'var(--fg-secondary)' }}>{a.room}</span> },
+      { key:'date', label:'Date', w:'76px', render:a=><span style={{ fontSize:12.5, color:'var(--fg-secondary)' }}>{fmtDate(a.date)}</span> },
+      { key:'dur', label:'Duration', w:'82px', render:a=><span style={{ fontSize:12.5, color:'var(--fg-secondary)' }}>{a.dur} min</span> },
+    ];
+
+    /* ── header popover (Option A — funnel) ─────────────────────── */
+    const HeaderPopover = ({ field, cf, onChange, onClear, children }) => (
+      <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, minWidth:210, zIndex:40, background:'var(--bg-surface)',
+        border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 10px 28px rgba(0,0,0,.15)', padding:9, animation:'dropIn 120ms ease' }}>
+        <div style={{ fontSize:11, fontWeight:600, color:'var(--fg-tertiary)', textTransform:'uppercase', letterSpacing:'.05em', marginBottom:8, padding:'0 2px' }}>Filter · {FIELDS[field].label}</div>
+        {children}
+        {colActive(field, cf) && <button onClick={onClear} style={{ marginTop:8, width:'100%', textAlign:'left', border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', padding:'5px 4px', fontFamily:'var(--font-ui)' }}>Clear filter</button>}
+      </div>
+    );
+
+    /* ── header cell — renders per mode ─────────────────────────── */
+    const HeaderCell = ({ col, mode, cf, setColFilter, sort, onSort, onHide, canHide }) => {
+      const [open, setOpen] = useState(false);
+      const ref = useOutside(open, ()=>setOpen(false));
+      const active = colActive(col.key, cf);
+      const cur = cf || blankFilter(FIELDS[col.key].kind);
+      const label = <span style={{ fontSize:10.5, fontWeight:600, textTransform:'uppercase', letterSpacing:'.06em', color: active?'var(--primary)':'var(--fg-tertiary)' }}>{col.label}</span>;
+      const sortDir = sort && sort.key===col.key ? sort.dir : null;
+
+      if (mode==='inline') return <div style={{ display:'flex', alignItems:'center' }}>{label}</div>;
+
+      if (mode==='funnel') return (
+        <div ref={ref} style={{ position:'relative', display:'flex', alignItems:'center', gap:5 }}>
+          {label}
+          <button onClick={()=>setOpen(v=>!v)} title="Filter column" style={{ display:'flex', border:'none', background: active?'#E3F4FC':'transparent', borderRadius:5, padding:3, cursor:'pointer', color: active?'var(--primary)':'var(--fg-tertiary)' }}>
+            <Ic name="filter" size={12} sw={active?2.4:1.9} />
+          </button>
+          {open && <HeaderPopover field={col.key} cf={cur} onClear={()=>{ setColFilter(col.key, null); }}>
+            <FilterControl field={col.key} cf={cur} onChange={v=>setColFilter(col.key, colActive(col.key, v)?v:v)} />
+          </HeaderPopover>}
+        </div>
+      );
+
+      // mode === 'menu'
+      return (
+        <div ref={ref} style={{ position:'relative', display:'flex', alignItems:'center' }}>
+          <button onClick={()=>setOpen(v=>!v)} style={{ display:'flex', alignItems:'center', gap:4, border:'none', background:'transparent', cursor:'pointer', padding:'2px 4px', margin:'-2px -4px', borderRadius:5, fontFamily:'var(--font-ui)' }}>
+            {label}
+            {sortDir && <Ic name={sortDir==='asc'?'arrow-up':'arrow-down'} size={11} color="var(--primary)" />}
+            {active && <span style={{ width:5, height:5, borderRadius:'50%', background:'var(--primary)' }} />}
+            <Ic name="chevron-down" size={11} color="var(--fg-tertiary)" />
+          </button>
+          {open && (
+            <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, minWidth:212, zIndex:40, background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 10px 28px rgba(0,0,0,.15)', padding:6, animation:'dropIn 120ms ease' }}>
+              <MenuItem icon="arrow-up" label="Sort ascending" active={sortDir==='asc'} onClick={()=>{ onSort(col.key,'asc'); setOpen(false); }} />
+              <MenuItem icon="arrow-down" label="Sort descending" active={sortDir==='desc'} onClick={()=>{ onSort(col.key,'desc'); setOpen(false); }} />
+              {sortDir && <MenuItem icon="x" label="Clear sort" onClick={()=>{ onSort(null); setOpen(false); }} />}
+              <div style={{ height:1, background:'var(--border)', margin:'6px 2px' }} />
+              <div style={{ fontSize:10.5, fontWeight:600, color:'var(--fg-tertiary)', textTransform:'uppercase', letterSpacing:'.05em', padding:'2px 6px 6px' }}>Filter</div>
+              <div style={{ padding:'0 4px' }}><FilterControl field={col.key} cf={cur} onChange={v=>setColFilter(col.key, v)} /></div>
+              {active && <MenuItem icon="x" label="Clear filter" onClick={()=>setColFilter(col.key, null)} />}
+              {canHide && <><div style={{ height:1, background:'var(--border)', margin:'6px 2px' }} /><MenuItem icon="eye-off" label="Hide column" onClick={()=>{ onHide(col.key); setOpen(false); }} /></>}
+            </div>
+          )}
+        </div>
+      );
+    };
+    const MenuItem = ({ icon, label, active, onClick }) => (
+      <button onClick={onClick} style={{ display:'flex', alignItems:'center', gap:9, width:'100%', padding:'7px 8px', border:'none', background: active?'var(--muted)':'transparent', borderRadius:'var(--radius-sm)', cursor:'pointer', fontSize:12.5, color:'var(--fg)', fontFamily:'var(--font-ui)', textAlign:'left' }}>
+        <Ic name={icon} size={13} color="var(--fg-tertiary)" />{label}
+      </button>
+    );
+
+    /* ── results table ─────────────────────────────────────────── */
+    const Table = ({ rows, total, mode, visible, colFilters, setColFilter, sort, onSort, onHide }) => {
+      const cols = ALL_COLS.filter(c => visible.includes(c.key));
+      const template = cols.map(c => c.w).join(' ');
+      return (
+        <div style={{ background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-xl)', boxShadow:'var(--shadow-sm)', overflow:'visible' }}>
+          <div style={{ display:'grid', gridTemplateColumns:template, gap:'0 10px', padding:'0 16px', minHeight:38, alignItems:'center', borderBottom:'1px solid var(--border)', background:'var(--bg-base)', borderRadius:'var(--radius-xl) var(--radius-xl) 0 0' }}>
+            {cols.map(c => <HeaderCell key={c.key} col={c} mode={mode} cf={colFilters[c.key]} setColFilter={setColFilter} sort={sort} onSort={onSort} onHide={onHide} canHide={!c.pin} />)}
+          </div>
+          <div style={{ maxHeight:300, overflowY:'auto' }}>
+            {rows.length===0 && <div style={{ padding:'34px 16px', textAlign:'center', fontSize:12.5, color:'var(--fg-tertiary)' }}>No appointments match these filters.</div>}
+            {rows.map((a,i) => (
+              <div key={a.id} style={{ display:'grid', gridTemplateColumns:template, gap:'0 10px', padding:'0 16px', height:46, alignItems:'center', borderBottom: i<rows.length-1?'1px solid var(--border)':'none' }}>
+                {cols.map(c => <div key={c.key} style={{ minWidth:0 }}>{c.render(a)}</div>)}
+              </div>
+            ))}
+          </div>
+          <div style={{ padding:'9px 16px', fontSize:11.5, color:'var(--fg-tertiary)', borderTop:'1px solid var(--border)', borderRadius:'0 0 var(--radius-xl) var(--radius-xl)' }}>Showing {rows.length} of {total} appointments</div>
+        </div>
+      );
+    };
+
+    /* ── chip text ─────────────────────────────────────────────── */
+    const colChips = (colFilters) => {
+      const out = [];
+      Object.entries(colFilters).forEach(([f,cf]) => {
+        if (!colActive(f,cf)) return;
+        if (cf.kind==='enum') cf.vals.forEach(v => out.push({ f, v, single:true, label:`${FIELDS[f].label}: ${f==='status'?cap(v):v}` }));
+        else { const val = cf.op==='between' ? `${cf.value}–${cf.value2}` : (cf.kind==='date'?cf.value:cf.value); out.push({ f, single:false, label:`${FIELDS[f].label} ${opLabel(cf.kind,cf.op)} ${val}` }); }
+      });
+      return out;
+    };
+
+    /* ═══════════════════════════════════════════════════════════
+       SCREEN — mode: 'inline' | 'funnel' | 'menu'
+    ═══════════════════════════════════════════════════════════ */
+    const Screen = ({ mode }) => {
+      const [search, setSearch] = useState('');
+      const [colFilters, setColFilters] = useState({});
+      const [visible, setVisible] = useState(ALL_COLS.map(c=>c.key));
+      const [sort, setSort] = useState(null);
+
+      const setColFilter = (field, cf) => setColFilters(s => { const n={...s}; if (cf===null || !colActive(field, cf)) delete n[field]; else n[field]=cf; return n; });
+      const onSort = (key, dir) => setSort(key ? { key, dir } : null);
+      const onHide = (key) => setVisible(v => v.filter(k=>k!==key));
+
+      let rows = useMemo(() => APPTS.filter(a => {
+        if (search && !`${a.client} ${a.provider} ${a.service} ${a.room}`.toLowerCase().includes(search.toLowerCase())) return false;
+        for (const f in colFilters) if (!colMatch(a, f, colFilters[f])) return false;
+        return true;
+      }), [search, colFilters]);
+      if (sort) { rows = [...rows].sort((a,b)=>{ let x=a[sort.key], y=b[sort.key]; if(sort.key==='date'){x=+a.date;y=+b.date;} if(typeof x==='string'){const c=x.localeCompare(y);return sort.dir==='asc'?c:-c;} return sort.dir==='asc'?x-y:y-x; }); }
+
+      const chips = colChips(colFilters);
+      const hidden = ALL_COLS.filter(c=>!visible.includes(c.key));
+      const hasAny = chips.length || search;
+      const enumFacets = ['status','type','provider'];
+
+      return (
+        <div style={{ position:'relative', borderRadius:'inherit' }}>
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
+            <div style={{ fontSize:17, fontWeight:600 }}>Appointments</div>
+            <button style={{ display:'flex', alignItems:'center', gap:6, padding:'8px 13px', border:'none', borderRadius:'var(--radius-md)', background:'var(--primary)', color:'#fff', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:'var(--font-ui)' }}><Ic name="plus" size={13} /> New appointment</button>
+          </div>
+
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10, flexWrap:'wrap' }}>
+            <div style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 10px', border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)', width:210, boxShadow:'var(--shadow-xs)' }}>
+              <Ic name="search" size={13} color="var(--fg-tertiary)" />
+              <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search…" style={{ border:'none', outline:'none', background:'transparent', fontSize:12.5, flex:1, color:'var(--fg)' }} />
+            </div>
+            {mode==='inline' && <>
+              <span style={{ width:1, height:22, background:'var(--border)', margin:'0 2px' }} />
+              {enumFacets.map(f => <InlineFacet key={f} field={f} cf={colFilters[f]} setColFilter={setColFilter} />)}
+            </>}
+            <div style={{ flex:1 }} />
+            {mode!=='inline' && hidden.length>0 && <button onClick={()=>setVisible(ALL_COLS.map(c=>c.key))} style={{ display:'flex', alignItems:'center', gap:5, padding:'6px 10px', border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)', color:'var(--fg-secondary)', fontSize:12, cursor:'pointer', fontFamily:'var(--font-ui)' }}><Ic name="eye" size={12} /> {hidden.length} hidden</button>}
+            <span style={{ fontSize:12, color:'var(--fg-tertiary)' }}>{rows.length} results</span>
+          </div>
+
+          {mode!=='inline' && (
+            <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:12, padding:'8px 11px', background:'#F4FAFE', border:'1px solid #CDE9F8', borderRadius:'var(--radius-md)', fontSize:11.5, color:'#0968A6' }}>
+              <Ic name={mode==='funnel'?'filter':'more-horizontal'} size={13} />
+              {mode==='funnel' ? 'Every column header has a funnel — click it to filter that column (checklist, text search, or range).' : 'Click any column header for its menu — sort, filter, or hide the column.'}
+            </div>
+          )}
+
+          {hasAny && (
+            <div style={{ display:'flex', alignItems:'center', gap:7, flexWrap:'wrap', marginBottom:12 }}>
+              {chips.map((ch,i) => (
+                <span key={i} style={{ display:'flex', alignItems:'center', gap:6, padding:'4px 6px 4px 10px', fontSize:12, borderRadius:999, background:'var(--muted)', color:'var(--fg-secondary)' }}>
+                  {ch.label}
+                  <button onClick={()=>{ if(ch.single){ const cf=colFilters[ch.f]; setColFilter(ch.f, { ...cf, vals: cf.vals.filter(x=>x!==ch.v) }); } else setColFilter(ch.f, null); }} style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', padding:0 }}><Ic name="x" size={11} /></button>
+                </span>
+              ))}
+              <button onClick={()=>{ setColFilters({}); setSearch(''); }} style={{ border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Clear all</button>
+            </div>
+          )}
+
+          <Table rows={rows} total={APPTS.length} mode={mode} visible={visible} colFilters={colFilters} setColFilter={setColFilter} sort={sort} onSort={onSort} onHide={onHide} />
+        </div>
+      );
+    };
+
+    /* inline toolbar facet (mode A' — current approach, for comparison) */
+    const InlineFacet = ({ field, cf, setColFilter }) => {
+      const [open, setOpen] = useState(false);
+      const ref = useOutside(open, ()=>setOpen(false));
+      const cur = cf || blankFilter('enum');
+      const n = cur.vals.length;
+      return (
+        <div ref={ref} style={{ position:'relative' }}>
+          <button onClick={()=>setOpen(v=>!v)} style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 10px', border: n?'1px solid var(--primary)':'1px solid var(--input)', borderRadius:'var(--radius-md)', background: n?'#E3F4FC':'var(--bg-surface)', color: n?'#0968A6':'var(--fg-secondary)', fontSize:12.5, fontWeight:500, cursor:'pointer', boxShadow:'var(--shadow-xs)', fontFamily:'var(--font-ui)' }}>
+            {FIELDS[field].label}{n>0 && <span style={{ fontSize:11, fontWeight:700, background:'var(--primary)', color:'#fff', borderRadius:999, padding:'0 6px', lineHeight:'16px' }}>{n}</span>}<Ic name="chevron-down" size={13} />
+          </button>
+          {open && <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, minWidth:210, zIndex:20, background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 8px 24px rgba(0,0,0,.12)', padding:8, animation:'dropIn 120ms ease' }}>
+            <FilterControl field={field} cf={cur} onChange={v=>setColFilter(field, v)} />
+          </div>}
+        </div>
+      );
+    };
+
+    /* ── canvas frame shell ─────────────────────────────────────── */
+    const Frame = ({ id, title, subtitle, width, children }) => (
+      <section id={id} style={{ position:'relative', width, background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:20,
+        boxShadow:'0 1px 3px rgba(0,0,0,.06), 0 20px 40px -20px rgba(0,0,0,.15)', padding:'26px 26px 24px' }}>
+        <span className="badge-id"><a href={'#'+id} style={{ color:'inherit', textDecoration:'none' }}>{id}</a></span>
+        <div style={{ marginBottom:18 }}>
+          <div style={{ fontSize:16, fontWeight:600, marginBottom:3 }}>{title}</div>
+          <div style={{ fontSize:12.5, color:'var(--fg-secondary)', lineHeight:1.5, maxWidth:760 }}>{subtitle}</div>
+        </div>
+        {children}
+      </section>
+    );
+
+    const App = () => (
+      <div style={{ padding:'60px 60px 140px', display:'flex', flexDirection:'column', gap:60, alignItems:'flex-start' }}>
+        <div style={{ maxWidth:960 }}>
+          <h1 style={{ fontFamily:'var(--font-display)', fontSize:24, fontWeight:600, margin:'0 0 6px' }}>Per-column quick filters — three ways</h1>
+          <p style={{ fontSize:13.5, color:'var(--fg-secondary)', lineHeight:1.6, margin:0 }}>
+            Same table, same shared filter state + chip row in all three. The difference is <em>where</em> the per-column filter lives.
+            Text columns (Client/Service) get a contains/is search; enum columns get a checklist; Date/Duration get operators &mdash; so
+            <strong> every</strong> column filters, not just three. Compare the affordances, then pick one.
+          </p>
+        </div>
+
+        <Frame id="1a" width={920} title="A′ · Toolbar quick-filters (current)"
+          subtitle="Fixed inline dropdowns for the 3 hot facets. Fastest for those, but only three columns and no text/date/range — the limit you flagged.">
+          <Screen mode="inline" />
+        </Frame>
+
+        <Frame id="1b" width={920} title="A · Per-column header funnel (Excel-style)"
+          subtitle="A funnel icon on every header opens a type-aware popover — checklist for enums, contains/is for text, operator+range for date & duration. Active columns turn blue. Most discoverable; scales to all columns.">
+          <Screen mode="funnel" />
+        </Frame>
+
+        <Frame id="1c" width={920} title="C · Column header menu (sort + filter + hide)"
+          subtitle="Click any header for one menu folding sort, filter and hide together — the shadcn data-table idiom. Fewest icons on the header; one place for every column interaction.">
+          <Screen mode="menu" />
+        </Frame>
+      </div>
+    );
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!-- @dsCard group="Components" viewport="640x320" name="RefreshButton" subtitle="Reload action — ECG-trace loading state instead of a spinner" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../_ds_bundle.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;padding:28px 24px;background:var(--bg-base);font-family:var(--font-ui);color:var(--fg)}
+.section{margin-bottom:24px}
+.section-label{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--fg-tertiary);margin-bottom:10px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { RefreshButton } = window.VitalHISDesignSystem_865c6e;
+const { useState } = React;
+
+function Demo() {
+  const [loading1, setLoading1] = useState(false);
+  const [loading2, setLoading2] = useState(false);
+  const [loading3, setLoading3] = useState(true);
+  const fire = (setter) => { setter(true); setTimeout(() => setter(false), 2600); };
+
+  return (
+    <React.Fragment>
+      <div className="section">
+        <div className="section-label">Variants</div>
+        <div className="row">
+          <RefreshButton variant="primary" loading={loading1} onClick={() => fire(setLoading1)} />
+          <RefreshButton variant="secondary" loading={loading2} onClick={() => fire(setLoading2)} />
+          <RefreshButton variant="ghost" />
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-label">Always loading (ECG sweep detail)</div>
+        <div className="row">
+          <RefreshButton variant="secondary" loading={loading3} onClick={() => setLoading3(true)} loadingLabel="Refreshing…" />
+          <RefreshButton variant="primary" loading={true} label="Sync records" loadingLabel="Syncing…" />
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-label">Icon-only</div>
+        <div className="row">
+          <RefreshButton variant="secondary" iconOnly label="Refresh" />
+          <RefreshButton variant="ghost" iconOnly loading={true} label="Refresh" />
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-label">Sizes</div>
+        <div className="row">
+          <RefreshButton size="sm" variant="secondary" />
+          <RefreshButton size="md" variant="secondary" />
+          <RefreshButton size="lg" variant="secondary" />
+        </div>
+      </div>
+      <div className="section">
+        <div className="section-label">Disabled (with reason)</div>
+        <div className="row">
+          <RefreshButton variant="secondary" disabled disabledReason="You don't have permission to reload this list" />
+        </div>
+      </div>
+    </React.Fragment>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+</script>
+</body>
+</html>

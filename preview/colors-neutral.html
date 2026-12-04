@@ -1,0 +1,58 @@
+<!-- @dsCard group="Colors" name="Neutral & Surfaces" subtitle="Neutral scale + light/dark surfaces" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 18px 20px 22px; background: var(--background); }
+  .section { margin-bottom: 16px; }
+  .section:last-child { margin-bottom: 0; }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 8px; font-family:'Geist',sans-serif; }
+  .swatches { display: flex; gap: 4px; }
+  .sw { flex: 1; min-width: 0; }
+  .sw-block { height: 46px; border-radius: var(--radius-sm); }
+  .sw-step { font-size: 10px; font-weight: 500; color: var(--muted-foreground); margin-top: 5px; line-height: 1.3; font-family:'Geist',sans-serif; }
+  .sw-hex { font-size: 9.5px; color: var(--neutral-400); font-family: 'Geist Mono', monospace; line-height: 1.3; }
+  .surfaces { display: flex; gap: 8px; }
+  .surf { flex: 1; border-radius: var(--radius-lg); padding: 10px 12px; border: 1px solid var(--border); }
+  .surf-name { font-size: 11px; font-weight: 600; color: var(--foreground); font-family:'Geist',sans-serif; }
+  .surf-var { font-size: 10px; color: var(--muted-foreground); font-family: 'Geist Mono', monospace; }
+</style>
+</head>
+<body>
+  <div class="section">
+    <div class="label">Neutral Scale</div>
+    <div class="swatches">
+      <div class="sw"><div class="sw-block" style="background:#0a0a0a;"></div><div class="sw-step">950</div><div class="sw-hex">#0a0a0a</div></div>
+      <div class="sw"><div class="sw-block" style="background:#171717;"></div><div class="sw-step">900</div><div class="sw-hex">#171717</div></div>
+      <div class="sw"><div class="sw-block" style="background:#262626;"></div><div class="sw-step">800</div><div class="sw-hex">#262626</div></div>
+      <div class="sw"><div class="sw-block" style="background:#404040;"></div><div class="sw-step">700</div><div class="sw-hex">#404040</div></div>
+      <div class="sw"><div class="sw-block" style="background:#525252;"></div><div class="sw-step">600</div><div class="sw-hex">#525252</div></div>
+      <div class="sw"><div class="sw-block" style="background:#737373;"></div><div class="sw-step">500</div><div class="sw-hex">#737373</div></div>
+      <div class="sw"><div class="sw-block" style="background:#a1a1a1;"></div><div class="sw-step">400</div><div class="sw-hex">#a1a1a1</div></div>
+      <div class="sw"><div class="sw-block" style="background:#d4d4d4;"></div><div class="sw-step">300</div><div class="sw-hex">#d4d4d4</div></div>
+      <div class="sw"><div class="sw-block" style="background:#e5e5e5;"></div><div class="sw-step">200</div><div class="sw-hex">#e5e5e5</div></div>
+      <div class="sw"><div class="sw-block" style="background:#f5f5f5; border:1px solid #e5e5e5;"></div><div class="sw-step">100</div><div class="sw-hex">#f5f5f5</div></div>
+      <div class="sw"><div class="sw-block" style="background:#fafafa; border:1px solid #e5e5e5;"></div><div class="sw-step">50</div><div class="sw-hex">#fafafa</div></div>
+      <div class="sw"><div class="sw-block" style="background:#ffffff; border:1px solid #e5e5e5;"></div><div class="sw-step">bg</div><div class="sw-hex">#ffffff</div></div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="label">Light Theme Surfaces</div>
+    <div class="surfaces">
+      <div class="surf" style="background:#f5f5f5;"><div class="surf-name">muted / shell</div><div class="surf-var">--bg-base</div></div>
+      <div class="surf" style="background:#ffffff;"><div class="surf-name">card</div><div class="surf-var">--bg-surface</div></div>
+      <div class="surf" style="background:#fafafa;"><div class="surf-name">subtle</div><div class="surf-var">--bg-subtle</div></div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="label">Dark Theme Surfaces</div>
+    <div class="surfaces">
+      <div class="surf" style="background:#0a0a0a; border-color:#262626;"><div class="surf-name" style="color:#fafafa;">background</div><div class="surf-var" style="color:#a1a1a1;">--bg-base</div></div>
+      <div class="surf" style="background:#171717; border-color:#262626;"><div class="surf-name" style="color:#fafafa;">card</div><div class="surf-var" style="color:#a1a1a1;">--bg-surface</div></div>
+      <div class="surf" style="background:#262626; border-color:#404040;"><div class="surf-name" style="color:#fafafa;">popover</div><div class="surf-var" style="color:#a1a1a1;">--bg-elevated</div></div>
+    </div>
+  </div>
+</body>
+</html>

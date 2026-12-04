@@ -1,0 +1,54 @@
+<!-- @dsCard group="Colors" name="shadcn Tokens" subtitle="Canonical CSS variables" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 20px 24px 24px; background: var(--background); font-family: 'Geist', sans-serif; color: var(--foreground); }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 12px; }
+  .section { margin-bottom: 20px; }
+  .section:last-child { margin-bottom: 0; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .tok { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 10px; }
+  .chip { width: 30px; height: 30px; border-radius: var(--radius-sm); flex-shrink: 0; border: 1px solid var(--border); }
+  .tok-info { line-height: 1.35; min-width: 0; }
+  .tok-name { font-size: 11.5px; font-weight: 600; }
+  .tok-var  { font-size: 10px; color: var(--muted-foreground); font-family: 'Geist Mono', monospace; white-space: nowrap; }
+  .radius-row { display: flex; gap: 8px; align-items: flex-end; }
+  .rad { text-align: center; }
+  .rad-block { width: 56px; height: 40px; background: var(--primary); }
+  .rad-label { font-size: 9.5px; color: var(--muted-foreground); font-family: 'Geist Mono', monospace; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="section">
+    <div class="label">Core tokens</div>
+    <div class="grid">
+      <div class="tok"><div class="chip" style="background:var(--background);"></div><div class="tok-info"><div class="tok-name">Background</div><div class="tok-var">--background</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--foreground);"></div><div class="tok-info"><div class="tok-name">Foreground</div><div class="tok-var">--foreground</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--card);"></div><div class="tok-info"><div class="tok-name">Card</div><div class="tok-var">--card</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--popover);"></div><div class="tok-info"><div class="tok-name">Popover</div><div class="tok-var">--popover</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--primary);"></div><div class="tok-info"><div class="tok-name">Primary</div><div class="tok-var">--primary</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--secondary);"></div><div class="tok-info"><div class="tok-name">Secondary</div><div class="tok-var">--secondary</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--muted);"></div><div class="tok-info"><div class="tok-name">Muted</div><div class="tok-var">--muted</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--accent);"></div><div class="tok-info"><div class="tok-name">Accent</div><div class="tok-var">--accent</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--destructive);"></div><div class="tok-info"><div class="tok-name">Destructive</div><div class="tok-var">--destructive</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--border);"></div><div class="tok-info"><div class="tok-name">Border</div><div class="tok-var">--border</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--input);"></div><div class="tok-info"><div class="tok-name">Input</div><div class="tok-var">--input</div></div></div>
+      <div class="tok"><div class="chip" style="background:var(--ring);"></div><div class="tok-info"><div class="tok-name">Ring</div><div class="tok-var">--ring</div></div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="label">Radius — derived from --radius (0.625rem)</div>
+    <div class="radius-row">
+      <div class="rad"><div class="rad-block" style="border-radius:var(--radius-sm);"></div><div class="rad-label">sm · 6</div></div>
+      <div class="rad"><div class="rad-block" style="border-radius:var(--radius-md);"></div><div class="rad-label">md · 8</div></div>
+      <div class="rad"><div class="rad-block" style="border-radius:var(--radius-lg);"></div><div class="rad-label">lg · 10</div></div>
+      <div class="rad"><div class="rad-block" style="border-radius:var(--radius-xl);"></div><div class="rad-label">xl · 12</div></div>
+      <div class="rad"><div class="rad-block" style="border-radius:var(--radius-pill);"></div><div class="rad-label">pill</div></div>
+    </div>
+  </div>
+</body>
+</html>

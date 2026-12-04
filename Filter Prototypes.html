@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="design_doc_mode" content="canvas">
+  <title>VitalHIS — Scalable Filter Prototypes</title>
+  <link rel="stylesheet" href="colors_and_type.css">
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: #eef0f2; font-family: var(--font-ui); color: var(--fg); }
+    .badge-id { position: absolute; top: -13px; left: 20px; font: 600 12px/1 var(--font-ui); letter-spacing:.04em;
+      background: var(--fg); color: var(--bg-surface); padding: 4px 9px; border-radius: 999px; z-index: 5; }
+    @keyframes dropIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 9999px; border: 2px solid var(--bg-surface); }
+  </style>
+  <template id="__bundler_thumbnail">
+    <svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
+      <rect width="120" height="80" fill="#0287c5"/>
+      <rect x="30" y="24" width="60" height="10" rx="5" fill="white"/>
+      <rect x="30" y="40" width="40" height="10" rx="5" fill="white" opacity="0.7"/>
+      <rect x="30" y="56" width="50" height="10" rx="5" fill="white" opacity="0.5"/>
+    </svg>
+  </template>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useRef, useEffect, useMemo, useCallback } = React;
+
+    /* ── primitives ───────────────────────────────────────────────────────── */
+    const Ic = ({ name, size = 14, sw = 1.75, color = 'currentColor', style }) => {
+      const svg = window.feather?.icons[name]?.toSvg({ width: size, height: size, 'stroke-width': sw, color });
+      if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex' }} />;
+      return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, flexShrink:0, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+    };
+
+    const useOutside = (open, close) => {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+      }, [open, close]);
+      return ref;
+    };
+
+    const AV = [
+      ['#E3F4FC','#0287c5'], ['#EDE9FE','#7C3AED'], ['#EBF5EF','#2E7D52'],
+      ['#FEF3C7','#B45309'], ['#FCE7F3','#DB2777'], ['#FEE2E2','#C0392B'],
+    ];
+    const Avatar = ({ name = '', size = 28 }) => {
+      const initials = name.split(' ').filter(w => !w.endsWith('.')).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+      const [bg, fg] = AV[(name.charCodeAt(0) || 0) % AV.length];
+      return <div style={{ width: size, height: size, borderRadius: '50%', background: bg, color: fg, flexShrink: 0,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.38, fontWeight: 600 }}>{initials}</div>;
+    };
+
+    const StatusDot = ({ s }) => {
+      const c = { active:'#2E7D52', new:'#0287c5', inactive:'#8A93A3' }[s] || '#8A93A3';
+      return <span style={{ width:6, height:6, borderRadius:'50%', background:c, display:'inline-block', flexShrink:0 }} />;
+    };
+    const Badge = ({ children, tone = 'muted' }) => {
+      const map = {
+        muted:   ['var(--muted)', 'var(--fg-secondary)'],
+        active:  ['#E7F6EC', '#217A43'],
+        new:     ['#E3F4FC', '#0968A6'],
+        inactive:['var(--muted)', 'var(--fg-tertiary)'],
+        accent:  ['#E3F4FC', '#0287c5'],
+      };
+      const [bg, fg] = map[tone] || map.muted;
+      return <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:11.5, fontWeight:600, padding:'2px 8px',
+        borderRadius:999, background:bg, color:fg, whiteSpace:'nowrap' }}>{children}</span>;
+    };
+
+    /* ── mock dataset — 28 clients: enough facet values to force "scale" problems ── */
+    const PRACTITIONERS = ['Dr. Emma Chen','Dr. Marcus Rivera','Sarah Kim','Dr. James Okafor','Dr. Fatima Siddiqui',
+      'Liam Chevalier','Dr. Carlos Mendoza','Hannah Whitfield','Dr. Grace Osei','Dr. Ines Fischer','Dr. Ravi Nair','Chloe Martins','Dr. Simone Laurent'];
+    const LOCATIONS = ['Mississauga Clinic','Brampton Clinic','Brampton Clinic','Mississauga Clinic'];
+    const TAGS = ['Physiotherapy','Insurance','Self-pay','Pediatric','Senior','Chronic care','Post-op'];
+    const FIRST = ['Sarah','James','Linda','Robert','Maria','Tom','Nadia','Oliver','Grace','Ethan','Chloe','Ravi','Priya','Daniel','Hannah','Marcus','Ines','Carlos','Simone','Liam','Fatima','Alex','Emma','Jason','Nina','Owen','Farah','Wesley'];
+    const LAST = ['Mitchell','Porter','Chen','Zhao','Santos','Bradley','Kowalczyk','Bennett','Osei','Brooks','Martins','Nair','Patel','Moore','Whitfield','Webb','Fischer','Mendoza','Laurent','Chevalier','Siddiqui','Morgan','Reyes','Park','Ahmadi','Fitzgerald','Haddad','Cole'];
+    const seedRand = (i) => { let x = Math.sin(i * 999) * 10000; return x - Math.floor(x); };
+    const CLIENTS = FIRST.map((f, i) => {
+      const status = seedRand(i) < 0.12 ? 'new' : seedRand(i + 50) < 0.18 ? 'inactive' : 'active';
+      const nTags = 1 + Math.floor(seedRand(i + 5) * 2);
+      const tags = Array.from({ length: nTags }, (_, k) => TAGS[Math.floor(seedRand(i * 3 + k) * TAGS.length)]).filter((v,idx,a)=>a.indexOf(v)===idx);
+      return {
+        id: 'cl-' + i, name: `${f} ${LAST[i]}`,
+        status, tags,
+        practitioner: PRACTITIONERS[Math.floor(seedRand(i + 11) * PRACTITIONERS.length)],
+        location: LOCATIONS[Math.floor(seedRand(i + 22) * LOCATIONS.length)],
+        balance: seedRand(i + 33) < 0.22 ? Math.round(seedRand(i+44) * 40000) / 100 : 0,
+      };
+    });
+
+    const withCount = (values, key, pool) => {
+      const counts = {};
+      pool.forEach(c => { const v = c[key]; if (Array.isArray(v)) v.forEach(x => counts[x] = (counts[x]||0)+1); else counts[v] = (counts[v]||0)+1; });
+      return values.map(v => ({ value:v, count: counts[v] || 0 }));
+    };
+
+    const matches = (c, f) => {
+      if (f.status.length && !f.status.includes(c.status)) return false;
+      if (f.practitioner.length && !f.practitioner.includes(c.practitioner)) return false;
+      if (f.location.length && !f.location.includes(c.location)) return false;
+      if (f.tags.length && !f.tags.some(t => c.tags.includes(t))) return false;
+      return true;
+    };
+    const EMPTY_F = { status: [], practitioner: [], location: [], tags: [] };
+    const activeCount = (f) => f.status.length + f.practitioner.length + f.location.length + f.tags.length;
+
+    /* ── shared results table ────────────────────────────────────────────── */
+    const ResultsTable = ({ rows, total }) => (
+      <div style={{ background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-xl)', boxShadow:'var(--shadow-sm)', overflow:'hidden' }}>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 130px 210px 160px', gap:'0 12px', padding:'0 16px', height:36,
+          alignItems:'center', borderBottom:'1px solid var(--border)' }}>
+          {['Client','Status','Practitioner','Tags'].map(h => (
+            <div key={h} style={{ fontSize:10.5, fontWeight:600, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--fg-tertiary)' }}>{h}</div>
+          ))}
+        </div>
+        <div style={{ maxHeight:300, overflowY:'auto' }}>
+          {rows.length === 0 && <div style={{ padding:'34px 16px', textAlign:'center', fontSize:12.5, color:'var(--fg-tertiary)' }}>No clients match these filters.</div>}
+          {rows.map((c, i) => (
+            <div key={c.id} style={{ display:'grid', gridTemplateColumns:'1fr 130px 210px 160px', gap:'0 12px', padding:'0 16px', height:46,
+              alignItems:'center', borderBottom: i < rows.length - 1 ? '1px solid var(--border)' : 'none' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:9, minWidth:0 }}>
+                <Avatar name={c.name} size={26} />
+                <span style={{ fontSize:13, fontWeight:500, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{c.name}</span>
+              </div>
+              <Badge tone={c.status}>{c.status[0].toUpperCase()+c.status.slice(1)}</Badge>
+              <div style={{ fontSize:12.5, color:'var(--fg-secondary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{c.practitioner}</div>
+              <div style={{ fontSize:11.5, color:'var(--fg-tertiary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{c.tags.join(', ')}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ padding:'9px 16px', fontSize:11.5, color:'var(--fg-tertiary)', borderTop:'1px solid var(--border)' }}>
+          Showing {rows.length} of {total} clients
+        </div>
+      </div>
+    );
+
+    /* ── generic searchable checkbox facet list (used by options 1 & 2) ─── */
+    const FacetList = ({ label, options, selected, onToggle, searchable, maxHeight = 220 }) => {
+      const [q, setQ] = useState('');
+      const filtered = searchable ? options.filter(o => o.value.toLowerCase().includes(q.toLowerCase())) : options;
+      return (
+        <div>
+          {searchable && (
+            <div style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 9px', margin:'0 2px 8px', border:'1px solid var(--input)',
+              borderRadius:'var(--radius-md)', background:'var(--bg-base)' }}>
+              <Ic name="search" size={12} color="var(--fg-tertiary)" />
+              <input value={q} onChange={e=>setQ(e.target.value)} placeholder={`Search ${label.toLowerCase()}…`}
+                style={{ border:'none', outline:'none', background:'transparent', fontSize:12.5, flex:1, fontFamily:'var(--font-ui)', color:'var(--fg)' }} />
+            </div>
+          )}
+          <div style={{ maxHeight, overflowY:'auto', display:'flex', flexDirection:'column', gap:1 }}>
+            {filtered.length === 0 && <div style={{ fontSize:12, color:'var(--fg-tertiary)', padding:'8px 6px' }}>No matches.</div>}
+            {filtered.map(o => (
+              <label key={o.value} style={{ display:'flex', alignItems:'center', gap:8, padding:'6px 6px', borderRadius:'var(--radius-sm)',
+                cursor:'pointer', fontSize:12.5 }}>
+                <input type="checkbox" checked={selected.includes(o.value)} onChange={() => onToggle(o.value)} style={{ margin:0, accentColor:'var(--primary)' }} />
+                <span style={{ flex:1, color:'var(--fg)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{o.value}</span>
+                <span style={{ fontSize:11, color:'var(--fg-tertiary)' }}>{o.count}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    /* ═══════════════════════════════════════════════════════════════════
+       OPTION 1 — Faceted popover bar: one trigger per field, badge count,
+       best for a handful of well-known fields with medium-length lists.
+    ═══════════════════════════════════════════════════════════════════ */
+    const FacetTrigger = ({ label, count, open, setOpen, children }) => {
+      const ref = useOutside(open, () => setOpen(false));
+      return (
+        <div ref={ref} style={{ position:'relative' }}>
+          <button onClick={() => setOpen(v => !v)} style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 11px',
+            border: count ? '1px solid var(--primary)' : '1px solid var(--input)', borderRadius:'var(--radius-md)',
+            background: count ? '#E3F4FC' : 'var(--bg-surface)', color: count ? '#0968A6' : 'var(--fg-secondary)',
+            fontFamily:'var(--font-ui)', fontSize:13, fontWeight:500, cursor:'pointer', boxShadow:'var(--shadow-xs)' }}>
+            {label}{count > 0 && <Badge tone="accent">{count}</Badge>}
+            <Ic name="chevron-down" size={13} />
+          </button>
+          {open && (
+            <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, width:230, zIndex:20, background:'var(--bg-surface)',
+              border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'var(--shadow-md, 0 8px 24px rgba(0,0,0,.12))',
+              padding:10, animation:'dropIn 120ms ease' }}>
+              {children}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const Option1 = () => {
+      const [f, setF] = useState(EMPTY_F);
+      const [openField, setOpenField] = useState(null);
+      const toggle = (field, v) => setF(s => ({ ...s, [field]: s[field].includes(v) ? s[field].filter(x=>x!==v) : [...s[field], v] }));
+      const rows = useMemo(() => CLIENTS.filter(c => matches(c, f)), [f]);
+      const fields = [
+        { key:'status', label:'Status', opts: withCount(['active','new','inactive'], 'status', CLIENTS), searchable:false },
+        { key:'practitioner', label:'Practitioner', opts: withCount(PRACTITIONERS, 'practitioner', CLIENTS), searchable:true },
+        { key:'location', label:'Location', opts: withCount(LOCATIONS, 'location', CLIENTS), searchable:false },
+        { key:'tags', label:'Tag', opts: withCount(TAGS, 'tags', CLIENTS), searchable:false },
+      ];
+      return (
+        <div>
+          <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:14, flexWrap:'wrap' }}>
+            {fields.map(fl => (
+              <FacetTrigger key={fl.key} label={fl.label} count={f[fl.key].length} open={openField===fl.key}
+                setOpen={(v) => setOpenField(typeof v === 'function' ? (v(openField===fl.key) ? fl.key : null) : (v ? fl.key : null))}>
+                <FacetList label={fl.label} options={fl.opts} selected={f[fl.key]} searchable={fl.searchable}
+                  onToggle={(v) => toggle(fl.key, v)} maxHeight={200} />
+              </FacetTrigger>
+            ))}
+            {activeCount(f) > 0 && (
+              <button onClick={() => setF(EMPTY_F)} style={{ display:'flex', alignItems:'center', gap:5, padding:'7px 10px', border:'none',
+                background:'transparent', color:'var(--fg-tertiary)', fontSize:12.5, cursor:'pointer', fontFamily:'var(--font-ui)' }}>
+                <Ic name="x" size={12} /> Clear all
+              </button>
+            )}
+          </div>
+          <ResultsTable rows={rows} total={CLIENTS.length} />
+        </div>
+      );
+    };
+
+    /* ═══════════════════════════════════════════════════════════════════
+       OPTION 2 — Single "Filters" button opening a right-side drawer with
+       every facet grouped as a section; best when the field count itself
+       keeps growing (new facets don't compete for toolbar space).
+    ═══════════════════════════════════════════════════════════════════ */
+    const FilterSection = ({ title, children, defaultOpen = true }) => {
+      const [open, setOpen] = useState(defaultOpen);
+      return (
+        <div style={{ borderBottom:'1px solid var(--border)', padding:'12px 2px' }}>
+          <button onClick={() => setOpen(v=>!v)} style={{ display:'flex', width:'100%', alignItems:'center', justifyContent:'space-between',
+            background:'transparent', border:'none', cursor:'pointer', padding:'2px 4px', fontFamily:'var(--font-ui)' }}>
+            <span style={{ fontSize:12.5, fontWeight:600, color:'var(--fg)' }}>{title}</span>
+            <Ic name={open ? 'chevron-up' : 'chevron-down'} size={13} color="var(--fg-tertiary)" />
+          </button>
+          {open && <div style={{ marginTop:8, padding:'0 4px' }}>{children}</div>}
+        </div>
+      );
+    };
+
+    const Option2 = () => {
+      const [f, setF] = useState(EMPTY_F);
+      const [draft, setDraft] = useState(EMPTY_F);
+      const [open, setOpen] = useState(false);
+      const drawerRef = useRef(null);
+      const toggleDraft = (field, v) => setDraft(s => ({ ...s, [field]: s[field].includes(v) ? s[field].filter(x=>x!==v) : [...s[field], v] }));
+      const rows = useMemo(() => CLIENTS.filter(c => matches(c, f)), [f]);
+      const previewRows = useMemo(() => CLIENTS.filter(c => matches(c, draft)), [draft]);
+      const openDrawer = () => { setDraft(f); setOpen(true); };
+
+      return (
+        <div>
+          <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:14, flexWrap:'wrap' }}>
+            <button onClick={openDrawer} style={{ display:'flex', alignItems:'center', gap:7, padding:'7px 12px',
+              border: activeCount(f) ? '1px solid var(--primary)' : '1px solid var(--input)', borderRadius:'var(--radius-md)',
+              background: activeCount(f) ? '#E3F4FC' : 'var(--bg-surface)', color: activeCount(f) ? '#0968A6' : 'var(--fg-secondary)',
+              fontFamily:'var(--font-ui)', fontSize:13, fontWeight:500, cursor:'pointer', boxShadow:'var(--shadow-xs)' }}>
+              <Ic name="sliders" size={13} /> All filters {activeCount(f) > 0 && <Badge tone="accent">{activeCount(f)}</Badge>}
+            </button>
+            {/* applied chips */}
+            {Object.entries(f).flatMap(([k,vals]) => vals.map(v => (
+              <span key={k+v} style={{ display:'flex', alignItems:'center', gap:6, padding:'5px 6px 5px 10px', fontSize:12,
+                borderRadius:999, background:'var(--muted)', color:'var(--fg-secondary)' }}>
+                {v}
+                <button onClick={() => setF(s => ({ ...s, [k]: s[k].filter(x=>x!==v) }))}
+                  style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', padding:0 }}>
+                  <Ic name="x" size={11} />
+                </button>
+              </span>
+            )))}
+            {activeCount(f) > 0 && (
+              <button onClick={() => setF(EMPTY_F)} style={{ border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Clear all</button>
+            )}
+          </div>
+          <ResultsTable rows={rows} total={CLIENTS.length} />
+
+          {open && <div style={{ position:'absolute', inset:0, background:'rgba(15,23,42,.35)', zIndex:30, borderRadius:'inherit' }} onClick={() => setOpen(false)} />}
+          {open && (
+            <div ref={drawerRef} style={{ position:'absolute', top:0, right:0, bottom:0, width:300, zIndex:31, background:'var(--bg-surface)',
+              boxShadow:'-8px 0 24px rgba(0,0,0,.14)', display:'flex', flexDirection:'column', animation:'slideIn 160ms ease' }}>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'14px 16px', borderBottom:'1px solid var(--border)' }}>
+                <span style={{ fontSize:14, fontWeight:600 }}>Filters</span>
+                <button onClick={() => setOpen(false)} style={{ border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)' }}><Ic name="x" size={16} /></button>
+              </div>
+              <div style={{ flex:1, overflowY:'auto', padding:'2px 16px' }}>
+                <FilterSection title="Status">
+                  <FacetList label="Status" options={withCount(['active','new','inactive'],'status',CLIENTS)} selected={draft.status} onToggle={(v)=>toggleDraft('status',v)} />
+                </FilterSection>
+                <FilterSection title="Practitioner">
+                  <FacetList label="Practitioner" options={withCount(PRACTITIONERS,'practitioner',CLIENTS)} selected={draft.practitioner} searchable onToggle={(v)=>toggleDraft('practitioner',v)} />
+                </FilterSection>
+                <FilterSection title="Location" defaultOpen={false}>
+                  <FacetList label="Location" options={withCount(LOCATIONS,'location',CLIENTS)} selected={draft.location} onToggle={(v)=>toggleDraft('location',v)} />
+                </FilterSection>
+                <FilterSection title="Tag" defaultOpen={false}>
+                  <FacetList label="Tag" options={withCount(TAGS,'tags',CLIENTS)} selected={draft.tags} onToggle={(v)=>toggleDraft('tags',v)} />
+                </FilterSection>
+              </div>
+              <div style={{ display:'flex', gap:8, padding:'12px 16px', borderTop:'1px solid var(--border)', alignItems:'center' }}>
+                <button onClick={() => setDraft(EMPTY_F)} style={{ padding:'8px 12px', border:'1px solid var(--input)', borderRadius:'var(--radius-md)',
+                  background:'var(--bg-surface)', fontSize:12.5, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Reset</button>
+                <div style={{ flex:1 }} />
+                <button onClick={() => { setF(draft); setOpen(false); }} style={{ padding:'8px 16px', border:'none', borderRadius:'var(--radius-md)',
+                  background:'var(--primary)', color:'#fff', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:'var(--font-ui)' }}>
+                  Show {previewRows.length} results
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    /* ═══════════════════════════════════════════════════════════════════
+       OPTION 3 — "+ Add filter" combobox chips (Linear/Notion-style):
+       user picks a field, then a searchable value list; each chip is its
+       own independently-removable filter — scales to any number of fields
+       and any number of values per field without ever crowding the bar.
+    ═══════════════════════════════════════════════════════════════════ */
+    const FIELD_DEFS = {
+      status: { label:'Status', icon:'activity', opts: () => withCount(['active','new','inactive'],'status',CLIENTS) },
+      practitioner: { label:'Practitioner', icon:'user', opts: () => withCount(PRACTITIONERS,'practitioner',CLIENTS) },
+      location: { label:'Location', icon:'map-pin', opts: () => withCount(LOCATIONS,'location',CLIENTS) },
+      tags: { label:'Tag', icon:'tag', opts: () => withCount(TAGS,'tags',CLIENTS) },
+    };
+
+    const AddFilterMenu = ({ onPick }) => {
+      const [open, setOpen] = useState(false);
+      const [field, setField] = useState(null);
+      const ref = useOutside(open, () => { setOpen(false); setField(null); });
+      return (
+        <div ref={ref} style={{ position:'relative' }}>
+          <button onClick={() => setOpen(v=>!v)} style={{ display:'flex', alignItems:'center', gap:6, padding:'7px 11px',
+            border:'1px dashed var(--input)', borderRadius:'var(--radius-md)', background:'transparent', color:'var(--fg-secondary)',
+            fontFamily:'var(--font-ui)', fontSize:13, fontWeight:500, cursor:'pointer' }}>
+            <Ic name="plus" size={13} /> Add filter
+          </button>
+          {open && !field && (
+            <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, width:190, zIndex:20, background:'var(--bg-surface)',
+              border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 8px 24px rgba(0,0,0,.12)', padding:6, animation:'dropIn 120ms ease' }}>
+              {Object.entries(FIELD_DEFS).map(([key, d]) => (
+                <button key={key} onClick={() => setField(key)} style={{ display:'flex', alignItems:'center', gap:8, width:'100%', padding:'7px 8px',
+                  border:'none', background:'transparent', borderRadius:'var(--radius-sm)', cursor:'pointer', fontSize:12.5, color:'var(--fg)', fontFamily:'var(--font-ui)', textAlign:'left' }}>
+                  <Ic name={d.icon} size={13} color="var(--fg-tertiary)" /> {d.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {open && field && (
+            <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, width:220, zIndex:20, background:'var(--bg-surface)',
+              border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 8px 24px rgba(0,0,0,.12)', padding:10, animation:'dropIn 120ms ease' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:8 }}>
+                <button onClick={() => setField(null)} style={{ border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', display:'flex', padding:0 }}><Ic name="arrow-left" size={13} /></button>
+                <span style={{ fontSize:12, fontWeight:600 }}>{FIELD_DEFS[field].label}</span>
+              </div>
+              <FacetList label={FIELD_DEFS[field].label} options={FIELD_DEFS[field].opts()} selected={[]} searchable={FIELD_DEFS[field].opts().length > 5}
+                onToggle={(v) => { onPick(field, v); setOpen(false); setField(null); }} maxHeight={180} />
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const Option3 = () => {
+      const [chips, setChips] = useState([]); // [{field, value}]
+      const f = useMemo(() => {
+        const g = deepCloneF();
+        chips.forEach(c => g[c.field].push(c.value));
+        return g;
+      }, [chips]);
+      function deepCloneF() { return { status:[], practitioner:[], location:[], tags:[] }; }
+      const rows = useMemo(() => CLIENTS.filter(c => matches(c, f)), [f]);
+      const addChip = (field, value) => setChips(cs => cs.some(c=>c.field===field&&c.value===value) ? cs : [...cs, { field, value }]);
+      const removeChip = (field, value) => setChips(cs => cs.filter(c => !(c.field===field && c.value===value)));
+
+      return (
+        <div>
+          <div style={{ display:'flex', gap:8, alignItems:'center', marginBottom:14, flexWrap:'wrap' }}>
+            {chips.map(c => (
+              <span key={c.field+c.value} style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 6px 6px 10px', fontSize:12.5,
+                borderRadius:999, border:'1px solid var(--primary)', background:'#E3F4FC', color:'#0968A6' }}>
+                <Ic name={FIELD_DEFS[c.field].icon} size={12} />
+                <span style={{ fontWeight:500 }}>{FIELD_DEFS[c.field].label}:</span> {c.value}
+                <button onClick={() => removeChip(c.field, c.value)} style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'#0968A6', padding:0 }}>
+                  <Ic name="x" size={11} />
+                </button>
+              </span>
+            ))}
+            <AddFilterMenu onPick={addChip} />
+            {chips.length > 0 && (
+              <button onClick={() => setChips([])} style={{ border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Clear all</button>
+            )}
+          </div>
+          <ResultsTable rows={rows} total={CLIENTS.length} />
+        </div>
+      );
+    };
+
+    /* ── canvas frame shell ──────────────────────────────────────────────── */
+    const Frame = ({ id, title, subtitle, children }) => (
+      <section id={id} style={{ position:'relative', width:860, background:'var(--bg-surface)', border:'1px solid var(--border)',
+        borderRadius:20, boxShadow:'0 1px 3px rgba(0,0,0,.06), 0 20px 40px -20px rgba(0,0,0,.15)', padding:'26px 26px 24px', overflow:'visible' }}>
+        <span className="badge-id"><a href={'#'+id} style={{ color:'inherit', textDecoration:'none' }}>{id}</a></span>
+        <div style={{ marginBottom:18 }}>
+          <div style={{ fontSize:16, fontWeight:600, color:'var(--fg)', marginBottom:3 }}>{title}</div>
+          <div style={{ fontSize:12.5, color:'var(--fg-secondary)', lineHeight:1.5, maxWidth:640 }}>{subtitle}</div>
+        </div>
+        {children}
+      </section>
+    );
+
+    const App = () => (
+      <div style={{ padding:'60px 60px 120px', display:'flex', flexDirection:'column', gap:70, alignItems:'flex-start' }}>
+        <div style={{ maxWidth:860 }}>
+          <h1 style={{ fontFamily:'var(--font-display)', fontSize:24, fontWeight:600, margin:'0 0 6px' }}>Scalable filters — Clients &amp; Staff directories</h1>
+          <p style={{ fontSize:13.5, color:'var(--fg-secondary)', lineHeight:1.6, margin:0 }}>
+            Demoed against a 28-row client list with 13 practitioners, 4 locations, 7 tags and 3 statuses — the shape you'll
+            hit once real practices load in. Each option filters the table live. Compare, then tell me which to wire into
+            <code style={{ background:'var(--muted)', padding:'1px 5px', borderRadius:4 }}> Clients.jsx</code> / <code style={{ background:'var(--muted)', padding:'1px 5px', borderRadius:4 }}>Staff.jsx</code>.
+          </p>
+        </div>
+
+        <Frame id="1a" title="Faceted popover bar" subtitle="One trigger per field, each opening a small searchable checklist. Familiar and fast for ≤5 fields; practitioner list gets its own search-within so it doesn't blow up the popover.">
+          <Option1 />
+        </Frame>
+
+        <Frame id="2a" title="All-filters drawer" subtitle="A single entry point opens a right-side panel with every facet as a collapsible, independently-searchable section. Best when the number of facets itself keeps growing — nothing competes for toolbar space.">
+          <Option2 />
+        </Frame>
+
+        <Frame id="3a" title="Add-filter chips" subtitle="Notion/Linear-style: '+ Add filter' picks a field then a value, dropped in as its own removable chip. Scales cleanly to any number of filters and any number of values per field with zero layout strain.">
+          <Option3 />
+        </Frame>
+      </div>
+    );
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

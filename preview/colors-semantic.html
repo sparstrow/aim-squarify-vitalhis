@@ -1,0 +1,78 @@
+<!-- @dsCard group="Colors" name="Semantic & Status" subtitle="Status + appointment-type colors" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 18px 20px 22px; background: var(--background); font-family:'Geist',sans-serif; }
+  .section { margin-bottom: 16px; }
+  .section:last-child { margin-bottom: 0; }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 8px; }
+  .pairs { display: flex; gap: 6px; }
+  .pair { flex: 1; border-radius: var(--radius-md); overflow: hidden; }
+  .pair-solid { height: 40px; display: flex; align-items: center; padding: 0 10px; }
+  .pair-subtle { height: 30px; display: flex; align-items: center; padding: 0 10px; }
+  .pair-name { font-size: 11px; font-weight: 600; color: white; letter-spacing: .01em; }
+  .pair-name-dark { font-size: 10.5px; font-weight: 600; }
+  .appt-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .appt-chip { display: flex; align-items: center; gap: 7px; border-radius: var(--radius-md); overflow: hidden; flex: 1; min-width: 100px; }
+  .appt-dot { width: 34px; height: 56px; flex-shrink: 0; }
+  .appt-info { padding: 6px 0; }
+  .appt-type { font-size: 11px; font-weight: 600; color: var(--foreground); line-height: 1.3; }
+  .appt-hex { font-size: 9.5px; color: var(--muted-foreground); font-family: 'Geist Mono', monospace; }
+</style>
+</head>
+<body>
+  <div class="section">
+    <div class="label">Status Colors</div>
+    <div class="pairs">
+      <div class="pair">
+        <div class="pair-solid" style="background:var(--status-success);"><span class="pair-name">Success</span></div>
+        <div class="pair-subtle" style="background:var(--status-success-subtle);"><span class="pair-name-dark" style="color:var(--status-success);">Active · Completed</span></div>
+      </div>
+      <div class="pair">
+        <div class="pair-solid" style="background:var(--status-warning);"><span class="pair-name">Warning</span></div>
+        <div class="pair-subtle" style="background:var(--status-warning-subtle);"><span class="pair-name-dark" style="color:var(--status-warning);">Pending · Waitlist</span></div>
+      </div>
+      <div class="pair">
+        <div class="pair-solid" style="background:var(--status-error);"><span class="pair-name">Error</span></div>
+        <div class="pair-subtle" style="background:var(--status-error-subtle);"><span class="pair-name-dark" style="color:var(--status-error);">Cancelled · Overdue</span></div>
+      </div>
+      <div class="pair">
+        <div class="pair-solid" style="background:var(--status-info);"><span class="pair-name">Info</span></div>
+        <div class="pair-subtle" style="background:var(--status-info-subtle);"><span class="pair-name-dark" style="color:var(--status-info);">Confirmed · In Progress</span></div>
+      </div>
+      <div class="pair">
+        <div class="pair-solid" style="background:var(--status-neutral);"><span class="pair-name">Neutral</span></div>
+        <div class="pair-subtle" style="background:var(--status-neutral-subtle);"><span class="pair-name-dark" style="color:var(--status-neutral);">Draft · Unknown</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="section">
+    <div class="label">Appointment Types</div>
+    <div class="appt-row">
+      <div class="appt-chip" style="background:var(--appt-consultation-subtle);">
+        <div class="appt-dot" style="background:var(--appt-consultation);"></div>
+        <div class="appt-info"><div class="appt-type">Consultation</div><div class="appt-hex">--appt-consultation</div></div>
+      </div>
+      <div class="appt-chip" style="background:var(--appt-treatment-subtle);">
+        <div class="appt-dot" style="background:var(--appt-treatment);"></div>
+        <div class="appt-info"><div class="appt-type">Treatment</div><div class="appt-hex">--appt-treatment</div></div>
+      </div>
+      <div class="appt-chip" style="background:var(--appt-followup-subtle);">
+        <div class="appt-dot" style="background:var(--appt-followup);"></div>
+        <div class="appt-info"><div class="appt-type">Follow-up</div><div class="appt-hex">--appt-followup</div></div>
+      </div>
+      <div class="appt-chip" style="background:var(--appt-assessment-subtle);">
+        <div class="appt-dot" style="background:var(--appt-assessment);"></div>
+        <div class="appt-info"><div class="appt-type">Assessment</div><div class="appt-hex">--appt-assessment</div></div>
+      </div>
+      <div class="appt-chip" style="background:var(--appt-group-subtle);">
+        <div class="appt-dot" style="background:var(--appt-group);"></div>
+        <div class="appt-info"><div class="appt-type">Group Session</div><div class="appt-hex">--appt-group</div></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

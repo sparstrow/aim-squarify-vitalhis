@@ -1,0 +1,69 @@
+<!-- @dsCard group="Spacing" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 20px 24px 24px; background: #F2F2F6; display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #97979F; margin-bottom: 12px; font-family: 'Geist', sans-serif; }
+  .shadows-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .sh { background: #fff; border-radius: 8px; width: 90px; height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 10px; }
+  .sh-name { font-size: 10px; font-weight: 500; color: #56565F; font-family: 'Geist Mono', monospace; }
+  .focus-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .focus-item { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .focus-box { width: 80px; height: 36px; border-radius: 6px; background: #fff; border: 1px solid #DCDCE4; }
+  .focus-label { font-size: 10px; color: #97979F; font-family: 'Geist Mono', monospace; }
+  .full { width: 100%; }
+</style>
+</head>
+<body>
+  <div class="full">
+    <div class="label">Elevation — Shadow Tokens</div>
+    <div class="shadows-row">
+      <div class="sh" style="box-shadow: none; border: 1px solid #E4E4E9;">
+        <div class="sh-name">none</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
+        <div class="sh-name">xs</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 1px 3px rgba(0,0,0,0.07), 0 1px 2px rgba(0,0,0,0.04);">
+        <div class="sh-name">sm</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 2px 8px rgba(0,0,0,0.07), 0 1px 3px rgba(0,0,0,0.05);">
+        <div class="sh-name">md</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 2px 6px rgba(0,0,0,0.05);">
+        <div class="sh-name">lg</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 8px 32px rgba(0,0,0,0.10), 0 4px 10px rgba(0,0,0,0.06);">
+        <div class="sh-name">xl</div>
+      </div>
+      <div class="sh" style="box-shadow: 0 16px 48px rgba(0,0,0,0.12), 0 8px 16px rgba(0,0,0,0.07);">
+        <div class="sh-name">2xl</div>
+      </div>
+    </div>
+  </div>
+  <div class="full" style="margin-top:4px;">
+    <div class="label">Focus Rings</div>
+    <div class="focus-row">
+      <div class="focus-item">
+        <div class="focus-box" style="box-shadow: 0 0 0 3px rgba(0,0,0,0.20); border-color: #000000;"></div>
+        <div class="focus-label">--shadow-focus</div>
+      </div>
+      <div class="focus-item">
+        <div class="focus-box" style="box-shadow: 0 0 0 3px rgba(192,57,43,0.22); border-color: #C0392B;"></div>
+        <div class="focus-label">--shadow-focus-error</div>
+      </div>
+      <div class="focus-item">
+        <div class="focus-box" style="box-shadow: 0 0 0 3px rgba(46,125,82,0.22); border-color: #2E7D52;"></div>
+        <div class="focus-label">--shadow-focus-green</div>
+      </div>
+      <div class="focus-item">
+        <div class="focus-box" style="box-shadow: inset 0 1px 3px rgba(0,0,0,0.06);"></div>
+        <div class="focus-label">--shadow-inner</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Appointments — space recommendations</title>
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+body{background:var(--bg-base);color:var(--fg);margin:0;padding:32px}
+.wrap{max-width:1400px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+.label{font:var(--type-overline);color:var(--fg-tertiary);letter-spacing:.08em;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9999px}
+.badge.now{background:var(--muted);color:var(--fg-tertiary)}
+.badge.rec{background:var(--primary-subtle,rgba(3,169,244,.15));color:var(--primary)}
+.frame{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;box-shadow:var(--shadow-sm)}
+.chrome{padding:20px 24px}
+h1{font:var(--type-display-sm);margin:0 0 4px}
+.sub{font:var(--type-body-sm);color:var(--fg-tertiary);margin:0}
+.headrow{display:flex;align-items:flex-start;gap:16px}
+.headrow .spacer{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--radius-md);font-size:13px;font-weight:500;border:1px solid var(--border);background:var(--bg-surface);color:var(--fg);cursor:default}
+.btn.primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+.tabs{display:flex;align-items:center;gap:4px}
+.tab{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--radius-md);font-size:13px;font-weight:500;color:var(--fg-secondary);cursor:default}
+.tab.active{background:var(--muted);color:var(--fg)}
+.count{font-size:11px;font-weight:600;color:var(--fg-tertiary);background:var(--muted);border-radius:9999px;padding:1px 6px}
+.tab.active .count{color:var(--primary);background:rgba(3,169,244,.15)}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.field{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-md);color:var(--fg-tertiary);font-size:12.5px;background:var(--bg-surface)}
+.field.search{width:200px}
+.spacer-auto{flex:1}
+.results{font-size:12px;color:var(--fg-tertiary);white-space:nowrap}
+table{width:100%;border-collapse:collapse}
+thead th{text-align:left;font-size:11px;font-weight:600;color:var(--fg-tertiary);text-transform:uppercase;letter-spacing:.03em;padding:0 14px;border-bottom:1px solid var(--border)}
+tbody td{padding:0 14px;font-size:13px;color:var(--fg);border-bottom:1px solid var(--border);white-space:nowrap}
+.client{display:flex;align-items:center;gap:8px}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--muted);color:var(--fg-secondary);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:9999px;font-size:11px;font-weight:600}
+.pill.consult{background:rgba(3,169,244,.15);color:#4fc3f7}
+.pill.physio{background:rgba(124,58,237,.18);color:#b794f6}
+.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#4ade80}
+.status::before{content:'';width:6px;height:6px;border-radius:50%;background:#4ade80}
+.metrics{display:flex;gap:28px;flex-wrap:wrap}
+.metric{flex:1;min-width:220px}
+.metric .n{font:var(--type-display-sm);color:var(--primary)}
+.metric .d{font-size:12.5px;color:var(--fg-tertiary);margin-top:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div>
+<div class="label"><span class="badge now">CURRENT</span>Page header · tabs · toolbar as three stacked rows</div>
+<div class="frame">
+  <div class="chrome" style="padding-bottom:16px">
+    <div class="headrow">
+      <div><h1>Upcoming Appointments</h1><p class="sub">Downtown Wellness Center · Confirmed bookings still ahead</p></div>
+      <div class="spacer"></div>
+      <div class="btn">Export</div>
+      <div class="btn primary">+ New Appointment</div>
+    </div>
+  </div>
+  <div class="chrome" style="padding-top:0;padding-bottom:14px">
+    <div class="tabs">
+      <div class="tab">All <span class="count">369</span></div>
+      <div class="tab">Recurring <span class="count">4</span></div>
+      <div class="tab active">Upcoming <span class="count">157</span></div>
+      <div class="tab">Requests <span class="count">30</span></div>
+      <div class="tab">Past <span class="count">170</span></div>
+      <div class="tab">Cancelled <span class="count">12</span></div>
+    </div>
+  </div>
+  <div class="chrome" style="padding-top:0;padding-bottom:18px">
+    <div class="toolbar">
+      <div class="field search">Search appointments…</div>
+      <div class="field">📅 Date range</div>
+      <div class="field">Filter</div>
+      <div class="field">Advanced</div>
+      <div class="spacer-auto"></div>
+      <span class="results">157 results</span>
+      <div class="field">Display</div>
+      <div class="field">Views</div>
+    </div>
+  </div>
+  <div class="chrome" style="padding-top:0">
+    <table>
+      <thead><tr><th style="padding-bottom:10px">Client</th><th>Date</th><th>Time</th><th>Type</th><th>Practitioner</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">LC</span>Linda Chen</div></td><td>Fri, 29 May</td><td>12:30 PM</td><td><span class="pill consult">Consultation</span></td><td>Sarah Kim</td><td><span class="status">Confirmed</span></td></tr>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">MS</span>Maria Santos</div></td><td>Fri, 29 May</td><td>3 PM</td><td><span class="pill physio">Physiotherapy</span></td><td>Dr. Marcus Riv…</td><td><span class="status">Confirmed</span></td></tr>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">RZ</span>Robert Zhao</div></td><td>Fri, 29 May</td><td>4:30 PM</td><td><span class="pill consult">Follow-up</span></td><td>Sarah Kim</td><td><span class="status">Confirmed</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="metrics chrome" style="padding-top:18px;border-top:1px solid var(--border)">
+    <div class="metric"><div class="n">~206px</div><div class="d">chrome above the table (header + tabs + toolbar, 3 rows)</div></div>
+    <div class="metric"><div class="n">3 rows</div><div class="d">visible in this frame's fixed height</div></div>
+  </div>
+</div>
+</div>
+
+<div>
+<div class="label"><span class="badge rec">RECOMMENDED</span>Tabs + toolbar merged into one row; subtitle inlined into the title</div>
+<div class="frame">
+  <div class="chrome" style="padding-bottom:14px">
+    <div class="headrow">
+      <div><h1>Upcoming Appointments <span class="sub" style="font-size:13px">— Downtown Wellness Center · Confirmed bookings still ahead</span></h1></div>
+      <div class="spacer"></div>
+      <div class="btn">Export</div>
+      <div class="btn primary">+ New Appointment</div>
+    </div>
+  </div>
+  <div class="chrome" style="padding-top:0;padding-bottom:14px">
+    <div class="toolbar">
+      <div class="tabs">
+        <div class="tab">All <span class="count">369</span></div>
+        <div class="tab active">Upcoming <span class="count">157</span></div>
+        <div class="tab">Requests <span class="count">30</span></div>
+        <div class="tab">Past <span class="count">170</span></div>
+        <div class="tab">Cancelled <span class="count">12</span></div>
+      </div>
+      <div class="spacer-auto"></div>
+      <div class="field search">Search appointments…</div>
+      <div class="field">📅 Date range</div>
+      <div class="field">Filter</div>
+      <span class="results">157 results</span>
+      <div class="field">Display</div>
+      <div class="field">Views</div>
+    </div>
+  </div>
+  <div class="chrome" style="padding-top:0">
+    <table>
+      <thead><tr><th style="padding-bottom:10px">Client</th><th>Date</th><th>Time</th><th>Type</th><th>Practitioner</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">LC</span>Linda Chen</div></td><td>Fri, 29 May</td><td>12:30 PM</td><td><span class="pill consult">Consultation</span></td><td>Sarah Kim</td><td><span class="status">Confirmed</span></td></tr>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">MS</span>Maria Santos</div></td><td>Fri, 29 May</td><td>3 PM</td><td><span class="pill physio">Physiotherapy</span></td><td>Dr. Marcus Riv…</td><td><span class="status">Confirmed</span></td></tr>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">RZ</span>Robert Zhao</div></td><td>Fri, 29 May</td><td>4:30 PM</td><td><span class="pill consult">Follow-up</span></td><td>Sarah Kim</td><td><span class="status">Confirmed</span></td></tr>
+        <tr style="height:47px"><td><div class="client"><span class="avatar">JP</span>James Porter</div></td><td>Sat, 30 May</td><td>9 AM</td><td><span class="pill consult">Follow-up</span></td><td>Dr. Marcus Riv…</td><td><span class="status">Confirmed</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="metrics chrome" style="padding-top:18px;border-top:1px solid var(--border)">
+    <div class="metric"><div class="n">~154px</div><div class="d">chrome above the table (header + merged tabs/toolbar, 2 rows)</div></div>
+    <div class="metric"><div class="n">+1 row</div><div class="d">~52px reclaimed ≈ one more visible appointment row</div></div>
+  </div>
+</div>
+</div>
+
+</div>
+</body>
+</html>

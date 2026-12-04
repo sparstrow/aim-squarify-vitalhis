@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<link rel="stylesheet" href="styles.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:854px;overflow:hidden}
+.page{display:flex;width:1280px;height:854px}
+.main{flex:0 0 75%;height:854px;background:#0287c5;display:flex;align-items:center;justify-content:center;gap:22px}
+.mark{width:96px;height:96px;flex-shrink:0}
+.word{font-family:var(--font-display,'Geist',sans-serif);font-weight:700;font-size:96px;letter-spacing:-0.02em;color:#ffffff;line-height:1}
+.strip{flex:1;height:854px;display:flex;flex-direction:column}
+.strip div{flex:1}
+</style></head>
+<body>
+<div class="page">
+  <div class="main">
+    <svg class="mark" viewBox="0 0 40 40" fill="none">
+      <path d="M5 20 H11 L13 16.5 L15 20 H17.5 L19 24 L21 7 L23 28.5 L25 20 H27.5 L29.5 16 L31.5 20 H35" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span class="word">VitalHIS</span>
+  </div>
+  <div class="strip">
+    <div style="background:#d97706"></div>
+    <div style="background:#16a34a"></div>
+    <div style="background:#0287c5"></div>
+    <div style="background:#dc2626"></div>
+  </div>
+</div>
+</body></html>

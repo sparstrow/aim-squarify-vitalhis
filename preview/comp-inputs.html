@@ -1,0 +1,105 @@
+<!-- @dsCard group="Components" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 20px 24px 24px; background: #fff; font-family: 'Geist', sans-serif; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field-label { font-size: 12px; font-weight: 500; color: #3E3E46; }
+  .input-wrap { position: relative; }
+  input, select, textarea {
+    width: 100%; box-sizing: border-box;
+    font-family: 'Geist', sans-serif; font-size: 14px;
+    padding: 7px 11px; border-radius: 6px;
+    border: 1px solid #DCDCE4; background: #fff; color: #1A1A1F;
+    outline: none; transition: border-color 150ms ease, box-shadow 150ms ease;
+    appearance: none;
+  }
+  .input-icon { padding-left: 34px; }
+  .icon-left { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #97979F; pointer-events: none; }
+  input:focus, select:focus {
+    border-color: var(--border-focus);
+    box-shadow: var(--shadow-focus);
+  }
+  .input-error { border-color: #C0392B !important; }
+  .input-error:focus { box-shadow: 0 0 0 3px rgba(192,57,43,0.18) !important; }
+  .input-disabled { background: #F8F8FB; color: #97979F; cursor: not-allowed; }
+  .error-msg { font-size: 12px; color: #C0392B; margin-top: 2px; }
+  .hint { font-size: 12px; color: #97979F; }
+  /* Checkbox + Radio */
+  .checks { display: flex; flex-direction: column; gap: 7px; }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #2C2C32; }
+  .check-box {
+    width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #BDBDC5;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: #fff;
+  }
+  .check-box.checked { background: var(--primary); border-color: var(--primary); }
+  .radio-box {
+    width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #BDBDC5;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .radio-box.checked { border-color: var(--primary); }
+  .radio-inner { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2397979F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 32px; }
+</style>
+</head>
+<body>
+  <div class="grid">
+    <div class="field">
+      <div class="field-label">Client name</div>
+      <div class="input-wrap">
+        <svg class="icon-left" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="input-icon" placeholder="Search clients…" value="">
+      </div>
+      <div class="hint">Default state</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Service type</div>
+      <select>
+        <option>Physiotherapy Session</option>
+        <option>Initial Consultation</option>
+        <option>Follow-up</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-label">Appointment date</div>
+      <input type="text" value="30 May 2026" style="border-color:var(--border-focus); box-shadow: var(--shadow-focus);">
+      <div class="hint" style="color:var(--fg);">Focused state</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Email address</div>
+      <input type="text" value="invalid-email" class="input-error">
+      <div class="error-msg">Please enter a valid email address</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Notes</div>
+      <input type="text" value="On leave until June 5" class="input-disabled" readonly>
+      <div class="hint">Disabled state</div>
+    </div>
+    <div class="field">
+      <div class="field-label">Preferences</div>
+      <div class="checks">
+        <div class="check-row">
+          <div class="check-box checked"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--primary-fg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+          <span>SMS reminders</span>
+        </div>
+        <div class="check-row">
+          <div class="check-box"></div>
+          <span>Email confirmations</span>
+        </div>
+        <div class="check-row">
+          <div class="radio-box checked"><div class="radio-inner"></div></div>
+          <span>Morning preference</span>
+        </div>
+        <div class="check-row">
+          <div class="radio-box"></div>
+          <span>Afternoon preference</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

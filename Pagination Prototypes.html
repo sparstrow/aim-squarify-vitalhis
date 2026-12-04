@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="design_doc_mode" content="canvas">
+<title>Pagination Prototypes — VitalHIS</title>
+<link rel="stylesheet" href="colors_and_type.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+  body{background:var(--bg-base);font-family:var(--font-ui)}
+  .frame{position:absolute;width:620px}
+  .frame-label{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .frame-badge{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 8px;border-radius:var(--radius-pill);background:var(--primary);color:var(--primary-fg);font:var(--type-label-sm);font-weight:700}
+  .frame-title{font:var(--type-h6);color:var(--fg)}
+  .frame-note{font:var(--type-caption);color:var(--fg-secondary);margin-bottom:14px;max-width:560px}
+  .card{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);overflow:hidden}
+  .thead,.trow{display:grid;grid-template-columns:1.6fr 0.9fr 1fr 0.8fr;align-items:center;gap:12px;padding:10px 18px}
+  .thead{background:var(--bg-subtle);border-bottom:1px solid var(--border);font:var(--type-overline);letter-spacing:var(--tracking-wide);text-transform:uppercase;color:var(--fg-tertiary)}
+  .trow{border-bottom:1px solid var(--border);font:var(--type-body-sm);color:var(--fg);transition:background var(--dur-fast) var(--ease-standard);animation:rowIn var(--dur-base) var(--ease-decelerate) both}
+  .trow:last-child{border-bottom:none}
+  .trow:hover{background:var(--bg-hover)}
+  .cname{font-weight:var(--weight-medium);display:flex;align-items:center;gap:10px}
+  .avatar{width:28px;height:28px;border-radius:var(--radius-pill);background:var(--primary-subtle);color:var(--primary);display:flex;align-items:center;justify-content:center;font:var(--type-label-sm);font-weight:600;flex-shrink:0}
+  .mid{font:var(--type-code-sm);color:var(--fg-secondary)}
+  .badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:var(--radius-pill);font:var(--type-label-sm)}
+  .badge.active{background:var(--status-success-subtle);color:var(--status-success)}
+  .badge.inactive{background:var(--status-neutral-subtle);color:var(--status-neutral)}
+  .badge.pending{background:var(--status-warning-subtle);color:var(--status-warning)}
+  .foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 18px;border-top:1px solid var(--border);background:var(--bg-surface);flex-wrap:wrap}
+  .meta{font:var(--type-body-sm);color:var(--fg-secondary);white-space:nowrap}
+  .meta b{color:var(--fg);font-weight:var(--weight-semibold)}
+  .pgbtn{min-width:32px;height:32px;padding:0 6px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-surface);color:var(--fg-secondary);font:var(--type-label);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all var(--dur-fast) var(--ease-standard)}
+  .pgbtn:hover:not(:disabled){background:var(--bg-hover);border-color:var(--border-strong);color:var(--fg)}
+  .pgbtn:active:not(:disabled){transform:translateY(1px)}
+  .pgbtn:disabled{opacity:0.4;cursor:not-allowed}
+  .pgbtn.current{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);font-weight:var(--weight-semibold)}
+  .pgbtn.current:hover{background:var(--primary-hover);color:var(--primary-fg)}
+  .ellipsis{min-width:20px;text-align:center;color:var(--fg-tertiary);font:var(--type-label);user-select:none}
+  .selwrap{position:relative;display:inline-flex;align-items:center;gap:8px}
+  .sel{height:32px;padding:0 30px 0 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-surface);color:var(--fg);font:var(--type-body-sm);cursor:pointer;appearance:none;transition:border-color var(--dur-fast) var(--ease-standard)}
+  .sel:hover{border-color:var(--border-strong)}
+  .sel:focus{outline:none;border-color:var(--border-focus);box-shadow:var(--shadow-focus)}
+  .selchev{position:absolute;right:9px;pointer-events:none;color:var(--fg-tertiary)}
+  .jumpinp{width:52px;height:32px;text-align:center;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-surface);color:var(--fg);font:var(--type-body-sm);transition:border-color var(--dur-fast) var(--ease-standard)}
+  .jumpinp:focus{outline:none;border-color:var(--border-focus);box-shadow:var(--shadow-focus)}
+  .loadmore{width:100%;height:40px;border-radius:var(--radius-md);border:1px solid var(--border);background:var(--bg-surface);color:var(--fg);font:var(--type-label);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:all var(--dur-fast) var(--ease-standard)}
+  .loadmore:hover:not(:disabled){background:var(--bg-hover);border-color:var(--border-strong)}
+  .loadmore:disabled{opacity:0.5;cursor:not-allowed}
+  .track{height:4px;border-radius:var(--radius-pill);background:var(--border);overflow:hidden;flex:1;min-width:80px}
+  .fill{height:100%;background:var(--primary);border-radius:var(--radius-pill);transition:width var(--dur-slow) var(--ease-standard)}
+  .grp{display:flex;align-items:center;gap:6px}
+  /* Option E — segmented bar */
+  .segbar{display:flex;align-items:stretch;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;font:var(--type-body-sm);color:var(--fg)}
+  .segcell{display:flex;align-items:center;gap:8px;padding:0 16px;height:48px;border-right:1px solid var(--border)}
+  .segcell.grow{flex:1}
+  .segcell.nopad{padding:0}
+  .seglabel{color:var(--fg)}
+  .segnav{width:48px;height:48px;border:none;background:transparent;color:var(--fg);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background var(--dur-fast) var(--ease-standard)}
+  .segnav:hover:not(:disabled){background:var(--bg-hover)}
+  .segnav:active:not(:disabled){background:var(--bg-active)}
+  .segnav svg{transition:transform var(--dur-fast) var(--ease-standard)}
+  .segnav:hover:not(:disabled) svg{transform:scale(1.18)}
+  .segnav:disabled{color:var(--fg-disabled);cursor:not-allowed}
+  /* DS dropdown menu (design pattern) */
+  .dsmenu{position:relative;display:inline-flex}
+  .dstrigger{height:34px;padding:0 8px 0 12px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-surface);color:var(--fg);font:var(--type-body-sm);font-weight:var(--weight-medium);cursor:pointer;transition:background var(--dur-fast) var(--ease-standard),border-color var(--dur-fast) var(--ease-standard),box-shadow var(--dur-fast) var(--ease-standard)}
+  .dstrigger:hover{background:var(--bg-hover);border-color:var(--border-strong)}
+  .dstrigger:active{transform:translateY(1px)}
+  .dstrigger.open{border-color:var(--border-focus);box-shadow:var(--shadow-focus)}
+  .dschev{display:inline-flex;color:var(--fg-secondary);transition:transform var(--dur-base) var(--ease-standard)}
+  .dstrigger.open .dschev{transform:rotate(180deg)}
+  .dspop{position:absolute;bottom:calc(100% + 6px);left:0;z-index:var(--z-dropdown);background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-lg);padding:4px;display:flex;flex-direction:column;gap:2px;transform-origin:bottom left;animation:menuIn var(--dur-fast) var(--ease-decelerate)}
+  .dspop.right{left:auto;right:0;transform-origin:bottom right}
+  .dsitem{min-width:132px;height:34px;padding:0 10px;display:flex;align-items:center;justify-content:space-between;gap:14px;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--fg);font:var(--type-body-sm);cursor:pointer;text-align:left;animation:itemIn var(--dur-fast) var(--ease-decelerate) both;transition:background var(--dur-instant) var(--ease-standard)}
+  .dsitem:hover{background:var(--bg-hover)}
+  .dsitem.sel{color:var(--primary);font-weight:var(--weight-semibold)}
+  .dscheck{display:inline-flex;color:var(--primary)}
+  @keyframes rowIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+  @keyframes menuIn{from{opacity:0;transform:scale(0.95) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
+  @keyframes itemIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes fillPulse{0%{opacity:0.55}100%{opacity:1}}
+  @media (prefers-reduced-motion:reduce){*{animation-duration:0.01ms!important;transition-duration:0.01ms!important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useMemo} = React;
+
+// ── shared mock data ──────────────────────────────
+const FIRST=['Amelia','Noah','Olivia','Liam','Sophia','Ethan','Isabella','Mason','Mia','Lucas','Charlotte','Elijah','Ava','James','Harper','Ben','Emily','Henry','Ella','Jack','Grace','Leo','Chloe','Owen','Zoe','Nathan','Lily','Aaron','Nora','Cole'];
+const LAST=['Carter','Reyes','Bennett','Nguyen','Foster','Patel','Morgan','Rivera','Brooks','Hughes','Ward','Coleman','Diaz','Fisher','Powell','Simmons','Barnes','Ross','Perry','Long','Hayes','Price','Kim','Cross','Wells','Shaw','Blake','Todd','Frost','Vega'];
+const STATUSES=[['active','Active'],['active','Active'],['active','Active'],['pending','Pending'],['inactive','Inactive']];
+const ALL = Array.from({length:118},(_,i)=>{
+  const f=FIRST[i%FIRST.length], l=LAST[(i*7)%LAST.length];
+  const s=STATUSES[(i*3)%STATUSES.length];
+  const d=new Date(2026,6,19); d.setDate(d.getDate()-((i*5)%160));
+  return {id:`PT-${(1042+i)}`,name:`${f} ${l}`,init:f[0]+l[0],visit:d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}),st:s[0],stl:s[1]};
+});
+
+const Chev=({d})=>(<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">{d==='l'&&<polyline points="15 18 9 12 15 6"/>}{d==='r'&&<polyline points="9 18 15 12 9 6"/>}{d==='dl'&&<><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></>}{d==='dr'&&<><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></>}{d==='dn'&&<polyline points="6 9 12 15 18 9"/>}</svg>);
+const Check=()=>(<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>);
+
+// DS-styled dropdown with open/close + item stagger motion
+function DSMenu({value,options,onChange,align='left',render}){
+  const [open,setOpen]=useState(false);
+  const ref=React.useRef(null);
+  React.useEffect(()=>{
+    if(!open)return;
+    const away=e=>{if(ref.current&&!ref.current.contains(e.target))setOpen(false);};
+    const esc=e=>{if(e.key==='Escape')setOpen(false);};
+    document.addEventListener('mousedown',away);document.addEventListener('keydown',esc);
+    return()=>{document.removeEventListener('mousedown',away);document.removeEventListener('keydown',esc);};
+  },[open]);
+  return (
+    <span className="dsmenu" ref={ref}>
+      <button className={"dstrigger"+(open?' open':'')} onClick={()=>setOpen(o=>!o)}>
+        <span>{render?render(value):value}</span><span className="dschev"><Chev d="dn"/></span>
+      </button>
+      {open&&(
+        <div className={"dspop"+(align==='right'?' right':'')}>
+          {options.map((o,i)=>(
+            <button key={o} className={"dsitem"+(o===value?' sel':'')} style={{animationDelay:(i*24)+'ms'}}
+              onClick={()=>{onChange(o);setOpen(false);}}>
+              <span>{render?render(o):o}</span>{o===value&&<span className="dscheck"><Check/></span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function Table({rows}){
+  return (
+    <div className="card">
+      <div className="thead"><span>Patient</span><span>MRN</span><span>Last visit</span><span>Status</span></div>
+      {rows.map((r,i)=>(
+        <div className="trow" key={r.id} style={{animationDelay:Math.min(i,12)*18+'ms'}}>
+          <span className="cname"><span className="avatar">{r.init}</span>{r.name}</span>
+          <span className="mid">{r.id}</span>
+          <span style={{color:'var(--fg-secondary)'}}>{r.visit}</span>
+          <span><span className={"badge "+r.st}>{r.stl}</span></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RowsSelect({value,onChange}){
+  return (
+    <span className="grp">
+      <span className="meta">Rows</span>
+      <DSMenu value={value} options={[10,25,50,100]} onChange={onChange}/>
+    </span>
+  );
+}
+
+// page-number list with ellipsis
+function pageList(cur,total){
+  if(total<=7) return Array.from({length:total},(_,i)=>i+1);
+  if(cur<=4) return [1,2,3,4,5,'…',total];
+  if(cur>=total-3) return [1,'…',total-4,total-3,total-2,total-1,total];
+  return [1,'…',cur-1,cur,cur+1,'…',total];
+}
+
+// ── Option A: Full numbered pager ─────────────────
+function OptA(){
+  const [pp,setPp]=useState(10);const [page,setPage]=useState(2);
+  const total=Math.ceil(ALL.length/pp);const pc=Math.min(page,total);
+  const rows=ALL.slice((pc-1)*pp,pc*pp);
+  const from=(pc-1)*pp+1, to=Math.min(pc*pp,ALL.length);
+  return (<>
+    <Table rows={rows} key={pc+'-'+pp}/>
+    <div className="foot">
+      <div className="grp"><RowsSelect value={pp} onChange={v=>{setPp(v);setPage(1);}}/>
+        <span className="meta" style={{marginLeft:8}}><b>{from}–{to}</b> of {ALL.length}</span></div>
+      <div className="grp">
+        <button className="pgbtn" disabled={pc===1} onClick={()=>setPage(pc-1)}><Chev d="l"/></button>
+        {pageList(pc,total).map((n,i)=> n==='…'
+          ? <span className="ellipsis" key={'e'+i}>…</span>
+          : <button key={n} className={"pgbtn"+(n===pc?' current':'')} onClick={()=>setPage(n)}>{n}</button>)}
+        <button className="pgbtn" disabled={pc===total} onClick={()=>setPage(pc+1)}><Chev d="r"/></button>
+      </div>
+    </div>
+  </>);
+}
+
+// ── Option B: Compact stepper ─────────────────────
+function OptB(){
+  const [pp,setPp]=useState(10);const [page,setPage]=useState(3);
+  const total=Math.ceil(ALL.length/pp);const pc=Math.min(page,total);
+  const rows=ALL.slice((pc-1)*pp,pc*pp);
+  const from=(pc-1)*pp+1, to=Math.min(pc*pp,ALL.length);
+  return (<>
+    <Table rows={rows} key={pc+'-'+pp}/>
+    <div className="foot">
+      <span className="meta">Showing <b>{from}–{to}</b> of <b>{ALL.length}</b></span>
+      <div className="grp">
+        <RowsSelect value={pp} onChange={v=>{setPp(v);setPage(1);}}/>
+        <div className="grp" style={{marginLeft:10}}>
+          <button className="pgbtn" disabled={pc===1} onClick={()=>setPage(1)} title="First"><Chev d="dl"/></button>
+          <button className="pgbtn" disabled={pc===1} onClick={()=>setPage(pc-1)}><Chev d="l"/></button>
+          <span className="meta" style={{padding:'0 6px'}}>Page <b>{pc}</b> / {total}</span>
+          <button className="pgbtn" disabled={pc===total} onClick={()=>setPage(pc+1)}><Chev d="r"/></button>
+          <button className="pgbtn" disabled={pc===total} onClick={()=>setPage(total)} title="Last"><Chev d="dr"/></button>
+        </div>
+      </div>
+    </div>
+  </>);
+}
+
+// ── Option C: Numbered + jump-to-page ─────────────
+function OptC(){
+  const [pp,setPp]=useState(10);const [page,setPage]=useState(6);const [jump,setJump]=useState('');
+  const total=Math.ceil(ALL.length/pp);const pc=Math.min(page,total);
+  const rows=ALL.slice((pc-1)*pp,pc*pp);
+  const from=(pc-1)*pp+1, to=Math.min(pc*pp,ALL.length);
+  const go=()=>{const n=parseInt(jump,10);if(n>=1&&n<=total)setPage(n);setJump('');};
+  return (<>
+    <Table rows={rows} key={pc+'-'+pp}/>
+    <div className="foot">
+      <span className="meta"><b>{from}–{to}</b> of {ALL.length}</span>
+      <div className="grp">
+        {pageList(pc,total).map((n,i)=> n==='…'
+          ? <span className="ellipsis" key={'e'+i}>…</span>
+          : <button key={n} className={"pgbtn"+(n===pc?' current':'')} onClick={()=>setPage(n)}>{n}</button>)}
+        <span className="grp" style={{marginLeft:12}}>
+          <span className="meta">Go to</span>
+          <input className="jumpinp" value={jump} placeholder={String(pc)}
+            onChange={e=>setJump(e.target.value.replace(/\D/g,''))}
+            onKeyDown={e=>e.key==='Enter'&&go()}/>
+          <button className="pgbtn" onClick={go}>Go</button>
+        </span>
+      </div>
+    </div>
+  </>);
+}
+
+// ── Option D: Load more (feed / audit style) ──────
+function OptD(){
+  const [count,setCount]=useState(10);
+  const rows=ALL.slice(0,count);
+  const done=count>=ALL.length;
+  const pct=Math.round(count/ALL.length*100);
+  return (<>
+    <Table rows={rows}/>
+    <div className="foot" style={{flexDirection:'column',alignItems:'stretch',gap:12}}>
+      <button className="loadmore" disabled={done} onClick={()=>setCount(c=>Math.min(c+10,ALL.length))}>
+        {done?'All patients loaded':<>Load 10 more <Chev d="dn"/></>}
+      </button>
+      <div className="grp">
+        <span className="meta"><b>{rows.length}</b> of {ALL.length}</span>
+        <div className="track"><div className="fill" style={{width:pct+'%'}}/></div>
+        <span className="meta">{pct}%</span>
+      </div>
+    </div>
+  </>);
+}
+
+// ── Option E: Segmented bar (Carbon-style) ───────
+function OptE(){
+  const [pp,setPp]=useState(10);const [page,setPage]=useState(2);
+  const total=Math.ceil(ALL.length/pp);const pc=Math.min(page,total);
+  const rows=ALL.slice((pc-1)*pp,pc*pp);
+  const from=(pc-1)*pp+1, to=Math.min(pc*pp,ALL.length);
+  return (<>
+    <Table rows={rows} key={pc+'-'+pp}/>
+    <div style={{marginTop:12}}>
+      <div className="segbar">
+        <div className="segcell">
+          <span className="seglabel">Items per page:</span>
+          <DSMenu value={pp} options={[10,25,50,100]} onChange={v=>{setPp(v);setPage(1);}}/>
+        </div>
+        <div className="segcell grow"><span className="seglabel">{from}–{to} of {ALL.length} items</span></div>
+        <div className="segcell">
+          <DSMenu value={pc} options={Array.from({length:total},(_,i)=>i+1)} onChange={setPage}/>
+          <span className="seglabel">of {total} pages</span>
+        </div>
+        <button className="segnav" disabled={pc===1} onClick={()=>setPage(pc-1)} style={{borderRight:'1px solid var(--border)'}}><Chev d="l"/></button>
+        <button className="segnav" disabled={pc===total} onClick={()=>setPage(pc+1)}><Chev d="r"/></button>
+      </div>
+    </div>
+  </>);
+}
+
+function Frame({left,top,badge,title,note,children}){
+  return (
+    <div className="frame" style={{left,top}}>
+      <div className="frame-label"><span className="frame-badge">{badge}</span><span className="frame-title">{title}</span></div>
+      <div className="frame-note">{note}</div>
+      {children}
+    </div>
+  );
+}
+
+function App(){
+  return (<>
+    <Frame left={48} top={48} badge="A" title="Full numbered pager"
+      note="Rows-per-page select · X–Y of Z · numbered pages with ellipsis · prev/next. Best default for data grids — Clients, Staff, Invoices.">
+      <OptA/></Frame>
+    <Frame left={732} top={48} badge="B" title="Compact stepper"
+      note="Evolves the app's current arrows-only footer: first/prev/next/last + 'Page N / M'. Space-efficient, great for dense or narrow tables.">
+      <OptB/></Frame>
+    <Frame left={48} top={760} badge="C" title="Numbered + jump-to-page"
+      note="Numbered pages plus a 'Go to' input for power users navigating hundreds of pages. Ideal for large sets like Audit Log or Invoices at scale.">
+      <OptC/></Frame>
+    <Frame left={732} top={760} badge="D" title="Load more + progress"
+      note="Append-forward pattern with a progress bar. Best for chronological, scan-forward lists (Audit Log timeline, activity feeds).">
+      <OptD/></Frame>
+    <Frame left={48} top={1472} badge="E" title="Segmented bar (Carbon-style)"
+      note="Single divided bar: items-per-page select · range of items · current-page select + total pages · prev/next. Self-contained, sits flush under any table.">
+      <OptE/></Frame>
+  </>);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

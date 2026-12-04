@@ -1,0 +1,103 @@
+<!-- @dsCard group="Components" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>
+  body { margin: 0; padding: 0; background: #fff; font-family: 'Geist', sans-serif; font-size: 13px; }
+  .table-header {
+    display: grid;
+    grid-template-columns: 24px 1fr 100px 160px 80px 80px 40px;
+    gap: 0 12px; padding: 0 16px;
+    height: 38px; align-items: center;
+    border-bottom: 1px solid #EBEBF0;
+  }
+  .th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #97979F; }
+  .table-row {
+    display: grid;
+    grid-template-columns: 24px 1fr 100px 160px 80px 80px 40px;
+    gap: 0 12px; padding: 0 16px;
+    height: 52px; align-items: center;
+    border-bottom: 1px solid #F2F2F6;
+    transition: background 120ms ease;
+  }
+  .table-row:hover { background: #F8F8FB; }
+  .table-row:last-child { border-bottom: none; }
+  .cell-client { display: flex; align-items: center; gap: 9px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0; }
+  .client-name { font-weight: 500; color: #1A1A1F; font-size: 13px; }
+  .client-sub  { font-size: 11px; color: #97979F; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 9999px; font-size: 11.5px; font-weight: 500; }
+  .badge-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+  .b-conf { background:#e3f4fc; color:#0287c5; }  .b-conf .badge-dot { background:#0287c5; }
+  .b-pend { background:#FEF3C7; color:#B45309; }  .b-pend .badge-dot { background:#B45309; }
+  .b-comp { background:#EBF5EF; color:#2A7A4F; }  .b-comp .badge-dot { background:#2A7A4F; }
+  .b-canc { background:#FEE2E2; color:#C0392B; }  .b-canc .badge-dot { background:#C0392B; }
+  .col-dim { color: #74747C; }
+  .col-mono { font-family: 'Geist Mono', monospace; color: #1A1A1F; font-size: 12.5px; }
+  .dots { display: flex; gap: 3px; cursor: pointer; padding: 4px; }
+  .dot { width: 3.5px; height: 3.5px; border-radius: 50%; background: #97979F; }
+  input[type=checkbox] { width: 14px; height: 14px; border-radius: 3px; cursor: pointer; accent-color: var(--primary); }
+</style>
+</head>
+<body>
+  <div class="table-header">
+    <div><input type="checkbox"></div>
+    <div class="th">Client</div>
+    <div class="th">Status</div>
+    <div class="th">Service</div>
+    <div class="th">Date</div>
+    <div class="th">Amount</div>
+    <div></div>
+  </div>
+  <div class="table-row">
+    <div><input type="checkbox"></div>
+    <div class="cell-client">
+      <div class="avatar" style="background:#F2F2F6; color:#56565F;">SM</div>
+      <div><div class="client-name">Sarah Mitchell</div><div class="client-sub">Room 2 · Dr. Rivera</div></div>
+    </div>
+    <div><span class="badge b-conf"><span class="badge-dot"></span>Confirmed</span></div>
+    <div class="col-dim">Physiotherapy</div>
+    <div class="col-dim">30 May</div>
+    <div class="col-mono">$120.00</div>
+    <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  </div>
+  <div class="table-row" style="background:#F8F8FB;">
+    <div><input type="checkbox" checked></div>
+    <div class="cell-client">
+      <div class="avatar" style="background:#EDE9FE; color:#7C3AED;">JP</div>
+      <div><div class="client-name">James Porter</div><div class="client-sub">Room 1 · Dr. Chen</div></div>
+    </div>
+    <div><span class="badge b-pend"><span class="badge-dot"></span>Pending</span></div>
+    <div class="col-dim">Consultation</div>
+    <div class="col-dim">1 Jun</div>
+    <div class="col-mono">$80.00</div>
+    <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  </div>
+  <div class="table-row">
+    <div><input type="checkbox"></div>
+    <div class="cell-client">
+      <div class="avatar" style="background:#EBF5EF; color:#2E7D52;">LC</div>
+      <div><div class="client-name">Linda Chen</div><div class="client-sub">Suite A · Sarah Kim</div></div>
+    </div>
+    <div><span class="badge b-comp"><span class="badge-dot"></span>Completed</span></div>
+    <div class="col-dim">Group Therapy</div>
+    <div class="col-dim">28 May</div>
+    <div class="col-mono">$65.00</div>
+    <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  </div>
+  <div class="table-row">
+    <div><input type="checkbox"></div>
+    <div class="cell-client">
+      <div class="avatar" style="background:#FEE2E2; color:#C0392B;">RZ</div>
+      <div><div class="client-name">Robert Zhao</div><div class="client-sub">Room 3 · Dr. Okafor</div></div>
+    </div>
+    <div><span class="badge b-canc"><span class="badge-dot"></span>Cancelled</span></div>
+    <div class="col-dim">Assessment</div>
+    <div class="col-dim">27 May</div>
+    <div class="col-mono">—</div>
+    <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+  </div>
+</body>
+</html>

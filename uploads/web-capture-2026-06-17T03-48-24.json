@@ -1,0 +1,111 @@
+[
+  {
+    "id": "cap_mqhj65na_lsj01s",
+    "selector": "button.hero__button",
+    "label": "Get Started",
+    "tag": "button",
+    "url": "https://clockify.me/lp/home?utm_medium=cpc&utm_source=google&utm_campaign=CAN:SRC:BRA_ClockifyDefense_EP_mCPC:G&utm_cmpid=23345357422&utm_agid=189103505719&utm_term=clockify&device=c&_dki_par=&lct=CAN&lci=9000840&cmt=S&tpc=Brand%20Defense&bdg=mcp&gad_source=1&gad_campaignid=23345357422&gbraid=0AAAAAoU7FxDEqsgdQPlLC7mxfmKYdeQ1S&gclid=CjwKCAjw6MPRBhBTEiwAd-7MrxQQM-qGVh6QBIu1mmtlXGeCkpnEGLaQOjxVZGrY8efvgPNBn3IxpBoCxZMQAvD_BwE",
+    "title": "Clockify™ - Time Tracking Software",
+    "timestamp": "2026-06-17T03:47:55.798Z",
+    "innerText": "Get Started",
+    "outerHTML": "<button class=\"hero__button\">Get started\n            <span class=\"btn-arrow-box\">\n              <svg class=\"btn-arrow-box__arrow\" xmlns=\"http://www.w3.org/2000/svg\" width=\"28\" height=\"10\" viewBox=\"0 0 28 10\" fill=\"none\">\n                  <path d=\"M23 9L27 5L23 1\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>\n                  <path d=\"M19 5H27\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>\n                  <path d=\"M5 9L9 5L5 1\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>\n                  <path d=\"M1 5H9\" stroke=\"white\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>\n              </svg>\n            </span>\n          </button>",
+    "rect": {
+      "x": 868,
+      "y": 304,
+      "width": 168,
+      "height": 44
+    },
+    "computedStyles": {
+      "display": "flex",
+      "width": "168.047px",
+      "height": "44px",
+      "margin": "25px 0px 20px",
+      "padding": "10px 24px",
+      "border": "0px none rgb(255, 255, 255)",
+      "border-radius": "8px",
+      "box-sizing": "border-box",
+      "background": "rgb(2, 100, 146) none repeat scroll 0% 0% / auto padding-box border-box",
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Inter, sans-serif",
+      "font-size": "16px",
+      "line-height": "24px",
+      "text-align": "center",
+      "text-decoration": "none",
+      "text-transform": "capitalize",
+      "align-items": "center",
+      "transition": "0.5s",
+      "cursor": "pointer"
+    },
+    "cssRules": [
+      {
+        "selector": "h1, h2, h3, h4, h5, p, ul, ol, blockquote, figure, button",
+        "css": "margin: 0px; padding: 0px;"
+      },
+      {
+        "selector": "a, button",
+        "css": "color: inherit;"
+      },
+      {
+        "selector": "button",
+        "css": "overflow: visible; border: 0px; font: inherit; letter-spacing: inherit; background: none; cursor: pointer; -webkit-font-smoothing: inherit;"
+      },
+      {
+        "selector": "button:focus",
+        "css": "outline: 0px;"
+      },
+      {
+        "selector": "*, ::before, ::after",
+        "css": "box-sizing: inherit;"
+      },
+      {
+        "selector": "button",
+        "css": "transition: 0.5s;"
+      },
+      {
+        "selector": "button",
+        "css": "text-shadow: none;"
+      },
+      {
+        "selector": "header, #header-container-id, #section-howto-id, #tcc-image, section.ttc-content, section.get-started, footer, button, #tcc-showoptions, .separator-no-top",
+        "css": "display: none;",
+        "media": "print"
+      },
+      {
+        "selector": ".lp-main .hero__button",
+        "css": "text-transform: capitalize;"
+      },
+      {
+        "selector": ".hero__button",
+        "css": "display: flex; -webkit-box-align: center; align-items: center; margin: 25px auto 20px; padding: 10px 24px; border-radius: 8px; width: inherit; background: rgb(2, 135, 197); color: rgb(255, 255, 255); line-height: 24px;"
+      },
+      {
+        "selector": ".hero__button:hover",
+        "css": "background: rgb(2, 100, 146);"
+      },
+      {
+        "selector": ".hero__button",
+        "css": "margin-top: 25px;",
+        "media": "only screen and (max-width: 1010px)"
+      },
+      {
+        "selector": ".hero__button",
+        "css": "margin-top: 20px; font-size: 15px;",
+        "media": "only screen and (max-width: 650px)"
+      },
+      {
+        "selector": ".hero__button",
+        "css": "font-size: 14px; padding: 10px;",
+        "media": "only screen and (max-width: 380px)"
+      },
+      {
+        "selector": "*",
+        "css": "box-sizing: border-box;"
+      },
+      {
+        "selector": ".hero__button",
+        "css": "font-size: 12px;",
+        "media": "screen and (max-width: 350px)"
+      }
+    ]
+  }
+]

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VitalHIS — Features</title>
+<link rel="stylesheet" href="colors_and_type.css">
+<script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;background:var(--bg-base)}
+body{-webkit-font-smoothing:antialiased}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:9999px;border:2px solid var(--bg-surface)}
+.brand-mark--dark{display:none}
+[data-theme="dark"] .brand-mark--light{display:none}
+[data-theme="dark"] .brand-mark--dark{display:block}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useMemo, useEffect } = React;
+
+/* ══════════════════════════════════════════════════════════════════════════
+   FEATURE DATA — single source of truth for this page.
+   status: 'live' (shipped in the prototype) | 'placeholder' (nav + stub screen
+   exist, not designed) | for the ROADMAP list below, items have no screen yet.
+   >>> Update this block in the same turn as any feature/screen change. <<<
+   ══════════════════════════════════════════════════════════════════════════ */
+const CATEGORIES = [
+  { id:'dashboard', group:'Dashboard', items:[
+    { name:'Overview', status:'live', note:"Today's schedule, stats, quick actions" },
+    { name:'Activity feed', status:'placeholder' },
+    { name:'Reports', status:'placeholder' },
+  ]},
+  { id:'calendar', group:'Calendar', items:[
+    { name:'Schedule — Day / Week / Month / Agenda', status:'live' },
+    { name:'Floor view', status:'live', note:'Room-occupancy overlay' },
+    { name:'Staff view', status:'live' },
+    { name:'Client view', status:'live' },
+    { name:'Availability', status:'placeholder' },
+  ]},
+  { id:'appointments', group:'Appointments', items:[
+    { name:'All appointments', status:'live' },
+    { name:'Recurring series', status:'live' },
+    { name:'Upcoming', status:'live' },
+    { name:'Requests', status:'live', note:'Approve / decline' },
+    { name:'Duplicate & permanent delete', status:'live', note:'Duplicate a booking (row menu, detail panel, bulk bar, D key) — the copy takes a fresh APT- number and is detached from any series; Delete permanently (Administrator/Owner/Practice manager only, Delete key) with a destructive confirm that offers Cancel instead, audit-logged. Rows that are exact duplicates of another live booking (same client, time, provider, room) carry a “Duplicate” tag plus a count pill in the toolbar; the tag clears once one copy is cancelled or deleted' },
+    { name:'Past', status:'live' },
+    { name:'Cancelled', status:'live' },
+    { name:'Table controls — freeze columns, Display menu', status:'live', note:'Pin columns to either edge; density + column visibility/order + freeze folded into one Display menu; select-all across pages' },
+    { name:'Group by column', status:'live', note:'Collapsible group headers on the lifecycle table — Status / Type / Practitioner / Room / Client / Date — with per-group counts + total booked minutes (computed from the full filtered set), group-level select-all, Collapse/Expand all; rows stay page-scoped so DOM size never grows with dataset size. Persisted per user + saved views' },
+    { name:'Scoped CSV export', status:'live', note:'Export selected / this page / all matching — visible columns in current order; permission-gated + audit-logged (bulk PHI egress)' },
+    { name:'Multi-column sort & right-click menu', status:'live', note:'Shift-click headers for secondary/tertiary sort with order badges; right-click a row for open / edit / status / copy appointment no.' },
+    { name:'Quick filter — inline chip builder', status:'live', note:'“+ Filter” palette drops each facet in as an editable [field] [operator] [value] chip (is / is any of / is not); shared DS Q
+    { name:'Advanced filter — condition builder', status:'live', note:'Nested boolean group builder — (A and B) or (C and D), each group its own All/Any, typed operators per field (contains / before / between / ranges); shared DS AdvancedFilter, collapses to quick chips when trivial' },uickFilter component' },
+    { name:'Plain-language filter summary', status:'live', note:'Pagination bar shows a "where …" sentence describing the active filter/search/date-range — e.g. "where Status is any of Confirmed or Pending" — folded into the "X–Y of Z" count line (one combined element, not a separate box). Powered by AdvancedFilterModel.describe(); reusable on any list page' },
+    { name:'Role-based access (RBAC)', status:'live', note:'Manage actions (create/edit/approve/decline/cancel/restore + bulk) gated by role — read-only roles get a view-only table; Notes (clinical PHI) hidden entirely for non-clinical roles (column, CSV export, advanced filter, search). Advisory client-side — backend must enforce' },
+    { name:'Bulk edit & copy cell/row', status:'live', note:'Bulk-edit dialog overwrites Status/Provider/Room across selected rows (Notes excluded, Cancelled excluded, audit-logged); right-click a row for Copy cell / Copy row / Copy appointment no. Inline (double-click) per-cell editing was built and deliberately removed — too easy to trigger by accident on a clinical-scheduling table' },
+  ]},
+  { id:'clients', group:'Clients', items:[
+    { name:'Client directory & profiles', status:'live' },
+    { name:'Full-page client record editor', status:'live', note:'Create/edit a client on a full page (not a drawer): sticky save bar, section rail with scroll-spy + completion ticks, live record preview, duplicate-chart detection, inline validation, draft recovery, Save & add another, ⌘S / Esc.' },
+    { name:'Segments', status:'live' },
+    { name:'Intake forms', status:'live' },
+    { name:'Waitlist', status:'live' },
+    { name:'Client availability — Schedule tab', status:'live', note:'Per-client weekly windows (multi-window days), location/service/provider-scoped rules, away periods, booking preferences, freshness re-confirm prompt, client-submitted availability with staff approval; audit-logged view + edit, one-click starting patterns (Weekdays 9–5, evenings, mornings, weekends) on the empty state, and a per-client include/exclude toggle (manager+) with an opt-in panel and stop-tracking confirm' },
+  ]},
+  { id:'staff', group:'Staff', items:[
+    { name:'Staff directory & profiles', status:'live' },
+    { name:'Roles & access', status:'live' },
+    { name:'Schedules', status:'live' },
+    { name:'Time off', status:'live' },
+    { name:'Staff documents & forms', status:'live', note:'Profile → Documents: upload/verify/expiry-track certificates, IDs, licenses & clearances; assign forms/policies; form file-answers feed the document store' },
+  ]},
+  { id:'locations', group:'Locations', items:[
+    { name:'Branch / building / floor / room hierarchy', status:'live', note:'Includes floor-plan editor' },
+    { name:'Floors', status:'live' },
+    { name:'Rooms', status:'live' },
+    { name:'Hours & holidays', status:'live' },
+  ]},
+  { id:'services', group:'Services', items:[
+    { name:'Service catalog', status:'live' },
+    { name:'Categories', status:'live' },
+    { name:'Packages', status:'live' },
+  ]},
+  { id:'rates', group:'Rates', items:[
+    { name:'Price list', status:'live', note:'Resolves location price (branch ▸ tier ▸ base) then client rate card %; view-as client/location composes both; per-service price history drawer' },
+    { name:'Price history & scheduled changes', status:'live', note:'Dated price timeline per service — effective-from picker on price edits, reprice scope for booked sessions, audit-logged' },
+    { name:'Rate cards', status:'live', note:'Client-only % adjustments applied on top of the resolved location price; effective dates' },
+    { name:'Location pricing', status:'live', note:'Uniform vs per-location setting; location tiers; absolute per-tier/per-branch price overrides with inherit/override rows' },
+    { name:'Tax rules', status:'live', note:'Dated tax rates by all / category / service' },
+  ]},
+  { id:'invoices', group:'Invoices', items:[
+    { name:'Invoice list & statuses', status:'live', note:'Static demo data — not yet wired to billing' },
+  ]},
+  { id:'discounts', group:'Discounts', items:[
+    { name:'Line discounts', status:'live', note:'Auto % or $ off a service/category; effective dates' },
+    { name:'Invoice discounts', status:'live', note:'Tiered % off subtotal by amount band, per discount group' },
+    { name:'Coupons', status:'live', note:'Promo codes with scope, usage limits, expiry' },
+    { name:'Referrals', status:'live', note:'Referrer/referee rewards + activity ledger' },
+  ]},
+  { id:'forms', group:'Forms', items:[
+    { name:'Form builder & library', status:'live' },
+    { name:'Templates', status:'live' },
+    { name:'Submissions', status:'live' },
+  ]},
+  { id:'settings', group:'Settings', items:[
+    { name:'Settings shell — 4-area rail', status:'live', note:'Top-level areas: My Account / Organization / Configuration / Terminology, each a switch in the settings rail, with search + role gating' },
+    { name:'General', status:'live', note:'Organization identity, contact, address, locale (terminology moved to its own Terminology area)' },
+    { name:'Terminology — labels & terms', status:'live', note:'Rename clients / providers / services / appointments + billing vocabulary; its own top-level area' },
+    { name:'Fixed field values — wired app-wide', status:'live', note:'Appointment status/type + client status: locked system defaults, full CRUD on custom values, tone picker, audit-logged, horizontal field tabs. The lists are the live source of truth (FixedFields.jsx) for the Appointments status/type filters + badges, the calendar legends & calendars panel, the New-appointment type chips and status select, and the Clients directory tabs/badges/status field — add or recolour a value and every screen follows instantly' },
+    { name:'Team', status:'live', note:'Staff-level location access + location-visibility (all vs assigned) RBAC scope' },
+    { name:'Client availability', status:'live', note:'Scheduling → Client availability: off by default; admin-gated master switch that asks who it applies to (all / new only / selected) on turn-on, impact-confirming turn-off dialog, searchable + paged tracked-clients roster with bulk include/exclude, per-client tracking role, a simple first-run baseline, dependent settings dimmed while off, granularity (location/service/provider), multi-window + away periods, booking enforcement (allow/warn/block) with override role, client capture + approval, freshness window' },
+    { name:'Role-gated settings + role preview', status:'live', note:'Owner / Admin / Manager / Practitioner gating with lock badges & locked panels' },
+    { name:'My account — avatar menu entry', status:'live', note:'Per-user settings opened from the header avatar' },
+    { name:'Practice profile', status:'placeholder', note:'Identity, contact, address, locale' },
+    { name:'Locations policies', status:'placeholder', note:'Per-location overrides, cross-location booking, reporting scope' },
+    { name:'Per-location settings tab — inherit/override', status:'live', note:'Locations → branch → Settings: override practice defaults per site, persisted' },
+    { name:'Roles & permissions', status:'placeholder' },
+    { name:'Subscription & plan', status:'placeholder', note:'Owner-only' },
+    { name:'Calendar settings', status:'placeholder' },
+    { name:'Appointment settings', status:'placeholder', note:'Booking rules, cancellation/no-show' },
+    { name:'Online booking', status:'placeholder' },
+    { name:'Availability defaults', status:'placeholder' },
+    { name:'Client settings', status:'placeholder' },
+    { name:'Client portal', status:'placeholder' },
+    { name:'Intake & consent', status:'placeholder' },
+    { name:'Forms & documents settings', status:'placeholder' },
+    { name:'Invoicing & taxes', status:'placeholder', note:'Taxes merged into Invoicing' },
+    { name:'Payments', status:'placeholder' },
+    { name:'Discounts & packages', status:'placeholder' },
+    { name:'Notifications & messaging', status:'placeholder', note:'Reminders + sender identity + delivery, merged' },
+    { name:'Integrations & API', status:'placeholder', note:'Connected tools + API keys & webhooks, merged' },
+    { name:'Security', status:'placeholder' },
+    { name:'Audit log', status:'live', note:'Central HIPAA audit trail — action tabs, resource/user filters, before/after diffs, retention setting, CSV export; live-logs Staff/Appointments/Settings actions' },
+    { name:'Data & privacy', status:'placeholder', note:'Danger zone is Owner-only' },
+    { name:'My account — profile / security / notifications / preferences / calendar sync', status:'placeholder', note:'5 per-user categories' },
+  ]},
+  { id:'platform', group:'Platform', items:[
+    { name:'Responsive sidebar navigation', status:'live' },
+    { name:'Tabbed workspace', status:'live', note:'Browser-style tab strip above the shell — every open page is a tab; select/close/new (+), drag-reorder, middle-click & Ctrl/⌘-click-to-open-in-new-tab, right-click menu (close others/right/all, duplicate), ⌘T/⌘W/Ctrl-Tab/⌘1–9 shortcuts. Persists route strings only (no PHI).' },
+    { name:'Mobile app shell', status:'live' },
+    { name:'Light & dark theme', status:'live' },
+    { name:'Sign in / create account', status:'live' },
+    { name:'Guided onboarding wizard', status:'live' },
+    { name:'Record numbers on every record', status:'live', note:'displayNo per entity — opaque MRN- patient numbers, APT-/INV- branch+year transactional numbers, STF/SVC/PKG/BR/RM/WL/TO/SUB/REF/FRM — see docs/record-numbering' },
+    { name:'Global search (⌘K)', status:'live', note:'Command menu (Geist command-menu behavior): searches every page + every record by number or name; empty state lists all pages; opening PHI from search is audit-logged' },
+    { name:'Keyboard shortcuts + reference (?)', status:'live', note:'App-wide shortcuts from one window.SHORTCUTS registry; press ? (or the header ⌘ button, or search “keyboard shortcuts” in ⌘K) for an always-current reference overlay. First wired on Appointments — / search, N new, J/K/↑/↓ row focus, Enter open, E edit, X select (RBAC-aware)' },
+  ]},
+];
+
+const ROADMAP = [
+  { name:'Client self-booking portal', note:'Public booking link clients use to schedule themselves' },
+  { name:'Online invoice payments', note:'Card payment on invoices — feeds Invoices' },
+  { name:'Telehealth / video visits', note:'Video appointment type + join flow' },
+  { name:'Automated SMS & email reminders', note:'Appointment reminders and confirmations' },
+  { name:'Session-credit tracking for packages', note:'Track consumption against a purchased package' },
+  { name:'Specialty clinical note templates', note:'Per clinic-type templates — pediatric, PT, mental health…' },
+  { name:'Real tax engine', note:'Multi-jurisdiction / compound tax rules — extends Rates → Tax rules' },
+  { name:'Third-party integrations marketplace', note:'Feeds Settings → Integrations' },
+  { name:'Native mobile apps', note:'iOS / Android companion apps' },
+  { name:'Analytics & custom reports', note:'Feeds Dashboard → Reports' },
+  { name:'Group-by & summary rows on tables', note:'Group any list by a column with per-group counts + totals' },
+  { name:'Table keyboard navigation', note:'Arrow / j-k row nav, Enter to open, x to select — list tables' },
+  { name:'Scoped data export — XLSX / PDF formats', note:'CSV export shipped (selected / view / all, PHI-audited); add native Excel workbook + print-ready PDF, same scope + columns' },
+  { name:'Board & split table views', note:'List ↔ Kanban-by-status ↔ list + detail split' },
+];
+
+/* ── primitives ─────────────────────────────────────────────────────────── */
+const Icon = ({ name, size = 16, sw = 1.75, color = 'currentColor', style }) => {
+  const svg = window.feather && window.feather.icons[name] && window.feather.icons[name].toSvg({ width: size, height: size, 'stroke-width': sw, color });
+  if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex', flexShrink:0, ...style }} />;
+  return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, flexShrink:0, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+};
+
+const STATUS_MAP = {
+  live:        { label:'Live',        icon:'check-circle', fg:'var(--status-success)', bg:'var(--status-success-subtle)' },
+  placeholder: { label:'Placeholder', icon:'circle',        fg:'var(--status-warning)', bg:'var(--status-warning-subtle)' },
+  planned:     { label:'Planned',     icon:'map',           fg:'var(--status-info)',    bg:'var(--status-info-subtle)' },
+};
+
+const StatusBadge = ({ status }) => {
+  const s = STATUS_MAP[status];
+  return (
+    <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'4px 10px', borderRadius:9999,
+      background:s.bg, color:s.fg, fontSize:12, fontWeight:600, lineHeight:1, whiteSpace:'nowrap' }}>
+      <Icon name={s.icon} size={12} sw={2.25} />{s.label}
+    </span>
+  );
+};
+
+const StatPill = ({ value, label, tone }) => (
+  <div style={{ flex:'1 1 140px', minWidth:120, background:'var(--bg-surface)', border:'1px solid var(--border)',
+    borderRadius:'var(--radius-xl)', padding:'18px 20px', boxShadow:'var(--shadow-sm)', textAlign:'center' }}>
+    <div style={{ fontSize:30, fontWeight:700, letterSpacing:'-0.02em', lineHeight:1, marginBottom:6, color:tone }}>{value}</div>
+    <div style={{ fontSize:12.5, color:'var(--fg-secondary)' }}>{label}</div>
+  </div>
+);
+
+const LegendChip = ({ status, desc }) => {
+  const s = STATUS_MAP[status];
+  return (
+    <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--fg-secondary)' }}>
+      <StatusBadge status={status} />
+      <span>{desc}</span>
+    </div>
+  );
+};
+
+const jump = (id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.pageYOffset - 96;
+  window.scrollTo({ top:y, behavior:'smooth' });
+};
+
+const QuickNavPill = ({ id, label }) => {
+  const [hov, setHov] = useState(false);
+  return (
+    <button onClick={() => jump(id)} onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} style={{
+      flexShrink:0, padding:'6px 13px', borderRadius:9999, border:'1px solid var(--border)', cursor:'pointer',
+      fontFamily:'var(--font-ui)', fontSize:12.5, fontWeight:500, whiteSpace:'nowrap',
+      background: hov ? 'var(--accent)' : 'var(--bg-surface)', color: hov ? 'var(--fg)' : 'var(--fg-secondary)',
+      transition:'background 140ms ease, color 140ms ease' }}>{label}</button>
+  );
+};
+
+const CategoryTable = ({ cat }) => (
+  <section id={cat.id} style={{ maxWidth:900, margin:'0 auto 44px', padding:'0 32px', scrollMarginTop:96 }}>
+    <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', marginBottom:12,
+      borderBottom:'1px solid var(--border)', paddingBottom:10 }}>
+      <h2 style={{ fontFamily:'var(--font-ui)', fontSize:12, fontWeight:700, letterSpacing:'.08em',
+        textTransform:'uppercase', color:'var(--primary)', margin:0 }}>{cat.group}</h2>
+      <span style={{ fontSize:12, color:'var(--fg-tertiary)' }}>{cat.items.length} feature{cat.items.length===1?'':'s'}</span>
+    </div>
+    <div style={{ background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-xl)',
+      boxShadow:'var(--shadow-sm)', overflow:'hidden' }}>
+      {cat.items.map((it, i) => (
+        <div key={it.name} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16,
+          padding:'14px 20px', borderBottom: i === cat.items.length - 1 ? 'none' : '1px solid var(--border)' }}>
+          <div style={{ minWidth:0 }}>
+            <div style={{ fontSize:14, fontWeight:500, color:'var(--fg)' }}>{it.name}</div>
+            {it.note && <div style={{ fontSize:12.5, color:'var(--fg-tertiary)', marginTop:2 }}>{it.note}</div>}
+          </div>
+          <StatusBadge status={it.status} />
+        </div>
+      ))}
+    </div>
+  </section>
+);
+
+const RoadmapSection = () => (
+  <section id="roadmap" style={{ maxWidth:900, margin:'0 auto 56px', padding:'0 32px', scrollMarginTop:96 }}>
+    <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between', marginBottom:12,
+      borderBottom:'1px solid var(--border)', paddingBottom:10 }}>
+      <h2 style={{ fontFamily:'var(--font-ui)', fontSize:12, fontWeight:700, letterSpacing:'.08em',
+        textTransform:'uppercase', color:'var(--primary)', margin:0 }}>On the roadmap</h2>
+      <span style={{ fontSize:12, color:'var(--fg-tertiary)' }}>{ROADMAP.length} planned</span>
+    </div>
+    <p style={{ fontSize:13, color:'var(--fg-secondary)', margin:'0 0 16px', maxWidth:640 }}>
+      Not yet started — no screen or nav entry exists for these. Listed here so scope stays visible before build begins.
+    </p>
+    <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+      {ROADMAP.map(it => (
+        <div key={it.name} style={{ background:'var(--bg-surface)', border:'1px solid var(--border)',
+          borderRadius:'var(--radius-xl)', padding:'16px 18px', boxShadow:'var(--shadow-sm)' }}>
+          <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:10, marginBottom:6 }}>
+            <div style={{ fontSize:14, fontWeight:500, color:'var(--fg)' }}>{it.name}</div>
+            <StatusBadge status="planned" />
+          </div>
+          <div style={{ fontSize:12.5, color:'var(--fg-tertiary)', lineHeight:1.5 }}>{it.note}</div>
+        </div>
+      ))}
+    </div>
+  </section>
+);
+
+const ThemeToggle = ({ theme, onToggle }) => {
+  const [hov, setHov] = useState(false);
+  return (
+    <button onClick={onToggle} onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)} title="Toggle theme" style={{
+      display:'flex', alignItems:'center', justifyContent:'center', width:32, height:32,
+      borderRadius:'var(--radius-md)', border:'1px solid var(--border)', cursor:'pointer',
+      background: hov ? 'var(--accent)' : 'var(--bg-surface)', color: hov ? 'var(--fg)' : 'var(--fg-secondary)',
+      transition:'background 140ms ease, color 140ms ease' }}>
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
+    </button>
+  );
+};
+
+const App = () => {
+  const [theme, setTheme] = useState(() => localStorage.getItem('vitalhis_theme') || 'light');
+  useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
+  const toggleTheme = () => setTheme(t => { const n = t === 'light' ? 'dark' : 'light'; localStorage.setItem('vitalhis_theme', n); return n; });
+
+  const counts = useMemo(() => {
+    let live = 0, placeholder = 0;
+    CATEGORIES.forEach(c => c.items.forEach(it => { if (it.status === 'live') live++; else if (it.status === 'placeholder') placeholder++; }));
+    return { live, placeholder, planned: ROADMAP.length };
+  }, []);
+
+  return (
+    <div style={{ minHeight:'100vh', fontFamily:'var(--font-ui)', color:'var(--fg)', background:'var(--bg-base)' }}>
+      {/* Top bar */}
+      <div style={{ position:'sticky', top:0, zIndex:20, height:56, display:'flex', alignItems:'center',
+        justifyContent:'space-between', padding:'0 32px', background:'var(--bg-surface)', borderBottom:'1px solid var(--border)' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <img className="brand-mark--light" src="assets/logo-mark.svg" width="24" height="24" alt="VitalHIS" />
+          <img className="brand-mark--dark" src="assets/logo-mark-white.svg" width="24" height="24" alt="VitalHIS" />
+          <span style={{ fontFamily:'var(--font-display)', fontWeight:600, fontSize:15.5, letterSpacing:'-0.01em' }}>VitalHIS</span>
+          <span style={{ fontSize:12, color:'var(--fg-tertiary)', borderLeft:'1px solid var(--border)', paddingLeft:10, marginLeft:2 }}>Feature Explorer</span>
+        </div>
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
+      </div>
+
+      {/* Hero */}
+      <div style={{ textAlign:'center', padding:'56px 32px 8px' }}>
+        <h1 style={{ fontFamily:'var(--font-display)', fontWeight:600, fontSize:40, letterSpacing:'-0.02em', margin:'0 0 12px' }}>
+          Explore <em style={{ fontStyle:'italic', color:'var(--primary)' }}>All</em> Our Features
+        </h1>
+        <p style={{ fontSize:15, color:'var(--fg-secondary)', maxWidth:560, margin:'0 auto', lineHeight:1.6 }}>
+          A live map of what's shipped, what's stubbed, and what's next — this page updates as the app is built.
+        </p>
+        <div style={{ display:'flex', gap:12, justifyContent:'center', flexWrap:'wrap', maxWidth:640, margin:'32px auto 0' }}>
+          <StatPill value={counts.live} label="Live features" tone="var(--status-success)" />
+          <StatPill value={counts.placeholder} label="Placeholders to build" tone="var(--status-warning)" />
+          <StatPill value={counts.planned} label="Planned / roadmap" tone="var(--status-info)" />
+        </div>
+        <div style={{ display:'flex', gap:24, justifyContent:'center', flexWrap:'wrap', margin:'28px auto 0' }}>
+          <LegendChip status="live" desc="Built & working in the prototype" />
+          <LegendChip status="placeholder" desc="Nav entry + stub screen exist" />
+          <LegendChip status="planned" desc="On the roadmap, not started" />
+        </div>
+      </div>
+
+      {/* Quick nav */}
+      <div style={{ position:'sticky', top:56, zIndex:19, background:'var(--bg-base)', borderBottom:'1px solid var(--border)',
+        padding:'14px 32px', marginTop:40 }}>
+        <div style={{ display:'flex', gap:8, overflowX:'auto', maxWidth:900, margin:'0 auto' }}>
+          {CATEGORIES.map(c => <QuickNavPill key={c.id} id={c.id} label={c.group} />)}
+          <QuickNavPill id="roadmap" label="Roadmap" />
+        </div>
+      </div>
+
+      <div style={{ paddingTop:36 }}>
+        {CATEGORIES.map(c => <CategoryTable key={c.id} cat={c} />)}
+        <RoadmapSection />
+      </div>
+
+      <div style={{ textAlign:'center', padding:'8px 32px 64px', fontSize:12.5, color:'var(--fg-tertiary)' }}>
+        Feature status reflects the current prototype and is kept in sync with the app as it's built.
+      </div>
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

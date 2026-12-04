@@ -1,0 +1,47 @@
+<!-- @dsCard group="Components" viewport="640x240" name="StatusBadge" subtitle="Status indicator pill — appointments, invoices, clients" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="../colors_and_type.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 24px; background: var(--bg-base); font-family: var(--font-ui); }
+    .section { margin-bottom: 20px; }
+    .section-label { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-tertiary); margin-bottom: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      border-radius: 9999px; font-size: 12px; font-weight: 500;
+      line-height: 1; white-space: nowrap; padding: 3px 9px;
+    }
+    .badge-sm { font-size: 11px; padding: 2px 7px; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="section-label">Default (md)</div>
+    <div class="row">
+      <span class="badge" style="background:var(--status-info-subtle);color:var(--status-info)"><span class="dot" style="background:var(--status-info)"></span>Confirmed</span>
+      <span class="badge" style="background:var(--status-warning-subtle);color:var(--status-warning)"><span class="dot" style="background:var(--status-warning)"></span>Pending</span>
+      <span class="badge" style="background:var(--status-error-subtle);color:var(--status-error)"><span class="dot" style="background:var(--status-error)"></span>Cancelled</span>
+      <span class="badge" style="background:var(--status-success-subtle);color:var(--status-success)"><span class="dot" style="background:var(--status-success)"></span>Active</span>
+      <span class="badge" style="background:var(--status-success-subtle);color:var(--status-success)"><span class="dot" style="background:var(--status-success)"></span>Paid</span>
+      <span class="badge" style="background:var(--status-error-subtle);color:var(--status-error)"><span class="dot" style="background:var(--status-error)"></span>Overdue</span>
+      <span class="badge" style="background:var(--status-neutral-subtle);color:var(--status-neutral)"><span class="dot" style="background:var(--status-neutral)"></span>Draft</span>
+      <span class="badge" style="background:var(--status-info-subtle);color:var(--status-info)"><span class="dot" style="background:var(--status-info)"></span>Sent</span>
+    </div>
+  </div>
+  <div class="section">
+    <div class="section-label">Small (sm)</div>
+    <div class="row">
+      <span class="badge badge-sm" style="background:var(--status-info-subtle);color:var(--status-info)"><span class="dot" style="background:var(--status-info)"></span>Confirmed</span>
+      <span class="badge badge-sm" style="background:var(--status-warning-subtle);color:var(--status-warning)"><span class="dot" style="background:var(--status-warning)"></span>Pending</span>
+      <span class="badge badge-sm" style="background:var(--status-error-subtle);color:var(--status-error)"><span class="dot" style="background:var(--status-error)"></span>Cancelled</span>
+      <span class="badge badge-sm" style="background:var(--status-success-subtle);color:var(--status-success)"><span class="dot" style="background:var(--status-success)"></span>Completed</span>
+    </div>
+  </div>
+  <script src="../_ds_bundle.js"></script>
+</body>
+</html>

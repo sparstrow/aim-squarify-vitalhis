@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="design_doc_mode" content="canvas">
+  <title>VitalHIS — Simple + Advanced Filter</title>
+  <link rel="stylesheet" href="colors_and_type.css">
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; background: #eef0f2; font-family: var(--font-ui); color: var(--fg); }
+    .badge-id { position: absolute; top: -13px; left: 20px; font: 600 12px/1 var(--font-ui); letter-spacing:.04em;
+      background: var(--fg); color: var(--bg-surface); padding: 4px 9px; border-radius: 999px; z-index: 5; }
+    @keyframes dropIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    @keyframes rowIn { from { opacity:0; transform: translateY(-3px); } to { opacity:1; transform: translateY(0); } }
+    ::-webkit-scrollbar { width: 9px; height: 9px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 9999px; border: 2px solid var(--bg-surface); }
+    select, input { font-family: var(--font-ui); }
+  </style>
+  <template id="__bundler_thumbnail">
+    <svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
+      <rect width="120" height="80" fill="#0287c5"/>
+      <rect x="26" y="26" width="30" height="12" rx="6" fill="white"/>
+      <rect x="62" y="26" width="32" height="12" rx="6" fill="white" opacity="0.65"/>
+      <rect x="26" y="46" width="68" height="8" rx="4" fill="white" opacity="0.45"/>
+    </svg>
+  </template>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState, useRef, useEffect, useMemo } = React;
+
+    /* ── primitives ─────────────────────────────────────────────── */
+    const Ic = ({ name, size = 14, sw = 1.75, color = 'currentColor', style }) => {
+      const svg = window.feather?.icons[name]?.toSvg({ width: size, height: size, 'stroke-width': sw, color });
+      if (!svg) return <span style={{ width: size, height: size, display: 'inline-flex' }} />;
+      return <span style={{ display: 'inline-flex', alignItems: 'center', lineHeight: 1, flexShrink:0, ...style }} dangerouslySetInnerHTML={{ __html: svg }} />;
+    };
+    const useOutside = (open, close) => {
+      const ref = useRef(null);
+      useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+      }, [open, close]);
+      return ref;
+    };
+    const AV = [['#E3F4FC','#0287c5'],['#EDE9FE','#7C3AED'],['#EBF5EF','#2E7D52'],['#FEF3C7','#B45309'],['#FCE7F3','#DB2777'],['#FEE2E2','#C0392B']];
+    const Avatar = ({ name = '', size = 26 }) => {
+      const initials = name.split(' ').filter(w=>!w.endsWith('.')).slice(0,2).map(w=>w[0]).join('').toUpperCase() || '?';
+      const [bg, fg] = AV[(name.charCodeAt(0)||0) % AV.length];
+      return <div style={{ width:size, height:size, borderRadius:'50%', background:bg, color:fg, flexShrink:0, display:'flex', alignItems:'center', justifyContent:'center', fontSize:size*0.38, fontWeight:600 }}>{initials}</div>;
+    };
+    const TYPE_TONE = { Consultation:['#E3F4FC','#0968A6'], Physiotherapy:['#EBF5EF','#217A43'], 'Follow-up':['#EDE9FE','#6D28D9'], Assessment:['#FEF3C7','#B45309'], 'Group Therapy':['#FCE7F3','#BE1C6E'] };
+    const STATUS_TONE = { confirmed:['#E7F6EC','#217A43'], pending:['#FEF3C7','#B45309'], cancelled:['#FEE2E2','#C0392B'] };
+    const Chip = ({ tone, children }) => {
+      const [bg, fg] = tone || ['var(--muted)','var(--fg-secondary)'];
+      return <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:11.5, fontWeight:600, padding:'2px 8px', borderRadius:999, background:bg, color:fg, whiteSpace:'nowrap' }}>{children}</span>;
+    };
+
+    /* ── mock appointments dataset ─────────────────────────────── */
+    const PROVIDERS = ['Dr. Emma Chen','Dr. Marcus Rivera','Sarah Kim','Dr. James Okafor','Dr. Fatima Siddiqui','Liam Chevalier','Dr. Grace Osei'];
+    const TYPES = ['Consultation','Physiotherapy','Follow-up','Assessment','Group Therapy'];
+    const STATUSES = ['confirmed','pending','cancelled'];
+    const ROOMS = ['Room 1','Room 2','Room 3','Suite A','Suite B','Pool'];
+    const SERVICES = ['Initial consult','Manual therapy','Gait assessment','Post-op review','Group session','Dry needling'];
+    const FIRST = ['Sarah','James','Linda','Robert','Maria','Tom','Nadia','Oliver','Grace','Ethan','Chloe','Ravi','Priya','Daniel','Hannah','Marcus','Ines','Carlos','Simone','Liam','Fatima','Alex','Emma','Jason','Nina','Owen','Farah','Wesley','Zoe','Paul'];
+    const LAST = ['Mitchell','Porter','Chen','Zhao','Santos','Bradley','Bennett','Osei','Brooks','Martins','Nair','Patel','Moore','Whitfield','Webb','Fischer','Mendoza','Laurent','Morgan','Reyes','Park','Ahmadi','Cole','Fitzgerald','Haddad','Reid','Frost','Lyons','Vance','Byrne'];
+    const rnd = (i) => { let x = Math.sin(i*997)*10000; return x - Math.floor(x); };
+    const today = new Date(2026,6,21);
+    const APPTS = FIRST.map((f,i) => {
+      const d = new Date(today); d.setDate(d.getDate() + Math.floor(rnd(i+3)*40) - 14);
+      const dur = [15,30,45,60,90][Math.floor(rnd(i+7)*5)];
+      const st = rnd(i+9) < 0.16 ? 'pending' : rnd(i+13) < 0.14 ? 'cancelled' : 'confirmed';
+      return { id:'ap-'+i, client:`${f} ${LAST[i]}`, provider: PROVIDERS[Math.floor(rnd(i+1)*PROVIDERS.length)],
+        type: TYPES[Math.floor(rnd(i+2)*TYPES.length)], status: st, room: ROOMS[Math.floor(rnd(i+4)*ROOMS.length)],
+        service: SERVICES[Math.floor(rnd(i+5)*SERVICES.length)], date: d, dur };
+    });
+    const fmtDate = (d) => d.toLocaleDateString('en-US',{ month:'short', day:'numeric' });
+    const withCount = (values, key, pool) => { const c={}; pool.forEach(r=>c[r[key]]=(c[r[key]]||0)+1); return values.map(v=>({ value:v, count:c[v]||0 })); };
+
+    /* ── field registry (shared by simple + advanced) ──────────── */
+    const FIELDS = {
+      status:   { label:'Status', kind:'enum', options:STATUSES },
+      type:     { label:'Type', kind:'enum', options:TYPES },
+      provider: { label:'Provider', kind:'enum', options:PROVIDERS },
+      room:     { label:'Room', kind:'enum', options:ROOMS },
+      client:   { label:'Client', kind:'text' },
+      service:  { label:'Service', kind:'text' },
+      date:     { label:'Date', kind:'date' },
+      dur:      { label:'Duration (min)', kind:'number' },
+    };
+    const OPS = {
+      enum:   [['is','is'],['not','is not'],['any','is any of']],
+      text:   [['contains','contains'],['ncontains',"doesn't contain"],['is','is exactly']],
+      date:   [['on','is on'],['before','is before'],['after','is after'],['between','is between']],
+      number: [['eq','='],['gt','>'],['lt','<'],['between','between']],
+    };
+    const cap = (s) => s[0].toUpperCase()+s.slice(1);
+
+    /* ═══════════════════════════════════════════════════════════
+       SIMPLE FILTER — inline quick dropdowns for the 3 hot facets
+    ═══════════════════════════════════════════════════════════ */
+    const QuickFacet = ({ field, selected, onToggle, onClear }) => {
+      const [open, setOpen] = useState(false);
+      const ref = useOutside(open, () => setOpen(false));
+      const def = FIELDS[field];
+      const opts = withCount(def.options, field, APPTS);
+      const n = selected.length;
+      return (
+        <div ref={ref} style={{ position:'relative' }}>
+          <button onClick={()=>setOpen(v=>!v)} style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 10px',
+            border: n?'1px solid var(--primary)':'1px solid var(--input)', borderRadius:'var(--radius-md)',
+            background: n?'#E3F4FC':'var(--bg-surface)', color: n?'#0968A6':'var(--fg-secondary)',
+            fontFamily:'var(--font-ui)', fontSize:12.5, fontWeight:500, cursor:'pointer', boxShadow:'var(--shadow-xs)',
+            transition:'background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard)' }}>
+            {def.label}{n>0 && <span style={{ fontSize:11, fontWeight:700, background:'var(--primary)', color:'#fff', borderRadius:999, padding:'0 6px', lineHeight:'16px' }}>{n}</span>}
+            <Ic name="chevron-down" size={13} />
+          </button>
+          {open && (
+            <div style={{ position:'absolute', top:'calc(100% + 6px)', left:0, minWidth:210, zIndex:20, background:'var(--bg-surface)',
+              border:'1px solid var(--border)', borderRadius:'var(--radius-lg)', boxShadow:'0 8px 24px rgba(0,0,0,.12)', padding:8, animation:'dropIn 120ms ease' }}>
+              <div style={{ display:'flex', flexDirection:'column', gap:1 }}>
+                {opts.map(o => (
+                  <label key={o.value} style={{ display:'flex', alignItems:'center', gap:8, padding:'6px 6px', borderRadius:'var(--radius-sm)', cursor:'pointer', fontSize:12.5 }}>
+                    <input type="checkbox" checked={selected.includes(o.value)} onChange={()=>onToggle(o.value)} style={{ margin:0, accentColor:'var(--primary)' }} />
+                    <span style={{ flex:1, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{def.kind==='enum'&&field==='status'?cap(o.value):o.value}</span>
+                    <span style={{ fontSize:11, color:'var(--fg-tertiary)' }}>{o.count}</span>
+                  </label>
+                ))}
+              </div>
+              {n>0 && <button onClick={onClear} style={{ marginTop:6, width:'100%', textAlign:'left', border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', padding:'5px 6px', fontFamily:'var(--font-ui)' }}>Clear</button>}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    /* ═══════════════════════════════════════════════════════════
+       ADVANCED FILTER — AND/OR condition builder in a drawer
+    ═══════════════════════════════════════════════════════════ */
+    const Sel = ({ value, onChange, children, w }) => (
+      <select value={value} onChange={e=>onChange(e.target.value)} style={{ height:32, border:'1px solid var(--input)', borderRadius:'var(--radius-md)',
+        background:'var(--bg-surface)', fontSize:12.5, color:'var(--fg)', padding:'0 8px', cursor:'pointer', width:w||'auto', minWidth:0 }}>{children}</select>
+    );
+    const Inp = (props) => (
+      <input {...props} style={{ height:32, border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)',
+        fontSize:12.5, color:'var(--fg)', padding:'0 9px', outline:'none', minWidth:0, ...(props.style||{}) }} />
+    );
+
+    const ConditionRow = ({ cond, onChange, onRemove }) => {
+      const def = FIELDS[cond.field];
+      const ops = OPS[def.kind];
+      const setField = (field) => { const k = FIELDS[field].kind; onChange({ ...cond, field, op: OPS[k][0][0], value:'', value2:'' }); };
+      const setOp = (op) => onChange({ ...cond, op, value:'', value2:'' });
+      const valueEl = () => {
+        if (def.kind==='enum') return <Sel value={cond.value} onChange={v=>onChange({...cond, value:v})} w="100%"><option value="">Select…</option>{def.options.map(o=><option key={o} value={o}>{def.label==='Status'?cap(o):o}</option>)}</Sel>;
+        if (def.kind==='date') {
+          if (cond.op==='between') return <div style={{ display:'flex', gap:6, alignItems:'center', flex:1 }}><Inp type="date" value={cond.value} onChange={e=>onChange({...cond, value:e.target.value})} style={{ flex:1 }} /><span style={{ fontSize:11.5, color:'var(--fg-tertiary)' }}>and</span><Inp type="date" value={cond.value2} onChange={e=>onChange({...cond, value2:e.target.value})} style={{ flex:1 }} /></div>;
+          return <Inp type="date" value={cond.value} onChange={e=>onChange({...cond, value:e.target.value})} style={{ flex:1 }} />;
+        }
+        if (def.kind==='number') {
+          if (cond.op==='between') return <div style={{ display:'flex', gap:6, alignItems:'center', flex:1 }}><Inp type="number" value={cond.value} onChange={e=>onChange({...cond, value:e.target.value})} placeholder="min" style={{ flex:1 }} /><span style={{ fontSize:11.5, color:'var(--fg-tertiary)' }}>and</span><Inp type="number" value={cond.value2} onChange={e=>onChange({...cond, value2:e.target.value})} placeholder="max" style={{ flex:1 }} /></div>;
+          return <Inp type="number" value={cond.value} onChange={e=>onChange({...cond, value:e.target.value})} placeholder="minutes" style={{ flex:1 }} />;
+        }
+        return <Inp value={cond.value} onChange={e=>onChange({...cond, value:e.target.value})} placeholder="value…" style={{ flex:1 }} />;
+      };
+      return (
+        <div style={{ display:'flex', gap:6, alignItems:'center', animation:'rowIn 140ms ease' }}>
+          <Sel value={cond.field} onChange={setField} w={132}>{Object.entries(FIELDS).map(([k,d])=><option key={k} value={k}>{d.label}</option>)}</Sel>
+          <Sel value={cond.op} onChange={setOp} w={110}>{ops.map(([k,l])=><option key={k} value={k}>{l}</option>)}</Sel>
+          <div style={{ flex:1, display:'flex', minWidth:0 }}>{valueEl()}</div>
+          <button onClick={onRemove} style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', padding:4, flexShrink:0 }}><Ic name="trash-2" size={14} /></button>
+        </div>
+      );
+    };
+
+    const AdvancedDrawer = ({ initial, onApply, onClose, resultCount }) => {
+      const [match, setMatch] = useState(initial.match);
+      const [conds, setConds] = useState(initial.conds.length ? initial.conds : [{ field:'status', op:'is', value:'', value2:'' }]);
+      const upd = (i, c) => setConds(cs => cs.map((x,idx)=>idx===i?c:x));
+      const add = () => setConds(cs => [...cs, { field:'provider', op:'is', value:'', value2:'' }]);
+      const rm = (i) => setConds(cs => cs.filter((_,idx)=>idx!==i));
+      const valid = conds.filter(c => c.value !== '' || (c.op==='between'&&c.value2!==''));
+      const preview = useMemo(()=>APPTS.filter(a => applyConds(a, match, valid)).length, [match, JSON.stringify(conds)]);
+      return (
+        <>
+          <div onClick={onClose} style={{ position:'absolute', inset:0, background:'rgba(15,23,42,.35)', zIndex:30, borderRadius:'inherit' }} />
+          <div style={{ position:'absolute', top:0, right:0, bottom:0, width:440, zIndex:31, background:'var(--bg-surface)', boxShadow:'-8px 0 28px rgba(0,0,0,.16)', display:'flex', flexDirection:'column', animation:'slideIn 170ms ease' }}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'14px 18px', borderBottom:'1px solid var(--border)' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8 }}><Ic name="filter" size={15} color="var(--primary)" /><span style={{ fontSize:14, fontWeight:600 }}>Advanced filter</span></div>
+              <button onClick={onClose} style={{ border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', display:'flex' }}><Ic name="x" size={16} /></button>
+            </div>
+            <div style={{ flex:1, overflowY:'auto', padding:'16px 18px' }}>
+              <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:12.5, color:'var(--fg-secondary)', marginBottom:14 }}>
+                Match
+                <div style={{ display:'inline-flex', border:'1px solid var(--input)', borderRadius:'var(--radius-md)', overflow:'hidden' }}>
+                  {[['all','All'],['any','Any']].map(([k,l]) => (
+                    <button key={k} onClick={()=>setMatch(k)} style={{ padding:'5px 12px', border:'none', cursor:'pointer', fontSize:12.5, fontWeight:600, fontFamily:'var(--font-ui)',
+                      background: match===k?'var(--primary)':'var(--bg-surface)', color: match===k?'#fff':'var(--fg-secondary)', transition:'background var(--dur-fast) var(--ease-standard)' }}>{l}</button>
+                  ))}
+                </div>
+                of the following conditions
+              </div>
+              <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+                {conds.map((c,i) => (
+                  <div key={i}>
+                    {i>0 && <div style={{ fontSize:10.5, fontWeight:700, letterSpacing:'.08em', color:'var(--fg-tertiary)', textTransform:'uppercase', padding:'0 0 8px 4px' }}>{match==='all'?'AND':'OR'}</div>}
+                    <ConditionRow cond={c} onChange={(nc)=>upd(i,nc)} onRemove={()=>rm(i)} />
+                  </div>
+                ))}
+              </div>
+              <button onClick={add} style={{ display:'flex', alignItems:'center', gap:6, marginTop:14, padding:'7px 11px', border:'1px dashed var(--input)',
+                borderRadius:'var(--radius-md)', background:'transparent', color:'var(--fg-secondary)', fontSize:12.5, fontWeight:500, cursor:'pointer', fontFamily:'var(--font-ui)' }}>
+                <Ic name="plus" size={13} /> Add condition
+              </button>
+              <div style={{ marginTop:18, padding:'10px 12px', background:'var(--bg-base)', border:'1px solid var(--border)', borderRadius:'var(--radius-md)', fontSize:11.5, color:'var(--fg-tertiary)', lineHeight:1.5 }}>
+                <Ic name="info" size={12} style={{ marginRight:6, verticalAlign:'-2px' }} />
+                Everything here writes to the same filter state as the quick-filters &mdash; applied conditions show up as removable chips too. Nested condition groups can layer on later.
+              </div>
+            </div>
+            <div style={{ display:'flex', gap:8, padding:'12px 18px', borderTop:'1px solid var(--border)', alignItems:'center' }}>
+              <button onClick={()=>{ setConds([]); setMatch('all'); }} style={{ padding:'8px 12px', border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)', fontSize:12.5, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Reset</button>
+              <div style={{ flex:1 }} />
+              <button onClick={()=>onApply(match, valid)} style={{ padding:'8px 16px', border:'none', borderRadius:'var(--radius-md)', background:'var(--primary)', color:'#fff', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:'var(--font-ui)' }}>
+                Show {preview} results
+              </button>
+            </div>
+          </div>
+        </>
+      );
+    };
+
+    /* ── condition evaluation ──────────────────────────────────── */
+    function condMatch(a, c) {
+      const def = FIELDS[c.field]; const v = a[c.field];
+      if (def.kind==='enum') { if (c.op==='not') return v !== c.value; return v === c.value; }
+      if (def.kind==='text') { const s=String(v).toLowerCase(), q=String(c.value).toLowerCase(); if (c.op==='contains') return s.includes(q); if (c.op==='ncontains') return !s.includes(q); return s===q; }
+      if (def.kind==='number') { const n=+v, x=+c.value, y=+c.value2; if (c.op==='gt') return n>x; if (c.op==='lt') return n<x; if (c.op==='between') return n>=x&&n<=y; return n===x; }
+      if (def.kind==='date') { const t=a.date.setHours(0,0,0,0)&&new Date(a.date.getFullYear(),a.date.getMonth(),a.date.getDate()).getTime(); const d1=c.value?new Date(c.value).getTime():null, d2=c.value2?new Date(c.value2).getTime():null; if (c.op==='before') return d1!=null&&t<d1; if (c.op==='after') return d1!=null&&t>d1; if (c.op==='between') return d1!=null&&d2!=null&&t>=d1&&t<=d2; return d1!=null&&t===d1; }
+      return true;
+    }
+    function applyConds(a, match, conds) { if (!conds.length) return true; return match==='all' ? conds.every(c=>condMatch(a,c)) : conds.some(c=>condMatch(a,c)); }
+
+    /* ── results table ─────────────────────────────────────────── */
+    const COLS = 'minmax(160px,1fr) 130px 70px 150px 200px 90px 90px';
+    const Table = ({ rows, total, quick, adv, search }) => (
+      <div style={{ background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-xl)', boxShadow:'var(--shadow-sm)', overflow:'hidden' }}>
+        <div style={{ overflowX:'auto' }}>
+          <div style={{ minWidth:840 }}>
+            <div style={{ display:'grid', gridTemplateColumns:COLS, padding:'0 16px', height:36, alignItems:'center', borderBottom:'1px solid var(--border)', background:'var(--bg-base)' }}>
+              {['Client','Type','Status','Provider','Service','Date','Duration'].map(h=><div key={h} style={{ fontSize:10.5, fontWeight:600, textTransform:'uppercase', letterSpacing:'.06em', color:'var(--fg-tertiary)', paddingRight:12 }}>{h}</div>)}
+            </div>
+            <div style={{ maxHeight:288, overflowY:'auto' }}>
+              {rows.length===0 && <div style={{ padding:'34px 16px', textAlign:'center', fontSize:12.5, color:'var(--fg-tertiary)' }}>No appointments match these filters.</div>}
+              {rows.map((a,i) => (
+                <div key={a.id} style={{ display:'grid', gridTemplateColumns:COLS, padding:'0 16px', height:46, alignItems:'center', borderBottom: i<rows.length-1?'1px solid var(--border)':'none' }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:9, minWidth:0, paddingRight:12 }}><Avatar name={a.client} size={26} /><span style={{ fontSize:13, fontWeight:500, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{a.client}</span></div>
+                  <div style={{ paddingRight:12 }}><Chip tone={TYPE_TONE[a.type]}>{a.type}</Chip></div>
+                  <div style={{ paddingRight:12 }}><Chip tone={STATUS_TONE[a.status]}>{cap(a.status)}</Chip></div>
+                  <div style={{ fontSize:12.5, color:'var(--fg-secondary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingRight:12 }}>{a.provider}</div>
+                  <div style={{ fontSize:12.5, color:'var(--fg-secondary)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingRight:12 }}>{a.service}</div>
+                  <div style={{ fontSize:12.5, color:'var(--fg-secondary)', paddingRight:12 }}>{fmtDate(a.date)}</div>
+                  <div style={{ fontSize:12.5, color:'var(--fg-secondary)' }}>{a.dur} min</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div style={{ padding:'9px 16px', fontSize:12, color:'var(--fg-secondary)', lineHeight:1.6, borderTop:'1px solid var(--border)' }}><FilterSummary quick={quick} adv={adv} search={search} shown={rows.length} total={total} /></div>
+      </div>
+    );
+
+    /* ── chip label helpers ────────────────────────────────────── */
+    const opLabel = (kind, op) => (OPS[kind].find(o=>o[0]===op)||[,''])[1];
+    const condChipText = (c) => { const d=FIELDS[c.field]; const val = d.kind==='date' ? (c.op==='between'?`${c.value} → ${c.value2}`:c.value) : c.op==='between' ? `${c.value}–${c.value2}` : (d.label==='Status'?cap(c.value):c.value); return `${d.label} ${opLabel(d.kind,c.op)} ${val}`; };
+
+    /* ── plain-language filter summary ─────────────────────────── */
+    // join a list of strings the way a person would: "a", "a or b", "a, b, or c"
+    const humanJoin = (arr, conj) => arr.length<=1 ? (arr[0]||'') : arr.length===2 ? arr.join(` ${conj} `) : arr.slice(0,-1).join(', ')+`, ${conj} `+arr[arr.length-1];
+    const condValText = (c) => { const d=FIELDS[c.field]; return d.kind==='date' ? (c.op==='between'?`${c.value} and ${c.value2}`:c.value) : c.op==='between' ? `${c.value}–${c.value2}` : (d.label==='Status'?cap(c.value):c.value); };
+    // build [{field, verb, value}] clauses from the current filter state
+    const buildClauses = (quick, adv) => {
+      const q = ['status','type','provider'].filter(f=>quick[f].length).map(f => ({
+        field: FIELDS[f].label, verb: quick[f].length>1 ? 'is any of' : 'is',
+        value: humanJoin(quick[f].map(v=>f==='status'?cap(v):v), 'or'),
+      }));
+      const a = adv.conds.filter(c=>c.value!==''||(c.op==='between'&&c.value2!=='')).map(c => ({
+        field: FIELDS[c.field].label, verb: opLabel(FIELDS[c.field].kind, c.op), value: condValText(c), adv:true,
+      }));
+      return { q, a };
+    };
+    const Val = ({ children }) => <span style={{ fontWeight:600, color:'var(--fg)' }}>{children}</span>;
+    const FilterSummary = ({ quick, adv, search, shown, total }) => {
+      const { q, a } = buildClauses(quick, adv);
+      const advAny = adv.match==='any';
+      const nClauses = q.length + a.length + (search?1:0);
+      const clause = (c,i) => <React.Fragment key={c.field+i}><span style={{ color:'var(--fg-tertiary)' }}>{c.field} {c.verb} </span><Val>{c.value}</Val></React.Fragment>;
+      return (
+          <div style={{ textWrap:'pretty' }}>
+            Showing <Val>{shown}</Val>{shown!==total && <> of {total}</>} appointment{total===1?'':'s'}
+            {nClauses===0 ? null : <>
+              {' '}where{' '}
+              {search && <><span style={{ color:'var(--fg-tertiary)' }}>the text </span><Val>“{search}”</Val>{' '}<span style={{ color:'var(--fg-tertiary)' }}>appears</span>{(q.length||a.length)?<span style={{ color:'var(--fg-tertiary)' }}> and </span>:null}</>}
+              {q.map((c,i) => <React.Fragment key={'q'+i}>{i>0 && <span style={{ color:'var(--fg-tertiary)' }}> and </span>}{clause(c,i)}</React.Fragment>)}
+              {a.length>0 && <>
+                {q.length>0 && <span style={{ color:'var(--fg-tertiary)' }}> and </span>}
+                {a.length>1 && (q.length>0||search) ? <span style={{ color:'var(--fg-tertiary)' }}>{advAny?'any':'all'} of (</span> : null}
+                {a.map((c,i) => <React.Fragment key={'a'+i}>{i>0 && <span style={{ color:'var(--fg-tertiary)' }}> {advAny?'or':'and'} </span>}{clause(c,i)}</React.Fragment>)}
+                {a.length>1 && (q.length>0||search) ? <span style={{ color:'var(--fg-tertiary)' }}>)</span> : null}
+              </>}
+              <span style={{ color:'var(--fg-tertiary)' }}>.</span>
+            </>}
+          </div>
+      );
+    };
+
+    /* ═══════════════════════════════════════════════════════════
+       COMBINED SCREEN
+    ═══════════════════════════════════════════════════════════ */
+    const Screen = () => {
+      const [search, setSearch] = useState('');
+      const [quick, setQuick] = useState({ status:[], type:[], provider:[] });
+      const [adv, setAdv] = useState({ match:'all', conds:[] });
+      const [drawer, setDrawer] = useState(false);
+
+      const toggleQuick = (field, v) => setQuick(s => ({ ...s, [field]: s[field].includes(v) ? s[field].filter(x=>x!==v) : [...s[field], v] }));
+      const rows = useMemo(() => APPTS.filter(a => {
+        if (search && !`${a.client} ${a.provider} ${a.service} ${a.room}`.toLowerCase().includes(search.toLowerCase())) return false;
+        for (const f of ['status','type','provider']) if (quick[f].length && !quick[f].includes(a[f])) return false;
+        if (adv.conds.length && !applyConds(a, adv.match, adv.conds)) return false;
+        return true;
+      }), [search, quick, adv]);
+
+      const quickChips = ['status','type','provider'].flatMap(f => quick[f].map(v => ({ f, v, label:`${FIELDS[f].label}: ${f==='status'?cap(v):v}` })));
+      const hasAny = quickChips.length || adv.conds.length || search;
+
+      return (
+        <div style={{ position:'relative', borderRadius:'inherit' }}>
+          {/* header */}
+          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
+            <div><div style={{ fontSize:17, fontWeight:600 }}>Appointments</div></div>
+            <button style={{ display:'flex', alignItems:'center', gap:6, padding:'8px 13px', border:'none', borderRadius:'var(--radius-md)', background:'var(--primary)', color:'#fff', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:'var(--font-ui)' }}><Ic name="plus" size={13} /> New appointment</button>
+          </div>
+
+          {/* toolbar: query cluster (left) + display cluster (right) */}
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10, flexWrap:'wrap' }}>
+            <div style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 10px', border:'1px solid var(--input)', borderRadius:'var(--radius-md)', background:'var(--bg-surface)', width:220, boxShadow:'var(--shadow-xs)' }}>
+              <Ic name="search" size={13} color="var(--fg-tertiary)" />
+              <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search appointments…" style={{ border:'none', outline:'none', background:'transparent', fontSize:12.5, flex:1, color:'var(--fg)' }} />
+            </div>
+            <span style={{ width:1, height:22, background:'var(--border)', margin:'0 2px' }} />
+            {/* SIMPLE inline quick-filters */}
+            <QuickFacet field="status" selected={quick.status} onToggle={v=>toggleQuick('status',v)} onClear={()=>setQuick(s=>({...s,status:[]}))} />
+            <QuickFacet field="type" selected={quick.type} onToggle={v=>toggleQuick('type',v)} onClear={()=>setQuick(s=>({...s,type:[]}))} />
+            <QuickFacet field="provider" selected={quick.provider} onToggle={v=>toggleQuick('provider',v)} onClear={()=>setQuick(s=>({...s,provider:[]}))} />
+            {/* ADVANCED entry point */}
+            <button onClick={()=>setDrawer(true)} style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 11px',
+              border: adv.conds.length?'1px solid var(--primary)':'1px solid var(--input)', borderRadius:'var(--radius-md)',
+              background: adv.conds.length?'#E3F4FC':'var(--bg-surface)', color: adv.conds.length?'#0968A6':'var(--fg-secondary)',
+              fontSize:12.5, fontWeight:500, cursor:'pointer', fontFamily:'var(--font-ui)', boxShadow:'var(--shadow-xs)' }}>
+              <Ic name="sliders" size={13} /> Advanced{adv.conds.length>0 && <span style={{ fontSize:11, fontWeight:700, background:'var(--primary)', color:'#fff', borderRadius:999, padding:'0 6px', lineHeight:'16px' }}>{adv.conds.length}</span>}
+            </button>
+            <div style={{ flex:1 }} />
+            <span style={{ fontSize:12, color:'var(--fg-tertiary)' }}>{rows.length} results</span>
+          </div>
+
+          {/* applied chips row — shared by simple + advanced */}
+          {hasAny ? (
+            <div style={{ display:'flex', alignItems:'center', gap:7, flexWrap:'wrap', marginBottom:12 }}>
+              {quickChips.map(ch => (
+                <span key={ch.f+ch.v} style={{ display:'flex', alignItems:'center', gap:6, padding:'4px 6px 4px 10px', fontSize:12, borderRadius:999, background:'var(--muted)', color:'var(--fg-secondary)' }}>
+                  {ch.label}
+                  <button onClick={()=>toggleQuick(ch.f, ch.v)} style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'var(--fg-tertiary)', padding:0 }}><Ic name="x" size={11} /></button>
+                </span>
+              ))}
+              {adv.conds.map((c,i) => (
+                <span key={'adv'+i} style={{ display:'flex', alignItems:'center', gap:6, padding:'4px 6px 4px 10px', fontSize:12, borderRadius:999, border:'1px solid var(--primary)', background:'#E3F4FC', color:'#0968A6' }}>
+                  <Ic name="sliders" size={11} /> {condChipText(c)}
+                  <button onClick={()=>setAdv(s=>({...s, conds:s.conds.filter((_,idx)=>idx!==i)}))} style={{ display:'flex', border:'none', background:'transparent', cursor:'pointer', color:'#0968A6', padding:0 }}><Ic name="x" size={11} /></button>
+                </span>
+              ))}
+              {adv.conds.length>1 && <span style={{ fontSize:11, color:'var(--fg-tertiary)', fontStyle:'italic' }}>match {adv.match==='all'?'all':'any'}</span>}
+              <button onClick={()=>{ setQuick({status:[],type:[],provider:[]}); setAdv({match:'all',conds:[]}); setSearch(''); }} style={{ border:'none', background:'transparent', color:'var(--fg-tertiary)', fontSize:12, cursor:'pointer', fontFamily:'var(--font-ui)' }}>Clear all</button>
+            </div>
+          ) : null}
+
+          <Table rows={rows} total={APPTS.length} quick={quick} adv={adv} search={search} />
+
+
+          {drawer && <AdvancedDrawer initial={adv} resultCount={rows.length}
+            onClose={()=>setDrawer(false)}
+            onApply={(match, conds)=>{ setAdv({ match, conds }); setDrawer(false); }} />}
+        </div>
+      );
+    };
+
+    /* ── canvas frame shell ─────────────────────────────────────── */
+    const Frame = ({ id, title, subtitle, width, children }) => (
+      <section id={id} style={{ position:'relative', width, background:'var(--bg-surface)', border:'1px solid var(--border)', borderRadius:20,
+        boxShadow:'0 1px 3px rgba(0,0,0,.06), 0 20px 40px -20px rgba(0,0,0,.15)', padding:'26px 26px 24px', overflow:'hidden' }}>
+        <span className="badge-id"><a href={'#'+id} style={{ color:'inherit', textDecoration:'none' }}>{id}</a></span>
+        <div style={{ marginBottom:18 }}>
+          <div style={{ fontSize:16, fontWeight:600, marginBottom:3 }}>{title}</div>
+          <div style={{ fontSize:12.5, color:'var(--fg-secondary)', lineHeight:1.5, maxWidth:720 }}>{subtitle}</div>
+        </div>
+        {children}
+      </section>
+    );
+
+    const App = () => (
+      <div style={{ padding:'60px 60px 120px', display:'flex', flexDirection:'column', gap:60, alignItems:'flex-start' }}>
+        <div style={{ maxWidth:920 }}>
+          <h1 style={{ fontFamily:'var(--font-display)', fontSize:24, fontWeight:600, margin:'0 0 6px' }}>Appointments — simple + advanced filter</h1>
+          <p style={{ fontSize:13.5, color:'var(--fg-secondary)', lineHeight:1.6, margin:0 }}>
+            The recommendation, live. Inline <strong>quick-filters</strong> (Status / Type / Provider) handle the everyday 90% case right in the toolbar;
+            an <strong>Advanced</strong> button opens a condition builder (AND/OR, per-field operators) for the long tail. Both write to one shared filter
+            state, so applied conditions surface as removable chips either way. Try the quick dropdowns, then open Advanced.
+          </p>
+        </div>
+        <Frame id="1a" width={940} title="Combined filter — quick facets + advanced builder"
+          subtitle="Low-cardinality facets (Status, Type, Provider) are promoted to inline dropdowns; high-cardinality ones (Client, Service) and any operator logic live in Advanced. Click 'Advanced' to open the condition builder.">
+          <Screen />
+        </Frame>
+      </div>
+    );
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

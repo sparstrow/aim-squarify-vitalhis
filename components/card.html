@@ -1,0 +1,43 @@
+<!-- @dsCard group="Components" viewport="720x420" name="Card" subtitle="Entity-card container + hover-reveal Edit/Delete — DS default for record grids" -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="../colors_and_type.css">
+<style>*,*::before,*::after{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg-base);font-family:var(--font-ui)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;max-width:680px}</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../_ds_bundle.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, CardActions } = window.VitalHISDesignSystem_865c6e;
+function Demo() {
+  const [items, setItems] = React.useState([
+    { id: 1, name: 'Sarah Chen', role: 'Physical Therapist', clients: 42 },
+    { id: 2, name: 'Weekend Rate Plan', role: '+15% adjustment', clients: 8 },
+    { id: 3, name: 'VIP Members', role: 'Client segment', clients: 116 },
+  ]);
+  return (
+    <div className="grid">
+      {items.map(it => (
+        <Card key={it.id} onClick={() => {}}>
+          {({ hover }) => (<>
+            <CardHeader>
+              <CardTitle>{it.name}</CardTitle>
+              <CardActions hover={hover} onEdit={() => alert('Edit ' + it.name)} onDelete={() => setItems(items.filter(x => x.id !== it.id))} />
+            </CardHeader>
+            <CardDescription>{it.role}</CardDescription>
+            <CardFooter><span>{it.clients} clients</span></CardFooter>
+          </>)}
+        </Card>
+      ))}
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<Demo />);
+</script>
+</body>
+</html>

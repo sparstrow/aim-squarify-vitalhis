@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- @dsCard group="UI Kit — Vitalhis App" name="VitalHIS Auth & Onboarding" subtitle="Sign in · Create account · 4-step clinic setup wizard" viewport="1280x800" -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VitalHIS — Sign in & Onboarding</title>
+  <link rel="stylesheet" href="../../colors_and_type.css">
+  <script src="https://unpkg.com/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script type="text/babel" src="shared.jsx"></script>
+  <script type="text/babel" src="AuthScreens.jsx"></script>
+  <script type="text/babel" src="Onboarding.jsx"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    button { cursor: pointer; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--neutral-300); border-radius: 9999px; }
+    @media (max-width: 900px) { .brand-panel { display: none !important; } }
+    input::placeholder { color: var(--fg-tertiary); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const SCREENS = [
+      { id: 'signin',   label: 'Sign in' },
+      { id: 'signup',   label: 'Create account' },
+      { id: 'onboard1', label: 'Step 1 · Clinic' },
+      { id: 'onboard2', label: 'Step 2 · Type' },
+      { id: 'onboard3', label: 'Step 3 · Plan' },
+      { id: 'onboard4', label: 'Step 4 · Invite' },
+    ];
+
+    // Minimal SAML enterprise sign-in screen
+    const SamlScreen = ({ go }) => (
+      <AuthShell go={go}>
+        <div style={{ marginBottom: 26 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 600, letterSpacing: '-0.02em', color: 'var(--fg)', margin: 0 }}>Single sign-on</h1>
+          <p style={{ fontSize: 15, color: 'var(--fg-secondary)', margin: '7px 0 0' }}>Sign in through your clinic's identity provider.</p>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <Field label="Work email or organization domain" placeholder="clinic.com" icon="globe" />
+          <PrimaryBtn onClick={() => go('onboard1')}>Continue with SAML</PrimaryBtn>
+        </div>
+        <p style={{ textAlign: 'center', fontSize: 14, color: 'var(--fg-secondary)', marginTop: 28 }}>
+          <a href="#" onClick={e => { e.preventDefault(); go('signin'); }} style={{ color: 'var(--fg)', fontWeight: 600 }}>← Back to sign in</a>
+        </p>
+      </AuthShell>
+    );
+
+    // Prototype screen-jump pill (review aid)
+    const ScreenNav = ({ screen, go }) => {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <div style={{ position: 'fixed', left: 18, bottom: 18, zIndex: 500, fontFamily: 'var(--font-mono)' }}>
+          {open && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 8, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 10, padding: 6, boxShadow: 'var(--shadow-lg)', minWidth: 168 }}>
+              {SCREENS.map(s => (
+                <button key={s.id} onClick={() => go(s.id)} style={{ textAlign: 'left', padding: '7px 10px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 11.5,
+                  background: screen === s.id ? 'var(--bg-base)' : 'transparent', color: screen === s.id ? 'var(--fg)' : 'var(--fg-secondary)', fontWeight: screen === s.id ? 600 : 400 }}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <button onClick={() => setOpen(o => !o)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 34, padding: '0 13px', background: '#0a0a0a', color: '#ededed', border: 'none', borderRadius: 9999, fontSize: 11, fontWeight: 500, letterSpacing: '0.04em', boxShadow: 'var(--shadow-lg)' }}>
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#2ec8b6' }} />
+            PROTOTYPE · screens
+            <span style={{ display: 'flex', opacity: 0.7 }}><Icon name={open ? 'chevron-down' : 'chevron-up'} size={13} color="#ededed" /></span>
+          </button>
+        </div>
+      );
+    };
+
+    const App = () => {
+      const [screen, setScreen] = React.useState(() => localStorage.getItem('vitalhis_auth_screen') || 'signin');
+      const [ctx, setCtx] = React.useState(() => {
+        try { return JSON.parse(localStorage.getItem('vitalhis_auth_ctx')) || { clinicType: 'pediatric', plan: 'growth', invites: [] }; }
+        catch { return { clinicType: 'pediatric', plan: 'growth', invites: [] }; }
+      });
+
+      const go = React.useCallback((id) => {
+        setScreen(id);
+        localStorage.setItem('vitalhis_auth_screen', id);
+        window.scrollTo(0, 0);
+      }, []);
+
+      React.useEffect(() => { localStorage.setItem('vitalhis_auth_ctx', JSON.stringify(ctx)); }, [ctx]);
+      React.useEffect(() => { window.feather && window.feather.replace(); });
+
+      let view;
+      if (screen === 'signin') view = <SignInScreen go={go} />;
+      else if (screen === 'signup') view = <CreateAccountScreen go={go} />;
+      else if (screen === 'saml') view = <SamlScreen go={go} />;
+      else view = <OnboardingScreen step={screen} go={go} ctx={ctx} setCtx={setCtx} />;
+
+      return (
+        <div data-theme="light">
+          {view}
+          <ScreenNav screen={screen} go={go} />
+        </div>
+      );
+    };
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
