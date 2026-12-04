@@ -14,12 +14,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   staff: 'Staff',
 };
 
-export const PERMISSIONS = ['audit.read'] as const;
+export const PERMISSIONS = ['audit.read', 'appointments.read', 'clockify.sync'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const GRANTS: Record<Role, readonly Permission[]> = {
-  owner: ['audit.read'],
-  admin: ['audit.read'],
+  owner: ['audit.read', 'appointments.read', 'clockify.sync'],
+  admin: ['audit.read', 'appointments.read', 'clockify.sync'],
+  // Staff will see their own sessions once app users are linked to Clockify users.
   staff: [],
 };
 

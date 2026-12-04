@@ -8,6 +8,7 @@ import { sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
 import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
+import { AppointmentsPage } from '@/pages/appointments';
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
@@ -46,8 +47,9 @@ const appRoute = createRoute({
 
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
 const auditLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/audit-log', component: AuditLogPage });
+const appointmentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/appointments', component: AppointmentsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

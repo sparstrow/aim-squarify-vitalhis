@@ -4,6 +4,7 @@ import { loadConfig, type Config } from '../src/config.ts';
 import { createPool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { buildApp } from '../src/app.ts';
+import type { Jobs } from '../src/jobs/index.ts';
 
 /** Admin connection used only to (re)create the throwaway test database. */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://vitalhis:vitalhis_dev_only@localhost:15432/vitalhis';
@@ -16,7 +17,10 @@ export interface TestCtx {
   close: () => Promise<void>;
 }
 
-export async function setup(): Promise<TestCtx> {
+export async function setup(
+  env: Record<string, string> = {},
+  jobs: Pick<Jobs, 'requestClockifySync'> | null = null,
+): Promise<TestCtx> {
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB} WITH (FORCE)`);
@@ -31,10 +35,11 @@ export async function setup(): Promise<TestCtx> {
     DATABASE_URL: url.toString(),
     LOGIN_MAX_FAILURES: '3',
     LOGIN_RATE_LIMIT_PER_MINUTE: '1000',
+    ...env,
   });
   const db = createPool(config);
   await migrate(db);
-  const app = await buildApp({ config, db });
+  const app = await buildApp({ config, db, jobs });
   return {
     app,
     db,
@@ -51,3 +56,9 @@ export function sessionCookie(res: LightMyRequestResponse, name: string): string
 }
 
 export const CSRF = { 'x-vitalhis-csrf': '1' };
+
+export async function signIn(t: TestCtx, email: string, password: string): Promise<Record<string, string>> {
+  const res = await t.app.inject({ method: 'POST', url: '/api/auth/login', headers: CSRF, payload: { email, password } });
+  if (res.statusCode !== 200) throw new Error(`sign-in failed: ${res.statusCode}`);
+  return { ...CSRF, cookie: `${t.config.cookie.name}=${sessionCookie(res, t.config.cookie.name)}` };
+}

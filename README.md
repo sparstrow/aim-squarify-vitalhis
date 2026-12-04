@@ -25,6 +25,13 @@ pnpm dev                                     # web on :5173, api on :3001
 
 Open http://localhost:5173 and sign in with the dev owner.
 
+To connect Clockify, set `CLOCKIFY_API_KEY` and `CLOCKIFY_WORKSPACE_IDS` in `apps/api/.env`, restart, then backfill history:
+
+```sh
+pnpm clockify:sync --list                # workspaces your key can see
+pnpm clockify:sync --from 2025-01-01     # first backfill; after that it syncs every 15 min
+```
+
 To create a real account (password is prompted, never passed on the command line):
 
 ```sh

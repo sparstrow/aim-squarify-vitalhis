@@ -9,4 +9,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'user.created': 'User created',
   'audit.viewed': 'Viewed audit log',
   'access.denied': 'Access denied',
+  'appointments.viewed': 'Viewed appointments',
+  'clockify.sync.requested': 'Requested Clockify sync',
+  'clockify.sync.succeeded': 'Clockify sync completed',
+  'clockify.sync.failed': 'Clockify sync failed',
 };

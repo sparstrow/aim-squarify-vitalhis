@@ -14,7 +14,8 @@
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @vitalhis/api db:migrate",
-    "user:create": "pnpm --filter @vitalhis/api user:create"
+    "user:create": "pnpm --filter @vitalhis/api user:create",
+    "clockify:sync": "pnpm --filter @vitalhis/api clockify:sync"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

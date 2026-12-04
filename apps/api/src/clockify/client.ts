@@ -1,0 +1,153 @@
+import { z } from 'zod';
+
+/**
+ * Minimal Clockify API client: workspace names and the detailed report.
+ * The API key never leaves the server. Errors carry only a status code and a
+ * fixed message, never response bodies (which could contain PHI).
+ */
+
+/** One time entry as the detailed report returns it. Unknown fields are kept. */
+export const reportEntrySchema = z.looseObject({
+  _id: z.string().optional(),
+  id: z.string().optional(),
+  description: z.string().nullish(),
+  userId: z.string().nullish(),
+  userName: z.string().nullish(),
+  projectId: z.string().nullish(),
+  projectName: z.string().nullish(),
+  clientId: z.string().nullish(),
+  clientName: z.string().nullish(),
+  taskId: z.string().nullish(),
+  taskName: z.string().nullish(),
+  billable: z.boolean().nullish(),
+  timeInterval: z.looseObject({
+    start: z.string(),
+    end: z.string().nullish(),
+    duration: z.number().nullish(),
+  }),
+  /** Cents per hour. */
+  rate: z.number().nullish(),
+  /** Cents. */
+  amount: z.number().nullish(),
+  currency: z.string().nullish(),
+  hourlyRate: z.looseObject({ amount: z.number().nullish(), currency: z.string().nullish() }).nullish(),
+  tags: z.array(z.looseObject({ name: z.string() })).nullish(),
+});
+export type ReportEntry = z.infer<typeof reportEntrySchema>;
+
+const reportResponseSchema = z.looseObject({ timeentries: z.array(z.unknown()).default([]) });
+const workspaceSchema = z.looseObject({ id: z.string(), name: z.string() });
+
+export class ClockifyError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number | null,
+    /** Set when Clockify refused because the plan doesn't allow the date range (e.g. future dates). */
+    public readonly code: 'plan_date_range' | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export interface ClockifyClient {
+  listWorkspaces(): Promise<{ id: string; name: string }[]>;
+  /** Time-entry custom fields of a workspace (names and ids only). */
+  listCustomFields(workspaceId: string): Promise<{ id: string; name: string; type: string; status: string }[]>;
+  /** All entries whose start falls in [start, end), across every page. */
+  detailedReport(workspaceId: string, start: Date, end: Date): Promise<unknown[]>;
+}
+
+export const REPORT_PAGE_SIZE = 1000; // Clockify's maximum
+const MAX_ATTEMPTS = 5;
+const TIMEOUT_MS = 30_000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function describeStatus(status: number): string {
+  if (status === 401 || status === 403) return 'Clockify rejected the API key. Check CLOCKIFY_API_KEY.';
+  if (status === 404) return 'Clockify workspace not found. Check CLOCKIFY_WORKSPACE_IDS.';
+  if (status === 429) return 'Clockify rate limit reached. The next sync will retry.';
+  if (status >= 500) return 'Clockify is having problems. The next sync will retry.';
+  return `Clockify returned an unexpected response (HTTP ${status}).`;
+}
+
+export function createClockifyClient(opts: {
+  apiKey: string;
+  apiUrl: string;
+  reportsUrl: string;
+  fetch?: typeof fetch;
+}): ClockifyClient {
+  const doFetch = opts.fetch ?? fetch;
+
+  async function request(url: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<unknown> {
+    for (let attempt = 1; ; attempt++) {
+      let res: Response;
+      try {
+        res = await doFetch(url, {
+          method: init.method,
+          headers: { 'x-api-key': opts.apiKey, 'content-type': 'application/json', accept: 'application/json' },
+          body: init.body === undefined ? undefined : JSON.stringify(init.body),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch {
+        if (attempt < MAX_ATTEMPTS) {
+          await sleep(500 * 2 ** attempt);
+          continue;
+        }
+        throw new ClockifyError("Couldn't reach Clockify. The next sync will retry.", null);
+      }
+      if (res.ok) return res.json();
+      const retryable = res.status === 429 || res.status >= 500;
+      if (retryable && attempt < MAX_ATTEMPTS) {
+        const retryAfter = Number(res.headers.get('retry-after'));
+        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt);
+        continue;
+      }
+      if (res.status === 400) {
+        // Read the body only to classify the error; it is never shown or logged.
+        const text = await res.text().catch(() => '');
+        if (/subscription plan/i.test(text) && /date range/i.test(text)) {
+          throw new ClockifyError("Clockify's plan for this workspace doesn't allow this date range.", 400, 'plan_date_range');
+        }
+      }
+      throw new ClockifyError(describeStatus(res.status), res.status);
+    }
+  }
+
+  return {
+    async listWorkspaces() {
+      const body = await request(`${opts.apiUrl}/workspaces`, { method: 'GET' });
+      return z.array(workspaceSchema).parse(body).map((w) => ({ id: w.id, name: w.name }));
+    },
+
+    async listCustomFields(workspaceId) {
+      const body = await request(`${opts.apiUrl}/workspaces/${encodeURIComponent(workspaceId)}/custom-fields`, { method: 'GET' });
+      return z
+        .array(z.looseObject({ id: z.string(), name: z.string(), type: z.string().default(''), status: z.string().default('') }))
+        .parse(body)
+        .map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status }));
+    },
+
+    async detailedReport(workspaceId, start, end) {
+      const out: unknown[] = [];
+      for (let page = 1; ; page++) {
+        const body = await request(`${opts.reportsUrl}/workspaces/${encodeURIComponent(workspaceId)}/reports/detailed`, {
+          method: 'POST',
+          body: {
+            dateRangeStart: start.toISOString(),
+            // Clockify's end bound is inclusive; stay just inside [start, end).
+            dateRangeEnd: new Date(end.getTime() - 1).toISOString(),
+            exportType: 'JSON',
+            amountShown: 'EARNED',
+            sortOrder: 'ASCENDING',
+            detailedFilter: { page, pageSize: REPORT_PAGE_SIZE, sortColumn: 'DATE' },
+          },
+        });
+        const parsed = reportResponseSchema.safeParse(body);
+        if (!parsed.success) throw new ClockifyError('Clockify returned a report in an unexpected format.', null);
+        out.push(...parsed.data.timeentries);
+        if (parsed.data.timeentries.length < REPORT_PAGE_SIZE) return out;
+      }
+    },
+  };
+}

@@ -13,6 +13,10 @@ export const AUDIT_ACTIONS = [
   'user.created',
   'audit.viewed',
   'access.denied',
+  'appointments.viewed',
+  'clockify.sync.requested',
+  'clockify.sync.succeeded',
+  'clockify.sync.failed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

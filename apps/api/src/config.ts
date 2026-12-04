@@ -21,6 +21,16 @@ const envSchema = z.object({
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
   TRUST_PROXY: bool,
   LOGIN_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
+  CLOCKIFY_API_KEY: z.string().optional(),
+  CLOCKIFY_WORKSPACE_IDS: z.string().optional(),
+  CLOCKIFY_API_URL: z.string().url().default('https://api.clockify.me/api/v1'),
+  CLOCKIFY_REPORTS_URL: z.string().url().default('https://reports.api.clockify.me/v1'),
+  CLOCKIFY_SYNC_CRON: z.string().default('*/15 * * * *'),
+  CLOCKIFY_SYNC_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(366).default(60),
+  CLOCKIFY_DEFAULT_CURRENCY: z.string().length(3).default('CAD'),
+  CLOCKIFY_LOCATION_FIELD_ID: z.string().max(64).optional(),
+  CLOCKIFY_ROOM_FIELD_ID: z.string().max(64).optional(),
+  CLINIC_TIME_ZONE: z.string().default('America/Toronto'),
 });
 
 export type Config = ReturnType<typeof loadConfig>;
@@ -67,5 +77,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       lockSeconds: e.LOGIN_LOCKOUT_MINUTES * 60,
       ratePerMinute: e.LOGIN_RATE_LIMIT_PER_MINUTE,
     },
+    clockify: {
+      apiKey: e.CLOCKIFY_API_KEY?.trim() || null,
+      workspaceIds: (e.CLOCKIFY_WORKSPACE_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      apiUrl: e.CLOCKIFY_API_URL.replace(/\/+$/, ''),
+      reportsUrl: e.CLOCKIFY_REPORTS_URL.replace(/\/+$/, ''),
+      syncCron: e.CLOCKIFY_SYNC_CRON.trim(),
+      lookbackDays: e.CLOCKIFY_SYNC_LOOKBACK_DAYS,
+      defaultCurrency: e.CLOCKIFY_DEFAULT_CURRENCY.toUpperCase(),
+      locationFieldId: e.CLOCKIFY_LOCATION_FIELD_ID?.trim() || null,
+      roomFieldId: e.CLOCKIFY_ROOM_FIELD_ID?.trim() || null,
+    },
+    timeZone: e.CLINIC_TIME_ZONE,
   };
 }

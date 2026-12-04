@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { House, LogOut, Menu, Monitor, Moon, ScrollText, Sun, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, House, LogOut, Menu, Monitor, Moon, ScrollText, Sun, X, type LucideIcon } from 'lucide-react';
 import { can, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,7 +22,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/audit-log';
+  to: '/' | '/appointments' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -32,6 +32,7 @@ interface NavItem {
 // Add a module here when it's built; keep the list short.
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
+  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
 ];
 
@@ -118,7 +119,7 @@ export function AppShell() {
   useEffect(() => setMobileOpen(false), [pathname]);
 
   return (
-    <div className="flex min-h-svh">
+    <div className="flex h-svh overflow-hidden">
       {mobileOpen && (
         <div className="fixed inset-0 z-30 bg-black/40 animate-in fade-in-0 duration-(--dur-base) md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
       )}
@@ -145,15 +146,18 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-2 border-b px-4 md:hidden">
+      <div className="flex h-svh min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 md:hidden">
           <Button variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu />
           </Button>
           <Logo />
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 md:p-8">
-          <Outlet />
+        {/* main scrolls, not the window, so a page can pin its header and scroll only its table. */}
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex min-h-full w-full max-w-[96rem] flex-col gap-6 p-4 md:p-8">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
