@@ -1,0 +1,47 @@
+import { z } from 'zod';
+
+/**
+ * Audit actions. Every read or write of PHI, and every security event, gets one.
+ * Keep metadata free of PHI - store ids, never names, notes or clinical text.
+ */
+export const AUDIT_ACTIONS = [
+  'auth.login.succeeded',
+  'auth.login.failed',
+  'auth.login.locked',
+  'auth.logout',
+  'auth.session.expired',
+  'user.created',
+  'audit.viewed',
+  'access.denied',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const AUDIT_OUTCOMES = ['success', 'failure', 'denied'] as const;
+export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
+
+export const auditEventSchema = z.object({
+  id: z.string(),
+  occurredAt: z.string(),
+  actorUserId: z.string().uuid().nullable(),
+  actorEmail: z.string().nullable(),
+  action: z.enum(AUDIT_ACTIONS),
+  outcome: z.enum(AUDIT_OUTCOMES),
+  entityType: z.string().nullable(),
+  entityId: z.string().nullable(),
+  ipAddress: z.string().nullable(),
+  metadata: z.record(z.string(), z.unknown()),
+});
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+
+export const auditListQuerySchema = z.object({
+  /** Keyset cursor: id of the last event on the previous page. */
+  before: z.coerce.bigint().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type AuditListQuery = z.infer<typeof auditListQuerySchema>;
+
+export const auditListResponseSchema = z.object({
+  events: z.array(auditEventSchema),
+  nextCursor: z.string().nullable(),
+});
+export type AuditListResponse = z.infer<typeof auditListResponseSchema>;

@@ -1,5 +1,12 @@
 node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+coverage/
 .DS_Store
 Thumbs.db
+*.log
 # Phone photos of a work monitor - unrelated to the project, kept out of the public repo
-uploads/IMG_*.jpeg
+prototype/uploads/IMG_*.jpeg

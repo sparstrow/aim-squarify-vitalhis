@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { ZodError } from 'zod';
+import type { ApiError } from '@vitalhis/shared';
+import type { Config } from './config.ts';
+import type { Db } from './db/pool.ts';
+import { authPlugin, CSRF_HEADER } from './auth/plugin.ts';
+import { HttpError } from './lib/errors.ts';
+import { authRoutes } from './routes/auth.ts';
+import { auditRoutes } from './routes/audit.ts';
+import { healthRoutes } from './routes/health.ts';
+
+export async function buildApp({ config, db }: { config: Config; db: Db }) {
+  const app = Fastify({
+    trustProxy: config.trustProxy,
+    genReqId: () => randomUUID(),
+    logger: {
+      level: config.logLevel,
+      // Never log credentials or session tokens. Bodies aren't logged at all,
+      // which keeps PHI out of the logs.
+      redact: {
+        paths: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]', '*.password'],
+        censor: '[redacted]',
+      },
+    },
+  });
+
+  await app.register(helmet);
+  await app.register(cors, {
+    origin: config.webOrigins,
+    credentials: true,
+    allowedHeaders: ['content-type', CSRF_HEADER],
+  });
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  // API responses may contain PHI: never let browsers or proxies cache them.
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('cache-control', 'no-store');
+    return payload;
+  });
+
+  app.setErrorHandler((error, req, reply) => {
+    const err = error as Error & { statusCode?: number };
+    let status = 500;
+    let body: ApiError = { error: { code: 'internal', message: 'Something went wrong. Please try again.' } };
+    if (err instanceof HttpError) {
+      status = err.statusCode;
+      body = { error: { code: err.code, message: err.message } };
+    } else if (err instanceof ZodError) {
+      status = 400;
+      // Field names only - submitted values may be PHI.
+      const fields = [...new Set(err.issues.map((i) => i.path.join('.') || 'body'))].join(', ');
+      body = { error: { code: 'validation_failed', message: `Check these fields: ${fields}.` } };
+    } else if (err.statusCode === 429) {
+      status = 429;
+      body = { error: { code: 'rate_limited', message: 'Too many requests. Wait a minute and try again.' } };
+    } else if (err.statusCode && err.statusCode < 500) {
+      status = err.statusCode;
+      body = { error: { code: 'bad_request', message: 'The request could not be processed.' } };
+    }
+    if (status >= 500) req.log.error({ err: { type: err.name, message: err.message, stack: err.stack } }, 'request failed');
+    return reply.code(status).send(body);
+  });
+
+  app.setNotFoundHandler((_req, reply) =>
+    reply.code(404).send({ error: { code: 'not_found', message: 'Not found.' } } satisfies ApiError),
+  );
+
+  await app.register(authPlugin, { config, db });
+  await app.register(healthRoutes, { db });
+  await app.register(authRoutes, { config, db });
+  await app.register(auditRoutes, { db });
+
+  return app;
+}

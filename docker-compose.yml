@@ -1,0 +1,16 @@
+# Local development database only. Production uses a managed Postgres
+# (Supabase today, AWS RDS later) via DATABASE_URL - nothing here is Supabase-specific.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vitalhis
+      POSTGRES_PASSWORD: vitalhis_dev_only
+      POSTGRES_DB: vitalhis
+    ports:
+      - "15432:5432"
+    volumes:
+      - vitalhis-db:/var/lib/postgresql/data
+volumes:
+  vitalhis-db:

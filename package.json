@@ -1,11 +1,23 @@
 {
-  "name": "vitalhis-design-system",
-  "version": "1.0.0",
+  "name": "vitalhis",
   "private": true,
-  "description": "VitalHIS — healthcare scheduling design system, built on Vercel's Geist.",
-  "license": "UNLICENSED",
-  "dependencies": {
-    "geist": "^1.3.1"
+  "type": "module",
+  "packageManager": "pnpm@11.6.0",
+  "engines": {
+    "node": ">=22"
   },
-  "comment": "This is an HTML/CSS design-system project with no build step. `geist` is listed for dev handoff: run `npm install` to vendor the Geist Sans + Geist Mono fonts (https://vercel.com/font). The live preview loads the same fonts from the Fontsource CDN in colors_and_type.css, so no install is required to view the system. The Geist color tokens are implemented as CSS custom properties (--ds-*) in colors_and_type.css."
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @vitalhis/api db:migrate",
+    "user:create": "pnpm --filter @vitalhis/api user:create"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
 }
