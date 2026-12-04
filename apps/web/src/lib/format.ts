@@ -4,6 +4,16 @@ const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso));
 
+export const formatTime = (iso: string) => timeFmt.format(new Date(iso));
+
+/** Whole calendar days (local) between two instants: 1 when a session ends the next day. */
+export function daysApart(startIso: string, endIso: string): number {
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day(e) - day(s)) / 86_400_000);
+}
+
 export function formatTimeRange(startIso: string, endIso: string | null): string {
   const start = new Date(startIso);
   if (!endIso) return timeFmt.format(start);

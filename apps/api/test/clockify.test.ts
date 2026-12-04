@@ -50,6 +50,15 @@ class FakeClockify implements ClockifyClient {
       { id: ROOM, name: 'Room no.', type: 'TXT', status: 'VISIBLE' },
     ];
   }
+  // Editing is tested in appointment-edit.test.ts.
+  getEntry = (): never => {
+    throw new Error('not used');
+  };
+  updateEntry = async () => {};
+  listProjects = async () => [];
+  listTasks = async () => [];
+  listTags = async () => [];
+  deleteEntry = async () => {};
   async detailedReport(ws: string, start: Date, end: Date) {
     if (this.fail) throw this.fail;
     return (this.entries.get(ws) ?? []).filter((e) => {

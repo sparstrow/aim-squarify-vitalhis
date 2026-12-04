@@ -14,18 +14,29 @@ import { authRoutes } from './routes/auth.ts';
 import { auditRoutes } from './routes/audit.ts';
 import { healthRoutes } from './routes/health.ts';
 import { appointmentRoutes } from './routes/appointments.ts';
-import type { Jobs } from './jobs/index.ts';
+import { clockifyConfigured, type Jobs } from './jobs/index.ts';
+import { appointmentEditRoutes } from './routes/appointment-edit.ts';
+import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
 
 export async function buildApp({
   config,
   db,
   jobs = null,
+  clockify,
 }: {
   config: Config;
   db: Db;
   /** Background jobs; null when Clockify isn't configured (and in most tests). */
   jobs?: Pick<Jobs, 'requestClockifySync'> | null;
+  /** Clockify API for edits. Defaults to the real one when configured; tests pass a fake. */
+  clockify?: ClockifyClient | null;
 }) {
+  const clockifyClient =
+    clockify !== undefined
+      ? clockify
+      : clockifyConfigured(config)
+        ? createClockifyClient({ apiKey: config.clockify.apiKey!, apiUrl: config.clockify.apiUrl, reportsUrl: config.clockify.reportsUrl })
+        : null;
   const app = Fastify({
     trustProxy: config.trustProxy,
     genReqId: () => randomUUID(),
@@ -87,6 +98,7 @@ export async function buildApp({
   await app.register(authRoutes, { config, db });
   await app.register(auditRoutes, { db });
   await app.register(appointmentRoutes, { config, db, jobs });
+  await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
 
   return app;
 }

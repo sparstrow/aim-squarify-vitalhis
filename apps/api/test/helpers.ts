@@ -5,6 +5,7 @@ import { createPool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { buildApp } from '../src/app.ts';
 import type { Jobs } from '../src/jobs/index.ts';
+import type { ClockifyClient } from '../src/clockify/client.ts';
 
 /** Admin connection used only to (re)create the throwaway test database. */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://vitalhis:vitalhis_dev_only@localhost:15432/vitalhis';
@@ -20,6 +21,7 @@ export interface TestCtx {
 export async function setup(
   env: Record<string, string> = {},
   jobs: Pick<Jobs, 'requestClockifySync'> | null = null,
+  clockify: ClockifyClient | null = null,
 ): Promise<TestCtx> {
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
@@ -39,7 +41,7 @@ export async function setup(
   });
   const db = createPool(config);
   await migrate(db);
-  const app = await buildApp({ config, db, jobs });
+  const app = await buildApp({ config, db, jobs, clockify });
   return {
     app,
     db,

@@ -14,7 +14,8 @@ interface SyncJobData {
 
 /** What routes need from the job system. */
 export interface Jobs {
-  requestClockifySync(triggeredBy: string): Promise<void>;
+  /** Queue a sync. delaySeconds lets Clockify's reports catch up after an edit. */
+  requestClockifySync(triggeredBy: string, opts?: { delaySeconds?: number }): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -57,8 +58,8 @@ export async function startJobs({ config, db, log }: { config: Config; db: Db; l
   }
 
   return {
-    async requestClockifySync(triggeredBy) {
-      await boss.send(CLOCKIFY_SYNC_QUEUE, { trigger: 'manual', triggeredBy } satisfies SyncJobData);
+    async requestClockifySync(triggeredBy, opts = {}) {
+      await boss.send(CLOCKIFY_SYNC_QUEUE, { trigger: 'manual', triggeredBy } satisfies SyncJobData, opts.delaySeconds ? { startAfter: opts.delaySeconds } : {});
     },
     stop: () => boss.stop({ graceful: true }),
   };

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 /**
- * Minimal Clockify API client: workspace names and the detailed report.
+ * Minimal Clockify API client: workspace names, the detailed report, and
+ * reading/updating single time entries for edits made in the app.
  * The API key never leaves the server. Errors carry only a status code and a
  * fixed message, never response bodies (which could contain PHI).
  */
@@ -35,6 +36,34 @@ export const reportEntrySchema = z.looseObject({
 });
 export type ReportEntry = z.infer<typeof reportEntrySchema>;
 
+/** One time entry as the core API returns it (GET /time-entries/{id}). */
+export const apiEntrySchema = z.looseObject({
+  id: z.string(),
+  description: z.string().nullish(),
+  projectId: z.string().nullish(),
+  taskId: z.string().nullish(),
+  billable: z.boolean().nullish(),
+  tagIds: z.array(z.string()).nullish(),
+  isLocked: z.boolean().nullish(),
+  timeInterval: z.looseObject({ start: z.string(), end: z.string().nullish() }),
+  customFieldValues: z.array(z.looseObject({ customFieldId: z.string(), value: z.unknown() })).nullish(),
+});
+export type ApiEntry = z.infer<typeof apiEntrySchema>;
+
+/** Body of PUT /time-entries/{id}. Clockify replaces the entry, so every field must be sent. */
+export interface EntryUpdate {
+  start: string;
+  end: string;
+  billable: boolean;
+  description: string;
+  projectId: string | null;
+  taskId: string | null;
+  tagIds: string[];
+  customFields: { customFieldId: string; value: unknown }[];
+}
+
+const named = z.array(z.looseObject({ id: z.string(), name: z.string(), status: z.string().nullish(), archived: z.boolean().nullish() }));
+
 const reportResponseSchema = z.looseObject({ timeentries: z.array(z.unknown()).default([]) });
 const workspaceSchema = z.looseObject({ id: z.string(), name: z.string() });
 
@@ -55,9 +84,18 @@ export interface ClockifyClient {
   listCustomFields(workspaceId: string): Promise<{ id: string; name: string; type: string; status: string }[]>;
   /** All entries whose start falls in [start, end), across every page. */
   detailedReport(workspaceId: string, start: Date, end: Date): Promise<unknown[]>;
+  getEntry(workspaceId: string, entryId: string): Promise<ApiEntry>;
+  updateEntry(workspaceId: string, entryId: string, update: EntryUpdate): Promise<void>;
+  /** Active projects (= clients) and tags; active tasks (= services) of one project. */
+  listProjects(workspaceId: string): Promise<{ id: string; name: string }[]>;
+  listTasks(workspaceId: string, projectId: string): Promise<{ id: string; name: string }[]>;
+  listTags(workspaceId: string): Promise<{ id: string; name: string }[]>;
+  /** Permanently deletes a time entry in Clockify. */
+  deleteEntry(workspaceId: string, entryId: string): Promise<void>;
 }
 
 export const REPORT_PAGE_SIZE = 1000; // Clockify's maximum
+const LIST_PAGE_SIZE = 500;
 const MAX_ATTEMPTS = 5;
 const TIMEOUT_MS = 30_000;
 
@@ -79,7 +117,10 @@ export function createClockifyClient(opts: {
 }): ClockifyClient {
   const doFetch = opts.fetch ?? fetch;
 
-  async function request(url: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<unknown> {
+  async function request(
+    url: string,
+    init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; messages?: Partial<Record<number, string>> },
+  ): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       let res: Response;
       try {
@@ -94,9 +135,9 @@ export function createClockifyClient(opts: {
           await sleep(500 * 2 ** attempt);
           continue;
         }
-        throw new ClockifyError("Couldn't reach Clockify. The next sync will retry.", null);
+        throw new ClockifyError(init.method === 'PUT' || init.method === 'DELETE' ? "Couldn't reach Clockify. Nothing was changed; try again." : "Couldn't reach Clockify. The next sync will retry.", null);
       }
-      if (res.ok) return res.json();
+      if (res.ok) return res.status === 204 ? null : res.json();
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < MAX_ATTEMPTS) {
         const retryAfter = Number(res.headers.get('retry-after'));
@@ -110,11 +151,49 @@ export function createClockifyClient(opts: {
           throw new ClockifyError("Clockify's plan for this workspace doesn't allow this date range.", 400, 'plan_date_range');
         }
       }
-      throw new ClockifyError(describeStatus(res.status), res.status);
+      throw new ClockifyError(init.messages?.[res.status] ?? describeStatus(res.status), res.status);
+    }
+  }
+
+  const ws = (id: string) => `${opts.apiUrl}/workspaces/${encodeURIComponent(id)}`;
+  const ENTRY_MESSAGES = {
+    400: 'Clockify refused the change. Check the times and choices, then try again.',
+    403: 'Clockify refused the change: the entry may be locked or approved.',
+    404: 'This session no longer exists in Clockify.',
+  };
+
+  async function listAll(url: string) {
+    const out: { id: string; name: string }[] = [];
+    for (let page = 1; ; page++) {
+      const sep = url.includes('?') ? '&' : '?';
+      const items = named.parse(await request(`${url}${sep}page=${page}&page-size=${LIST_PAGE_SIZE}`, { method: 'GET' }));
+      for (const i of items) if (!i.archived && (!i.status || i.status === 'ACTIVE')) out.push({ id: i.id, name: i.name });
+      if (items.length < LIST_PAGE_SIZE) return out.sort((a, b) => a.name.localeCompare(b.name));
     }
   }
 
   return {
+    async deleteEntry(workspaceId, entryId) {
+      await request(`${ws(workspaceId)}/time-entries/${encodeURIComponent(entryId)}`, { method: 'DELETE', messages: ENTRY_MESSAGES });
+    },
+    async getEntry(workspaceId, entryId) {
+      // Clockify answers 400 (not 404) for an entry that has been deleted.
+      const body = await request(`${ws(workspaceId)}/time-entries/${encodeURIComponent(entryId)}`, { method: 'GET', messages: ENTRY_MESSAGES }).catch((err) => {
+        throw err instanceof ClockifyError && err.status === 400 ? new ClockifyError(ENTRY_MESSAGES[404], 404) : err;
+      });
+      const parsed = apiEntrySchema.safeParse(body);
+      if (!parsed.success) throw new ClockifyError('Clockify returned the session in an unexpected format.', null);
+      return parsed.data;
+    },
+
+    async updateEntry(workspaceId, entryId, update) {
+      await request(`${ws(workspaceId)}/time-entries/${encodeURIComponent(entryId)}`, { method: 'PUT', body: update, messages: ENTRY_MESSAGES });
+    },
+
+    listProjects: (workspaceId) => listAll(`${ws(workspaceId)}/projects?archived=false`),
+    listTasks: (workspaceId, projectId) => listAll(`${ws(workspaceId)}/projects/${encodeURIComponent(projectId)}/tasks?is-active=true`),
+    listTags: (workspaceId) => listAll(`${ws(workspaceId)}/tags?archived=false`),
+
     async listWorkspaces() {
       const body = await request(`${opts.apiUrl}/workspaces`, { method: 'GET' });
       return z.array(workspaceSchema).parse(body).map((w) => ({ id: w.id, name: w.name }));

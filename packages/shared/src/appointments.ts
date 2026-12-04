@@ -103,3 +103,114 @@ export const syncStatusSchema = z.object({
   ),
 });
 export type SyncStatus = z.infer<typeof syncStatusSchema>;
+
+// ─── One appointment, and editing it (writes go to Clockify) ───
+
+export const appointmentDetailSchema = appointmentSchema.extend({
+  projectId: z.string().nullable(),
+  taskId: z.string().nullable(),
+  tagIds: z.array(z.string()),
+  /** Locked in Clockify (approved, or in a locked period): can't be edited here. */
+  locked: z.boolean(),
+});
+export type AppointmentDetail = z.infer<typeof appointmentDetailSchema>;
+
+const clockifyId = z.string().regex(/^[a-zA-Z0-9]{1,64}$/);
+const optionalText = z
+  .string()
+  .trim()
+  .max(100)
+  .nullable()
+  .transform((v) => (v ? v.replace(/\s+/g, ' ') : null));
+
+/** The full editable state of a session. Fields not here (staff, notes) are kept as they are in Clockify. */
+export const appointmentUpdateSchema = z
+  .object({
+    projectId: clockifyId,
+    taskId: clockifyId.nullable(),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    billable: z.boolean(),
+    tagIds: z.array(clockifyId).max(50),
+    location: optionalText,
+    room: optionalText,
+  })
+  .refine((u) => new Date(u.start) < new Date(u.end), { message: 'end must be after start', path: ['end'] })
+  .refine((u) => new Date(u.end).getTime() - new Date(u.start).getTime() <= 24 * 3_600_000, {
+    message: 'a session is at most 24 hours',
+    path: ['end'],
+  });
+export type AppointmentUpdate = z.input<typeof appointmentUpdateSchema>;
+
+// ─── Bulk edit: the same change applied to many sessions ───
+
+/** Most sessions one bulk edit can change (the largest page). */
+export const BULK_EDIT_MAX = 500;
+export const TAG_MODES = ['add', 'remove', 'replace'] as const;
+
+/** Only the fields present are changed; everything else on each session stays as it is. */
+export const appointmentBulkChangesSchema = z
+  .object({
+    billable: z.boolean().optional(),
+    /** Client and service go together: a service belongs to one client. */
+    client: z.object({ projectId: clockifyId, taskId: clockifyId.nullable() }).optional(),
+    /** null clears the field. */
+    location: optionalText.optional(),
+    room: optionalText.optional(),
+    tags: z.object({ mode: z.enum(TAG_MODES), tagIds: z.array(clockifyId).max(50) }).optional(),
+  })
+  .refine((c) => Object.values(c).some((v) => v !== undefined), { message: 'pick at least one field to change' })
+  .refine((c) => !c.tags || c.tags.mode === 'replace' || c.tags.tagIds.length > 0, { message: 'pick tags', path: ['tags'] });
+export type AppointmentBulkChanges = z.input<typeof appointmentBulkChangesSchema>;
+
+export const appointmentBulkUpdateSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(BULK_EDIT_MAX),
+  changes: appointmentBulkChangesSchema,
+});
+export type AppointmentBulkUpdate = z.input<typeof appointmentBulkUpdateSchema>;
+
+export const BULK_RESULT_STATUSES = ['updated', 'unchanged', 'failed'] as const;
+export const appointmentBulkResultSchema = z.object({
+  results: z.array(
+    z.object({
+      id: z.string(),
+      status: z.enum(BULK_RESULT_STATUSES),
+      /** For failures: a code (locked, changed_in_clockify, not_found, running, clockify_failed) and a safe message. */
+      code: z.string().optional(),
+      message: z.string().optional(),
+    }),
+  ),
+  updated: z.number().int(),
+  unchanged: z.number().int(),
+  failed: z.number().int(),
+});
+export type AppointmentBulkResult = z.infer<typeof appointmentBulkResultSchema>;
+
+// ─── Bulk delete: removes the sessions in Clockify (permanent there) ───
+
+export const appointmentBulkDeleteSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(BULK_EDIT_MAX) });
+export type AppointmentBulkDelete = z.input<typeof appointmentBulkDeleteSchema>;
+
+export const appointmentBulkDeleteResultSchema = z.object({
+  results: z.array(
+    z.object({
+      id: z.string(),
+      status: z.enum(['deleted', 'failed']),
+      /** For failures: locked, changed_in_clockify, not_found, clockify_failed; and a safe message. */
+      code: z.string().optional(),
+      message: z.string().optional(),
+    }),
+  ),
+  deleted: z.number().int(),
+  failed: z.number().int(),
+});
+export type AppointmentBulkDeleteResult = z.infer<typeof appointmentBulkDeleteResultSchema>;
+
+export const namedOptionSchema = z.object({ id: z.string(), name: z.string() });
+export type NamedOption = z.infer<typeof namedOptionSchema>;
+
+/** Choices for the edit form: Clockify projects (clients) and tags. Services come per client. */
+export const editOptionsSchema = z.object({ clients: z.array(namedOptionSchema), tags: z.array(namedOptionSchema) });
+export type EditOptions = z.infer<typeof editOptionsSchema>;
+export const serviceOptionsSchema = z.object({ services: z.array(namedOptionSchema) });
+export type ServiceOptions = z.infer<typeof serviceOptionsSchema>;

@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, CloudOff, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, CloudOff, Loader2, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { PAGE_SIZES, type AppointmentFilterOptions, type AppointmentsResponse, type FilterOption, type SyncStatus } from '@vitalhis/shared';
+import { PAGE_SIZES, type Appointment, type AppointmentFilterOptions, type AppointmentsResponse, type FilterOption, type SyncStatus } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { AppointmentPanel } from '@/components/appointment-panel';
+import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
+import { BulkEditPanel } from '@/components/bulk-edit-panel';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
 import { cn } from '@/lib/utils';
-import { formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
+import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 
 // ─── Filter state (persisted; search text deliberately is not: it can be a client's name) ───
@@ -229,6 +233,21 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
 
 // ─── Table bits ───
 
+function EndTime({ startAt, endAt }: { startAt: string; endAt: string | null }) {
+  if (!endAt) return <span className="text-muted-foreground">Running</span>;
+  const days = daysApart(startAt, endAt);
+  return (
+    <>
+      {formatTime(endAt)}
+      {days > 0 && (
+        <span className="ml-1 text-xs text-muted-foreground" title={`Ends ${formatDate(endAt)}`}>
+          +{days}d
+        </span>
+      )}
+    </>
+  );
+}
+
 function BillableBadge({ billable }: { billable: boolean }) {
   return billable ? (
     <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
@@ -326,6 +345,16 @@ export function AppointmentsPage() {
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
   const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const canEdit = useCan('appointments.edit');
+  const canDelete = useCan('appointments.delete');
+  const canSelect = canEdit || canDelete;
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  // Bulk edit: selection is per page and filter; it clears when either changes.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [lastPicked, setLastPicked] = useState<number | null>(null);
+  const [bulkRows, setBulkRows] = useState<Appointment[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => localStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
@@ -372,6 +401,10 @@ export function AppointmentsPage() {
   useEffect(() => {
     if (query.data && !query.isPlaceholderData && page > 1 && (page - 1) * filters.pageSize >= total) setPage(Math.max(1, Math.ceil(total / filters.pageSize)));
   }, [query.data, query.isPlaceholderData, page, total, filters.pageSize]);
+  useEffect(() => {
+    setSelected(new Set());
+    setLastPicked(null);
+  }, [page, filterKey]);
   // New page: back to the top of the table.
   useEffect(() => {
     tableRef.current?.querySelector('[data-slot=table-container]')?.scrollTo({ top: 0 });
@@ -386,19 +419,36 @@ export function AppointmentsPage() {
   const ROOM_CELL = 'hidden max-w-28 truncate lg:table-cell';
   // Responsive class per column, for the loading skeleton.
   const columnClasses = [
+    ...(canSelect ? ['w-10'] : []),
     undefined,
-    'hidden 2xl:table-cell',
+    'hidden xl:table-cell',
+    'hidden xl:table-cell',
     undefined,
     'hidden 2xl:table-cell',
     'hidden lg:table-cell',
     ...(locationsOn ? [LOCATION_CELL] : []),
     ...(roomsOn ? [ROOM_CELL] : []),
     'hidden sm:table-cell',
-    'hidden xl:table-cell',
+    'hidden 2xl:table-cell',
     undefined,
     undefined,
   ];
   const filtered = !!search || location !== undefined || room !== undefined;
+  const picked = rows.filter((r) => selected.has(r.id));
+  const allPicked = rows.length > 0 && picked.length === rows.length;
+  /** Toggle one row; with Shift, set every row between the last one picked and this one. */
+  const pick = (index: number, shift: boolean) => {
+    const id = rows[index]!.id;
+    const on = !selected.has(id);
+    const next = new Set(selected);
+    const [from, to] = shift && lastPicked !== null ? [Math.min(lastPicked, index), Math.max(lastPicked, index)] : [index, index];
+    for (let i = from; i <= to; i++) {
+      if (on) next.add(rows[i]!.id);
+      else next.delete(rows[i]!.id);
+    }
+    setSelected(next);
+    setLastPicked(index);
+  };
   const clearFilters = () => {
     setSearchInput('');
     update({ location: 'all', room: 'all' });
@@ -484,7 +534,8 @@ export function AppointmentsPage() {
             )
           ) : (
             <>
-              <p className="text-sm text-muted-foreground" aria-live="polite">
+              <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="text-sm text-muted-foreground" aria-live="polite">
                 {summary ? (
                   <>
                     <span className="font-medium text-foreground">{summary.count.toLocaleString()}</span> {summary.count === 1 ? 'session' : 'sessions'} ·{' '}
@@ -493,7 +544,42 @@ export function AppointmentsPage() {
                 ) : (
                   <Skeleton className="inline-block h-4 w-56 align-middle" />
                 )}
-              </p>
+              </div>
+              {canSelect && picked.length > 0 && (
+                <div className="ml-auto flex items-center gap-2" role="toolbar" aria-label="Selected sessions">
+                  <span className="text-sm font-medium tabular-nums" aria-live="polite">
+                    {picked.length} selected
+                  </span>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                  {canDelete && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => {
+                        setBulkRows(picked);
+                        setDeleteOpen(true);
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" /> Delete
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setBulkRows(picked);
+                        setBulkOpen(true);
+                      }}
+                    >
+                      <Pencil aria-hidden="true" /> Edit {picked.length === 1 ? 'session' : 'sessions'}
+                    </Button>
+                  )}
+                </div>
+              )}
+              </div>
               {/* contain:size: the card takes the space left on screen instead of growing with its rows. */}
               <Card ref={tableRef} className="min-h-80 flex-1 gap-0 overflow-hidden py-0 [contain:size]">
                 <Table
@@ -501,15 +587,26 @@ export function AppointmentsPage() {
                 >
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
                     <TableRow className="hover:bg-transparent">
+                      {canSelect && (
+                        <TableHead className="w-10">
+                          <Checkbox
+                            aria-label="Select all sessions on this page"
+                            checked={allPicked ? true : picked.length ? 'indeterminate' : false}
+                            onCheckedChange={() => setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+                            disabled={!rows.length || query.isPlaceholderData}
+                          />
+                        </TableHead>
+                      )}
                       <TableHead className="w-36">Date</TableHead>
-                      <TableHead className="hidden w-40 2xl:table-cell">Time</TableHead>
+                      <TableHead className="hidden w-24 xl:table-cell">Start</TableHead>
+                      <TableHead className="hidden w-28 xl:table-cell">End</TableHead>
                       <TableHead>Client</TableHead>
                       <TableHead className="hidden 2xl:table-cell">Service</TableHead>
                       <TableHead className="hidden lg:table-cell">Staff</TableHead>
                       {locationsOn && <TableHead className="hidden w-32 md:table-cell">Location</TableHead>}
                       {roomsOn && <TableHead className="hidden w-28 lg:table-cell">Room</TableHead>}
                       <TableHead className="hidden w-28 sm:table-cell">Billable</TableHead>
-                      <TableHead className="hidden xl:table-cell">Tags</TableHead>
+                      <TableHead className="hidden 2xl:table-cell">Tags</TableHead>
                       <TableHead className="w-24 text-right">Duration</TableHead>
                       <TableHead className="w-28 text-right">Amount</TableHead>
                     </TableRow>
@@ -525,14 +622,43 @@ export function AppointmentsPage() {
                             ))}
                           </TableRow>
                         ))
-                      : rows.map((a) => (
-                          <TableRow key={a.id}>
+                      : rows.map((a, index) => (
+                          <TableRow
+                            key={a.id}
+                            tabIndex={0}
+                            aria-label={`Open session on ${formatDate(a.startAt)}`}
+                            data-state={a.id === openId || selected.has(a.id) ? 'selected' : undefined}
+                            className="cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none"
+                            onClick={() => setOpenId(a.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setOpenId(a.id);
+                              }
+                            }}
+                          >
+                            {canSelect && (
+                              // The cell is the click target (bigger than the box); Shift selects a range.
+                              <TableCell
+                                className="w-10"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  pick(index, e.shiftKey);
+                                }}
+                                onKeyDown={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox checked={selected.has(a.id)} aria-label={`Select session on ${formatDate(a.startAt)}`} />
+                              </TableCell>
+                            )}
                             <TableCell className="whitespace-nowrap">
                               {formatDate(a.startAt)}
-                              <span className="block text-xs tabular-nums text-muted-foreground 2xl:hidden">{formatTimeRange(a.startAt, a.endAt)}</span>
+                              <span className="block text-xs tabular-nums text-muted-foreground xl:hidden">{formatTimeRange(a.startAt, a.endAt)}</span>
                             </TableCell>
-                            <TableCell className="hidden whitespace-nowrap tabular-nums text-muted-foreground 2xl:table-cell">{formatTimeRange(a.startAt, a.endAt)}</TableCell>
-                            <TableCell className="max-w-52 truncate font-medium" title={a.clientName ?? undefined}>
+                            <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">{formatTime(a.startAt)}</TableCell>
+                            <TableCell className="hidden whitespace-nowrap tabular-nums xl:table-cell">
+                              <EndTime startAt={a.startAt} endAt={a.endAt} />
+                            </TableCell>
+                            <TableCell className="max-w-48 truncate font-medium" title={a.clientName ?? undefined}>
                               {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
                               <span className="block truncate text-xs font-normal text-muted-foreground 2xl:hidden">{a.serviceName}</span>
                             </TableCell>
@@ -545,7 +671,7 @@ export function AppointmentsPage() {
                             <TableCell className="hidden sm:table-cell">
                               <BillableBadge billable={a.billable} />
                             </TableCell>
-                            <TableCell className="hidden max-w-40 xl:table-cell">
+                            <TableCell className="hidden max-w-40 2xl:table-cell">
                               <Tags tags={a.tags} />
                             </TableCell>
                             <TableCell className="text-right whitespace-nowrap tabular-nums">{formatDuration(a.durationSeconds)}</TableCell>
@@ -570,6 +696,23 @@ export function AppointmentsPage() {
           )}
         </div>
       )}
+      <AppointmentPanel id={openId} onClose={() => setOpenId(null)} />
+      <BulkEditPanel
+        open={bulkOpen}
+        rows={bulkRows}
+        onClose={(keep) => {
+          setBulkOpen(false);
+          if (keep) setSelected(new Set(keep)); // after saving, what failed stays selected
+        }}
+      />
+      <BulkDeleteDialog
+        open={deleteOpen}
+        rows={bulkRows}
+        onClose={(keep) => {
+          setDeleteOpen(false);
+          if (keep) setSelected(new Set(keep)); // what couldn't be deleted stays selected
+        }}
+      />
     </>
   );
 }
