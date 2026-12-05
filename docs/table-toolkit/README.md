@@ -24,7 +24,7 @@ Toolbar controls (left to right):
 - `apps/web/src/components/data-table/evaluate-filter.ts` evaluates the same filter tree client-side for small in-memory tables (Services), mirroring the SQL compiler's semantics.
 
 ### Client-side preferences (`vitalhis.table.<key>`)
-`use-table-prefs.ts` persists only non-PHI display state in `localStorage`: `density`, visible `columns` order, `pinned` columns and `groupBy`. **Filter trees, search text and collapsed groups are never written to `localStorage`**: collapsed groups stay in memory because, grouped by client, their keys are client names.
+`use-table-prefs.ts` persists only non-PHI display state in `localStorage`: `density`, visible `columns` order, `pinned` columns, `groupBy`, and `seen` (column keys already offered, so a column added to a table later shows up once for users with saved prefs instead of staying hidden). **Filter trees, search text and collapsed groups are never written to `localStorage`**: collapsed groups stay in memory because, grouped by client, their keys are client names.
 
 ## API
 | Method | Path | Permission | Notes |

@@ -1,13 +1,13 @@
 # Clients
 
 ## Overview
-Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, and the client's **price group** (see [services](../services/README.md)).
+Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: Active, On hold or Discharged (stopped services). Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
 
 Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table-toolkit/README.md).
 - **Toolbar:**
   - **Status tabs:** Active / Archived / All with live counts (`tabCounts` across the filtered set, excluding the active tab).
-  - **Search** by client name (`/`), **Filter** (`F`: service, price group, rate match, price check — populated with live counts from `/api/clients/facets`), and **Advanced** (`Shift+F`: full filter tree with Match All/Any, 1-level nested groups, client name text ops, `lastSession`/`nextSession` date ops in the clinic time zone, and debounced "Show N clients" count preview). Active filters show as removable chips with **Clear all**. Deep links from Services (`/clients?priceGroup=<group id | none | review>`) map directly into the filter tree on load.
-  - **Group by** (`G`): Price group, Rate match, or Status (with whole-set group counts and Collapse all / Expand all).
+  - **Search** by client name (`/`), **Filter** (`F`: status, service, price group, rate match, price check — populated with live counts from `/api/clients/facets`), and **Advanced** (`Shift+F`: full filter tree with Match All/Any, 1-level nested groups, client name text ops, `lastSession`/`nextSession` date ops in the clinic time zone, and debounced "Show N clients" count preview). Active filters show as removable chips with **Clear all**. Deep links from Services (`/clients?priceGroup=<group id | none | review>`) map directly into the filter tree on load.
+  - **Group by** (`G`): Status, Price group, Rate match, or Archived in Clockify (with whole-set group counts and Collapse all / Expand all).
   - **Display:** Compact / Standard / Comfortable row density, column visibility, drag + Up/Down reordering, left/right column freezing, and Reset columns.
   - **Views** (`V`): per-user server-side saved views (`table_key = 'clients'`), plus the `⌘?` keyboard shortcuts button (`J`/`K` row focus, `Enter` opens the client pane, `Alt+←`/`Alt+→` paging).
 - **Table:** client (with an Archived badge), price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), last session and next session (date plus relative time). Sortable by client name, last session, and next session.
@@ -32,6 +32,7 @@ States: loading, no clients yet (they come from Clockify), no results (with Clea
 - `client_services`: `(client_id, service_id)` plus `created_by` and timestamps. Ours only; never written to Clockify. PHI.
   - Removing a service sets `deleted_at`; adding it back clears it.
 - From `0006_price_groups.sql`: `clients.price_group_id` (set here only), and from the sync `clients.rate_match` and `clients.suggested_price_group_id`; `client_rates` holds each client's Clockify task rates (soft-deleted when gone). See [services](../services/README.md).
+- From `0008_client_care_status.sql`: `clients.care_status` (`active` default, `on_hold`, `discharged`; CHECK constraint). Set here only, never by the sync.
 
 Sessions are matched to a client by `(workspace_id, clockify_project_id)`.
 
@@ -48,12 +49,13 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `tab` (`active` default, `archived`, `all`; legacy `status` alias kept), `filter` (validated filter tree over `name`, `service`, `priceGroup`, `rateMatch`, `priceCheck`, `lastSession`, `nextSession`), `groupBy` (`none`, `priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `lastSession`, `nextSession`), legacy `service` / `priceGroup` params, `page`, `pageSize` (100/200/500). POST so names in search/filters never land in a URL. Returns `{ clients, page, pageSize, total, tabCounts, groups? }`. |
-| POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab?: 'active' \| 'archived' \| 'all' }`. Returns `{ service, priceGroup, rateMatch, priceCheck }` options with ids, labels, and client counts (no client names) for the Filter dropdown. |
+| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `tab` (`active` default, `archived`, `all`; legacy `status` alias kept), `filter` (validated filter tree over `name`, `careStatus`, `service`, `priceGroup`, `rateMatch`, `priceCheck`, `lastSession`, `nextSession`), `groupBy` (`none`, `careStatus`, `priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `lastSession`, `nextSession`), legacy `service` / `priceGroup` params, `page`, `pageSize` (100/200/500). POST so names in search/filters never land in a URL. Returns `{ clients, page, pageSize, total, tabCounts, groups? }`. |
+| POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab?: 'active' \| 'archived' \| 'all' }`. Returns `{ careStatus, service, priceGroup, rateMatch, priceCheck }` options with ids, labels, and client counts (no client names) for the Filter dropdown. |
 | GET | `/api/clients/:id` | `clients.read` | The client plus `rates` (their Clockify rates for client services, each with the comparison group's rate), `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
 | GET | `/api/services` | `clients.read` | The services catalogue `{ id, name, active }`. Not PHI, so not audited. |
 | GET | `/api/price-groups` | `clients.read` | `{ priceGroups: [{ id, name, kind }] }` for the filter and the select. Not PHI, not audited. |
 | PUT | `/api/clients/:id/price-group` | `clients.edit` | Body `{ priceGroupId }` (`null` clears). The group must be live and in the client's workspace (400 `bad_choice`). Returns the updated client. |
+| PUT | `/api/clients/:id/care-status` | `clients.edit` | Body `{ careStatus: 'active' \| 'on_hold' \| 'discharged' }`. Returns the updated client; setting the current status again is a no-op (no audit event). |
 | POST | `/api/clients/price-groups/assign-suggested` | `clients.edit` | Puts every active client with no group on their suggested group. Returns `{ assigned }`. |
 | PUT | `/api/clients/:id/services` | `clients.edit` | Body: `{ serviceIds }` (≤50), the full new list; returns the updated client. A newly added service must be active and in the client's workspace, or the request fails with 400 `bad_choice`. A service the client already has may stay even after it went inactive. Saving the same list does nothing. |
 
@@ -66,6 +68,7 @@ No Clockify ids, notes or rates are returned.
   - Loading filter facets (`clients.facets_viewed`): `{ services, priceGroups }` counts only (never names).
   - Opening a client (`client.viewed`).
   - Every services change (`client.updated`): `{ changed: ['services'], added, removed }` as counts, written in the same transaction as the change.
+  - Every status change (`client.updated`, `{ changed: ['careStatus'] }`; never the old or new value).
   - Every price group change (`client.updated`, `{ changed: ['priceGroup'] }`; `via: 'suggested'` when bulk-assigned), plus one `clients.price_groups_assigned` (`{ assigned }`) per bulk assignment.
 - The details pane is refreshed from the save's response, not refetched, so one save doesn't log an extra view.
 

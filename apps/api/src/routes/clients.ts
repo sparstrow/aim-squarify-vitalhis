@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  CARE_STATUS_LABELS,
+  CARE_STATUSES,
+  clientCareStatusUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
   clientsFacetsQuerySchema,
@@ -9,6 +12,7 @@ import {
   filterFieldNames,
   RATE_MATCHES,
   type AssignSuggestedResult,
+  type CareStatus,
   type ClientDetail,
   type ClientFacetOption,
   type ClientFilterField,
@@ -27,7 +31,7 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { compileFilterTree, invalidFilter, type SqlFieldMap } from '../lib/filter-sql.ts';
+import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 
 /**
  * Clients (synced from Clockify projects) and the services each one takes (ours).
@@ -39,6 +43,7 @@ interface ClientRow {
   workspace_id: string;
   name: string;
   archived: boolean;
+  care_status: CareStatus;
   services: Service[];
   price_group: PriceGroupRef | null;
   rate_match: RateMatch;
@@ -76,9 +81,29 @@ function parseUuids(values: string[], field: string): { ids: string[]; hasEmpty:
   return { ids, hasEmpty };
 }
 
+/** Filter on a text column holding one of `allowed`. */
+function enumField(column: string, allowed: readonly string[]): SqlFieldDef {
+  return {
+    kind: 'custom',
+    build(op, values, bind, field) {
+      if (op === 'is_empty' || op === 'is_not_empty') throw invalidFilter(field);
+      if (values.length === 0) return null;
+      const parsed = values.map((v) => {
+        const low = v.trim().toLowerCase();
+        if (!allowed.includes(low)) throw invalidFilter(field);
+        return low;
+      });
+      if (op === 'is') return `${column} = ANY(${bind(parsed)}::text[])`;
+      if (op === 'is_not') return `NOT (${column} = ANY(${bind(parsed)}::text[]))`;
+      throw invalidFilter(field);
+    },
+  };
+}
+
 function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
   return {
     name: { kind: 'text', expr: 'c.name' },
+    careStatus: enumField('c.care_status', CARE_STATUSES),
     service: {
       kind: 'custom',
       build(op, values, bind, field) {
@@ -171,6 +196,12 @@ function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
 
 function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; orderExpr: string; needsPgJoin: boolean } {
   switch (groupBy) {
+    case 'careStatus':
+      return {
+        keyExpr: 'c.care_status',
+        orderExpr: "CASE c.care_status WHEN 'active' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END",
+        needsPgJoin: false,
+      };
     case 'priceGroup':
       return {
         keyExpr: 'pg.name',
@@ -217,7 +248,7 @@ const SESS_LATERAL = `
 
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
-  c.id, c.workspace_id, c.name, c.archived,
+  c.id, c.workspace_id, c.name, c.archived, c.care_status,
   coalesce((
     SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'active', s.active, 'kind', s.kind) ORDER BY lower(s.name))
       FROM client_services cs JOIN services s ON s.id = cs.service_id
@@ -235,6 +266,7 @@ const toClient = (r: ClientRow) => ({
   workspaceId: r.workspace_id,
   name: r.name,
   archived: r.archived,
+  careStatus: r.care_status,
   services: r.services,
   priceGroup: r.price_group,
   rateMatch: r.rate_match,
@@ -355,7 +387,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const tabFilter = q.tab === 'active' ? 'AND NOT c.archived' : q.tab === 'archived' ? 'AND c.archived' : '';
     const ws = config.clockify.workspaceIds;
 
-    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows] = await Promise.all([
+    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows] = await Promise.all([
       db.query<{ id: string; name: string; active: boolean; count: number }>(
         `SELECT s.id, s.name, s.active,
                 count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL)::int AS count
@@ -401,6 +433,13 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
         [ws],
       ),
+      db.query<{ care_status: CareStatus; count: number }>(
+        `SELECT c.care_status, count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          GROUP BY c.care_status`,
+        [ws],
+      ),
     ]);
 
     const service: ClientFacetOption[] = [
@@ -417,6 +456,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       label: RATE_MATCH_LABELS[k],
       count: r[k],
     }));
+    const careCounts = new Map(careRows.rows.map((x) => [x.care_status, x.count]));
+    const careStatus: ClientFacetOption[] = CARE_STATUSES.map((k) => ({
+      value: k,
+      label: CARE_STATUS_LABELS[k],
+      count: careCounts.get(k) ?? 0,
+    }));
     const priceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.needs_review }];
 
     await writeAudit(db, {
@@ -427,7 +472,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       metadata: { services: service.length, priceGroups: priceGroup.length },
     });
 
-    const body: ClientsFacetsResponse = { service, priceGroup, rateMatch, priceCheck };
+    const body: ClientsFacetsResponse = { careStatus, service, priceGroup, rateMatch, priceCheck };
     return body;
   });
 
@@ -578,6 +623,26 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityType: 'clients',
         entityId: id,
         metadata: { changed: ['priceGroup'] },
+      });
+    });
+    return loadDetail(id);
+  });
+
+  /** Set where the client is with the clinic: active, on hold, or discharged. */
+  app.put('/api/clients/:id/care-status', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { careStatus } = clientCareStatusUpdateSchema.parse(req.body);
+    const current = await loadDetail(id);
+    if (current.careStatus === careStatus) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [id, careStatus]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['careStatus'] },
       });
     });
     return loadDetail(id);

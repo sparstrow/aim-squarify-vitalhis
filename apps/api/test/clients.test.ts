@@ -561,3 +561,63 @@ describe('clients table toolkit: filter tree, tabs, grouping, sorting, facets, a
     expect((await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: CSRF, payload: {} })).statusCode).toBe(401);
   });
 });
+
+describe('client care status', () => {
+  const putStatus = (id: string, careStatus: unknown, headers = owner) =>
+    t.app.inject({ method: 'PUT', url: `/api/clients/${id}/care-status`, headers, payload: { careStatus } });
+  const auditCount = async (id: string) =>
+    (await t.db.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'client.updated' AND entity_id = $1`, [id])).rows[0].n as number;
+
+  it('defaults to active, changes, filters, groups, counts and audits field names only', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const all = (await query({ tab: 'all' })).json();
+    expect(all.clients.every((c: { careStatus: string }) => c.careStatus === 'active')).toBe(true);
+
+    const res = await putStatus(alpha, 'on_hold');
+    expect(res.statusCode).toBe(200);
+    expect(res.json().careStatus).toBe('on_hold');
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [alpha]);
+    expect(rows[0].metadata).toEqual({ changed: ['careStatus'] });
+
+    // Setting the same status again changes nothing and writes no audit event.
+    const before = await auditCount(alpha);
+    expect((await putStatus(alpha, 'on_hold')).statusCode).toBe(200);
+    expect(await auditCount(alpha)).toBe(before);
+
+    const onHold = (await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'careStatus', op: 'is', values: ['on_hold'] }] } })).json();
+    expect(onHold.clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    const notOnHold = (await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'careStatus', op: 'is_not', values: ['on_hold'] }] } })).json();
+    expect(notOnHold.total).toBe(all.total - 1);
+    const bad = await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'careStatus', op: 'is', values: ['gone'] }] } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).not.toContain('gone');
+
+    const grouped = (await query({ tab: 'all', groupBy: 'careStatus' })).json();
+    expect(grouped.groups).toEqual([
+      { key: 'active', count: all.total - 1 },
+      { key: 'on_hold', count: 1 },
+    ]);
+
+    const facets = (await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: owner, payload: {} })).json();
+    expect(facets.careStatus).toEqual([
+      { value: 'active', label: 'Active', count: all.total - 1 },
+      { value: 'on_hold', label: 'On hold', count: 1 },
+      { value: 'discharged', label: 'Discharged', count: 0 },
+    ]);
+
+    expect((await putStatus(alpha, 'discharged')).json().careStatus).toBe('discharged');
+    expect((await putStatus(alpha, 'active')).json().careStatus).toBe('active');
+  });
+
+  it('rejects unknown statuses, unknown clients, staff and missing CSRF', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const bad = await putStatus(alpha, 'paused');
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).not.toContain('paused');
+    expect((await putStatus('00000000-0000-4000-8000-000000000000', 'on_hold')).statusCode).toBe(404);
+    expect((await putStatus(alpha, 'on_hold', staff)).statusCode).toBe(403);
+    const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
+    expect((await putStatus(alpha, 'on_hold', noCsrf)).statusCode).toBe(403);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'careStatus', op: 'is', values: ['on_hold'] }] } })).json().total).toBe(0);
+  });
+});

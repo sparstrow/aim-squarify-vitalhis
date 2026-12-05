@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarClock,
+  CircleDot,
   ChevronLeft,
   ChevronRight,
   Command as CommandIcon,
@@ -21,12 +22,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CARE_STATUS_LABELS,
   CLIENT_GROUP_BY,
   CLIENT_PAGE_SIZES,
   CLIENT_TABS,
   countFilterConditions,
   emptyFilterTree,
   isSimpleFilterTree,
+  type CareStatus,
   type Client,
   type ClientFilterField,
   type ClientFilterTree,
@@ -49,6 +52,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CareStatusBadge } from '@/components/care-status';
 import { ClientDetailsPane } from '@/components/client-panel';
 import {
   AdvancedFilterSheet,
@@ -88,13 +92,15 @@ const TAB_LABELS: Record<ClientTab, string> = {
 
 const GROUP_BY_LABELS: Record<ClientGroupBy, string> = {
   none: 'None',
+  careStatus: 'Status',
   priceGroup: 'Price group',
   rateMatch: 'Rate match',
-  archived: 'Status',
+  archived: 'Archived in Clockify',
 };
 
 const FIELD_LABELS: Record<ClientFilterField, string> = {
   name: 'Client',
+  careStatus: 'Status',
   service: 'Service',
   priceGroup: 'Price group',
   rateMatch: 'Rate match',
@@ -112,6 +118,7 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
+  { key: 'careStatus', label: 'Status', width: 120 },
   { key: 'priceGroup', label: 'Price group', width: 184 },
   { key: 'services', label: 'Services', width: 280 },
   { key: 'lastSession', label: 'Last session', width: 156, sortKey: 'lastSession' },
@@ -149,6 +156,8 @@ function filterTreeFromLinkedGroup(linked: string | undefined): ClientFilterTree
 
 function groupKeyOfRow(groupBy: ClientGroupBy, row: Client): string | null {
   switch (groupBy) {
+    case 'careStatus':
+      return row.careStatus;
     case 'priceGroup':
       return row.priceGroup?.name ?? null;
     case 'rateMatch':
@@ -421,6 +430,16 @@ export function ClientsPage() {
     return [
       { key: 'name', label: 'Client', kind: 'text', icon: UserRound, quickFilter: false },
       {
+        key: 'careStatus',
+        label: 'Status',
+        kind: 'enum',
+        icon: CircleDot,
+        ops: ['is', 'is_not'],
+        options: facets.data
+          ? mapFacet(facets.data.careStatus)
+          : Object.entries(CARE_STATUS_LABELS).map(([value, label]) => ({ value, label })),
+      },
+      {
         key: 'service',
         label: 'Service',
         kind: 'enum',
@@ -662,6 +681,8 @@ export function ClientsPage() {
             )}
           </span>
         );
+      case 'careStatus':
+        return <CareStatusBadge status={c.careStatus} />;
       case 'priceGroup':
         return <PriceGroupCell client={c} />;
       case 'services':
@@ -999,7 +1020,9 @@ export function ClientsPage() {
                     renderedGroups.map((g) => {
                       const collapsed = prefs.collapsedGroups.has(g.id);
                       const groupLabel =
-                        prefs.groupBy === 'priceGroup'
+                        prefs.groupBy === 'careStatus'
+                          ? (CARE_STATUS_LABELS[g.key as CareStatus] ?? g.key ?? 'Not set')
+                          : prefs.groupBy === 'priceGroup'
                           ? (g.key ?? 'Not assigned')
                           : prefs.groupBy === 'rateMatch'
                             ? (RATE_MATCH_LABELS[g.key as RateMatch] ?? g.key ?? 'Not set')
@@ -1008,10 +1031,12 @@ export function ClientsPage() {
                                 ? 'Archived'
                                 : 'Active'
                               : (g.key ?? 'Not set');
-                      const groupSwatch =
-                        prefs.groupBy === 'archived' && g.key !== null ? (
-                          <StatusGroupBadge archived={g.key === 'true'} />
-                        ) : undefined;
+                      const badgeGroup = (prefs.groupBy === 'archived' || prefs.groupBy === 'careStatus') && g.key !== null;
+                      const groupSwatch = !badgeGroup ? undefined : prefs.groupBy === 'archived' ? (
+                        <StatusGroupBadge archived={g.key === 'true'} />
+                      ) : (
+                        <CareStatusBadge status={g.key as CareStatus} />
+                      );
 
                       return (
                         <Fragment key={g.id}>
@@ -1019,7 +1044,7 @@ export function ClientsPage() {
                             colSpan={totalColSpan}
                             groupKey={g.key}
                             label={groupLabel}
-                            hideLabel={prefs.groupBy === 'archived' && g.key !== null}
+                            hideLabel={badgeGroup}
                             swatch={groupSwatch}
                             count={g.count}
                             collapsed={collapsed}

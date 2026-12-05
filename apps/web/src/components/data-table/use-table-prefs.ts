@@ -5,7 +5,7 @@ import type { PinnedMap, PinSide, TableColumnDef } from './types';
 /**
  * Per-table display preferences persisted to `localStorage` under `vitalhis.table.<key>`.
  * Holds ONLY non-PHI display state: density, visible columns/order, pinned columns,
- * and groupBy field. Collapsed group keys, filter trees, and search text are NEVER stored here.
+ * groupBy field, and which column keys the user has already seen. Collapsed group keys, filter trees, and search text are NEVER stored here.
  */
 
 interface StoredPrefs {
@@ -15,7 +15,35 @@ interface StoredPrefs {
   pinned: PinnedMap;
   groupBy: string;
   collapsedGroups: string[];
+  /** Every non-locked column key this browser has offered, so columns added later show up once. */
+  seen: string[];
 }
+
+/**
+ * Show columns the user has never been offered (added to the table since their prefs were saved), each
+ * after the column it follows by default. Hidden columns they have seen stay hidden.
+ */
+function addNewColumns(columns: string[], seen: ReadonlySet<string>, allColumns: TableColumnDef[]): string[] {
+  const unlocked = allColumns.filter((c) => !c.locked).map((c) => c.key);
+  const next = [...columns];
+  unlocked.forEach((key, i) => {
+    if (seen.has(key) || next.includes(key)) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const idx = next.indexOf(unlocked[j]!);
+      if (idx !== -1) {
+        at = idx + 1;
+        break;
+      }
+    }
+    next.splice(at, 0, key);
+  });
+  return next;
+}
+
+const withSeen = (seen: Iterable<string>, allColumns: TableColumnDef[]) => [
+  ...new Set([...seen, ...allColumns.filter((c) => !c.locked).map((c) => c.key)]),
+];
 
 function isDensity(v: unknown): v is TableDensity {
   return typeof v === 'string' && (TABLE_DENSITIES as readonly string[]).includes(v);
@@ -34,6 +62,7 @@ function loadPrefs(
     pinned: defaultPinned,
     groupBy: 'none',
     collapsedGroups: [],
+    seen: withSeen([], allColumns),
   };
   try {
     const raw = localStorage.getItem(storageKey);
@@ -45,8 +74,11 @@ function loadPrefs(
     const unlockKeys = new Set(allColumns.filter((c) => !c.locked).map((c) => c.key));
 
     const density = isDensity(parsed.density) ? parsed.density : fallback.density;
-    const columns = Array.isArray(parsed.columns)
-      ? parsed.columns.filter((k): k is string => typeof k === 'string' && unlockKeys.has(k))
+    const storedCols = Array.isArray(parsed.columns) ? parsed.columns.filter((k): k is string => typeof k === 'string') : null;
+    // Prefs saved before `seen` existed: treat their visible columns as the ones seen.
+    const seenBefore = Array.isArray(parsed.seen) ? parsed.seen.filter((k): k is string => typeof k === 'string') : (storedCols ?? []);
+    const columns = storedCols
+      ? addNewColumns(storedCols.filter((k) => unlockKeys.has(k)), new Set(seenBefore), allColumns)
       : fallback.columns;
 
     const pinned: PinnedMap = {};
@@ -60,7 +92,7 @@ function loadPrefs(
 
     const groupBy = typeof parsed.groupBy === 'string' && validGroupBys.includes(parsed.groupBy) ? parsed.groupBy : 'none';
     // Collapsed groups are never read from storage: their keys can be client names.
-    return { density, columns, pinned, groupBy, collapsedGroups: [] };
+    return { density, columns, pinned, groupBy, collapsedGroups: [], seen: withSeen(seenBefore, allColumns) };
   } catch {
     return fallback;
   }
@@ -99,15 +131,21 @@ export function useTablePrefs<G extends string = string>(opts: {
       const nextCols = cur.columns.filter((k) => validUnlock.has(k));
       // Also check localStorage in case dynamic columns were previously saved before options loaded.
       const stored = loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys);
-      const mergedCols = nextCols.length === cur.columns.length && stored.columns.length > nextCols.length ? stored.columns : nextCols;
+      const baseCols = nextCols.length === cur.columns.length && stored.columns.length > nextCols.length ? stored.columns : nextCols;
+      const mergedCols = addNewColumns(baseCols, new Set(cur.seen), opts.allColumns);
+      const nextSeen = withSeen(cur.seen, opts.allColumns);
       const nextPinned: PinnedMap = {};
       for (const [k, v] of Object.entries(cur.pinned)) {
         if (validAll.has(k)) nextPinned[k] = v;
       }
-      if (mergedCols.join(',') === cur.columns.join(',') && Object.keys(nextPinned).length === Object.keys(cur.pinned).length) {
+      if (
+        mergedCols.join(',') === cur.columns.join(',') &&
+        nextSeen.length === cur.seen.length &&
+        Object.keys(nextPinned).length === Object.keys(cur.pinned).length
+      ) {
         return cur;
       }
-      return { ...cur, columns: mergedCols, pinned: nextPinned };
+      return { ...cur, columns: mergedCols, pinned: nextPinned, seen: nextSeen };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allKeysSignature, ready]);

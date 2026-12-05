@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ClientDetail, PriceGroupRef, ServicesResponse } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServicesResponse } from '@vitalhis/shared';
+import { CareStatusBadge } from '@/components/care-status';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -120,6 +121,49 @@ function PriceGroupSection({ c }: { c: ClientDetail }) {
   );
 }
 
+/** Active, on hold, or discharged. Set here only; Clockify isn't changed. */
+function CareStatusSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (careStatus: CareStatus) => api<ClientDetail>(`/clients/${c.id}/care-status`, { method: 'PUT', body: { careStatus } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      toast.success(`Status set to ${CARE_STATUS_LABELS[next.careStatus]}`);
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  return (
+    <section className="space-y-2">
+      <Label htmlFor={`cs-${c.id}`} className="flex items-center gap-2">
+        <CircleDot className="size-4 text-primary" aria-hidden="true" />
+        Status
+      </Label>
+      {canEdit ? (
+        <Select value={c.careStatus} onValueChange={(v) => save.mutate(v as CareStatus)} disabled={save.isPending}>
+          <SelectTrigger id={`cs-${c.id}`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CARE_STATUSES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {CARE_STATUS_LABELS[s]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <div>
+          <CareStatusBadge status={c.careStatus} />
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">Active, on hold, or discharged (stopped services). Kept in VitalHIS only.</p>
+    </section>
+  );
+}
+
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
@@ -199,6 +243,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
         </div>
       ) : (
         <div className="space-y-5">
+          <CareStatusSection c={c} />
+
           <section className="space-y-2">
             <Label htmlFor={fieldId} className="flex items-center gap-2">
               <Stethoscope className="size-4 text-primary" aria-hidden="true" />

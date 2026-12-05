@@ -10,8 +10,21 @@ export const CLIENT_STATUSES = ['active', 'archived', 'all'] as const;
 export const CLIENT_TABS = CLIENT_STATUSES;
 export type ClientTab = (typeof CLIENT_TABS)[number];
 
+/**
+ * Where a client is with the clinic, set here (never by the sync). Separate from `archived`, which
+ * mirrors the Clockify project. active: receiving services. on_hold: paused. discharged: stopped services.
+ */
+export const CARE_STATUSES = ['active', 'on_hold', 'discharged'] as const;
+export type CareStatus = (typeof CARE_STATUSES)[number];
+export const CARE_STATUS_LABELS: Record<CareStatus, string> = {
+  active: 'Active',
+  on_hold: 'On hold',
+  discharged: 'Discharged',
+};
+
 export const CLIENT_FILTER_FIELDS = [
   'name',
+  'careStatus',
   'service',
   'priceGroup',
   'rateMatch',
@@ -21,7 +34,7 @@ export const CLIENT_FILTER_FIELDS = [
 ] as const;
 export type ClientFilterField = (typeof CLIENT_FILTER_FIELDS)[number];
 
-export const CLIENT_GROUP_BY = ['none', 'priceGroup', 'rateMatch', 'archived'] as const;
+export const CLIENT_GROUP_BY = ['none', 'careStatus', 'priceGroup', 'rateMatch', 'archived'] as const;
 export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
 
 export const CLIENT_SORT_KEYS = ['name', 'lastSession', 'nextSession'] as const;
@@ -84,6 +97,7 @@ export const clientSchema = z.object({
   workspaceId: z.string(),
   name: z.string(),
   archived: z.boolean(),
+  careStatus: z.enum(CARE_STATUSES),
   services: z.array(serviceSchema),
   /** The price group the client is on (set here), or null. */
   priceGroup: priceGroupRefSchema.nullable(),
@@ -139,6 +153,7 @@ export const clientFacetOptionSchema = z.object({
 export type ClientFacetOption = z.infer<typeof clientFacetOptionSchema>;
 
 export const clientsFacetsResponseSchema = z.object({
+  careStatus: z.array(clientFacetOptionSchema),
   service: z.array(clientFacetOptionSchema),
   priceGroup: z.array(clientFacetOptionSchema),
   rateMatch: z.array(clientFacetOptionSchema),
@@ -183,3 +198,7 @@ export type ClientServicesUpdate = z.input<typeof clientServicesUpdateSchema>;
 /** Assign a price group, or null to clear it. */
 export const clientPriceGroupUpdateSchema = z.object({ priceGroupId: z.string().uuid().nullable() });
 export type ClientPriceGroupUpdate = z.infer<typeof clientPriceGroupUpdateSchema>;
+
+/** Set the client's care status. */
+export const clientCareStatusUpdateSchema = z.object({ careStatus: z.enum(CARE_STATUSES) });
+export type ClientCareStatusUpdate = z.infer<typeof clientCareStatusUpdateSchema>;
