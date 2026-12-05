@@ -5,6 +5,7 @@ import type { Db } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
 import { ClockifyError, reportEntrySchema, type ClockifyClient, type ProjectForSync } from './client.ts';
 import type { DbClient } from '../db/pool.ts';
+import { syncStaff } from './staff.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -26,6 +27,10 @@ export interface WorkspaceSyncResult {
   removed: number;
   /** Clients (Clockify projects) seen this run. */
   clients: number;
+  /** Staff on the entries fetched this run, and how many were new or renamed. */
+  staff: number;
+  staffAdded: number;
+  staffRenamed: number;
   error: string | null;
 }
 
@@ -44,14 +49,14 @@ const DAY_MS = 86_400_000;
 const CHUNK_DAYS = 26;
 const UPSERT_BATCH = 500;
 /** Extra time requested on both sides of each report range (see syncWorkspace). */
-const FETCH_PAD_MS = 2 * DAY_MS;
+export const FETCH_PAD_MS = 2 * DAY_MS;
 
 /**
  * Fetch [start, end). If the workspace's plan still refuses the range, split it
  * in half and try again. Halves leave no gaps even with Clockify's day snapping,
  * because adjacent requests cover adjacent (or overlapping) calendar days.
  */
-async function fetchRange(client: ClockifyClient, workspaceId: string, start: Date, end: Date): Promise<unknown[]> {
+export async function fetchRange(client: ClockifyClient, workspaceId: string, start: Date, end: Date): Promise<unknown[]> {
   try {
     return await client.detailedReport(workspaceId, start, end);
   } catch (err) {
@@ -358,7 +363,7 @@ async function replaceRates(
   );
 }
 
-function chunks(from: Date, to: Date): [Date, Date][] {
+export function chunks(from: Date, to: Date): [Date, Date][] {
   const out: [Date, Date][] = [];
   for (let s = from.getTime(); s < to.getTime(); s += CHUNK_DAYS * DAY_MS) {
     out.push([new Date(s), new Date(Math.min(s + CHUNK_DAYS * DAY_MS, to.getTime()))]);
@@ -396,7 +401,7 @@ export async function syncWorkspace(
   opts: SyncOptions,
 ): Promise<WorkspaceSyncResult> {
   const { db } = deps;
-  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, error: null };
+  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, staff: 0, staffAdded: 0, staffRenamed: 0, error: null };
 
   // One sync per workspace at a time, across all server instances and the CLI.
   const lockClient = await db.connect();
@@ -474,6 +479,10 @@ export async function syncWorkspace(
           // so existing rows follow a change of CLOCKIFY_LOCATION_FIELD_ID.
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId]);
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
+          const staff = await syncStaff(client, workspaceId, all);
+          result.staff = staff.seen;
+          result.staffAdded = staff.added;
+          result.staffRenamed = staff.renamed;
           await client.query(
             `UPDATE clockify_sync_runs
                 SET status = 'succeeded', finished_at = now(),
@@ -489,7 +498,7 @@ export async function syncWorkspace(
             outcome: 'success',
             entityType: 'clockify_workspace',
             entityId: workspaceId,
-            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients },
+            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients, staff: result.staff, staffAdded: result.staffAdded, staffRenamed: result.staffRenamed },
           });
           await client.query('COMMIT');
         } catch (err) {

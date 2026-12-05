@@ -32,6 +32,7 @@ const TABLE_PERMISSION: Record<TableKey, Permission> = {
   appointments: 'appointments.read',
   clients: 'clients.read',
   services: 'services.read',
+  staff: 'staff.read',
 };
 
 const uuidSchema = z.string().uuid();

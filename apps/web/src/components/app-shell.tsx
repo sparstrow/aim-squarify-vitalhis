@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { can, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,7 +25,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/appointments' | '/clients' | '/services' | '/audit-log';
+  to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -38,6 +38,7 @@ const NAV: NavItem[] = [
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
+  { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
 ];
 

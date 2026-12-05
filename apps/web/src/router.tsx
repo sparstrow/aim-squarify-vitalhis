@@ -11,6 +11,7 @@ import { AuditLogPage } from '@/pages/audit-log';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
+import { StaffPage } from '@/pages/staff';
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
@@ -59,7 +60,9 @@ const clientsRoute = createRoute({
 });
 const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, servicesRoute, auditLogRoute])]);
+const staffRoute = createRoute({ getParentRoute: () => appRoute, path: '/staff', component: StaffPage });
+
+const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });
