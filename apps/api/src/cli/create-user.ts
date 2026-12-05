@@ -17,7 +17,7 @@ const { values } = parseArgs({
   options: { email: { type: 'string' }, name: { type: 'string' }, role: { type: 'string', default: 'staff' } },
 });
 
-const password = process.env.VITALHIS_NEW_USER_PASSWORD || (await promptHidden('Password (12+ characters): '));
+const password = process.env.VITALHIS_NEW_USER_PASSWORD || (await promptHidden('Password (8+ characters): '));
 const parsed = newUserSchema.safeParse({ ...values, password });
 if (!parsed.success) {
   console.error('Invalid input:', parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));

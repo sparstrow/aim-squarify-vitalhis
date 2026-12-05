@@ -16,7 +16,7 @@ const { values } = parseArgs({ options: { from: { type: 'string' }, email: { typ
 
 let password = process.env.VITALHIS_NEW_USER_PASSWORD;
 if (!password) {
-  password = await promptHidden('New password (12+ characters): ');
+  password = await promptHidden('New password (8+ characters): ');
   if (password !== (await promptHidden('Repeat new password: '))) {
     console.error('Passwords do not match.');
     process.exit(1);
