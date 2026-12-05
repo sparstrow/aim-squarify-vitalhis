@@ -3,10 +3,20 @@ import { z } from 'zod';
 import {
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
+  clientsFacetsQuerySchema,
   clientsQuerySchema,
-  type ClientDetail,
-  type ClientsResponse,
+  countFilterConditions,
+  filterFieldNames,
+  RATE_MATCHES,
   type AssignSuggestedResult,
+  type ClientDetail,
+  type ClientFacetOption,
+  type ClientFilterField,
+  type ClientGroupBy,
+  type ClientGroupSummary,
+  type ClientSort,
+  type ClientsFacetsResponse,
+  type ClientsResponse,
   type PriceGroupRef,
   type RateMatch,
   type Service,
@@ -17,6 +27,7 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { compileFilterTree, invalidFilter, type SqlFieldMap } from '../lib/filter-sql.ts';
 
 /**
  * Clients (synced from Clockify projects) and the services each one takes (ours).
@@ -38,6 +49,171 @@ interface ClientRow {
 
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const idParams = z.object({ id: z.string().uuid() });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PRICE_CHECK_REVIEW_SQL =
+  '(c.price_group_id IS NULL OR c.price_group_id IS DISTINCT FROM coalesce(c.suggested_price_group_id, c.price_group_id))';
+
+const RATE_MATCH_LABELS: Record<RateMatch, string> = {
+  template: 'Matches template',
+  custom: 'Custom rates',
+  ambiguous: 'Multiple templates',
+  none: 'No comparable rates',
+};
+
+function parseUuids(values: string[], field: string): { ids: string[]; hasEmpty: boolean } {
+  let hasEmpty = false;
+  const ids: string[] = [];
+  for (const v of values) {
+    if (v === '') {
+      hasEmpty = true;
+    } else if (UUID_RE.test(v)) {
+      ids.push(v);
+    } else {
+      throw invalidFilter(field);
+    }
+  }
+  return { ids, hasEmpty };
+}
+
+function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
+  return {
+    name: { kind: 'text', expr: 'c.name' },
+    service: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        const hasAny = 'EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL)';
+        if (op === 'is_empty') return `(NOT ${hasAny})`;
+        if (op === 'is_not_empty') return hasAny;
+        if (values.length === 0) return null;
+        const { ids, hasEmpty } = parseUuids(values, field);
+        if (op === 'is') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL) OR NOT ${hasAny})`;
+          }
+          if (ids.length > 0) {
+            return `EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL)`;
+          }
+          return `(NOT ${hasAny})`;
+        }
+        if (op === 'is_not') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(${hasAny} AND NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL))`;
+          }
+          if (ids.length > 0) {
+            return `NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL)`;
+          }
+          return hasAny;
+        }
+        throw invalidFilter(field);
+      },
+    },
+    priceGroup: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        if (op === 'is_empty') return '(c.price_group_id IS NULL)';
+        if (op === 'is_not_empty') return '(c.price_group_id IS NOT NULL)';
+        if (values.length === 0) return null;
+        const { ids, hasEmpty } = parseUuids(values, field);
+        if (op === 'is') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(c.price_group_id = ANY(${bind(ids)}::uuid[]) OR c.price_group_id IS NULL)`;
+          }
+          if (ids.length > 0) {
+            return `c.price_group_id = ANY(${bind(ids)}::uuid[])`;
+          }
+          return '(c.price_group_id IS NULL)';
+        }
+        if (op === 'is_not') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(c.price_group_id IS NOT NULL AND NOT (c.price_group_id = ANY(${bind(ids)}::uuid[])))`;
+          }
+          if (ids.length > 0) {
+            return `(c.price_group_id IS NULL OR NOT (c.price_group_id = ANY(${bind(ids)}::uuid[])))`;
+          }
+          return '(c.price_group_id IS NOT NULL)';
+        }
+        throw invalidFilter(field);
+      },
+    },
+    rateMatch: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        if (op === 'is_empty') return "(c.rate_match IS NULL OR c.rate_match = '')";
+        if (op === 'is_not_empty') return "(c.rate_match IS NOT NULL AND c.rate_match <> '')";
+        if (values.length === 0) return null;
+        const parsed = values.map((v) => {
+          const low = v.trim().toLowerCase();
+          if (!(RATE_MATCHES as readonly string[]).includes(low)) throw invalidFilter(field);
+          return low;
+        });
+        if (op === 'is') return `c.rate_match = ANY(${bind(parsed)}::text[])`;
+        if (op === 'is_not') return `NOT (c.rate_match = ANY(${bind(parsed)}::text[]))`;
+        throw invalidFilter(field);
+      },
+    },
+    priceCheck: {
+      kind: 'custom',
+      build(op, values, _bind, field) {
+        if (values.length === 0) return null;
+        for (const v of values) {
+          if (v !== 'needs_review') throw invalidFilter(field);
+        }
+        if (op === 'is') return PRICE_CHECK_REVIEW_SQL;
+        if (op === 'is_not') return `(NOT ${PRICE_CHECK_REVIEW_SQL})`;
+        throw invalidFilter(field);
+      },
+    },
+    lastSession: { kind: 'date', expr: (bind) => `(sess.last_session_at AT TIME ZONE ${bind(timeZone)})::date` },
+    nextSession: { kind: 'date', expr: (bind) => `(sess.next_session_at AT TIME ZONE ${bind(timeZone)})::date` },
+  };
+}
+
+function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; orderExpr: string; needsPgJoin: boolean } {
+  switch (groupBy) {
+    case 'priceGroup':
+      return {
+        keyExpr: 'pg.name',
+        orderExpr: 'lower(pg.name) ASC NULLS LAST, pg.name ASC NULLS LAST',
+        needsPgJoin: true,
+      };
+    case 'rateMatch':
+      return {
+        keyExpr: 'c.rate_match',
+        orderExpr: "CASE c.rate_match WHEN 'template' THEN 1 WHEN 'custom' THEN 2 WHEN 'ambiguous' THEN 3 ELSE 4 END, c.rate_match ASC",
+        needsPgJoin: false,
+      };
+    case 'archived':
+      return {
+        keyExpr: "CASE WHEN c.archived THEN 'true' ELSE 'false' END",
+        orderExpr: "CASE WHEN c.archived THEN 'true' ELSE 'false' END ASC",
+        needsPgJoin: false,
+      };
+  }
+}
+
+function sortSql(sort: ClientSort | undefined): string {
+  if (!sort) return 'lower(c.name) ASC, c.id ASC';
+  const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
+  switch (sort.key) {
+    case 'name':
+      return `lower(c.name) ${dir}, c.id ${dir}`;
+    case 'lastSession':
+      return `sess.last_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'nextSession':
+      return `sess.next_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+  }
+}
+
+const SESS_LATERAL = `
+  LEFT JOIN LATERAL (
+    SELECT max(e.start_at) FILTER (WHERE e.start_at <= now()) AS last_session_at,
+           min(e.start_at) FILTER (WHERE e.start_at > now()) AS next_session_at
+      FROM clockify_time_entries e
+     WHERE e.workspace_id = c.workspace_id
+       AND e.clockify_project_id = c.clockify_project_id
+       AND e.deleted_in_source_at IS NULL
+  ) sess ON true`;
 
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
@@ -51,12 +227,8 @@ const CLIENT_COLUMNS = `
   c.rate_match,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g
     WHERE g.id = c.suggested_price_group_id AND g.deleted_at IS NULL) AS suggested_price_group,
-  (SELECT max(e.start_at) FROM clockify_time_entries e
-    WHERE e.workspace_id = c.workspace_id AND e.clockify_project_id = c.clockify_project_id
-      AND e.deleted_in_source_at IS NULL AND e.start_at <= now()) AS last_session_at,
-  (SELECT min(e.start_at) FROM clockify_time_entries e
-    WHERE e.workspace_id = c.workspace_id AND e.clockify_project_id = c.clockify_project_id
-      AND e.deleted_in_source_at IS NULL AND e.start_at > now()) AS next_session_at`;
+  sess.last_session_at,
+  sess.next_session_at`;
 
 const toClient = (r: ClientRow) => ({
   id: r.id,
@@ -74,34 +246,79 @@ const toClient = (r: ClientRow) => ({
 export async function clientRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   app.post('/api/clients/query', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const q = clientsQuerySchema.parse(req.body);
+    const effectiveTab = q.tab ?? q.status ?? 'active';
     const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
-    const filters = [
+    const baseParams: unknown[] = [
       config.clockify.workspaceIds,
       q.search ? likePattern(q.search) : null,
-      q.status,
       q.service && q.service !== 'none' ? q.service : null,
       q.service === 'none',
       groupId,
       q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
     ];
-    const where = `c.deleted_at IS NULL
+    const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone), baseParams.length + 1);
+    const filterParams = [...baseParams, ...compiled.params];
+    const filterFields = filterFieldNames(q.filter);
+    const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
+
+    const baseWhere = `c.deleted_at IS NULL
         AND c.workspace_id = ANY($1::text[])
         AND ($2::text IS NULL OR c.name ILIKE $2)
-        AND ($3::text = 'all' OR c.archived = ($3::text = 'archived'))
-        AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = $4 AND cs.deleted_at IS NULL))
-        AND (NOT $5::boolean OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL))
-        AND ($6::uuid IS NULL OR c.price_group_id = $6)
-        AND ($7::text IS NULL
-             OR ($7 = 'none' AND c.price_group_id IS NULL)
-             OR ($7 = 'review' AND (c.price_group_id IS NULL OR c.price_group_id IS DISTINCT FROM coalesce(c.suggested_price_group_id, c.price_group_id))))`;
+        AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = $3 AND cs.deleted_at IS NULL))
+        AND (NOT $4::boolean OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL))
+        AND ($5::uuid IS NULL OR c.price_group_id = $5)
+        AND ($6::text IS NULL
+             OR ($6 = 'none' AND c.price_group_id IS NULL)
+             OR ($6 = 'review' AND ${PRICE_CHECK_REVIEW_SQL}))${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
+
+    const tabClause =
+      effectiveTab === 'active' ? '\n        AND NOT c.archived' : effectiveTab === 'archived' ? '\n        AND c.archived' : '';
+    const tabWhere = `${baseWhere}${tabClause}`;
+
+    const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
+    const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
+    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
+
+    const rowParams = [...filterParams, q.pageSize, (q.page - 1) * q.pageSize];
+    const limitIdx = rowParams.length - 1;
+    const offsetIdx = rowParams.length;
 
     const { rows } = await db.query<ClientRow>(
-      `SELECT ${CLIENT_COLUMNS} FROM clients c WHERE ${where} ORDER BY lower(c.name), c.id LIMIT $8 OFFSET $9`,
-      [...filters, q.pageSize, (q.page - 1) * q.pageSize],
+      `SELECT ${CLIENT_COLUMNS}
+         FROM clients c${pgJoin}${SESS_LATERAL}
+        WHERE ${tabWhere}
+        ORDER BY ${orderBy}
+        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      rowParams,
     );
-    const { rows: count } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM clients c WHERE ${where}`, filters);
 
-    // Never the search text (it may be a name).
+    const { rows: tabRows } = await db.query<{ active: number; archived: number; all: number }>(
+      `SELECT count(*) FILTER (WHERE NOT c.archived)::int AS active,
+              count(*) FILTER (WHERE c.archived)::int AS archived,
+              count(*)::int AS all
+         FROM clients c${needsSessInWhere ? SESS_LATERAL : ''}
+        WHERE ${baseWhere}`,
+      filterParams,
+    );
+    const tabCounts = tabRows[0]!;
+    const total = tabCounts[effectiveTab];
+
+    let groups: ClientGroupSummary[] | undefined;
+    if (groupDef) {
+      const { rows: groupRows } = await db.query<{ key: string | null; count: number }>(
+        `SELECT ${groupDef.keyExpr} AS key,
+                count(*)::int AS count
+           FROM clients c${pgJoin}${needsSessInWhere ? SESS_LATERAL : ''}
+          WHERE ${tabWhere}
+          GROUP BY ${groupDef.keyExpr}
+          ORDER BY ${groupDef.orderExpr}
+          LIMIT 500`,
+        filterParams,
+      );
+      groups = groupRows.map((g) => ({ key: g.key, count: g.count }));
+    }
+
+    // Never the search text or filter values (they may be client names).
     await writeAudit(db, {
       ...auditContext(req),
       action: 'clients.viewed',
@@ -110,13 +327,107 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       metadata: {
         count: rows.length,
         page: q.page,
-        status: q.status,
+        status: effectiveTab,
+        tab: effectiveTab,
+        groupBy: q.groupBy,
+        filterFields,
+        conditionCount: countFilterConditions(q.filter),
         searched: !!q.search,
         service: q.service ? (q.service === 'none' ? 'none' : 'one') : 'all',
         priceGroup: q.priceGroup ? (groupId ? 'one' : q.priceGroup) : 'all',
       },
     });
-    const body: ClientsResponse = { clients: rows.map(toClient), page: q.page, pageSize: q.pageSize, total: count[0]!.n };
+    const body: ClientsResponse = {
+      clients: rows.map(toClient),
+      page: q.page,
+      pageSize: q.pageSize,
+      total,
+      tabCounts,
+      ...(groups ? { groups } : {}),
+    };
+    return body;
+  });
+
+  // Services, price groups, rate match, and price check counts for the Filter dropdown.
+  // No client names returned; still requires clients.read and is audited with counts only.
+  app.post('/api/clients/facets', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const q = clientsFacetsQuerySchema.parse(req.body ?? {});
+    const tabFilter = q.tab === 'active' ? 'AND NOT c.archived' : q.tab === 'archived' ? 'AND c.archived' : '';
+    const ws = config.clockify.workspaceIds;
+
+    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows] = await Promise.all([
+      db.query<{ id: string; name: string; active: boolean; count: number }>(
+        `SELECT s.id, s.name, s.active,
+                count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL)::int AS count
+           FROM services s
+           LEFT JOIN client_services cs ON cs.service_id = s.id AND cs.deleted_at IS NULL
+           LEFT JOIN clients c ON c.id = cs.client_id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          WHERE s.workspace_id = ANY($1::text[])
+          GROUP BY s.id, s.name, s.active, s.kind
+         HAVING (s.active AND s.kind = 'client') OR count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL) > 0
+          ORDER BY count DESC, lower(s.name) ASC`,
+        [ws],
+      ),
+      db.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+            AND NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL)`,
+        [ws],
+      ),
+      db.query<{ id: string; name: string; count: number }>(
+        `SELECT g.id, g.name, count(c.id)::int AS count
+           FROM price_groups g
+           LEFT JOIN clients c ON c.price_group_id = g.id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL
+          GROUP BY g.id, g.name, g.kind
+          ORDER BY g.kind = 'custom', count DESC, lower(g.name) ASC`,
+        [ws],
+      ),
+      db.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+            AND c.price_group_id IS NULL`,
+        [ws],
+      ),
+      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number }>(
+        `SELECT count(*) FILTER (WHERE c.rate_match = 'template')::int AS template,
+                count(*) FILTER (WHERE c.rate_match = 'custom')::int AS custom,
+                count(*) FILTER (WHERE c.rate_match = 'ambiguous')::int AS ambiguous,
+                count(*) FILTER (WHERE c.rate_match = 'none')::int AS none,
+                count(*) FILTER (WHERE ${PRICE_CHECK_REVIEW_SQL})::int AS needs_review
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
+        [ws],
+      ),
+    ]);
+
+    const service: ClientFacetOption[] = [
+      ...serviceRows.rows.map((r) => ({ value: r.id, label: r.name, count: r.count, active: r.active })),
+      { value: null, label: 'No services', count: noServiceRows.rows[0]!.count },
+    ];
+    const priceGroup: ClientFacetOption[] = [
+      ...pgRows.rows.map((r) => ({ value: r.id, label: r.name, count: r.count })),
+      { value: null, label: 'Not assigned', count: noPgRows.rows[0]!.count },
+    ];
+    const r = rateRows.rows[0]!;
+    const rateMatch: ClientFacetOption[] = RATE_MATCHES.map((k) => ({
+      value: k,
+      label: RATE_MATCH_LABELS[k],
+      count: r[k],
+    }));
+    const priceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.needs_review }];
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'clients.facets_viewed',
+      outcome: 'success',
+      entityType: 'clients',
+      metadata: { services: service.length, priceGroups: priceGroup.length },
+    });
+
+    const body: ClientsFacetsResponse = { service, priceGroup, rateMatch, priceCheck };
     return body;
   });
 
@@ -141,7 +452,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
 
   async function loadDetail(id: string): Promise<ClientDetail> {
     const { rows } = await db.query<ClientRow & { clockify_project_id: string }>(
-      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c
+      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c${SESS_LATERAL}
         WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
       [id, config.clockify.workspaceIds],
     );

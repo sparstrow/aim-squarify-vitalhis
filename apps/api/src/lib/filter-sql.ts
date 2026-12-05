@@ -1,4 +1,4 @@
-import { isFilterGroup, type FilterCondition, type FilterTree } from '@vitalhis/shared';
+import { isFilterGroup, type FilterCondition, type FilterOp, type FilterTree } from '@vitalhis/shared';
 import { HttpError } from './errors.ts';
 
 /**
@@ -9,13 +9,26 @@ import { HttpError } from './errors.ts';
  * user-supplied value is bound as a $N parameter (never interpolated).
  */
 
-export type SqlFieldKind = 'text' | 'boolean' | 'number' | 'date';
+export type SqlFieldKind = 'text' | 'boolean' | 'number' | 'date' | 'custom';
 
-export interface SqlFieldDef {
-  kind: SqlFieldKind;
-  /** Trusted SQL column expression, or factory that can bind extra parameters (e.g. time zone). */
-  expr: string | ((bind: (value: unknown) => string) => string);
-}
+export type SqlCustomBuilder = (
+  op: FilterOp,
+  values: string[],
+  bind: (value: unknown) => string,
+  field: string,
+) => string | null;
+
+export type SqlFieldDef =
+  | {
+      kind: 'text' | 'boolean' | 'number' | 'date';
+      /** Trusted SQL column expression, or factory that can bind extra parameters (e.g. time zone). */
+      expr: string | ((bind: (value: unknown) => string) => string);
+    }
+  | {
+      kind: 'custom';
+      /** Custom SQL predicate builder (e.g. EXISTS / NOT EXISTS). Every user value must be bound via `bind`. */
+      build: SqlCustomBuilder;
+    };
 
 export type SqlFieldMap<F extends string = string> = Record<F, SqlFieldDef>;
 
@@ -29,7 +42,7 @@ function escapeLike(s: string): string {
   return s.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-function invalidFilter(field: string): HttpError {
+export function invalidFilter(field: string): HttpError {
   // Never echo input values (they may be PHI).
   return new HttpError(400, 'validation_failed', `Check filter condition on ${field}.`);
 }
@@ -70,6 +83,10 @@ function compileCondition<F extends string>(
 ): string | null {
   const def = Object.prototype.hasOwnProperty.call(fieldMap, c.field) ? fieldMap[c.field] : undefined;
   if (!def) throw new HttpError(400, 'validation_failed', 'Unknown filter field.');
+
+  if (def.kind === 'custom') {
+    return def.build(c.op, c.values, bind, c.field);
+  }
 
   const col = typeof def.expr === 'function' ? def.expr(bind) : def.expr;
 

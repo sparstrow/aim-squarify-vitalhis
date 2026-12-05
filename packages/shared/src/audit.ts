@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   'table_view.deleted',
   'table_views.viewed',
   'clients.viewed',
+  'clients.facets_viewed',
   'client.viewed',
   'client.updated',
   'clients.price_groups_assigned',

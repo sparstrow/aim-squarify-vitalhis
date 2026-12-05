@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TABLE_DENSITIES, type TableDensity, type TableKey, type TableViewConfig } from '@vitalhis/shared';
 import type { PinnedMap, PinSide, TableColumnDef } from './types';
 
 /**
  * Per-table display preferences persisted to `localStorage` under `vitalhis.table.<key>`.
  * Holds ONLY non-PHI display state: density, visible columns/order, pinned columns,
- * groupBy field, and collapsed group keys. Filter trees and search text are NEVER stored here.
+ * and groupBy field. Collapsed group keys, filter trees, and search text are NEVER stored here.
  */
 
 interface StoredPrefs {
@@ -71,7 +71,10 @@ export function useTablePrefs<G extends string = string>(opts: {
   allColumns: TableColumnDef[];
   defaultPinned?: PinnedMap;
   validGroupBys: readonly G[];
+  /** Pass false while async dynamic columns are still loading so localStorage is not overwritten prematurely. */
+  ready?: boolean;
 }) {
+  const ready = opts.ready ?? true;
   const storageKey = `vitalhis.table.${opts.tableKey}`;
   const defaultColumns = useMemo(() => opts.allColumns.filter((c) => !c.locked).map((c) => c.key), [opts.allColumns]);
   const defaultPinned = useMemo(() => opts.defaultPinned ?? {}, [opts.defaultPinned]);
@@ -79,10 +82,17 @@ export function useTablePrefs<G extends string = string>(opts: {
   const [prefs, setPrefs] = useState<StoredPrefs>(() =>
     loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys),
   );
+  const hydratedWhenReady = useRef(ready);
 
-  // If new dynamic columns appear (e.g. location/room finish loading as enabled), keep valid keys cleanly.
+  // If new dynamic columns appear (e.g. location/room or template rate columns finish loading), keep valid keys cleanly.
   const allKeysSignature = opts.allColumns.map((c) => c.key).join(',');
   useEffect(() => {
+    if (!ready) return;
+    if (!hydratedWhenReady.current) {
+      hydratedWhenReady.current = true;
+      setPrefs(loadPrefs(storageKey, opts.allColumns, defaultColumns, defaultPinned, opts.validGroupBys));
+      return;
+    }
     setPrefs((cur) => {
       const validUnlock = new Set(opts.allColumns.filter((c) => !c.locked).map((c) => c.key));
       const validAll = new Set(opts.allColumns.map((c) => c.key));
@@ -100,9 +110,10 @@ export function useTablePrefs<G extends string = string>(opts: {
       return { ...cur, columns: mergedCols, pinned: nextPinned };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allKeysSignature]);
+  }, [allKeysSignature, ready]);
 
   useEffect(() => {
+    if (!ready || !hydratedWhenReady.current) return;
     try {
       // Never persist collapsed group keys: grouped by client they are client names (PHI).
       const { collapsedGroups: _omit, ...persisted } = prefs;
@@ -110,7 +121,7 @@ export function useTablePrefs<G extends string = string>(opts: {
     } catch {
       // Ignore storage quota / private mode failures.
     }
-  }, [storageKey, prefs]);
+  }, [storageKey, prefs, ready]);
 
   const visibleColumns = useMemo(() => {
     const byKey = new Map(opts.allColumns.map((c) => [c.key, c]));

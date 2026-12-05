@@ -1,7 +1,7 @@
 # Table toolkit & keyboard controls
 
 ## Overview
-A shared, reusable table toolbar, server-side filter engine, saved views system, and global keyboard navigation layer built with shadcn/ui and Tailwind CSS tokens (Neutral base + Clockify blue primary, light and dark). Phase 1 powers the **Appointments** page (`/appointments`) and establishes the global shortcut registry, `?` reference dialog, and `Ctrl/⌘+K` command palette across the app.
+A shared, reusable table toolbar, server-side and client-side filter engine, saved views system, and global keyboard navigation layer built with shadcn/ui and Tailwind CSS tokens (Neutral base + Clockify blue primary, light and dark). It powers **Appointments** (`/appointments`), **Clients** (`/clients`), and **Services** (`/services`), and provides the global shortcut registry, `?` reference dialog, and `Ctrl/⌘+K` command palette across the app.
 
 Toolbar controls (left to right):
 1. **Status tabs** with live counts across the filtered set (excluding the active tab); `[` / `]` cycle tabs.
@@ -20,7 +20,8 @@ Toolbar controls (left to right):
 - `group`: `{ match: 'all' | 'any', conditions }` (max 20 conditions).
 - `filterTree`: `{ match: 'all' | 'any', items: (condition | group)[] }` (max 20 items, one nesting level only).
 - `filterTreeSchema(fields)` restricts field names per table; unknown fields return `400`.
-- `apps/api/src/lib/filter-sql.ts` compiles a validated tree to parameterised Postgres SQL using a strict server-side column whitelist (case-insensitive text comparisons, `is_empty` matches `NULL` or `''`, `LIKE` wildcards escaped, all values bound as `$N`).
+- `apps/api/src/lib/filter-sql.ts` compiles a validated tree to parameterised Postgres SQL using a strict server-side column whitelist (case-insensitive text comparisons, `is_empty` matches `NULL` or `''`, `LIKE` wildcards escaped, all values bound as `$N`, plus `kind: 'custom'` predicate builders for relational `EXISTS`/`NOT EXISTS` filters such as client services).
+- `apps/web/src/components/data-table/evaluate-filter.ts` evaluates the same filter tree client-side for small in-memory tables (Services), mirroring the SQL compiler's semantics.
 
 ### Client-side preferences (`vitalhis.table.<key>`)
 `use-table-prefs.ts` persists only non-PHI display state in `localStorage`: `density`, visible `columns` order, `pinned` columns and `groupBy`. **Filter trees, search text and collapsed groups are never written to `localStorage`**: collapsed groups stay in memory because, grouped by client, their keys are client names.
@@ -34,6 +35,8 @@ Toolbar controls (left to right):
 | DELETE | `/api/table-views/:id` | Table read | Soft-deletes the view (`deleted_at = now()`, `is_default = false`). Own views only (`404` otherwise). |
 | POST | `/api/appointments/query` | `appointments.read` | Extended with `tab`, `filter`, `groupBy`, `sort`; returns `tabCounts` and (when grouped) whole-set `groups` (capped at 500). |
 | POST | `/api/appointments/facets` | `appointments.read` | Body: `{ from, to }`. Returns `{ client, service, staff, location, room }` value buckets with counts for the Filter dropdown. |
+| POST | `/api/clients/query` | `clients.read` | Extended with `tab`, `filter`, `groupBy` (`priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `lastSession`, `nextSession`); returns `tabCounts` and whole-set `groups` (capped at 500). Legacy `status`/`service`/`priceGroup` params remain supported. |
+| POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }`. Returns `{ service, priceGroup, rateMatch, priceCheck }` options (ids + labels + client counts; no client names) for the Filter dropdown. |
 
 ## Access & audit
 - **Ownership & permissions:** every `/api/table-views` route requires the target table's read permission and scopes all queries by `user_id = req.auth.user.id` (another user's view id returns `404`).
@@ -42,6 +45,8 @@ Toolbar controls (left to right):
   - `table_views.viewed` — listing your saved views is a PHI read (a view's filter can hold client names); metadata `{ table, count }`.
   - `appointments.viewed` — includes `tab`, `groupBy`, `filterFields` (distinct field names only), and `conditionCount` (never values).
   - `appointments.facets_viewed` — audited with `{ from, to }` only (lists client names, so it is a PHI read).
+  - `clients.viewed` — includes `tab`, `groupBy`, `filterFields` (distinct field names only), and `conditionCount` (never values).
+  - `clients.facets_viewed` — audited with `{ services, priceGroups }` counts only (no names).
 
 ## Keyboard shortcuts (`apps/web/src/lib/shortcuts.ts`)
 Single-key shortcuts are automatically ignored while typing in an input/textarea/select/contenteditable element or while any dialog, sheet, popover, or menu is open.
@@ -61,9 +66,9 @@ Single-key shortcuts are automatically ignored while typing in an input/textarea
 | `/` | Focus the search box |
 | `J` / `↓` | Move focus to the next row (scrolled into view) |
 | `K` / `↑` | Move focus to the previous row (scrolled into view) |
-| `Enter` | Open the focused row |
-| `X` | Select or deselect the focused row |
-| `Shift X` | Select or deselect all rows on the current page |
+| `Enter` | Open the focused row (Appointments & Clients) |
+| `X` | Select or deselect the focused row (Appointments & Services, with edit permission) |
+| `Shift X` | Select or deselect all rows on the current page (Appointments & Services, with edit permission) |
 | `Esc` | Clear row selection and focus |
 | `E` | Edit focused appointment (`appointments.edit` required) |
 | `Delete` | Delete selected rows (`appointments.delete` required, opens confirmation) |
@@ -72,9 +77,9 @@ Single-key shortcuts are automatically ignored while typing in an input/textarea
 | `G` | Open Group by menu |
 | `V` | Open Views menu |
 | `[` / `]` | Switch to previous / next status tab |
-| `Alt ←` / `Alt →` | Go to previous / next page |
+| `Alt ←` / `Alt →` | Go to previous / next page (Appointments & Clients) |
 
 ## Notes
-- While new results load after changing the grouping, the previous rows show ungrouped, so one key is never split into several groups.
-- The build spec agy worked from is [SPEC.md](SPEC.md). Phase 2 (Clients and Services pages) is not built yet.
-- Phase 2 will adopt the same toolkit on the Clients (`/clients`) and Services (`/services`) pages.
+- While new results load after changing the grouping, the previous rows show ungrouped (`isPlaceholderData`), so one key is never split into several groups.
+- Services runs the toolkit client-side over `GET /api/services/catalog` with saved views persisted on the server (`table_key = 'services'`).
+- The build spec is [SPEC.md](SPEC.md). Both Phase 1 (Appointments + toolkit + global keyboard) and Phase 2 (Clients + Services) are built.

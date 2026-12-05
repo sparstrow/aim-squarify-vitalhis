@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { filterTreeSchema } from './table-filter.ts';
 
 /**
  * Clients = Clockify projects, synced in (created and renamed in Clockify). The services a client
@@ -6,16 +7,50 @@ import { z } from 'zod';
  */
 
 export const CLIENT_STATUSES = ['active', 'archived', 'all'] as const;
+export const CLIENT_TABS = CLIENT_STATUSES;
+export type ClientTab = (typeof CLIENT_TABS)[number];
+
+export const CLIENT_FILTER_FIELDS = [
+  'name',
+  'service',
+  'priceGroup',
+  'rateMatch',
+  'priceCheck',
+  'lastSession',
+  'nextSession',
+] as const;
+export type ClientFilterField = (typeof CLIENT_FILTER_FIELDS)[number];
+
+export const CLIENT_GROUP_BY = ['none', 'priceGroup', 'rateMatch', 'archived'] as const;
+export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
+
+export const CLIENT_SORT_KEYS = ['name', 'lastSession', 'nextSession'] as const;
+export type ClientSortKey = (typeof CLIENT_SORT_KEYS)[number];
+
+export const clientFilterTreeSchema = filterTreeSchema(CLIENT_FILTER_FIELDS);
+export type ClientFilterTree = z.infer<typeof clientFilterTreeSchema>;
+
+export const clientSortSchema = z.object({
+  key: z.enum(CLIENT_SORT_KEYS),
+  dir: z.enum(['asc', 'desc']),
+});
+export type ClientSort = z.infer<typeof clientSortSchema>;
+
 export const CLIENT_PAGE_SIZES = [100, 200, 500] as const;
 
-/** POST body, so search text (a client's name) never lands in a URL. */
+/** POST body, so search text and filter values (client names) never land in a URL. */
 export const clientsQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
-  status: z.enum(CLIENT_STATUSES).default('active'),
-  /** A service id: clients taking it. 'none': clients with no services picked yet. */
+  /** Legacy alias for `tab` (kept for compatibility). When both are omitted, defaults to 'active'. */
+  status: z.enum(CLIENT_STATUSES).optional(),
+  tab: z.enum(CLIENT_TABS).optional(),
+  /** Legacy service filter: a service id, or 'none' for clients with no services picked yet. */
   service: z.union([z.string().uuid(), z.literal('none')]).optional(),
-  /** A price group id; 'none': no group yet; 'review': no group, or one their Clockify rates don't match. */
+  /** Legacy price group filter: a group id, 'none', or 'review'. */
   priceGroup: z.union([z.string().uuid(), z.literal('none'), z.literal('review')]).optional(),
+  filter: clientFilterTreeSchema.optional(),
+  groupBy: z.enum(CLIENT_GROUP_BY).default('none'),
+  sort: clientSortSchema.optional(),
   page: z.number().int().min(1).max(10_000).default(1),
   pageSize: z.union([z.literal(100), z.literal(200), z.literal(500)]).default(100),
 });
@@ -62,13 +97,54 @@ export const clientSchema = z.object({
 });
 export type Client = z.infer<typeof clientSchema>;
 
+export const clientsTabCountsSchema = z.object({
+  active: z.number().int(),
+  archived: z.number().int(),
+  all: z.number().int(),
+});
+export type ClientsTabCounts = z.infer<typeof clientsTabCountsSchema>;
+
+export const clientGroupSummarySchema = z.object({
+  key: z.string().nullable(),
+  count: z.number().int(),
+});
+export type ClientGroupSummary = z.infer<typeof clientGroupSummarySchema>;
+
 export const clientsResponseSchema = z.object({
   clients: z.array(clientSchema),
   page: z.number().int(),
   pageSize: z.number().int(),
   total: z.number().int(),
+  /** Counts per tab for the current filter (excluding the tab itself). */
+  tabCounts: clientsTabCountsSchema,
+  /** Group totals across the whole filtered set (present when groupBy !== 'none', capped at 500). */
+  groups: z.array(clientGroupSummarySchema).optional(),
 });
 export type ClientsResponse = z.infer<typeof clientsResponseSchema>;
+
+export const clientsFacetsQuerySchema = z
+  .object({
+    tab: z.enum(CLIENT_TABS).default('all'),
+  })
+  .default({ tab: 'all' });
+export type ClientsFacetsQuery = z.input<typeof clientsFacetsQuerySchema>;
+
+export const clientFacetOptionSchema = z.object({
+  /** Service / price group id or enum value, or null for "No services" / "Not assigned". */
+  value: z.string().nullable(),
+  label: z.string(),
+  count: z.number().int(),
+  active: z.boolean().optional(),
+});
+export type ClientFacetOption = z.infer<typeof clientFacetOptionSchema>;
+
+export const clientsFacetsResponseSchema = z.object({
+  service: z.array(clientFacetOptionSchema),
+  priceGroup: z.array(clientFacetOptionSchema),
+  rateMatch: z.array(clientFacetOptionSchema),
+  priceCheck: z.array(clientFacetOptionSchema),
+});
+export type ClientsFacetsResponse = z.infer<typeof clientsFacetsResponseSchema>;
 
 export const clientSessionSchema = z.object({
   id: z.string().uuid(),

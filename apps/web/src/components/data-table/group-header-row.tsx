@@ -64,7 +64,7 @@ export function GroupHeaderRow({
   /** Optional custom swatch (e.g. a Billable badge). Defaults to an initial circle for non-null keys. */
   swatch?: ReactNode;
   count: number;
-  totalSeconds: number;
+  totalSeconds?: number;
   collapsed: boolean;
   onToggleCollapse: () => void;
   canSelect?: boolean;
@@ -129,9 +129,11 @@ export function GroupHeaderRow({
           <Badge variant="outline" className="h-5 rounded-full bg-background px-2 text-[11px] font-semibold tabular-nums">
             {count.toLocaleString()}
           </Badge>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {formatGroupTotal(totalSeconds)}
-          </span>
+          {totalSeconds !== undefined && (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              {formatGroupTotal(totalSeconds)}
+            </span>
+          )}
         </div>
       </TableCell>
     </TableRow>

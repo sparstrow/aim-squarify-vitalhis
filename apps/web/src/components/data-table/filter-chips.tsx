@@ -38,10 +38,10 @@ export function FilterChips<F extends string>({
   const simple = isSimpleFilterTree(value);
 
   const labelForValue = (field: F, val: string): string => {
-    if (val === '') return 'Not set';
     const def = byField.get(field);
     const match = def?.options?.find((o) => o.value.toLowerCase() === val.toLowerCase());
-    return match ? match.label : val;
+    if (match) return match.label;
+    return val === '' ? 'Not set' : val;
   };
 
   if (!simple) {

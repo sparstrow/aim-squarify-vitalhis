@@ -17,15 +17,15 @@ The **Services** page (`/services`) has two parts.
 - A suggestion banner: "N clients can be assigned from their Clockify rates", with the count per group and how many can't be matched. **Assign price groups** (needs `clients.edit`, and a confirmation) puts each unassigned client on their suggested group.
 - A warning when clients are on a group their Clockify rates don't match. It links to the Clients page's **Needs review** filter.
 
-**Services table**
-- Columns: service, status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked.
-- **Status:** a service is Inactive when no active task on a non-archived Clockify project has that name any more. Today that is only the three `_TEST…` tasks from testing. Inactive services are hidden by default (a "Status: Active" filter chip that can be cleared).
+**Services table** (powered by the shared [table toolkit](../table-toolkit/README.md), evaluated client-side over `/api/services/catalog`)
+- **Status tabs:** **All** (default, active services), **Client services** (active client services), **Internal** (active internal services), and **Inactive** (`active=false`), each with live counts across the filtered set.
+- **Toolbar:** Search (`/`), **Filter** (`F`: Type and Status with counts), **Advanced** (`Shift+F`: full filter tree over service name, type, status, each template's hourly rate in dollars, sessions last week, and clients taking, with instant "Show N services" preview), active removable filter chips + Clear all, **Group by** (`G`: Type or Status, with Collapse all / Expand all), **Display** (row density, column visibility, drag + Up/Down reordering, left/right freezing, Reset columns), **Views** (`V`: server-side saved views under `table_key = 'services'`), and the `⌘?` keyboard shortcuts button.
+- Columns: service, status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked. Every column is sortable from its header.
+- **Status:** a service is Inactive when no active task on a non-archived Clockify project has that name any more. Today that is only the three `_TEST…` tasks from testing.
 - **Type** is **Client service** or **Internal**. Internal means staff time that isn't charged to clients but is paid to the therapist, such as Admin Hours, IT Assistance and Lead IT Hours. With `services.edit` the type is a select that saves on change.
 - Internal services aren't offered in a client's services multi-select.
-- **Column menus:** clicking any column header opens a menu with sort (ascending / descending / clear) and a filter that fits the column: a checklist with counts for status and type, contains / doesn't contain / is exactly for the service name, and = > < between for rates (in dollars) and counts. Active filters turn the header blue and show as chips above the table (each removable, plus Clear all). This is the "column header menu" option from the prototype's column filter study. Filters and sort aren't saved.
-- **Bulk edit:** with `services.edit`, a checkbox column (the header box selects every row shown). **Edit services** opens a dialog to set the type of all selected services at once.
-- Search box for the service name.
-- Only the table rows scroll; the price group cards and filter bar stay put.
+- **Bulk edit:** with `services.edit`, a checkbox column (header checkbox selects every row shown, group header checkboxes select the group, and `X` / `Shift+X` toggle selection from the keyboard). **Edit services** opens a dialog to set the type of all selected services at once.
+- Only the table rows scroll; the price group cards and toolbar stay put.
 
 States: loading, no services yet, error with retry, no matches, and no access.
 

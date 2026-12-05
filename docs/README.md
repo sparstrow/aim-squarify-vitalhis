@@ -9,6 +9,6 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Clients: synced from Clockify projects, services taken (multi-select) | Built | [clients](clients/README.md) |
 | Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
-| Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built (Phase 1: Appointments) | [table-toolkit](table-toolkit/README.md) |
+| Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built | [table-toolkit](table-toolkit/README.md) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

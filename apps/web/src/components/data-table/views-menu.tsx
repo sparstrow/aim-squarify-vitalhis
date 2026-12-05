@@ -39,13 +39,14 @@ export function summarizeViewConfig(
     fieldLabels: Record<string, string>;
     groupByLabels: Record<string, string>;
     tabLabels?: Record<string, string>;
+    defaultTab?: string;
     defaultColumnCount?: number;
     fallbackLabel?: string;
   },
 ): string {
   const bits: string[] = [];
 
-  if (config.tab && config.tab !== 'all') {
+  if (config.tab && config.tab !== (opts.defaultTab ?? 'all')) {
     bits.push(opts.tabLabels?.[config.tab] ?? config.tab);
   }
 
@@ -91,6 +92,7 @@ export function ViewsMenu({
   fieldLabels,
   groupByLabels,
   tabLabels,
+  defaultTab,
   defaultColumnCount,
   fallbackLabel,
   open: controlledOpen,
@@ -104,6 +106,7 @@ export function ViewsMenu({
   fieldLabels: Record<string, string>;
   groupByLabels: Record<string, string>;
   tabLabels?: Record<string, string>;
+  defaultTab?: string;
   defaultColumnCount?: number;
   fallbackLabel?: string;
   open?: boolean;
@@ -193,6 +196,7 @@ export function ViewsMenu({
                   fieldLabels,
                   groupByLabels,
                   tabLabels,
+                  defaultTab,
                   defaultColumnCount,
                   fallbackLabel,
                 });

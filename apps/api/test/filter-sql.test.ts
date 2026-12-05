@@ -1,14 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { compileFilterTree, type SqlFieldMap } from '../src/lib/filter-sql.ts';
+import { compileFilterTree, invalidFilter, type SqlFieldMap } from '../src/lib/filter-sql.ts';
 import { HttpError } from '../src/lib/errors.ts';
 
-type Field = 'client' | 'billable' | 'duration' | 'date';
+type Field = 'client' | 'billable' | 'duration' | 'date' | 'service';
 
 const FIELDS: SqlFieldMap<Field> = {
   client: { kind: 'text', expr: 'project_name' },
   billable: { kind: 'boolean', expr: 'billable' },
   duration: { kind: 'number', expr: '(duration_seconds / 60.0)' },
   date: { kind: 'date', expr: (bind) => `(start_at AT TIME ZONE ${bind('America/Toronto')})::date` },
+  service: {
+    kind: 'custom',
+    build(op, values, bind, field) {
+      if (op === 'is_empty') return 'NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id)';
+      if (op === 'is_not_empty') return 'EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id)';
+      if (values.length === 0) return null;
+      if (op === 'is') {
+        const ids = values.filter((v) => v !== '');
+        const hasEmpty = values.includes('');
+        if (ids.length && hasEmpty) {
+          return `(EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::text[])) OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id))`;
+        }
+        if (ids.length) return `EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::text[]))`;
+        return 'NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id)';
+      }
+      throw invalidFilter(field);
+    },
+  },
 };
 
 describe('compileFilterTree', () => {
@@ -118,5 +136,51 @@ describe('compileFilterTree', () => {
     expect(() =>
       compileFilterTree({ match: 'all', items: [{ field: 'client', op: 'gt', values: ['a'] }] }, FIELDS),
     ).toThrow(HttpError);
+  });
+
+  it('supports custom SQL builders with parameter binding, startIndex, groups, and safe error handling', () => {
+    const existsRes = compileFilterTree(
+      {
+        match: 'all',
+        items: [
+          { field: 'service', op: 'is', values: ['svc-1', ''] },
+          {
+            match: 'any',
+            conditions: [
+              { field: 'service', op: 'is_empty', values: [] },
+              { field: 'client', op: 'is', values: ['Alice'] },
+            ],
+          },
+        ],
+      },
+      FIELDS,
+      3,
+    );
+    expect(existsRes.sql).toBe(
+      '((EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY($3::text[])) OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id)) AND (NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id) OR lower(project_name) = ANY($4::text[])))',
+    );
+    expect(existsRes.params).toEqual([['svc-1'], ['alice']]);
+
+    // Empty values on a custom builder that returns null yields null sql
+    expect(compileFilterTree({ match: 'all', items: [{ field: 'service', op: 'is', values: [] }] }, FIELDS)).toEqual({
+      sql: null,
+      params: [],
+    });
+
+    // SQL injection payload in custom builder stays bound
+    const inj = "'; DROP TABLE client_services; --";
+    const injRes = compileFilterTree({ match: 'all', items: [{ field: 'service', op: 'is', values: [inj] }] }, FIELDS);
+    expect(injRes.sql).not.toContain('DROP');
+    expect(injRes.params).toEqual([[inj]]);
+
+    // Unsupported op throws 400 without echoing input values
+    try {
+      compileFilterTree({ match: 'all', items: [{ field: 'service', op: 'gt', values: ['PrivateValue'] }] }, FIELDS);
+      expect.unreachable('should throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(HttpError);
+      expect((err as HttpError).statusCode).toBe(400);
+      expect((err as HttpError).message).not.toContain('PrivateValue');
+    }
   });
 });

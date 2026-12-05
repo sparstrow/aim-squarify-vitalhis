@@ -51,8 +51,13 @@ function opsForKind(kind: FilterFieldKind): FilterOp[] {
   }
 }
 
-function defaultOpForKind(kind: FilterFieldKind): FilterOp {
-  return 'is';
+function opsForField(def: FilterFieldDef): FilterOp[] {
+  return def.ops && def.ops.length > 0 ? def.ops : opsForKind(def.kind);
+}
+
+function defaultOpForField(def: FilterFieldDef): FilterOp {
+  const ops = opsForField(def);
+  return ops.includes('is') ? 'is' : (ops[0] ?? 'is');
 }
 
 function isConditionComplete<F extends string>(c: FilterCondition<F>, kind: FilterFieldKind): boolean {
@@ -133,7 +138,7 @@ function EnumMultiSelect({
 
   const label = useMemo(() => {
     if (values.length === 0) return `Select ${field.label.toLowerCase()}…`;
-    const names = values.map((v) => (v === '' ? 'Not set' : options.find((o) => o.value === v)?.label ?? v));
+    const names = values.map((v) => options.find((o) => o.value === v)?.label ?? (v === '' ? 'Not set' : v));
     return names.length <= 2 ? names.join(', ') : `${names[0]}, ${names[1]} +${names.length - 2}`;
   }, [values, options, field.label]);
 
@@ -194,13 +199,13 @@ function ConditionRow<F extends string>({
   onRemove: () => void;
 }) {
   const def = fields.find((f) => f.key === condition.field) ?? fields[0]!;
-  const ops = opsForKind(def.kind);
+  const ops = opsForField(def);
   const noValue = condition.op === 'is_empty' || condition.op === 'is_not_empty';
 
   const handleFieldChange = (newFieldKey: F) => {
     const nextDef = fields.find((f) => f.key === newFieldKey) ?? fields[0]!;
-    const nextOps = opsForKind(nextDef.kind);
-    const nextOp = nextOps.includes(condition.op) ? condition.op : defaultOpForKind(nextDef.kind);
+    const nextOps = opsForField(nextDef);
+    const nextOp = nextOps.includes(condition.op) ? condition.op : defaultOpForField(nextDef);
     onChange({
       field: newFieldKey,
       op: nextOp,
@@ -405,7 +410,7 @@ export function AdvancedFilterSheet<F extends string>({
 
   const makeBlankCondition = (): FilterCondition<F> => ({
     field: firstField!.key,
-    op: defaultOpForKind(firstField!.kind),
+    op: defaultOpForField(firstField!),
     values: firstField!.kind === 'boolean' ? ['true'] : [],
   });
 

@@ -23,6 +23,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'table_view.deleted': 'Deleted a table view',
   'table_views.viewed': 'Viewed saved table views',
   'clients.viewed': 'Viewed clients',
+  'clients.facets_viewed': 'Loaded client filter options',
   'client.viewed': 'Viewed a client',
   'client.updated': 'Edited a client',
   'clients.price_groups_assigned': 'Assigned price groups from Clockify rates',

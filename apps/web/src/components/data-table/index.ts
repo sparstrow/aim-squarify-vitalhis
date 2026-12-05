@@ -9,3 +9,4 @@ export * from './group-by-menu';
 export * from './display-menu';
 export * from './views-menu';
 export * from './group-header-row';
+export * from './evaluate-filter';

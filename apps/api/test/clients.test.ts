@@ -353,3 +353,211 @@ describe('clients API', () => {
     expect((await putServices(alpha, [], noCsrf)).statusCode).toBe(403);
   });
 });
+
+describe('clients table toolkit: filter tree, tabs, grouping, sorting, facets, audit', () => {
+  const groupId = async (name: string) => (await t.db.query(`SELECT id FROM price_groups WHERE name = $1`, [name])).rows[0].id as string;
+  const putGroup = (id: string, priceGroupId: string | null, headers = owner) =>
+    t.app.inject({ method: 'PUT', url: `/api/clients/${id}/price-group`, headers, payload: { priceGroupId } });
+
+  it('returns tabCounts across the filtered set minus the active tab', async () => {
+    const active = (await query({ tab: 'active' })).json();
+    expect(active.tabCounts).toEqual({ active: 2, archived: 1, all: 3 });
+    expect(active.total).toBe(2);
+
+    const archived = (await query({ tab: 'archived' })).json();
+    expect(archived.tabCounts).toEqual({ active: 2, archived: 1, all: 3 });
+    expect(archived.total).toBe(1);
+    expect(archived.clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
+
+    // Filter narrows tabCounts across all tabs
+    const filtered = (
+      await query({
+        tab: 'active',
+        filter: { match: 'all', items: [{ field: 'name', op: 'contains', values: ['Client'] }] },
+      })
+    ).json();
+    // Alpha Client (active) + Old Client (archived); Beta Renamed excluded
+    expect(filtered.tabCounts).toEqual({ active: 1, archived: 1, all: 2 });
+    expect(filtered.total).toBe(1);
+    expect(filtered.clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+  });
+
+  it('filters by name, service (EXISTS + empty), priceGroup, rateMatch, priceCheck, dates, and nested groups', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const speech = await serviceId('Speech Therapy');
+    const ot = await serviceId('OT - Clinic');
+    const brampton = await groupId('Brampton');
+    const bramptonOld = await groupId('Brampton 1.0');
+    const custom = await groupId('Custom rates');
+
+    // Service EXISTS: Alpha has [Speech, OT], Beta has [Speech], Old Client has none.
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is', values: [ot] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is', values: [''] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is', values: [ot, ''] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)', 'Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is_not', values: [ot] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Beta Renamed (BR)', 'Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is_not', values: [speech, ''] }] } })).json().total).toBe(0);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is_empty', values: [] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'service', op: 'is_not_empty', values: [] }] } })).json().total).toBe(2);
+
+    // Price group: Alpha = Brampton, Beta = Custom rates, Old = null
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is', values: [brampton] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is', values: [''] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is', values: [custom, ''] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Beta Renamed (BR)', 'Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is_not', values: [brampton] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Beta Renamed (BR)', 'Old Client (OC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is_empty', values: [] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
+
+    // Rate match: Alpha = template, Beta = custom, Old = none
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'rateMatch', op: 'is', values: ['template', 'custom'] }] } })).json().total).toBe(2);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'rateMatch', op: 'is_not', values: ['none'] }] } })).json().total).toBe(2);
+
+    // Price check: temporarily put Alpha on Brampton 1.0 (mismatch); Old has no price group -> both need review
+    await putGroup(alpha, bramptonOld);
+    try {
+      expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceCheck', op: 'is', values: ['needs_review'] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)', 'Old Client (OC)']);
+      expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'priceCheck', op: 'is_not', values: ['needs_review'] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Beta Renamed (BR)']);
+    } finally {
+      await putGroup(alpha, brampton);
+    }
+
+    // Dates (lastSession & nextSession in clinic timezone): only Alpha has sessions (past & future)
+    const alphaRow = (await query({ tab: 'active', filter: { match: 'all', items: [{ field: 'name', op: 'is', values: ['Alpha Client (AC)'] }] } })).json().clients[0];
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: t.config.timeZone });
+    const lastDay = fmt.format(new Date(alphaRow.lastSessionAt));
+    const nextDay = fmt.format(new Date(alphaRow.nextSessionAt));
+
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'lastSession', op: 'is', values: [lastDay] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'lastSession', op: 'is_empty', values: [] }] } })).json().total).toBe(2);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'nextSession', op: 'is', values: [nextDay] }] } })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'nextSession', op: 'is_not_empty', values: [] }] } })).json().total).toBe(1);
+    expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'lastSession', op: 'between', values: ['2000-01-01', '2099-12-31'] }] } })).json().total).toBe(1);
+
+    // Nested group + match=any: (rateMatch is custom) OR (service is empty AND name contains 'Old')
+    const nested = (
+      await query({
+        tab: 'all',
+        filter: {
+          match: 'any',
+          items: [
+            { field: 'rateMatch', op: 'is', values: ['custom'] },
+            {
+              match: 'all',
+              conditions: [
+                { field: 'service', op: 'is_empty', values: [] },
+                { field: 'name', op: 'contains', values: ['old'] },
+              ],
+            },
+          ],
+        },
+      })
+    ).json();
+    expect(nested.clients.map((c: { name: string }) => c.name)).toEqual(['Beta Renamed (BR)', 'Old Client (OC)']);
+
+    // Validation & SQL injection safety
+    expect((await query({ filter: { match: 'all', items: [{ field: 'unknown_col', op: 'is', values: ['x'] }] } })).statusCode).toBe(400);
+    const badUuid = await query({ filter: { match: 'all', items: [{ field: 'service', op: 'is', values: ['SecretNotAUuid'] }] } });
+    expect(badUuid.statusCode).toBe(400);
+    expect(badUuid.body).not.toContain('SecretNotAUuid');
+    expect((await query({ filter: { match: 'all', items: [{ field: 'priceCheck', op: 'is', values: ['bogus'] }] } })).statusCode).toBe(400);
+    expect((await query({ filter: { match: 'all', items: [{ field: 'rateMatch', op: 'is', values: ['bogus'] }] } })).statusCode).toBe(400);
+
+    const inj = await query({ filter: { match: 'all', items: [{ field: 'name', op: 'contains', values: ["'; DROP TABLE clients; --"] }] } });
+    expect(inj.statusCode).toBe(200);
+    expect(inj.json().total).toBe(0);
+    expect((await query({ tab: 'all' })).json().total).toBe(3);
+  });
+
+  it('groups by priceGroup, rateMatch, and archived with whole-set totals and supports sorting', async () => {
+    const byGroup = (await query({ tab: 'all', groupBy: 'priceGroup' })).json();
+    expect(byGroup.groups).toEqual([
+      { key: 'Brampton', count: 1 },
+      { key: 'Custom rates', count: 1 },
+      { key: null, count: 1 },
+    ]);
+    expect(byGroup.clients.map((c: { priceGroup: { name: string } | null }) => c.priceGroup?.name ?? null)).toEqual([
+      'Brampton',
+      'Custom rates',
+      null,
+    ]);
+    // Page 2 is empty, but groups still has the whole filtered set totals
+    const page2 = (await query({ tab: 'all', groupBy: 'priceGroup', page: 2 })).json();
+    expect(page2.clients).toHaveLength(0);
+    expect(page2.groups).toEqual(byGroup.groups);
+
+    const byRate = (await query({ tab: 'all', groupBy: 'rateMatch' })).json();
+    expect(byRate.groups).toEqual([
+      { key: 'template', count: 1 },
+      { key: 'custom', count: 1 },
+      { key: 'none', count: 1 },
+    ]);
+
+    const byArchived = (await query({ tab: 'all', groupBy: 'archived' })).json();
+    expect(byArchived.groups).toEqual([
+      { key: 'false', count: 2 },
+      { key: 'true', count: 1 },
+    ]);
+
+    // Sorting: name desc, lastSession desc (nulls last), nextSession asc (nulls last)
+    const nameDesc = (await query({ tab: 'all', sort: { key: 'name', dir: 'desc' } })).json();
+    expect(nameDesc.clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)', 'Beta Renamed (BR)', 'Alpha Client (AC)']);
+
+    const lastDesc = (await query({ tab: 'all', sort: { key: 'lastSession', dir: 'desc' } })).json();
+    expect(lastDesc.clients[0].name).toBe('Alpha Client (AC)');
+
+    const nextAsc = (await query({ tab: 'all', sort: { key: 'nextSession', dir: 'asc' } })).json();
+    expect(nextAsc.clients[0].name).toBe('Alpha Client (AC)');
+  });
+
+  it('audits tab, groupBy, filterFields, and conditionCount on clients.viewed without filter values', async () => {
+    await query({
+      tab: 'all',
+      groupBy: 'priceGroup',
+      filter: {
+        match: 'all',
+        items: [
+          { field: 'name', op: 'contains', values: ['Alpha Client'] },
+          { field: 'rateMatch', op: 'is', values: ['template'] },
+        ],
+      },
+    });
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toMatchObject({
+      tab: 'all',
+      groupBy: 'priceGroup',
+      filterFields: ['name', 'rateMatch'],
+      conditionCount: 2,
+    });
+    expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alpha|template/i);
+  });
+
+  it('returns clients facets with counts, audits counts only without names, and enforces permissions', async () => {
+    const res = await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: owner, payload: {} });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(JSON.stringify(body)).not.toMatch(/Alpha Client|Beta Renamed|Old Client/i);
+
+    const speech = await serviceId('Speech Therapy');
+    const brampton = await groupId('Brampton');
+    expect(body.service.find((o: { value: string | null }) => o.value === speech)).toMatchObject({ label: 'Speech Therapy', count: 2 });
+    expect(body.service.find((o: { value: string | null }) => o.value === null)).toEqual({ value: null, label: 'No services', count: 1 });
+    expect(body.priceGroup.find((o: { value: string | null }) => o.value === brampton)).toEqual({ value: brampton, label: 'Brampton', count: 1 });
+    expect(body.priceGroup.find((o: { value: string | null }) => o.value === null)).toEqual({ value: null, label: 'Not assigned', count: 1 });
+    expect(body.priceCheck).toEqual([{ value: 'needs_review', label: 'Needs review', count: 1 }]);
+
+    // Active tab scopes counts to non-archived clients
+    const activeFacets = (await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: owner, payload: { tab: 'active' } })).json();
+    expect(activeFacets.service.find((o: { value: string | null }) => o.value === null)).toEqual({ value: null, label: 'No services', count: 0 });
+    expect(activeFacets.priceGroup.find((o: { value: string | null }) => o.value === null)).toEqual({ value: null, label: 'Not assigned', count: 0 });
+
+    // Audit metadata has counts only (no names of any kind)
+    const { rows } = await t.db.query(`SELECT actor_email, metadata FROM audit_log WHERE action = 'clients.facets_viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].actor_email).toBe(OWNER.email);
+    expect(Object.keys(rows[0].metadata).sort()).toEqual(['priceGroups', 'services']);
+    expect(typeof rows[0].metadata.services).toBe('number');
+    expect(typeof rows[0].metadata.priceGroups).toBe('number');
+    expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alpha|Beta|Brampton|Speech/i);
+
+    // Permissions
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: staff, payload: {} })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: CSRF, payload: {} })).statusCode).toBe(401);
+  });
+});

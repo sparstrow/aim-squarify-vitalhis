@@ -1,30 +1,143 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, Layers, Loader2, Pencil, Search, Stethoscope, Wand2, X } from 'lucide-react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  Command as CommandIcon,
+  DollarSign,
+  Layers,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Search,
+  Stethoscope,
+  Tag,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import type { AssignSuggestedResult, CatalogService, ServiceBulkResult, ServiceKind, ServicesCatalog } from '@vitalhis/shared';
+import {
+  countFilterConditions,
+  emptyFilterTree,
+  isSimpleFilterTree,
+  type AssignSuggestedResult,
+  type CatalogService,
+  type FilterTree,
+  type ServiceBulkResult,
+  type ServiceKind,
+  type ServicesCatalog,
+  type TableView,
+  type TableViewConfig,
+} from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ColumnHeaderMenu, describeFilter, filterActive, matchFilter, type ColumnFilter, type FilterKind, type SortState } from '@/components/column-header-menu';
+import {
+  AdvancedFilterSheet,
+  computeFrozenLayout,
+  DENSITY_METRICS,
+  DisplayMenu,
+  evaluateFilterTree,
+  FilterChips,
+  FilterMenu,
+  GroupByMenu,
+  GroupHeaderRow,
+  SELECT_COL_WIDTH,
+  StatusTabs,
+  useTableKeyboard,
+  useTablePrefs,
+  useTableViews,
+  ViewsMenu,
+  type EvalFieldMap,
+  type FilterFieldDef,
+  type GroupByOption,
+  type StatusTabItem,
+  type TableColumnDef,
+} from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
+const SERVICE_TABS = ['all', 'client', 'internal', 'inactive'] as const;
+type ServiceTab = (typeof SERVICE_TABS)[number];
+
+const SERVICE_GROUP_BY = ['none', 'type', 'status'] as const;
+type ServiceGroupBy = (typeof SERVICE_GROUP_BY)[number];
+
+type ServiceFilterField = 'name' | 'type' | 'status' | 'sessionsLastWeek' | 'clientCount' | `rate:${string}`;
+type ServiceFilterTree = FilterTree<ServiceFilterField>;
+type ServiceSort = { key: string; dir: 'asc' | 'desc' };
+
+const TAB_LABELS: Record<ServiceTab, string> = {
+  all: 'All',
+  client: 'Client services',
+  internal: 'Internal',
+  inactive: 'Inactive',
+};
+
+const GROUP_BY_LABELS: Record<ServiceGroupBy, string> = {
+  none: 'None',
+  type: 'Type',
+  status: 'Status',
+};
+
+const GROUP_BY_OPTIONS: GroupByOption<ServiceGroupBy>[] = SERVICE_GROUP_BY.map((key) => ({
+  key,
+  label: GROUP_BY_LABELS[key],
+}));
+
 const KIND_LABELS: Record<ServiceKind, string> = { client: 'Client service', internal: 'Internal' };
+const STATUS_LABEL = (active: boolean) => (active ? 'Active' : 'Inactive');
+
+const shortDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const dayLabel = (ymd: string) => shortDay.format(new Date(`${ymd}T12:00:00`));
 
 export const catalogQuery = { queryKey: ['services', 'catalog'], queryFn: () => api<ServicesCatalog>('/services/catalog') };
+
+function matchesTab(s: CatalogService, tab: ServiceTab): boolean {
+  switch (tab) {
+    case 'all':
+      return s.active;
+    case 'client':
+      return s.active && s.kind === 'client';
+    case 'internal':
+      return s.active && s.kind === 'internal';
+    case 'inactive':
+      return !s.active;
+  }
+}
+
+function groupKeyOfRow(groupBy: ServiceGroupBy, s: CatalogService): string | null {
+  switch (groupBy) {
+    case 'type':
+      return s.kind;
+    case 'status':
+      return s.active ? 'active' : 'inactive';
+    default:
+      return null;
+  }
+}
+
+const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
+
+// ─── Cells & dialogs ───
 
 function KindCell({ service, canEdit }: { service: CatalogService; canEdit: boolean }) {
   const queryClient = useQueryClient();
@@ -49,7 +162,7 @@ function KindCell({ service, canEdit }: { service: CatalogService; canEdit: bool
   }
   return (
     <Select value={service.kind} onValueChange={(v) => save.mutate(v as ServiceKind)} disabled={save.isPending}>
-      <SelectTrigger size="sm" className="w-34" aria-label={`Type of ${service.name}`}>
+      <SelectTrigger size="sm" className="h-7 w-34 text-xs" aria-label={`Type of ${service.name}`}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -164,22 +277,6 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
   );
 }
 
-type ColKey = 'name' | 'status' | 'kind' | 'sessions' | 'clients' | `rate:${string}`;
-interface Column {
-  key: ColKey;
-  label: string;
-  kind: FilterKind;
-  value: (s: CatalogService) => string | number | null;
-  align?: 'end';
-  unit?: string;
-}
-
-const STATUS_LABEL = (s: CatalogService) => (s.active ? 'Active' : 'Inactive');
-/** Inactive services (no active task left on an active project) are hidden until the filter is cleared. */
-const DEFAULT_FILTERS: Partial<Record<ColKey, ColumnFilter>> = { status: { kind: 'enum', values: ['Active'] } };
-const shortDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-const dayLabel = (ymd: string) => shortDay.format(new Date(`${ymd}T12:00:00`));
-
 function BulkTypeDialog({ ids, open, onClose }: { ids: string[]; open: boolean; onClose: (done: boolean) => void }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<ServiceKind>('internal');
@@ -203,7 +300,9 @@ function BulkTypeDialog({ ids, open, onClose }: { ids: string[]; open: boolean; 
           <DialogTitle>
             Edit {ids.length} {ids.length === 1 ? 'service' : 'services'}
           </DialogTitle>
-          <DialogDescription>Set the type. Internal services are staff time that isn’t charged to clients, and aren’t offered when picking a client’s services.</DialogDescription>
+          <DialogDescription>
+            Set the type. Internal services are staff time that isn’t charged to clients, and aren’t offered when picking a client’s services.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="bulk-kind">Type</Label>
@@ -231,65 +330,513 @@ function BulkTypeDialog({ ids, open, onClose }: { ids: string[]; open: boolean; 
   );
 }
 
+// ─── Page ───
+
 export function ServicesPage() {
   const allowed = useCan('services.read');
   const canEdit = useCan('services.edit');
+
+  const [tab, setTab] = useState<ServiceTab>('all');
+  const [filterTree, setFilterTree] = useState<ServiceFilterTree>(() => emptyFilterTree<ServiceFilterField>());
+  const [sort, setSort] = useState<ServiceSort | undefined>({ key: 'name', dir: 'asc' });
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<Partial<Record<ColKey, ColumnFilter>>>(DEFAULT_FILTERS);
-  const [sort, setSort] = useState<SortState>({ key: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+
+  // Controlled popover/sheet states for keyboard shortcuts
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterMenuField, setFilterMenuField] = useState<ServiceFilterField | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [groupByOpen, setGroupByOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [draftFilter, setDraftFilter] = useState<ServiceFilterTree>(() => emptyFilterTree<ServiceFilterField>());
+
+  const tableCardRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const catalog = useQuery({ ...catalogQuery, enabled: allowed });
   const data = catalog.data;
+  const templates = useMemo(() => data?.priceGroups.filter((g) => g.kind === 'template') ?? [], [data]);
 
-  const columns = useMemo<Column[]>(() => {
-    const templates = data?.priceGroups.filter((g) => g.kind === 'template') ?? [];
+  const allColumns = useMemo<TableColumnDef[]>(
+    () => [
+      { key: 'name', label: 'Service', width: 240, locked: true, sortKey: 'name' },
+      { key: 'status', label: 'Status', width: 108, sortKey: 'status' },
+      { key: 'kind', label: 'Type', width: 164, sortKey: 'kind' },
+      ...templates.map<TableColumnDef>((g) => ({
+        key: `rate:${g.id}`,
+        label: g.name,
+        width: 124,
+        align: 'end',
+        sortKey: `rate:${g.id}`,
+      })),
+      { key: 'sessions', label: 'Sessions last week', width: 156, align: 'end', sortKey: 'sessions' },
+      { key: 'clients', label: 'Clients taking', width: 132, align: 'end', sortKey: 'clients' },
+    ],
+    [templates],
+  );
+
+  const prefs = useTablePrefs<ServiceGroupBy>({
+    tableKey: 'services',
+    allColumns,
+    validGroupBys: SERVICE_GROUP_BY,
+    ready: !!data,
+  });
+
+  // Saved views (server-side). Apply the user's default view once once catalog & views are ready.
+  const viewsQuery = useTableViews('services', allowed);
+  const savedViews = viewsQuery.data?.views ?? [];
+  const defaultAppliedRef = useRef(false);
+
+  const applyView = useCallback(
+    (v: TableView) => {
+      const c = v.config;
+      if (c.tab && (SERVICE_TABS as readonly string[]).includes(c.tab)) {
+        setTab(c.tab as ServiceTab);
+      } else {
+        setTab('all');
+      }
+      setFilterTree((c.filter as ServiceFilterTree | undefined) ?? emptyFilterTree<ServiceFilterField>());
+      setSort(c.sort ? (c.sort as ServiceSort) : { key: 'name', dir: 'asc' });
+      prefs.applyViewDisplayPrefs(c);
+      setActiveViewId(v.id);
+    },
+    [prefs],
+  );
+
+  useEffect(() => {
+    if (defaultAppliedRef.current || !viewsQuery.isSuccess || !data) return;
+    defaultAppliedRef.current = true;
+    const def = viewsQuery.data.views.find((v) => v.isDefault);
+    if (def) applyView(def);
+  }, [viewsQuery.isSuccess, viewsQuery.data, data, applyView]);
+
+  const buildCurrentViewConfig = useCallback((): TableViewConfig => {
+    return {
+      tab,
+      ...(countFilterConditions(filterTree) > 0 ? { filter: filterTree } : {}),
+      groupBy: prefs.groupBy,
+      sort: sort ?? null,
+      columns: prefs.columns,
+      pinned: prefs.pinned,
+      density: prefs.density,
+    };
+  }, [tab, filterTree, prefs.groupBy, prefs.columns, prefs.pinned, prefs.density, sort]);
+
+  // Field evaluator map matching SQL compiler semantics.
+  const evalFieldMap = useMemo<EvalFieldMap<CatalogService, ServiceFilterField>>(() => {
+    const map: Record<string, EvalFieldMap<CatalogService, string>[string]> = {
+      name: { kind: 'text', getValue: (s) => s.name },
+      type: { kind: 'text', getValue: (s) => s.kind },
+      status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
+      sessionsLastWeek: { kind: 'number', getValue: (s) => s.sessionsLastWeek },
+      clientCount: { kind: 'number', getValue: (s) => s.clientCount },
+    };
+    for (const g of templates) {
+      map[`rate:${g.id}`] = {
+        kind: 'number',
+        getValue: (s) => (s.rates[g.id] === undefined ? null : s.rates[g.id]! / 100),
+      };
+    }
+    return map as EvalFieldMap<CatalogService, ServiceFilterField>;
+  }, [templates]);
+
+  const fieldLabels = useMemo<Record<string, string>>(() => {
+    const labels: Record<string, string> = {
+      name: 'Service',
+      type: 'Type',
+      status: 'Status',
+      sessionsLastWeek: 'Sessions last week',
+      clientCount: 'Clients taking',
+    };
+    for (const g of templates) labels[`rate:${g.id}`] = g.name;
+    return labels;
+  }, [templates]);
+
+  const filterFields = useMemo<FilterFieldDef<ServiceFilterField>[]>(() => {
+    const all = data?.services ?? [];
+    let clientCount = 0;
+    let internalCount = 0;
+    let activeCount = 0;
+    let inactiveCount = 0;
+    for (const s of all) {
+      if (s.kind === 'client') clientCount++;
+      else internalCount++;
+      if (s.active) activeCount++;
+      else inactiveCount++;
+    }
     return [
-      { key: 'name', label: 'Service', kind: 'text', value: (s) => s.name },
-      { key: 'status', label: 'Status', kind: 'enum', value: STATUS_LABEL },
-      { key: 'kind', label: 'Type', kind: 'enum', value: (s) => KIND_LABELS[s.kind] },
-      ...templates.map<Column>((g) => ({
+      { key: 'name', label: 'Service', kind: 'text', icon: Stethoscope, quickFilter: false },
+      {
+        key: 'type',
+        label: 'Type',
+        kind: 'enum',
+        icon: Tag,
+        ops: ['is', 'is_not'],
+        options: [
+          { value: 'client', label: KIND_LABELS.client, count: clientCount },
+          { value: 'internal', label: KIND_LABELS.internal, count: internalCount },
+        ],
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        kind: 'enum',
+        icon: Activity,
+        ops: ['is', 'is_not'],
+        options: [
+          { value: 'active', label: 'Active', count: activeCount },
+          { value: 'inactive', label: 'Inactive', count: inactiveCount },
+        ],
+      },
+      ...templates.map<FilterFieldDef<ServiceFilterField>>((g) => ({
         key: `rate:${g.id}`,
         label: g.name,
         kind: 'number',
-        align: 'end',
-        unit: '$ per hour',
-        value: (s) => (s.rates[g.id] === undefined ? null : s.rates[g.id]! / 100),
+        icon: DollarSign,
+        unit: '$ / hr',
+        quickFilter: false,
       })),
-      { key: 'sessions', label: 'Sessions last week', kind: 'number', align: 'end', value: (s) => s.sessionsLastWeek },
-      { key: 'clients', label: 'Clients taking', kind: 'number', align: 'end', value: (s) => s.clientCount },
+      { key: 'sessionsLastWeek', label: 'Sessions last week', kind: 'number', icon: Calendar, quickFilter: false },
+      { key: 'clientCount', label: 'Clients taking', kind: 'number', icon: Users, quickFilter: false },
     ];
-  }, [data]);
+  }, [data, templates]);
+
+  // Services filtered by search + filterTree (minus the active tab) — used for tabCounts.
+  const baseFiltered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data?.services ?? []).filter(
+      (s) => (!q || s.name.toLowerCase().includes(q)) && evaluateFilterTree(s, filterTree, evalFieldMap),
+    );
+  }, [data, search, filterTree, evalFieldMap]);
+
+  const tabCounts = useMemo<Record<ServiceTab, number>>(() => {
+    let all = 0;
+    let client = 0;
+    let internal = 0;
+    let inactive = 0;
+    for (const s of baseFiltered) {
+      if (s.active) {
+        all++;
+        if (s.kind === 'client') client++;
+        else internal++;
+      } else {
+        inactive++;
+      }
+    }
+    return { all, client, internal, inactive };
+  }, [baseFiltered]);
+
+  // Synchronous preview count for Advanced filter sheet ("Show N services").
+  const previewCount = useMemo(() => {
+    if (!advancedOpen || !data) return null;
+    const q = search.trim().toLowerCase();
+    let n = 0;
+    for (const s of data.services) {
+      if (matchesTab(s, tab) && (!q || s.name.toLowerCase().includes(q)) && evaluateFilterTree(s, draftFilter, evalFieldMap)) {
+        n++;
+      }
+    }
+    return n;
+  }, [advancedOpen, data, search, tab, draftFilter, evalFieldMap]);
+
+  const sortValueOf = useCallback((s: CatalogService, key: string): string | number | null => {
+    switch (key) {
+      case 'name':
+        return s.name;
+      case 'status':
+        return STATUS_LABEL(s.active);
+      case 'kind':
+        return KIND_LABELS[s.kind];
+      case 'sessions':
+        return s.sessionsLastWeek;
+      case 'clients':
+        return s.clientCount;
+      default:
+        if (key.startsWith('rate:')) {
+          const gid = key.slice(5);
+          return s.rates[gid] === undefined ? null : s.rates[gid]!;
+        }
+        return null;
+    }
+  }, []);
 
   const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const out = (data?.services ?? []).filter((s) => (!q || s.name.toLowerCase().includes(q)) && columns.every((c) => matchFilter(c.value(s), filters[c.key])));
-    const col = sort && columns.find((c) => c.key === sort.key);
-    if (col) {
-      const dir = sort!.dir === 'asc' ? 1 : -1;
-      out.sort((a, b) => {
-        const x = col.value(a);
-        const y = col.value(b);
-        if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // empty cells last
-        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
-      });
-    }
+    const out = baseFiltered.filter((s) => matchesTab(s, tab));
+    const compareSort = (a: CatalogService, b: CatalogService): number => {
+      if (!sort) return a.name.localeCompare(b.name);
+      const dir = sort.dir === 'asc' ? 1 : -1;
+      const x = sortValueOf(a, sort.key);
+      const y = sortValueOf(b, sort.key);
+      if (x === null || y === null) {
+        if (x !== y) return x === null ? 1 : -1; // empty cells always last
+        return a.name.localeCompare(b.name);
+      }
+      const diff = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+      return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
+    };
+
+    out.sort((a, b) => {
+      if (prefs.groupBy !== 'none') {
+        const ga = groupKeyOfRow(prefs.groupBy, a) ?? '';
+        const gb = groupKeyOfRow(prefs.groupBy, b) ?? '';
+        if (ga !== gb) {
+          if (prefs.groupBy === 'type') return ga === 'client' ? -1 : 1;
+          if (prefs.groupBy === 'status') return ga === 'active' ? -1 : 1;
+          return ga.localeCompare(gb);
+        }
+      }
+      return compareSort(a, b);
+    });
     return out;
-  }, [data, columns, filters, sort, search]);
+  }, [baseFiltered, tab, sort, prefs.groupBy, sortValueOf]);
+
+  const renderedGroups = useMemo(() => {
+    if (prefs.groupBy === 'none') return null;
+    const groups: { id: string; key: string | null; rows: CatalogService[] }[] = [];
+    for (const row of rows) {
+      const k = groupKeyOfRow(prefs.groupBy, row);
+      const gid = groupId(k);
+      const last = groups[groups.length - 1];
+      if (last && last.id === gid) last.rows.push(row);
+      else groups.push({ id: gid, key: k, rows: [row] });
+    }
+    return groups;
+  }, [prefs.groupBy, rows]);
+
+  const navigableRows = useMemo(() => {
+    if (!renderedGroups) return rows;
+    return renderedGroups.flatMap((g) => (prefs.collapsedGroups.has(g.id) ? [] : g.rows));
+  }, [renderedGroups, rows, prefs.collapsedGroups]);
+
+  const densityMetrics = DENSITY_METRICS[prefs.density];
+  const frozen = useMemo(
+    () => computeFrozenLayout(prefs.visibleColumns, prefs.pinned, canEdit),
+    [prefs.visibleColumns, prefs.pinned, canEdit],
+  );
 
   // Selection only keeps rows still shown.
-  const picked = rows.filter((r) => selected.has(r.id));
+  const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  useEffect(() => {
+    const el = tableCardRef.current?.querySelector<HTMLElement>('[data-slot=table-container]') ?? null;
+    scrollContainerRef.current = el;
+  }, [data, rows.length]);
+
+  const toggleSelectOne = useCallback((id: string) => {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)));
+  }, [allPicked, rows]);
+
+  const cycleTab = useCallback((dir: -1 | 1) => {
+    setTab((cur) => {
+      const idx = SERVICE_TABS.indexOf(cur);
+      const next = (idx + dir + SERVICE_TABS.length) % SERVICE_TABS.length;
+      return SERVICE_TABS[next]!;
+    });
+    setActiveViewId(null);
+  }, []);
+
+  const hasFilter = countFilterConditions(filterTree) > 0;
+  const resetKey = JSON.stringify([search, tab, hasFilter ? filterTree : null, prefs.groupBy, sort ?? null]);
+
+  const { focusedId, setFocusIndex } = useTableKeyboard({
+    rows: navigableRows,
+    enabled: allowed && !!data,
+    headerHeight: densityMetrics.headerHeight,
+    scrollContainerRef,
+    searchInputRef,
+    resetDeps: [resetKey],
+    canSelect: canEdit,
+    selected,
+    onToggleSelect: toggleSelectOne,
+    onToggleSelectAll: toggleSelectAll,
+    onClearSelection: () => setSelected(new Set()),
+    onOpenFilter: () => {
+      setFilterMenuField(null);
+      setFilterMenuOpen(true);
+    },
+    onOpenAdvanced: () => setAdvancedOpen(true),
+    onOpenGroupBy: () => setGroupByOpen(true),
+    onOpenViews: () => setViewsOpen(true),
+    onPrevTab: () => cycleTab(-1),
+    onNextTab: () => cycleTab(1),
+  });
 
   if (!allowed) return <NoAccess />;
 
-  const setFilter = (key: ColKey, f: ColumnFilter | undefined) => setFilters((all) => ({ ...all, [key]: f }));
-  const active = columns.filter((c) => filterActive(filters[c.key]));
-  const enumOptions = (c: Column) => {
-    const counts = new Map<string, number>();
-    for (const s of data?.services ?? []) counts.set(String(c.value(s)), (counts.get(String(c.value(s))) ?? 0) + 1);
-    return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([value, count]) => ({ value, count }));
+  const pickRange = (rowId: string, shift: boolean) => {
+    const index = rows.findIndex((r) => r.id === rowId);
+    if (index < 0) return;
+    const on = !selected.has(rowId);
+    const next = new Set(selected);
+    const [from, to] = shift && lastPicked !== null ? [Math.min(lastPicked, index), Math.max(lastPicked, index)] : [index, index];
+    for (let i = from; i <= to; i++) {
+      if (on) next.add(rows[i]!.id);
+      else next.delete(rows[i]!.id);
+    }
+    setSelected(next);
+    setLastPicked(index);
   };
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setFilterTree(emptyFilterTree<ServiceFilterField>());
+    setTab('all');
+    setActiveViewId(null);
+  };
+
+  const toggleSort = (key: string) => {
+    setActiveViewId(null);
+    const defaultDir = key === 'sessions' || key === 'clients' || key.startsWith('rate:') ? 'desc' : 'asc';
+    const otherDir = defaultDir === 'desc' ? 'asc' : 'desc';
+    setSort((cur) => {
+      if (!cur || cur.key !== key) return { key, dir: defaultDir };
+      if (cur.dir === defaultDir) return { key, dir: otherDir };
+      return undefined;
+    });
+  };
+
+  const tabItems: StatusTabItem<ServiceTab>[] = SERVICE_TABS.map((id) => ({
+    id,
+    label: TAB_LABELS[id],
+    count: tabCounts[id],
+  }));
+
+  const allGroupsCollapsed = !!renderedGroups && renderedGroups.length > 0 && renderedGroups.every((g) => prefs.collapsedGroups.has(g.id));
+  const advancedBadgeCount = !isSimpleFilterTree(filterTree) ? countFilterConditions(filterTree) : 0;
+
+  const stickyStyle = (col: TableColumnDef, isHeader: boolean): { style: CSSProperties; className: string } => {
+    const side = prefs.pinned[col.key];
+    const base: CSSProperties = { width: col.width, minWidth: col.width, maxWidth: col.width };
+    if (!side) return { style: base, className: '' };
+    const isLastLeft = col.key === frozen.lastLeftKey;
+    const isFirstRight = col.key === frozen.firstRightKey;
+    return {
+      style: {
+        ...base,
+        position: 'sticky',
+        ...(side === 'left' ? { left: frozen.leftOffsets[col.key] } : { right: frozen.rightOffsets[col.key] }),
+      },
+      className: cn(
+        isHeader ? 'z-30 bg-muted' : 'z-10',
+        isLastLeft && 'border-r shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)]',
+        isFirstRight && 'border-l shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.12)]',
+      ),
+    };
+  };
+
+  const renderCellContent = (colKey: string, s: CatalogService) => {
+    if (colKey === 'name') {
+      return (
+        <span className="block truncate font-medium" title={s.name}>
+          {s.name}
+        </span>
+      );
+    }
+    if (colKey === 'status') {
+      return (
+        <Badge variant="outline" className={cn('font-normal', !s.active && 'text-muted-foreground')}>
+          {STATUS_LABEL(s.active)}
+        </Badge>
+      );
+    }
+    if (colKey === 'kind') {
+      return (
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <KindCell service={s} canEdit={canEdit} />
+        </span>
+      );
+    }
+    if (colKey.startsWith('rate:')) {
+      const gid = colKey.slice(5);
+      const cents = s.rates[gid];
+      return cents === undefined ? (
+        <span className="text-muted-foreground">—</span>
+      ) : (
+        <span className="whitespace-nowrap tabular-nums">{formatMoney(cents, s.currency)}</span>
+      );
+    }
+    if (colKey === 'sessions') {
+      return <span className="whitespace-nowrap tabular-nums">{s.sessionsLastWeek.toLocaleString()}</span>;
+    }
+    if (colKey === 'clients') {
+      return <span className="whitespace-nowrap tabular-nums">{s.clientCount.toLocaleString()}</span>;
+    }
+    return null;
+  };
+
+  const renderDataRow = (s: CatalogService) => {
+    const isSelected = selected.has(s.id);
+    const isFocused = s.id === focusedId;
+    const stickyBg = isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted';
+
+    return (
+      <TableRow
+        key={s.id}
+        role="row"
+        tabIndex={0}
+        data-row-id={s.id}
+        aria-selected={isSelected}
+        data-state={isSelected ? 'selected' : undefined}
+        style={{ height: densityMetrics.rowHeight }}
+        className={cn(
+          'group/row transition-colors duration-(--dur-instant) focus-visible:outline-none',
+          isSelected && 'bg-accent hover:bg-accent',
+          isFocused && 'ring-2 ring-inset ring-primary bg-primary/[0.06] dark:bg-primary/[0.12]',
+        )}
+        onClick={() => {
+          const idx = navigableRows.findIndex((r) => r.id === s.id);
+          if (idx >= 0) setFocusIndex(idx);
+        }}
+      >
+        {canEdit && (
+          <TableCell
+            style={{ width: SELECT_COL_WIDTH, minWidth: SELECT_COL_WIDTH, maxWidth: SELECT_COL_WIDTH, position: 'sticky', left: 0 }}
+            className={cn('z-10 px-2.5 py-0', stickyBg)}
+            onClick={(e) => {
+              e.stopPropagation();
+              pickRange(s.id, e.shiftKey);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <Checkbox checked={isSelected} aria-label={`Select ${s.name}`} />
+          </TableCell>
+        )}
+        {frozen.ordered.map((col) => {
+          const st = stickyStyle(col, false);
+          return (
+            <TableCell
+              key={col.key}
+              style={st.style}
+              className={cn(
+                'overflow-hidden px-3 py-0',
+                col.align === 'end' && 'text-right',
+                st.className,
+                prefs.pinned[col.key] && stickyBg,
+              )}
+            >
+              {renderCellContent(col.key, s)}
+            </TableCell>
+          );
+        })}
+      </TableRow>
+    );
+  };
+
+  const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
     <>
@@ -318,138 +865,334 @@ export function ServicesPage() {
           <PriceGroups catalog={data} />
 
           <section aria-labelledby="services-heading" className="flex min-h-0 flex-1 flex-col gap-3">
-            <div className="flex min-h-8 flex-wrap items-center gap-2">
-              <h2 id="services-heading" className="mr-2 flex items-center gap-2 text-sm font-medium">
-                <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-                Services
-              </h2>
-              {active.map((c) => (
-                <Badge key={c.key} variant="secondary" className="gap-1 pr-1 font-normal">
-                  {describeFilter(c.label, filters[c.key]!)}
-                  <button type="button" onClick={() => setFilter(c.key, undefined)} className="rounded-sm hover:bg-foreground/10" aria-label={`Clear ${c.label} filter`}>
-                    <X className="size-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              ))}
-              {active.length > 1 && (
-                <Button variant="ghost" size="sm" className="h-7" onClick={() => setFilters({})}>
-                  Clear all
+            <h2 id="services-heading" className="sr-only">
+              Services
+            </h2>
+
+            {/* Primary table toolbar */}
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusTabs
+                items={tabItems}
+                value={tab}
+                onChange={(next) => {
+                  setTab(next);
+                  setActiveViewId(null);
+                }}
+              />
+
+              <div className="relative w-full sm:w-52">
+                <Label htmlFor="services-search" className="sr-only">
+                  Search services
+                </Label>
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  ref={searchInputRef}
+                  id="services-search"
+                  type="search"
+                  placeholder="Search… (/)"
+                  className="h-8 pl-8 text-xs"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') e.currentTarget.blur();
+                  }}
+                  autoComplete="off"
+                />
+              </div>
+
+              <FilterMenu
+                fields={filterFields}
+                value={filterTree}
+                onChange={(next) => {
+                  setFilterTree(next);
+                  setActiveViewId(null);
+                }}
+                open={filterMenuOpen}
+                onOpenChange={(o) => {
+                  setFilterMenuOpen(o);
+                  if (!o) setFilterMenuField(null);
+                }}
+                initialField={filterMenuField}
+              />
+
+              <AdvancedFilterSheet
+                open={advancedOpen}
+                onOpenChange={setAdvancedOpen}
+                fields={filterFields}
+                value={filterTree}
+                onApply={(next) => {
+                  setFilterTree(next);
+                  setActiveViewId(null);
+                }}
+                onDraftChange={setDraftFilter}
+                previewCount={previewCount}
+                previewLoading={false}
+                resultNoun="services"
+                triggerBadgeCount={advancedBadgeCount}
+              />
+
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+                  {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
+                </span>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+                  onClick={openShortcutsDialog}
+                  title="Keyboard shortcuts (?)"
+                  aria-label="Keyboard shortcuts"
+                >
+                  <CommandIcon className="size-3.5" aria-hidden="true" />
+                  <span className="font-mono font-semibold">?</span>
                 </Button>
-              )}
-              <div className="ml-auto flex items-center gap-2">
-                {canEdit && picked.length > 0 && (
-                  <div className="flex items-center gap-2" role="toolbar" aria-label="Selected services">
-                    <span className="text-sm font-medium tabular-nums" aria-live="polite">
-                      {picked.length} selected
-                    </span>
-                    <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                      Clear
-                    </Button>
-                    <Button size="sm" onClick={() => setBulkOpen(true)}>
-                      <Pencil aria-hidden="true" /> Edit {picked.length === 1 ? 'service' : 'services'}
-                    </Button>
-                  </div>
+
+                <GroupByMenu
+                  options={GROUP_BY_OPTIONS}
+                  value={prefs.groupBy}
+                  onChange={(g) => {
+                    prefs.setGroupBy(g);
+                    setActiveViewId(null);
+                  }}
+                  open={groupByOpen}
+                  onOpenChange={setGroupByOpen}
+                />
+
+                {prefs.groupBy !== 'none' && renderedGroups && renderedGroups.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() =>
+                      allGroupsCollapsed
+                        ? prefs.expandAllGroups()
+                        : prefs.collapseAllGroups(renderedGroups.map((g) => g.id))
+                    }
+                  >
+                    {allGroupsCollapsed ? (
+                      <>
+                        <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                      </>
+                    ) : (
+                      <>
+                        <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                      </>
+                    )}
+                  </Button>
                 )}
-                <div className="relative w-56">
-                  <Label htmlFor="services-search" className="sr-only">
-                    Search services
-                  </Label>
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input id="services-search" type="search" placeholder="Search services" className="h-8 pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
-                </div>
+
+                <DisplayMenu
+                  density={prefs.density}
+                  onChangeDensity={(d) => {
+                    prefs.setDensity(d);
+                    setActiveViewId(null);
+                  }}
+                  allColumns={allColumns}
+                  columns={prefs.columns}
+                  defaultColumns={prefs.defaultColumns}
+                  onChangeColumns={(cols) => {
+                    prefs.setColumns(cols);
+                    setActiveViewId(null);
+                  }}
+                  pinned={prefs.pinned}
+                  onTogglePin={(k, side) => {
+                    prefs.togglePin(k, side);
+                    setActiveViewId(null);
+                  }}
+                  onResetColumns={() => {
+                    prefs.resetColumns();
+                    setActiveViewId(null);
+                  }}
+                />
+
+                <ViewsMenu
+                  table="services"
+                  views={savedViews}
+                  activeViewId={activeViewId}
+                  onApply={applyView}
+                  buildConfig={buildCurrentViewConfig}
+                  fieldLabels={fieldLabels}
+                  groupByLabels={GROUP_BY_LABELS}
+                  tabLabels={TAB_LABELS}
+                  defaultTab="all"
+                  defaultColumnCount={prefs.defaultColumns.length}
+                  fallbackLabel="Active services"
+                  open={viewsOpen}
+                  onOpenChange={setViewsOpen}
+                />
               </div>
             </div>
 
+            {/* Active filter chips */}
+            <FilterChips
+              fields={filterFields}
+              value={filterTree}
+              onChange={(next) => {
+                setFilterTree(next);
+                setActiveViewId(null);
+              }}
+              onOpenAdvanced={() => setAdvancedOpen(true)}
+              onOpenField={(field) => {
+                setFilterMenuField(field);
+                setFilterMenuOpen(true);
+              }}
+            />
+
+            {/* Selection action bar */}
+            {canEdit && picked.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected services">
+                <span className="text-xs font-medium tabular-nums" aria-live="polite">
+                  {picked.length.toLocaleString()} selected
+                </span>
+                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
+                  Clear
+                </Button>
+                <div className="ml-auto flex items-center gap-2">
+                  <Button size="sm" className="h-7 text-xs" onClick={() => setBulkOpen(true)}>
+                    <Pencil className="size-3.5" aria-hidden="true" /> Edit {picked.length === 1 ? 'service' : 'services'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* contain:size: the table takes the space left on screen instead of growing the page. */}
             <div className="flex min-h-64 flex-1 [contain:size]">
-              <Card className="min-w-0 flex-1 gap-0 overflow-hidden py-0">
-                <Table containerClassName="min-h-0 flex-1 overflow-auto">
-                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
-                    <TableRow className="hover:bg-transparent">
+              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+                <Table style={{ minWidth: frozen.totalWidth }} containerClassName="min-h-0 flex-1 overflow-auto">
+                  <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
+                    <TableRow className="hover:bg-transparent" style={{ minHeight: densityMetrics.headerHeight }}>
                       {canEdit && (
-                        <TableHead className="w-10">
+                        <TableHead
+                          style={{
+                            width: SELECT_COL_WIDTH,
+                            minWidth: SELECT_COL_WIDTH,
+                            maxWidth: SELECT_COL_WIDTH,
+                            position: 'sticky',
+                            left: 0,
+                          }}
+                          className="z-30 h-auto bg-muted px-2.5 py-1.5"
+                        >
                           <Checkbox
                             aria-label="Select all services shown"
                             checked={allPicked ? true : picked.length ? 'indeterminate' : false}
-                            onCheckedChange={() => setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+                            onCheckedChange={toggleSelectAll}
                             disabled={!rows.length}
                           />
                         </TableHead>
                       )}
-                      {columns.map((c) => (
-                        <TableHead key={c.key} className={c.align === 'end' ? 'w-28 text-right' : c.key === 'status' ? 'w-28' : c.key === 'kind' ? 'w-40' : undefined}>
-                          <ColumnHeaderMenu
-                            label={c.label}
-                            kind={c.kind}
-                            filter={filters[c.key]}
-                            onFilter={(f) => setFilter(c.key, f)}
-                            sort={sort?.key === c.key ? sort.dir : null}
-                            onSort={(dir) => setSort(dir ? { key: c.key, dir } : null)}
-                            options={c.kind === 'enum' ? enumOptions(c) : undefined}
-                            unit={c.unit}
-                            align={c.align}
-                          />
-                          {c.key === 'sessions' && (
-                            <span className="block text-xs font-normal text-muted-foreground">
-                              {dayLabel(data.lastWeek.from)} – {dayLabel(data.lastWeek.to)}
-                            </span>
-                          )}
-                        </TableHead>
-                      ))}
+                      {frozen.ordered.map((col) => {
+                        const st = stickyStyle(col, true);
+                        const isSorted = !!col.sortKey && sort?.key === col.sortKey;
+                        return (
+                          <TableHead
+                            key={col.key}
+                            style={st.style}
+                            className={cn(
+                              'h-auto px-3 py-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase',
+                              col.align === 'end' && 'text-right',
+                              st.className,
+                            )}
+                          >
+                            {col.sortKey ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleSort(col.sortKey!)}
+                                className={cn(
+                                  'inline-flex w-full items-center gap-1 rounded-sm py-0.5 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                  col.align === 'end' && 'justify-end',
+                                  isSorted && 'text-foreground',
+                                )}
+                              >
+                                <span className="truncate">{col.label}</span>
+                                {isSorted &&
+                                  (sort.dir === 'asc' ? (
+                                    <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                                  ) : (
+                                    <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                                  ))}
+                              </button>
+                            ) : (
+                              <span className="block truncate">{col.label}</span>
+                            )}
+                            {col.key === 'sessions' && (
+                              <span className="block text-[10px] font-normal tracking-normal text-muted-foreground normal-case">
+                                {dayLabel(data.lastWeek.from)} – {dayLabel(data.lastWeek.to)}
+                              </span>
+                            )}
+                          </TableHead>
+                        );
+                      })}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {rows.length === 0 ? (
                       <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={columns.length + (canEdit ? 1 : 0)} className="py-10 text-center text-muted-foreground">
+                        <TableCell colSpan={totalColSpan} className="py-10 text-center text-muted-foreground">
                           No services match these filters.{' '}
-                          <button type="button" className="font-medium text-primary hover:underline" onClick={() => (setFilters({}), setSearch(''))}>
+                          <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+                            <X className="mr-0.5 inline size-3" aria-hidden="true" />
                             Clear filters
                           </button>
                         </TableCell>
                       </TableRow>
+                    ) : renderedGroups ? (
+                      renderedGroups.map((g) => {
+                        const collapsed = prefs.collapsedGroups.has(g.id);
+                        const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
+                        const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
+                        const groupLabel =
+                          prefs.groupBy === 'type'
+                            ? g.key === 'internal'
+                              ? KIND_LABELS.internal
+                              : KIND_LABELS.client
+                            : prefs.groupBy === 'status'
+                              ? g.key === 'active'
+                                ? 'Active'
+                                : 'Inactive'
+                              : (g.key ?? 'Not set');
+                        const groupSwatch =
+                          prefs.groupBy === 'status' && g.key !== null ? (
+                            <Badge variant="outline" className={cn('font-normal', g.key !== 'active' && 'text-muted-foreground')}>
+                              {groupLabel}
+                            </Badge>
+                          ) : undefined;
+
+                        return (
+                          <Fragment key={g.id}>
+                            <GroupHeaderRow
+                              colSpan={totalColSpan}
+                              groupKey={g.key}
+                              label={groupLabel}
+                              hideLabel={prefs.groupBy === 'status' && g.key !== null}
+                              swatch={groupSwatch}
+                              count={g.rows.length}
+                              collapsed={collapsed}
+                              onToggleCollapse={() => prefs.toggleGroupCollapsed(g.id)}
+                              canSelect={canEdit}
+                              selectionState={groupAllSelected ? true : groupSomeSelected ? 'indeterminate' : false}
+                              onToggleSelect={() => {
+                                setSelected((cur) => {
+                                  const next = new Set(cur);
+                                  if (groupAllSelected) g.rows.forEach((r) => next.delete(r.id));
+                                  else g.rows.forEach((r) => next.add(r.id));
+                                  return next;
+                                });
+                              }}
+                            />
+                            {!collapsed && g.rows.map(renderDataRow)}
+                          </Fragment>
+                        );
+                      })
                     ) : (
-                      rows.map((s) => (
-                        <TableRow key={s.id} data-state={selected.has(s.id) ? 'selected' : undefined}>
-                          {canEdit && (
-                            <TableCell className="w-10">
-                              <Checkbox
-                                checked={selected.has(s.id)}
-                                aria-label={`Select ${s.name}`}
-                                onCheckedChange={() =>
-                                  setSelected((cur) => {
-                                    const next = new Set(cur);
-                                    if (next.has(s.id)) next.delete(s.id);
-                                    else next.add(s.id);
-                                    return next;
-                                  })
-                                }
-                              />
-                            </TableCell>
-                          )}
-                          {columns.map((c) => (
-                            <TableCell key={c.key} className={c.align === 'end' ? 'text-right tabular-nums' : c.key === 'name' ? 'min-w-40 font-medium whitespace-normal' : undefined}>
-                              {c.key === 'kind' ? (
-                                <KindCell service={s} canEdit={canEdit} />
-                              ) : c.key === 'status' ? (
-                                <Badge variant="outline" className={cn('font-normal', !s.active && 'text-muted-foreground')}>
-                                  {STATUS_LABEL(s)}
-                                </Badge>
-                              ) : c.key.startsWith('rate:') ? (
-                                c.value(s) === null ? <span className="text-muted-foreground">—</span> : formatMoney(Number(c.value(s)) * 100, s.currency)
-                              ) : (
-                                c.value(s)?.toLocaleString()
-                              )}
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                      ))
+                      rows.map(renderDataRow)
                     )}
                   </TableBody>
                 </Table>
-                <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-                  {rows.length} of {data.services.length} services. Rates are per hour, from each “Project Template” project in Clockify; change them there and
-                  they update here on the next sync.
+                <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground">
+                  {rows.length.toLocaleString()} of {data.services.length.toLocaleString()} services. Rates are per hour, from each “Project Template” project in Clockify; change them there and they update here on the next sync.
                 </p>
               </Card>
             </div>
