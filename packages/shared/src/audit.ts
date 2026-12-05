@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = [
   'auth.logout',
   'auth.session.expired',
   'user.created',
+  'user.credentials_changed',
   'audit.viewed',
   'access.denied',
   'appointments.viewed',

@@ -7,6 +7,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'auth.logout': 'Signed out',
   'auth.session.expired': 'Signed out (inactive)',
   'user.created': 'User created',
+  'user.credentials_changed': 'Email or password changed',
   'audit.viewed': 'Viewed audit log',
   'access.denied': 'Access denied',
   'appointments.viewed': 'Viewed appointments',

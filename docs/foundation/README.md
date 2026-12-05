@@ -32,10 +32,11 @@ All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every respons
 - **Roles:** owner and admin can read the audit log; staff can't. Add permissions in `rbac.ts` as features need them.
 - **Sessions:** httpOnly, SameSite=Strict cookie (`__Host-vh_session` in production), cleared when the browser closes. Server idle timeout 15 min (`SESSION_IDLE_MINUTES`), hard cap 12 h (`SESSION_MAX_HOURS`). The client warns at 14 min and signs out at 15, sharing activity across tabs, and clears all cached data when the session ends.
 - **Lockout:** 5 failed passwords locks the account for 15 min (`LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES`).
-- **Audited events:** sign-in succeeded/failed/locked, sign-out, session expired, user created, audit log viewed, access denied. Failed sign-ins for unknown accounts don't store the typed email.
+- **Audited events:** sign-in succeeded/failed/locked, sign-out, session expired, user created, email/password changed, audit log viewed, access denied. Failed sign-ins for unknown accounts don't store the typed email.
 - **Transport:** in production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.
 
 ## Notes
 - Accounts are created with `pnpm user:create` until there's a user-management screen. No self-service password reset yet; an owner resets it.
+- Change an account's email and password with `pnpm user:update --from old@clinic.ca --email new@clinic.ca`. The new password is typed at a hidden prompt (or `VITALHIS_NEW_USER_PASSWORD`), never an argument. It clears any lockout, signs out all of that account's sessions, and writes a `user.credentials_changed` audit event (no email or password in it).
 - Database is plain Postgres, so it can move from Supabase to AWS RDS by changing `DATABASE_URL` (and `DATABASE_SSL_CA`).
 - Not yet built: MFA, password reset, user management UI, audit log filters/export, audit retention policy (HIPAA expects 6 years).

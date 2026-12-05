@@ -8,30 +8,10 @@
  * (hidden) - never passed as an argument, so it stays out of shell history.
  */
 import { parseArgs } from 'node:util';
-import { createInterface } from 'node:readline';
-import { Writable } from 'node:stream';
 import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { createUser, newUserSchema } from '../users/create.ts';
-
-function promptHidden(question: string): Promise<string> {
-  let muted = false;
-  const output = new Writable({
-    write(chunk, _enc, cb) {
-      if (!muted) process.stdout.write(chunk);
-      cb();
-    },
-  });
-  const rl = createInterface({ input: process.stdin, output, terminal: true });
-  return new Promise((resolve) => {
-    rl.question(question, (answer) => {
-      rl.close();
-      process.stdout.write('\n');
-      resolve(answer);
-    });
-    muted = true;
-  });
-}
+import { promptHidden } from './prompt.ts';
 
 const { values } = parseArgs({
   options: { email: { type: 'string' }, name: { type: 'string' }, role: { type: 'string', default: 'staff' } },

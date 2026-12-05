@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/cli/migrate.ts",
     "db:seed:dev": "tsx --env-file-if-exists=.env src/cli/seed-dev.ts",
     "user:create": "tsx --env-file-if-exists=.env src/cli/create-user.ts",
+    "user:update": "tsx --env-file-if-exists=.env src/cli/update-user.ts",
     "clockify:sync": "tsx --env-file-if-exists=.env src/cli/clockify-sync.ts"
   },
   "dependencies": {
