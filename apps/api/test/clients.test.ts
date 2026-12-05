@@ -9,11 +9,17 @@ const DAY = 86_400_000;
 const OWNER = { email: 'owner@example.test', name: 'Owner', role: 'owner' as const, password: 'owner-password-123' };
 const STAFF = { email: 'staff@example.test', name: 'Staff', role: 'staff' as const, password: 'staff-password-123' };
 
-const task = (name: string, active = true) => ({ name, active });
+const task = (name: string, active = true, rateCents: number | null = null) => ({ name, active, rateCents, currency: rateCents === null ? null : 'CAD' });
 let projects: ProjectForSync[] = [];
+/** Rate cards: "Project Template - X" projects are price groups, not clients. */
+const TEMPLATES: ProjectForSync[] = [
+  { id: 't-new', name: 'Project Template - Brampton', archived: false, tasks: [task('Speech Therapy', true, 16000), task('OT - Clinic', true, 16000), task('Admin Hours', true, 0)] },
+  { id: 't-old', name: 'Project Template - Brampton 1.0', archived: false, tasks: [task('Speech Therapy', true, 15000), task('OT - Clinic', true, 15000)] },
+];
 const entries: Record<string, unknown>[] = [];
 
 class FakeClockify implements ClockifyClient {
+  withTemplates = true;
   async listWorkspaces() {
     return [{ id: WS, name: 'Clinic' }];
   }
@@ -24,7 +30,7 @@ class FakeClockify implements ClockifyClient {
     return entries;
   }
   async listProjectsForSync() {
-    return projects;
+    return projects.length && this.withTemplates ? [...projects, ...TEMPLATES] : projects;
   }
   getEntry = (): never => {
     throw new Error('not used');
@@ -73,8 +79,8 @@ beforeAll(async () => {
   owner = await signIn(t, OWNER.email, OWNER.password);
   staff = await signIn(t, STAFF.email, STAFF.password);
   projects = [
-    { id: 'p1', name: 'Alpha Client (AC)', archived: false, tasks: [task('Speech Therapy'), task('OT  -  Clinic')] },
-    { id: 'p2', name: 'Beta Client (BC)', archived: false, tasks: [task('Speech Therapy'), task('Retired Service', false)] },
+    { id: 'p1', name: 'Alpha Client (AC)', archived: false, tasks: [task('Speech Therapy', true, 16000), task('OT  -  Clinic', true, 16000), task('Extra Fee', true, 3000)] },
+    { id: 'p2', name: 'Beta Client (BC)', archived: false, tasks: [task('Speech Therapy', true, 17500), task('Retired Service', false)] },
     { id: 'p3', name: 'Old Client (OC)', archived: true, tasks: [task('Archived Only')] },
   ];
   const now = Date.now();
@@ -93,17 +99,40 @@ describe('sync', () => {
     ]);
     const { rows: services } = await t.db.query(`SELECT name, active FROM services ORDER BY name`);
     expect(services).toEqual([
+      { name: 'Admin Hours', active: true },
       { name: 'Archived Only', active: false },
+      { name: 'Extra Fee', active: true },
       { name: 'OT - Clinic', active: true },
       { name: 'Retired Service', active: false },
       { name: 'Speech Therapy', active: true },
     ]);
   });
 
+  it('turns template projects into price groups and suggests one per client', async () => {
+    const { rows: groups } = await t.db.query(`SELECT name, kind FROM price_groups ORDER BY kind, name`);
+    expect(groups).toEqual([
+      { name: 'Custom rates', kind: 'custom' },
+      { name: 'Brampton', kind: 'template' },
+      { name: 'Brampton 1.0', kind: 'template' },
+    ]);
+    const { rows } = await t.db.query(
+      `SELECT c.clockify_project_id AS p, c.rate_match, g.name AS suggested, c.price_group_id
+         FROM clients c LEFT JOIN price_groups g ON g.id = c.suggested_price_group_id ORDER BY 1`,
+    );
+    // p1: same rates as Brampton on every shared service (its extra fee isn't compared). p2: differs. p3: no rates.
+    expect(rows).toEqual([
+      { p: 'p1', rate_match: 'template', suggested: 'Brampton', price_group_id: null },
+      { p: 'p2', rate_match: 'custom', suggested: 'Custom rates', price_group_id: null },
+      { p: 'p3', rate_match: 'none', suggested: null, price_group_id: null },
+    ]);
+    const { rows: rates } = await t.db.query(`SELECT count(*)::int AS n FROM client_rates WHERE deleted_at IS NULL`);
+    expect(rates[0].n).toBe(4);
+  });
+
   it('follows renames and removals, and keeps clients when Clockify returns nothing', async () => {
     projects = [
-      { id: 'p1', name: 'Alpha Client (AC)', archived: false, tasks: [task('Speech Therapy'), task('OT - Clinic')] },
-      { id: 'p2', name: 'Beta Renamed (BR)', archived: false, tasks: [task('Speech Therapy')] },
+      { id: 'p1', name: 'Alpha Client (AC)', archived: false, tasks: [task('Speech Therapy', true, 16000), task('OT - Clinic', true, 16000), task('Extra Fee', true, 3000)] },
+      { id: 'p2', name: 'Beta Renamed (BR)', archived: false, tasks: [task('Speech Therapy', true, 17500)] },
       { id: 'p3', name: 'Old Client (OC)', archived: true, tasks: [task('Archived Only')] },
       { id: 'p4', name: 'Gone Soon (GS)', archived: false, tasks: [] },
     ];
@@ -125,6 +154,77 @@ describe('sync', () => {
     projects = saved;
     const { rows: left } = await t.db.query(`SELECT count(*)::int AS n FROM clients WHERE deleted_at IS NULL`);
     expect(left[0].n).toBe(3);
+  });
+});
+
+describe('price groups', () => {
+  const groupId = async (name: string) => (await t.db.query(`SELECT id FROM price_groups WHERE name = $1`, [name])).rows[0].id as string;
+  const putGroup = (id: string, priceGroupId: string | null, headers = owner) =>
+    t.app.inject({ method: 'PUT', url: `/api/clients/${id}/price-group`, headers, payload: { priceGroupId } });
+
+  it('reports the rate check and assigns suggestions to clients without a group', async () => {
+    const before = (await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: owner })).json();
+    expect(before.rateCheck).toMatchObject({ unassigned: 2, noSuggestion: 0, mismatched: 0 });
+    expect(before.priceGroups.map((g: { name: string }) => g.name)).toEqual(['Brampton', 'Brampton 1.0', 'Custom rates']);
+    const speech = before.services.find((s: { name: string }) => s.name === 'Speech Therapy');
+    expect(speech.rates).toEqual({ [await groupId('Brampton')]: 16000, [await groupId('Brampton 1.0')]: 15000 });
+
+    const res = await t.app.inject({ method: 'POST', url: '/api/clients/price-groups/assign-suggested', headers: owner });
+    expect(res.json()).toEqual({ assigned: 2 });
+    const { rows } = await t.db.query(`SELECT c.clockify_project_id AS p, g.name FROM clients c LEFT JOIN price_groups g ON g.id = c.price_group_id WHERE c.deleted_at IS NULL ORDER BY 1`);
+    expect(rows).toEqual([
+      { p: 'p1', name: 'Brampton' },
+      { p: 'p2', name: 'Custom rates' },
+      { p: 'p3', name: null },
+    ]);
+    const { rows: audit } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.price_groups_assigned' ORDER BY id DESC LIMIT 1`);
+    expect(audit[0].metadata).toEqual({ assigned: 2 });
+    // Run again: nothing left to assign.
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/price-groups/assign-suggested', headers: owner })).json()).toEqual({ assigned: 0 });
+    const list = (await t.app.inject({ method: 'GET', url: '/api/price-groups', headers: owner })).json().priceGroups;
+    expect(list.map((g: { name: string }) => g.name)).toEqual(['Brampton', 'Brampton 1.0', 'Custom rates']);
+  });
+
+  it('changes a client\'s group, flags a mismatch for review and validates the choice', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const res = await putGroup(alpha, await groupId('Brampton 1.0'));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ priceGroup: { name: 'Brampton 1.0' }, suggestedPriceGroup: { name: 'Brampton' }, rateMatch: 'template' });
+    // Rates are compared with the group they're on.
+    const speech = res.json().rates.find((r: { serviceName: string }) => r.serviceName === 'Speech Therapy');
+    expect(speech).toMatchObject({ rateCents: 16000, groupRateCents: 15000 });
+
+    const review = (await query({ priceGroup: 'review' })).json();
+    expect(review.clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    const catalog = (await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: owner })).json();
+    expect(catalog.rateCheck.mismatched).toBe(1);
+
+    expect((await putGroup(alpha, '00000000-0000-4000-8000-000000000000')).statusCode).toBe(400);
+    expect((await putGroup(alpha, await groupId('Brampton'))).statusCode).toBe(200);
+    expect((await query({ priceGroup: 'review' })).json().total).toBe(0);
+    expect((await query({ priceGroup: await groupId('Brampton') })).json().total).toBe(1);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [alpha]);
+    expect(rows[0].metadata).toEqual({ changed: ['priceGroup'] });
+  });
+
+  it('marks a service internal and keeps the multi-select list to client services', async () => {
+    const admin = await serviceId('Admin Hours');
+    const res = await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'internal' } });
+    expect(res.json()).toEqual({ id: admin, kind: 'internal' });
+    const list = (await t.app.inject({ method: 'GET', url: '/api/services', headers: owner })).json().services;
+    expect(list.find((s: { id: string }) => s.id === admin).kind).toBe('internal');
+    expect((await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'other' } })).statusCode).toBe(400);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'service.updated' AND entity_id = $1`, [admin]);
+    expect(rows.map((r) => r.metadata)).toEqual([{ changed: ['kind'], kind: 'internal' }]);
+  });
+
+  it('refuses staff', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    expect((await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: staff })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/price-groups/assign-suggested', headers: staff })).statusCode).toBe(403);
+    expect((await putGroup(alpha, null, staff)).statusCode).toBe(403);
+    const admin = await serviceId('Admin Hours');
+    expect((await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: staff, payload: { kind: 'client' } })).statusCode).toBe(403);
   });
 });
 
@@ -172,7 +272,7 @@ describe('clients API', () => {
     // Remove one, then add it back.
     expect((await putServices(alpha, [speech])).json().services).toHaveLength(1);
     expect((await putServices(alpha, [speech, ot])).json().services).toHaveLength(2);
-    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 ORDER BY id`, [alpha]);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 AND metadata->'changed' @> '["services"]' ORDER BY id`, [alpha]);
     expect(rows.map((r) => r.metadata)).toEqual([
       { changed: ['services'], added: 2, removed: 0 },
       { changed: ['services'], added: 0, removed: 1 },

@@ -7,6 +7,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
 | Appointments: Clockify sync, table, edit, bulk edit and bulk delete | Built | [appointments](appointments/README.md) |
 | Clients: synced from Clockify projects, services taken (multi-select) | Built | [clients](clients/README.md) |
+| Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

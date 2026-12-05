@@ -10,6 +10,7 @@ import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
+import { ServicesPage } from '@/pages/services';
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
@@ -49,9 +50,16 @@ const appRoute = createRoute({
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
 const auditLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/audit-log', component: AuditLogPage });
 const appointmentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/appointments', component: AppointmentsPage });
-const clientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/clients', component: ClientsPage });
+const clientsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/clients',
+  // Only a price group id or 'none' / 'review': never anything identifying a client.
+  validateSearch: z.object({ priceGroup: z.union([z.string().uuid(), z.enum(['none', 'review'])]).optional().catch(undefined) }),
+  component: ClientsPage,
+});
+const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, servicesRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

@@ -192,13 +192,54 @@ const UPSERT_SQL = `
 /** Service names are matched after trimming and collapsing inner whitespace. */
 export const serviceName = (name: string) => name.trim().replace(/\s+/g, ' ');
 
+/** "Project Template - Brampton" is the rate card of the price group "Brampton", not a client. */
+const TEMPLATE_RE = /^project template\s*[-–—:]\s*(.+)$/i;
+export const templateName = (projectName: string) => TEMPLATE_RE.exec(projectName.trim())?.[1]?.trim() || null;
+export const CUSTOM_GROUP_NAME = 'Custom rates';
+
+type RateCard = Map<string, { cents: number; currency: string }>;
+
+/** Active tasks that carry a rate, by service name. */
+function rateCard(p: ProjectForSync, defaultCurrency: string): RateCard {
+  const card: RateCard = new Map();
+  for (const t of p.tasks) {
+    const name = serviceName(t.name);
+    if (name && t.active && t.rateCents !== null) card.set(name, { cents: t.rateCents, currency: t.currency ?? defaultCurrency });
+  }
+  return card;
+}
+
 /**
- * Clients follow Clockify's projects (name, archived; gone = deleted_at set, back = cleared).
- * Services are the distinct task names; one is active while an active project has it as an active task.
+ * Which template a client's Clockify rates say it is on. Only services both cards price are compared;
+ * a template matches when every one of them is equal.
+ */
+export function matchRates(client: RateCard, templates: { id: string; card: RateCard }[]): { match: 'template' | 'custom' | 'ambiguous' | 'none'; templateId: string | null } {
+  let compared = false;
+  const exact: string[] = [];
+  for (const t of templates) {
+    const shared = [...client.keys()].filter((k) => t.card.has(k));
+    if (!shared.length) continue;
+    compared = true;
+    if (shared.every((k) => t.card.get(k)!.cents === client.get(k)!.cents)) exact.push(t.id);
+  }
+  if (exact.length === 1) return { match: 'template', templateId: exact[0]! };
+  if (exact.length > 1) return { match: 'ambiguous', templateId: null };
+  return { match: compared ? 'custom' : 'none', templateId: null };
+}
+
+/**
+ * Clients follow Clockify's projects (name, archived; gone = deleted_at set, back = cleared). Template
+ * projects become price groups instead, with their task rates. Services are the distinct task names;
+ * one is active while an active project has it as an active task. Each client's own task rates are
+ * stored and compared with the templates (rate_match / suggested_price_group_id); the price group a
+ * client is on is never changed here.
  * An empty project list is treated as a bad response, not "everything was deleted".
  */
-export async function syncClients(db: DbClient, workspaceId: string, projects: ProjectForSync[]) {
+export async function syncClients(db: DbClient, workspaceId: string, projects: ProjectForSync[], defaultCurrency = 'CAD') {
   if (!projects.length) return;
+  const templates = projects.filter((p) => templateName(p.name) && !p.archived);
+  const clientProjects = projects.filter((p) => !templateName(p.name));
+
   await db.query(
     `INSERT INTO clients (workspace_id, clockify_project_id, name, archived)
      SELECT $1, id, name, archived FROM jsonb_to_recordset($2::jsonb) AS r(id text, name text, archived boolean)
@@ -207,14 +248,15 @@ export async function syncClients(db: DbClient, workspaceId: string, projects: P
      WHERE clients.name IS DISTINCT FROM EXCLUDED.name
         OR clients.archived IS DISTINCT FROM EXCLUDED.archived
         OR clients.deleted_at IS NOT NULL`,
-    [workspaceId, JSON.stringify(projects.map((p) => ({ id: p.id, name: p.name.trim() || p.id, archived: p.archived })))],
+    [workspaceId, JSON.stringify(clientProjects.map((p) => ({ id: p.id, name: p.name.trim() || p.id, archived: p.archived })))],
   );
   await db.query(
     `UPDATE clients SET deleted_at = now()
       WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT (clockify_project_id = ANY($2::text[]))`,
-    [workspaceId, projects.map((p) => p.id)],
+    [workspaceId, clientProjects.map((p) => p.id)],
   );
 
+  // Services: every task name, templates included.
   const services = new Map<string, boolean>();
   for (const p of projects) {
     for (const t of p.tasks) {
@@ -233,6 +275,87 @@ export async function syncClients(db: DbClient, workspaceId: string, projects: P
     workspaceId,
     [...services.keys()],
   ]);
+  const { rows: svc } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE workspace_id = $1`, [workspaceId]);
+  const serviceId = new Map(svc.map((r) => [r.name, r.id]));
+
+  // Price groups: one per (non-archived) template, plus the workspace's Custom rates group.
+  await db.query(
+    `INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id)
+     SELECT $1, name, 'template', id FROM jsonb_to_recordset($2::jsonb) AS r(id text, name text)
+     ON CONFLICT (workspace_id, clockify_project_id) DO UPDATE SET name = EXCLUDED.name, deleted_at = NULL
+     WHERE price_groups.name IS DISTINCT FROM EXCLUDED.name OR price_groups.deleted_at IS NOT NULL`,
+    [workspaceId, JSON.stringify(templates.map((p) => ({ id: p.id, name: templateName(p.name) })))],
+  );
+  await db.query(
+    `UPDATE price_groups SET deleted_at = now()
+      WHERE workspace_id = $1 AND kind = 'template' AND deleted_at IS NULL AND NOT (clockify_project_id = ANY($2::text[]))`,
+    [workspaceId, templates.map((p) => p.id)],
+  );
+  await db.query(
+    `INSERT INTO price_groups (workspace_id, name, kind) VALUES ($1, $2, 'custom')
+     ON CONFLICT (workspace_id) WHERE kind = 'custom' DO NOTHING`,
+    [workspaceId, CUSTOM_GROUP_NAME],
+  );
+  const { rows: groups } = await db.query<{ id: string; kind: string; clockify_project_id: string | null }>(
+    `SELECT id, kind, clockify_project_id FROM price_groups WHERE workspace_id = $1 AND deleted_at IS NULL`,
+    [workspaceId],
+  );
+  const groupByProject = new Map(groups.filter((g) => g.clockify_project_id).map((g) => [g.clockify_project_id!, g.id]));
+  const customGroupId = groups.find((g) => g.kind === 'custom')!.id;
+
+  const templateCards = templates.map((p) => ({ id: groupByProject.get(p.id)!, card: rateCard(p, defaultCurrency) }));
+  const rateRows = (owner: string, card: RateCard) =>
+    [...card].flatMap(([name, r]) => (serviceId.has(name) ? [{ owner, service_id: serviceId.get(name)!, rate_cents: r.cents, currency: r.currency }] : []));
+
+  await replaceRates(db, 'price_group_rates', 'price_group_id', templateCards.flatMap((t) => rateRows(t.id, t.card)), groups.map((g) => g.id));
+
+  const { rows: clientRows } = await db.query<{ id: string; clockify_project_id: string }>(
+    `SELECT id, clockify_project_id FROM clients WHERE workspace_id = $1`,
+    [workspaceId],
+  );
+  const clientId = new Map(clientRows.map((r) => [r.clockify_project_id, r.id]));
+  const cards = clientProjects.map((p) => ({ id: clientId.get(p.id)!, card: rateCard(p, defaultCurrency) }));
+  await replaceRates(db, 'client_rates', 'client_id', cards.flatMap((c) => rateRows(c.id, c.card)), clientRows.map((r) => r.id));
+
+  const matches = cards.map((c) => {
+    const m = matchRates(c.card, templateCards);
+    return { id: c.id, rate_match: m.match, suggested: m.templateId ?? (m.match === 'custom' ? customGroupId : null) };
+  });
+  await db.query(
+    `UPDATE clients c SET rate_match = r.rate_match, suggested_price_group_id = r.suggested
+       FROM jsonb_to_recordset($1::jsonb) AS r(id uuid, rate_match text, suggested uuid)
+      WHERE c.id = r.id
+        AND (c.rate_match IS DISTINCT FROM r.rate_match OR c.suggested_price_group_id IS DISTINCT FROM r.suggested)`,
+    [JSON.stringify(matches)],
+  );
+}
+
+/** Make the live rate rows of these owners exactly `rows` (others get deleted_at), touching only what changed. */
+async function replaceRates(
+  db: DbClient,
+  table: 'price_group_rates' | 'client_rates',
+  ownerColumn: 'price_group_id' | 'client_id',
+  rows: { owner: string; service_id: string; rate_cents: number; currency: string }[],
+  owners: string[],
+) {
+  await db.query(
+    `INSERT INTO ${table} (${ownerColumn}, service_id, rate_cents, currency)
+     SELECT owner, service_id, rate_cents, currency
+       FROM jsonb_to_recordset($1::jsonb) AS r(owner uuid, service_id uuid, rate_cents integer, currency text)
+     ON CONFLICT (${ownerColumn}, service_id) DO UPDATE
+       SET rate_cents = EXCLUDED.rate_cents, currency = EXCLUDED.currency, deleted_at = NULL
+     WHERE ${table}.rate_cents IS DISTINCT FROM EXCLUDED.rate_cents
+        OR ${table}.currency IS DISTINCT FROM EXCLUDED.currency
+        OR ${table}.deleted_at IS NOT NULL`,
+    [JSON.stringify(rows)],
+  );
+  await db.query(
+    `UPDATE ${table} t SET deleted_at = now()
+      WHERE t.${ownerColumn} = ANY($1::uuid[]) AND t.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS r(owner uuid, service_id uuid)
+                         WHERE r.owner = t.${ownerColumn} AND r.service_id = t.service_id)`,
+    [owners, JSON.stringify(rows.map((r) => ({ owner: r.owner, service_id: r.service_id })))],
+  );
 }
 
 function chunks(from: Date, to: Date): [Date, Date][] {
@@ -350,7 +473,7 @@ export async function syncWorkspace(
           // Location comes from a custom field: re-derive it for the whole workspace,
           // so existing rows follow a change of CLOCKIFY_LOCATION_FIELD_ID.
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId]);
-          await syncClients(client, workspaceId, projects);
+          await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
           await client.query(
             `UPDATE clockify_sync_runs
                 SET status = 'succeeded', finished_at = now(),

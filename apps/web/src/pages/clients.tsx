@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Search, UsersRound, X } from 'lucide-react';
+import { useSearch } from '@tanstack/react-router';
+import { AlertTriangle, ChevronLeft, ChevronRight, Search, UsersRound, X } from 'lucide-react';
 import { CLIENT_PAGE_SIZES, type Client, type ClientsResponse } from '@vitalhis/shared';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -10,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ClientDetailsPane, servicesQuery } from '@/components/client-panel';
+import { ClientDetailsPane, priceGroupsQuery, servicesQuery } from '@/components/client-panel';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -56,6 +58,31 @@ function Services({ services }: { services: Client['services'] }) {
         </Badge>
       )}
     </div>
+  );
+}
+
+/** The client's price group; a warning when their Clockify rates point to another. */
+function PriceGroupCell({ client }: { client: Client }) {
+  const g = client.priceGroup;
+  const other = client.suggestedPriceGroup && client.suggestedPriceGroup.id !== g?.id ? client.suggestedPriceGroup : null;
+  return (
+    <span className="flex items-center gap-1.5">
+      {g ? (
+        <Badge variant={g.kind === 'custom' ? 'outline' : 'secondary'} className="font-normal">
+          {g.name}
+        </Badge>
+      ) : (
+        <span className="text-muted-foreground">Not assigned</span>
+      )}
+      {g && other && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" aria-label={`Clockify rates match ${other.name}`} />
+          </TooltipTrigger>
+          <TooltipContent>Clockify rates match {other.name}</TooltipContent>
+        </Tooltip>
+      )}
+    </span>
   );
 }
 
@@ -106,13 +133,18 @@ export function ClientsPage() {
   const search = useDebounced(searchInput.trim(), 300);
   const [status, setStatus] = useState<Status>('active');
   const [service, setService] = useState<string>(ALL);
+  // Set from the URL when coming from the Services page (a group id, 'none' or 'review').
+  const linkedGroup = (useSearch({ strict: false }) as { priceGroup?: string }).priceGroup;
+  const [priceGroup, setPriceGroup] = useState<string>(linkedGroup ?? ALL);
+  useEffect(() => setPriceGroup(linkedGroup ?? ALL), [linkedGroup]);
   const [pageSize, setPageSize] = useState<PageSize>(100);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
 
   const services = useQuery({ ...servicesQuery, enabled: allowed });
-  const filterKey = JSON.stringify([search, status, service, pageSize]);
+  const groups = useQuery({ ...priceGroupsQuery, enabled: allowed });
+  const filterKey = JSON.stringify([search, status, service, priceGroup, pageSize]);
   useEffect(() => setPage(1), [filterKey]);
   useEffect(() => {
     tableRef.current?.querySelector('[data-slot=table-container]')?.scrollTo({ top: 0 });
@@ -124,7 +156,14 @@ export function ClientsPage() {
     queryFn: () =>
       api<ClientsResponse>('/clients/query', {
         method: 'POST',
-        body: { ...(search ? { search } : {}), status, ...(service !== ALL ? { service } : {}), page, pageSize },
+        body: {
+          ...(search ? { search } : {}),
+          status,
+          ...(service !== ALL ? { service } : {}),
+          ...(priceGroup !== ALL ? { priceGroup } : {}),
+          page,
+          pageSize,
+        },
       }),
     placeholderData: keepPreviousData,
   });
@@ -133,13 +172,20 @@ export function ClientsPage() {
 
   const rows = query.data?.clients ?? [];
   const total = query.data?.total ?? 0;
-  const filtered = !!search || service !== ALL || status !== 'active';
+  const filtered = !!search || service !== ALL || priceGroup !== ALL || status !== 'active';
   const clearFilters = () => {
     setSearchInput('');
     setStatus('active');
     setService(ALL);
+    setPriceGroup(ALL);
   };
-  const columns = [undefined, 'hidden @[40rem]/table:table-cell', 'hidden w-36 @[52rem]/table:table-cell', 'hidden w-36 @[52rem]/table:table-cell'];
+  const columns = [
+    undefined,
+    'hidden w-40 @[34rem]/table:table-cell',
+    'hidden @[46rem]/table:table-cell',
+    'hidden w-36 @[58rem]/table:table-cell',
+    'hidden w-36 @[58rem]/table:table-cell',
+  ];
 
   return (
     <>
@@ -177,6 +223,25 @@ export function ClientsPage() {
                       {s.name}
                     </SelectItem>
                   ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="clients-price-group">Price group</Label>
+            <Select value={priceGroup} onValueChange={setPriceGroup} disabled={!groups.data}>
+              <SelectTrigger id="clients-price-group" className="w-48">
+                <SelectValue placeholder={groups.isError ? 'Couldn’t load groups' : 'Loading…'} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All price groups</SelectItem>
+                <SelectItem value="review">Needs review</SelectItem>
+                <SelectItem value="none">Not assigned</SelectItem>
+                <SelectSeparator />
+                {groups.data?.priceGroups.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -224,9 +289,10 @@ export function ClientsPage() {
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Client</TableHead>
-                    <TableHead className="hidden @[40rem]/table:table-cell">Services</TableHead>
-                    <TableHead className="hidden w-36 @[52rem]/table:table-cell">Last session</TableHead>
-                    <TableHead className="hidden w-36 @[52rem]/table:table-cell">Next session</TableHead>
+                    <TableHead className="hidden w-40 @[34rem]/table:table-cell">Price group</TableHead>
+                    <TableHead className="hidden @[46rem]/table:table-cell">Services</TableHead>
+                    <TableHead className="hidden w-36 @[58rem]/table:table-cell">Last session</TableHead>
+                    <TableHead className="hidden w-36 @[58rem]/table:table-cell">Next session</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -266,17 +332,20 @@ export function ClientsPage() {
                                 </Badge>
                               )}
                             </span>
-                            <span className="block truncate text-xs font-normal text-muted-foreground @[40rem]/table:hidden">
+                            <span className="block truncate text-xs font-normal text-muted-foreground @[46rem]/table:hidden">
                               {c.services.length ? c.services.map((s) => s.name).join(', ') : 'No services yet'}
                             </span>
                           </TableCell>
-                          <TableCell className="hidden @[40rem]/table:table-cell">
+                          <TableCell className="hidden @[34rem]/table:table-cell">
+                            <PriceGroupCell client={c} />
+                          </TableCell>
+                          <TableCell className="hidden @[46rem]/table:table-cell">
                             <Services services={c.services} />
                           </TableCell>
-                          <TableCell className="hidden whitespace-nowrap @[52rem]/table:table-cell">
+                          <TableCell className="hidden whitespace-nowrap @[58rem]/table:table-cell">
                             <SessionCell iso={c.lastSessionAt} empty="None yet" />
                           </TableCell>
-                          <TableCell className="hidden whitespace-nowrap @[52rem]/table:table-cell">
+                          <TableCell className="hidden whitespace-nowrap @[58rem]/table:table-cell">
                             <SessionCell iso={c.nextSessionAt} empty="None booked" />
                           </TableCell>
                         </TableRow>

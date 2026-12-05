@@ -1,17 +1,18 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, History, Loader2, Stethoscope, UserRound } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ClientDetail, ServicesResponse } from '@vitalhis/shared';
+import type { ClientDetail, PriceGroupRef, ServicesResponse } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DetailRow, TagPicker } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
-import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
+import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 
 export const servicesQuery = {
@@ -19,6 +20,105 @@ export const servicesQuery = {
   queryFn: () => api<ServicesResponse>('/services'),
   staleTime: 5 * 60_000,
 };
+
+export const priceGroupsQuery = {
+  queryKey: ['price-groups'],
+  queryFn: () => api<{ priceGroups: PriceGroupRef[] }>('/price-groups'),
+  staleTime: 5 * 60_000,
+};
+
+const NO_GROUP = 'none';
+const MATCH_TEXT = {
+  template: (g: string) => `Clockify rates match ${g}.`,
+  custom: () => 'Clockify rates differ from every template.',
+  ambiguous: () => 'Clockify rates match more than one template.',
+  none: () => 'No Clockify rates to compare with a template.',
+} as const;
+
+/** Which price group the client is on, what their Clockify rates say, and their rates. */
+function PriceGroupSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const groups = useQuery({ ...priceGroupsQuery, enabled: canEdit });
+  const save = useMutation({
+    mutationFn: (priceGroupId: string | null) => api<ClientDetail>(`/clients/${c.id}/price-group`, { method: 'PUT', body: { priceGroupId } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['services', 'catalog'] });
+      toast.success(next.priceGroup ? `Price group set to ${next.priceGroup.name}` : 'Price group cleared');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const suggested = c.suggestedPriceGroup;
+  const mismatch = !!suggested && !!c.priceGroup && suggested.id !== c.priceGroup.id;
+  const differing = c.rates.filter((r) => r.groupRateCents !== null && r.groupRateCents !== r.rateCents);
+
+  return (
+    <section className="space-y-2">
+      <Label htmlFor={`pg-${c.id}`} className="flex items-center gap-2">
+        <Layers className="size-4 text-primary" aria-hidden="true" />
+        Price group
+      </Label>
+      {canEdit ? (
+        <Select
+          value={c.priceGroup?.id ?? NO_GROUP}
+          onValueChange={(v) => save.mutate(v === NO_GROUP ? null : v)}
+          disabled={!groups.data || save.isPending}
+        >
+          <SelectTrigger id={`pg-${c.id}`} className="w-full">
+            <SelectValue placeholder="Loading…" />
+          </SelectTrigger>
+          <SelectContent>
+            {groups.data?.priceGroups.map((g) => (
+              <SelectItem key={g.id} value={g.id}>
+                {g.name}
+              </SelectItem>
+            ))}
+            <SelectSeparator />
+            <SelectItem value={NO_GROUP}>Not assigned</SelectItem>
+          </SelectContent>
+        </Select>
+      ) : (
+        <p className="text-sm">{c.priceGroup?.name ?? <span className="text-muted-foreground">Not assigned</span>}</p>
+      )}
+      <p className={mismatch ? 'flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
+        {mismatch && <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />}
+        <span>
+          {MATCH_TEXT[c.rateMatch](suggested?.name ?? '')}
+          {suggested && suggested.id !== c.priceGroup?.id && canEdit && (
+            <>
+              {' '}
+              <button type="button" className="font-medium text-primary hover:underline disabled:opacity-50" onClick={() => save.mutate(suggested.id)} disabled={save.isPending}>
+                Use {suggested.name}
+              </button>
+            </>
+          )}
+        </span>
+      </p>
+      {(c.priceGroup?.kind === 'custom' || differing.length > 0) && c.rates.length > 0 && (
+        <div className="rounded-md border">
+          <p className="border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            {c.priceGroup?.kind === 'custom' ? 'Their rates in Clockify (per hour)' : 'Rates that differ from the group (per hour)'}
+          </p>
+          <ul className="divide-y text-sm">
+            {(c.priceGroup?.kind === 'custom' ? c.rates : differing).map((r) => (
+              <li key={r.serviceId} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
+                <span className="truncate">{r.serviceName}</span>
+                <span className="shrink-0 tabular-nums">
+                  {formatMoney(r.rateCents, r.currency)}
+                  {r.groupRateCents !== null && r.groupRateCents !== r.rateCents && (
+                    <span className="ml-1 text-xs text-muted-foreground">(group {formatMoney(r.groupRateCents, r.currency)})</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -48,7 +148,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
   // Active services, plus any this client already has that went inactive (they may stay).
   const options = useMemo(() => {
     const all = services.data?.services ?? c?.services ?? [];
-    return all.filter((s) => s.active || saved.includes(s.id)).map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (no longer offered)` }));
+    // Client services only; internal hours (admin, IT) aren't something a client takes.
+    return all.filter((s) => (s.active && s.kind === 'client') || saved.includes(s.id)).map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (no longer offered)` }));
   }, [services.data, c, saved]);
 
   const save = useMutation({
@@ -131,6 +232,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             )}
             <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
           </section>
+
+          <PriceGroupSection c={c} />
 
           <div>
             <DetailRow icon={<History />} label="Last session">

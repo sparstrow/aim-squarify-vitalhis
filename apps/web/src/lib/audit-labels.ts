@@ -19,6 +19,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'clients.viewed': 'Viewed clients',
   'client.viewed': 'Viewed a client',
   'client.updated': 'Edited a client',
+  'clients.price_groups_assigned': 'Assigned price groups from Clockify rates',
+  'service.updated': 'Edited a service',
   'clockify.sync.requested': 'Requested Clockify sync',
   'clockify.sync.succeeded': 'Clockify sync completed',
   'clockify.sync.failed': 'Clockify sync failed',

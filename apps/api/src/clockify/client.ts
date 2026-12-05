@@ -69,16 +69,25 @@ const projectsWithTasks = z.array(
     id: z.string(),
     name: z.string(),
     archived: z.boolean().nullish(),
-    tasks: z.array(z.looseObject({ name: z.string(), status: z.string().nullish() })).nullish(),
+    tasks: z
+      .array(
+        z.looseObject({
+          name: z.string(),
+          status: z.string().nullish(),
+          hourlyRate: z.looseObject({ amount: z.number().nullish(), currency: z.string().nullish() }).nullish(),
+        }),
+      )
+      .nullish(),
   }),
 );
 
-/** A project (= client) with its task names (= services), for the sync. */
+/** A project (= client, or a price group's template) with its tasks (= services), for the sync. */
 export interface ProjectForSync {
   id: string;
   name: string;
   archived: boolean;
-  tasks: { name: string; active: boolean }[];
+  /** rateCents: the task's own hourly rate in Clockify, null when it has none. */
+  tasks: { name: string; active: boolean; rateCents: number | null; currency: string | null }[];
 }
 
 const reportResponseSchema = z.looseObject({ timeentries: z.array(z.unknown()).default([]) });
@@ -221,7 +230,12 @@ export function createClockifyClient(opts: {
             id: p.id,
             name: p.name,
             archived: !!p.archived,
-            tasks: (p.tasks ?? []).map((t) => ({ name: t.name, active: !t.status || t.status === 'ACTIVE' })),
+            tasks: (p.tasks ?? []).map((t) => ({
+              name: t.name,
+              active: !t.status || t.status === 'ACTIVE',
+              rateCents: t.hourlyRate?.amount ?? null,
+              currency: t.hourlyRate?.currency ?? null,
+            })),
           });
         }
         if (parsed.data.length < LIST_PAGE_SIZE) return out;

@@ -1,16 +1,17 @@
 # Clients
 
 ## Overview
-Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling.
+Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, and the client's **price group** (see [services](../services/README.md)).
 
 Screen: **Clients** (`/clients`).
-- **Filters:** status (Active / Archived / All), service (All services, No services picked, or one service) and search by name.
-- **Table:** client (with an Archived badge), services (up to three badges, then +n), last session and next session (date plus relative time).
+- **Filters:** status (Active / Archived / All), service (All services, No services picked, or one service), price group (All, Needs review, Not assigned, or one group) and search by name. The Services page links here with the price group filter set (`/clients?priceGroup=<group id | none | review>`).
+- **Table:** client (with an Archived badge), price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), last session and next session (date plus relative time).
 - **Pagination:** 100, 200 or 500 rows per page.
-- **Columns:** they follow the table's width; below 40rem the services show as a line under the name.
+- **Columns:** they follow the table's width; below 46rem the services show as a line under the name.
 
 Clicking a row opens the client's details pane beside the table. The pane holds:
-- **Services taken:** a searchable multi-select with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
+- **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
+- **Price group:** a select (each template group, Custom rates, Not assigned) that saves on change. Below it, what their Clockify rates say ("match Brampton", "differ from every template", …) with a **Use <group>** shortcut when that differs from the group they're on. For Custom rates clients, their own Clockify rates are listed; for a template client, any rates that differ from the group are listed with the group's rate.
 - Last and next session.
 - The 10 most recent sessions (date, time, duration, service, staff).
 - Sessions in the last 12 months, shown in the pane's subtitle.
@@ -26,6 +27,7 @@ States: loading, no clients yet (they come from Clockify), no results (with Clea
   - Services are never deleted, only deactivated.
 - `client_services`: `(client_id, service_id)` plus `created_by` and timestamps. Ours only; never written to Clockify. PHI.
   - Removing a service sets `deleted_at`; adding it back clears it.
+- From `0006_price_groups.sql`: `clients.price_group_id` (set here only), and from the sync `clients.rate_match` and `clients.suggested_price_group_id`; `client_rates` holds each client's Clockify task rates (soft-deleted when gone). See [services](../services/README.md).
 
 Sessions are matched to a client by `(workspace_id, clockify_project_id)`.
 
@@ -42,9 +44,12 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `status` (`active` default, `archived`, `all`), `service` (a service id, or `none`), `page`, `pageSize` (100/200/500). POST so a name typed in search never lands in a URL. Returns `{ clients, page, pageSize, total }`; each client has `id`, `name`, `archived`, `services`, `lastSessionAt` and `nextSessionAt`, ordered by name. |
-| GET | `/api/clients/:id` | `clients.read` | The client plus `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
+| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `status` (`active` default, `archived`, `all`), `service` (a service id, or `none`), `priceGroup` (a group id, `none`, or `review` = no group or one their Clockify rates don't match), `page`, `pageSize` (100/200/500). POST so a name typed in search never lands in a URL. Returns `{ clients, page, pageSize, total }`; each client has `id`, `name`, `archived`, `services`, `priceGroup`, `rateMatch`, `suggestedPriceGroup`, `lastSessionAt` and `nextSessionAt`, ordered by name. |
+| GET | `/api/clients/:id` | `clients.read` | The client plus `rates` (their Clockify rates for client services, each with the comparison group's rate), `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
 | GET | `/api/services` | `clients.read` | The services catalogue `{ id, name, active }`. Not PHI, so not audited. |
+| GET | `/api/price-groups` | `clients.read` | `{ priceGroups: [{ id, name, kind }] }` for the filter and the select. Not PHI, not audited. |
+| PUT | `/api/clients/:id/price-group` | `clients.edit` | Body `{ priceGroupId }` (`null` clears). The group must be live and in the client's workspace (400 `bad_choice`). Returns the updated client. |
+| POST | `/api/clients/price-groups/assign-suggested` | `clients.edit` | Puts every active client with no group on their suggested group. Returns `{ assigned }`. |
 | PUT | `/api/clients/:id/services` | `clients.edit` | Body: `{ serviceIds }` (≤50), the full new list; returns the updated client. A newly added service must be active and in the client's workspace, or the request fails with 400 `bad_choice`. A service the client already has may stay even after it went inactive. Saving the same list does nothing. |
 
 No Clockify ids, notes or rates are returned.
@@ -55,6 +60,7 @@ No Clockify ids, notes or rates are returned.
   - Every list read (`clients.viewed`): row count, page, status, whether a search was used (never the text) and the service filter kind (`all` / `none` / `one`).
   - Opening a client (`client.viewed`).
   - Every services change (`client.updated`): `{ changed: ['services'], added, removed }` as counts, written in the same transaction as the change.
+  - Every price group change (`client.updated`, `{ changed: ['priceGroup'] }`; `via: 'suggested'` when bulk-assigned), plus one `clients.price_groups_assigned` (`{ assigned }`) per bulk assignment.
 - The details pane is refreshed from the save's response, not refetched, so one save doesn't log an extra view.
 
 ## Notes / not yet built
