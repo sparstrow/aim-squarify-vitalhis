@@ -1103,7 +1103,6 @@ export function ServicesPage() {
                                 className={cn(
                                   'inline-flex w-full items-center gap-1 rounded-sm py-0.5 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                                   col.align === 'end' && 'justify-end',
-                                  isSorted && 'text-foreground',
                                 )}
                               >
                                 <span className="truncate">{col.label}</span>

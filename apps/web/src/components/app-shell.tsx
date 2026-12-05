@@ -240,7 +240,7 @@ export function AppShell() {
         </header>
         {/* main scrolls, not the window, so a page can pin its header and scroll only its table. */}
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full w-full max-w-[96rem] flex-col gap-6 p-4 md:p-8">
+          <div className="flex min-h-full w-full flex-col gap-5 p-3 md:px-5 md:py-5">
             <Outlet />
           </div>
         </main>
