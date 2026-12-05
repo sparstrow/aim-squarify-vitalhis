@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { CalendarClock, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, Users, type LucideIcon } from 'lucide-react';
+import { can, type Permission } from '@vitalhis/shared';
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from '@/components/ui/command';
+import { useSession } from '@/lib/session';
+import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/lib/shortcuts';
+import { useTheme } from '@/lib/theme';
+
+interface PageEntry {
+  to: '/' | '/appointments' | '/clients' | '/services' | '/audit-log';
+  label: string;
+  icon: LucideIcon;
+  permission?: Permission;
+}
+
+const PAGES: PageEntry[] = [
+  { to: '/', label: 'Home', icon: House },
+  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
+  { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
+  { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
+  { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
+];
+
+/**
+ * Global Command Palette (`Ctrl/⌘+K`): jump to any permitted page, toggle theme,
+ * open keyboard shortcuts, toggle sidebar, or sign out.
+ */
+export function CommandPalette({ onSignOut }: { onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useSession();
+  const { resolved, setTheme } = useTheme();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    };
+    window.addEventListener(OPEN_COMMAND_EVENT, onOpen);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener(OPEN_COMMAND_EVENT, onOpen);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const accessiblePages = PAGES.filter((p) => !p.permission || (data && can(data.user.role, p.permission)));
+
+  const run = (fn: () => void) => {
+    setOpen(false);
+    fn();
+  };
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={setOpen}
+      title="Command palette"
+      description="Jump to a page or run an action."
+    >
+      <CommandInput placeholder="Type a command or page…" />
+      <CommandList>
+        <CommandEmpty>No results found.</CommandEmpty>
+        <CommandGroup heading="Pages">
+          {accessiblePages.map((p) => {
+            const Icon = p.icon;
+            return (
+              <CommandItem key={p.to} onSelect={() => run(() => void navigate({ to: p.to }))}>
+                <Icon aria-hidden="true" />
+                <span>{p.label}</span>
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+        <CommandSeparator />
+        <CommandGroup heading="Actions">
+          <CommandItem onSelect={() => run(() => setTheme(resolved === 'dark' ? 'light' : 'dark'))}>
+            {resolved === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            <span>Switch to {resolved === 'dark' ? 'light' : 'dark'} theme</span>
+            <CommandShortcut>⇧D</CommandShortcut>
+          </CommandItem>
+          <CommandItem onSelect={() => run(openShortcutsDialog)}>
+            <Keyboard aria-hidden="true" />
+            <span>Keyboard shortcuts</span>
+            <CommandShortcut>?</CommandShortcut>
+          </CommandItem>
+          <CommandItem onSelect={() => run(toggleSidebarEvent)}>
+            <PanelLeft aria-hidden="true" />
+            <span>Toggle sidebar</span>
+            <CommandShortcut>⌘B</CommandShortcut>
+          </CommandItem>
+          <CommandItem onSelect={() => run(onSignOut)}>
+            <LogOut aria-hidden="true" />
+            <span>Sign out</span>
+          </CommandItem>
+        </CommandGroup>
+      </CommandList>
+    </CommandDialog>
+  );
+}

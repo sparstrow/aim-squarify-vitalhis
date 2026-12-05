@@ -1,8 +1,53 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarX2, ChevronLeft, ChevronRight, CloudOff, Loader2, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  CalendarX2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CloudOff,
+  Command as CommandIcon,
+  DoorOpen,
+  Loader2,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  Stethoscope,
+  Trash2,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import { PAGE_SIZES, type Appointment, type AppointmentFilterOptions, type AppointmentsResponse, type FilterOption, type SyncStatus } from '@vitalhis/shared';
+import {
+  APPOINTMENT_GROUP_BY,
+  APPOINTMENT_TABS,
+  countFilterConditions,
+  emptyFilterTree,
+  isSimpleFilterTree,
+  PAGE_SIZES,
+  type Appointment,
+  type AppointmentFilterField,
+  type AppointmentFilterOptions,
+  type AppointmentFilterTree,
+  type AppointmentGroupBy,
+  type AppointmentSort,
+  type AppointmentSortKey,
+  type AppointmentsFacetsResponse,
+  type AppointmentsResponse,
+  type AppointmentTab,
+  type SyncStatus,
+  type TableView,
+  type TableViewConfig,
+} from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -16,38 +61,87 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
+import {
+  AdvancedFilterSheet,
+  computeFrozenLayout,
+  DENSITY_METRICS,
+  DisplayMenu,
+  FilterChips,
+  FilterMenu,
+  GroupByMenu,
+  GroupHeaderRow,
+  SELECT_COL_WIDTH,
+  StatusTabs,
+  useTableKeyboard,
+  useTablePrefs,
+  useTableViews,
+  ViewsMenu,
+  type FilterFieldDef,
+  type GroupByOption,
+  type StatusTabItem,
+  type TableColumnDef,
+} from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
-import { cn } from '@/lib/utils';
-import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime, formatTimeRange } from '@/lib/format';
+import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { openShortcutsDialog } from '@/lib/shortcuts';
+import { cn } from '@/lib/utils';
 
-// ─── Filter state (persisted; search text deliberately is not: it can be a client's name) ───
+// ─── Persisted non-PHI query controls (date range & page size; search & filter trees are NEVER persisted) ───
 
 const FILTERS_KEY = 'vitalhis.appointments.filters';
-const NOT_SET = '__not_set__';
-interface Filters {
+const LEGACY_NOT_SET = '__not_set__';
+
+interface StoredRangePrefs {
   preset: Preset;
   customFrom: string;
   customTo: string;
-  location: string; // 'all', NOT_SET, or a name
-  room: string; // same
+  pageSize: (typeof PAGE_SIZES)[number];
+  /** Legacy fields from before location/room moved into the Filter menu (read once to seed session filters). */
+  location?: string;
+  room?: string;
+}
+
+interface RangePrefs {
+  preset: Preset;
+  customFrom: string;
+  customTo: string;
   pageSize: (typeof PAGE_SIZES)[number];
 }
 
-function loadFilters(): Filters {
+function loadInitialRangePrefs(): { prefs: RangePrefs; legacyFilter: AppointmentFilterTree } {
   const today = new Date();
-  const fallback: Filters = { preset: 'this-week', customFrom: toInputDate(addDays(today, -6)), customTo: toInputDate(today), location: 'all', room: 'all', pageSize: 100 };
+  const fallback: RangePrefs = {
+    preset: 'this-week',
+    customFrom: toInputDate(addDays(today, -6)),
+    customTo: toInputDate(today),
+    pageSize: 100,
+  };
   try {
-    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<Filters> | null;
-    if (!saved || !(saved.preset && saved.preset in PRESETS)) return fallback;
-    const f = { ...fallback, ...saved };
-    if (!PAGE_SIZES.includes(f.pageSize)) f.pageSize = 100;
-    return f;
+    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<StoredRangePrefs> | null;
+    if (!saved || !(saved.preset && saved.preset in PRESETS)) {
+      return { prefs: fallback, legacyFilter: emptyFilterTree<AppointmentFilterField>() };
+    }
+    const pageSize = saved.pageSize && PAGE_SIZES.includes(saved.pageSize) ? saved.pageSize : 100;
+    const prefs: RangePrefs = {
+      preset: saved.preset,
+      customFrom: saved.customFrom ?? fallback.customFrom,
+      customTo: saved.customTo ?? fallback.customTo,
+      pageSize,
+    };
+    const items: AppointmentFilterTree['items'] = [];
+    if (saved.location && saved.location !== 'all') {
+      items.push({ field: 'location', op: 'is', values: [saved.location === LEGACY_NOT_SET ? '' : saved.location] });
+    }
+    if (saved.room && saved.room !== 'all') {
+      items.push({ field: 'room', op: 'is', values: [saved.room === LEGACY_NOT_SET ? '' : saved.room] });
+    }
+    return { prefs, legacyFilter: { match: 'all', items } };
   } catch {
-    return fallback;
+    return { prefs: fallback, legacyFilter: emptyFilterTree<AppointmentFilterField>() };
   }
 }
 
@@ -61,75 +155,14 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /** The [from, to) range to query, or an error message for an invalid custom range. */
-function resolveRange(f: Filters): { from: Date; to: Date } | { error: string } {
+function resolveRange(f: RangePrefs): { from: Date; to: Date } | { error: string } {
   if (f.preset !== 'custom') return presetRange(f.preset);
   const from = fromInputDate(f.customFrom);
   const to = fromInputDate(f.customTo);
   if (!from || !to) return { error: 'Pick a start and end date.' };
   if (to < from) return { error: 'The end date is before the start date.' };
   if ((to.getTime() - from.getTime()) / 86_400_000 > 366) return { error: 'Pick a range of a year or less.' };
-  return { from, to: addDays(to, 1) }; // end date is inclusive in the UI
-}
-
-// ─── Location / room filters (values from Clockify custom fields) ───
-
-/** undefined = all, null = not set, else the name. A saved value that no longer exists falls back to all. */
-function resolveOption(saved: string, option: FilterOption | undefined): string | null | undefined {
-  if (!option?.enabled) return undefined;
-  if (saved === NOT_SET) return option.notSetCount > 0 ? null : undefined;
-  return option.values.find((v) => v.name.toLowerCase() === saved.toLowerCase())?.name;
-}
-
-/** Query keys are hashed as JSON, where undefined (all) and null (not set) would collide. */
-const keyOf = (v: string | null | undefined) => (v === undefined ? 'all' : { v });
-
-function OptionFilter(props: {
-  id: string;
-  label: string;
-  allLabel: string;
-  option: FilterOption;
-  value: string | null | undefined;
-  onChange: (v: string) => void;
-  numericSort?: boolean;
-}) {
-  const values = props.numericSort
-    ? [...props.option.values].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
-    : props.option.values;
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={props.id}>{props.label}</Label>
-      <Select value={props.value === undefined ? 'all' : props.value === null ? NOT_SET : props.value} onValueChange={props.onChange}>
-        <SelectTrigger id={props.id} className="w-44">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{props.allLabel}</SelectItem>
-          {values.map((v) => (
-            <SelectItem key={v.name} value={v.name}>
-              {v.name}
-            </SelectItem>
-          ))}
-          {props.option.notSetCount > 0 && (
-            <SelectItem value={NOT_SET}>
-              <span className="text-muted-foreground">Not set</span>
-            </SelectItem>
-          )}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function OptionCell({ value, className }: { value: string | null; className: string }) {
-  return (
-    <TableCell className={className} title={value ?? undefined}>
-      {value ?? (
-        <Badge variant="outline" className="font-normal text-muted-foreground">
-          Not set
-        </Badge>
-      )}
-    </TableCell>
-  );
+  return { from, to: addDays(to, 1) };
 }
 
 // ─── Sync status ───
@@ -150,10 +183,8 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
   const running = status.workspaces.some((w) => w.lastRun?.status === 'running');
   const failed = status.workspaces.filter((w) => w.lastRun?.status === 'failed');
   const successes = status.workspaces.map((w) => w.lastSuccessAt).filter((x): x is string => !!x);
-  // The data is only as fresh as the stalest workspace.
   const oldestSuccess = successes.length === status.workspaces.length ? successes.sort()[0] : null;
 
-  // After "Sync now", poll until every workspace has a run that finished after the request.
   useEffect(() => {
     if (waitingSince === null) return;
     const done = status.workspaces.every((w) => w.lastRun?.finishedAt && new Date(w.lastRun.finishedAt).getTime() >= waitingSince);
@@ -172,7 +203,6 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
     };
   }, [waitingSince, status, queryClient]);
 
-  // A scheduled sync just finished: refresh the table.
   const lastFinish = status.workspaces.map((w) => w.lastRun?.finishedAt ?? '').sort().at(-1);
   const prevFinish = useRef(lastFinish);
   useEffect(() => {
@@ -231,7 +261,7 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
   );
 }
 
-// ─── Table bits ───
+// ─── Cell renderers ───
 
 function EndTime({ startAt, endAt }: { startAt: string; endAt: string | null }) {
   if (!endAt) return <span className="text-muted-foreground">Running</span>;
@@ -263,37 +293,116 @@ function BillableBadge({ billable }: { billable: boolean }) {
 function Tags({ tags }: { tags: string[] }) {
   if (!tags.length) return <span className="text-muted-foreground">—</span>;
   return (
-    <div className="flex flex-wrap gap-1">
-      {tags.map((t) => (
-        <Badge key={t} variant="secondary" className="max-w-full font-normal" title={t}>
+    <div className="flex items-center gap-1 overflow-hidden">
+      {tags.slice(0, 2).map((t) => (
+        <Badge key={t} variant="secondary" className="max-w-28 font-normal" title={t}>
           <span className="truncate">{t}</span>
         </Badge>
       ))}
+      {tags.length > 2 && (
+        <span className="shrink-0 text-xs text-muted-foreground" title={tags.slice(2).join(', ')}>
+          +{tags.length - 2}
+        </span>
+      )}
     </div>
   );
 }
 
+function NotSetBadge({ value }: { value: string | null }) {
+  if (value) return <span className="block truncate">{value}</span>;
+  return (
+    <Badge variant="outline" className="font-normal text-muted-foreground">
+      Not set
+    </Badge>
+  );
+}
+
+const TAB_LABELS: Record<AppointmentTab, string> = {
+  all: 'All',
+  billable: 'Billable',
+  non_billable: 'Non-billable',
+};
+
+const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
+  none: 'None',
+  client: 'Client',
+  service: 'Service',
+  staff: 'Staff',
+  location: 'Location',
+  room: 'Room',
+  date: 'Date',
+  billable: 'Billable',
+};
+
+const FIELD_LABELS: Record<AppointmentFilterField, string> = {
+  client: 'Client',
+  service: 'Service',
+  staff: 'Staff',
+  location: 'Location',
+  room: 'Room',
+  billable: 'Billable',
+  duration: 'Duration',
+  date: 'Date',
+};
+
+const shortDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+function formatDateGroupKey(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  return shortDayFmt.format(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+}
+
+function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | null {
+  switch (groupBy) {
+    case 'client':
+      return row.clientName || null;
+    case 'service':
+      return row.serviceName || null;
+    case 'staff':
+      return row.staffName || null;
+    case 'location':
+      return row.location || null;
+    case 'room':
+      return row.room || null;
+    case 'date':
+      return toInputDate(new Date(row.startAt));
+    case 'billable':
+      return row.billable ? 'true' : 'false';
+    default:
+      return null;
+  }
+}
+
+const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
+
+// ─── Footer pagination ───
+
 function Pagination(props: {
   page: number;
-  pageSize: Filters['pageSize'];
+  pageSize: RangePrefs['pageSize'];
   total: number;
+  summaryText?: string;
   onPage: (page: number) => void;
-  onPageSize: (size: Filters['pageSize']) => void;
+  onPageSize: (size: RangePrefs['pageSize']) => void;
 }) {
   const pages = Math.max(1, Math.ceil(props.total / props.pageSize));
   const first = props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1;
   const last = Math.min(props.page * props.pageSize, props.total);
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-4 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs">
       <p className="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
-        {first.toLocaleString()}–{last.toLocaleString()} of {props.total.toLocaleString()} {props.total === 1 ? 'appointment' : 'appointments'}
+        <span className="font-medium text-foreground">
+          {first.toLocaleString()}–{last.toLocaleString()}
+        </span>{' '}
+        of {props.total.toLocaleString()} {props.total === 1 ? 'appointment' : 'appointments'}
+        {props.summaryText && <span className="ml-2 hidden sm:inline">· {props.summaryText}</span>}
       </p>
       <div className="flex items-center gap-2">
-        <Label htmlFor="appt-page-size" className="font-normal">
+        <Label htmlFor="appt-page-size" className="text-xs font-normal text-muted-foreground">
           Rows per page:
         </Label>
-        <Select value={String(props.pageSize)} onValueChange={(v) => props.onPageSize(Number(v) as Filters['pageSize'])}>
-          <SelectTrigger id="appt-page-size" size="sm" className="w-20">
+        <Select value={String(props.pageSize)} onValueChange={(v) => props.onPageSize(Number(v) as RangePrefs['pageSize'])}>
+          <SelectTrigger id="appt-page-size" size="sm" className="h-7 w-18 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -305,12 +414,12 @@ function Pagination(props: {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <Label htmlFor="appt-page" className="sr-only">
           Page
         </Label>
         <Select value={String(props.page)} onValueChange={(v) => props.onPage(Number(v))}>
-          <SelectTrigger id="appt-page" size="sm" className="w-20">
+          <SelectTrigger id="appt-page" size="sm" className="h-7 w-16 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -324,11 +433,27 @@ function Pagination(props: {
         <span className="text-muted-foreground">
           of {pages} {pages === 1 ? 'page' : 'pages'}
         </span>
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => props.onPage(props.page - 1)} disabled={props.page <= 1} aria-label="Previous page">
-          <ChevronLeft />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          onClick={() => props.onPage(props.page - 1)}
+          disabled={props.page <= 1}
+          aria-label="Previous page"
+          title="Previous page (Alt+←)"
+        >
+          <ChevronLeft className="size-4" />
         </Button>
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => props.onPage(props.page + 1)} disabled={props.page >= pages} aria-label="Next page">
-          <ChevronRight />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          onClick={() => props.onPage(props.page + 1)}
+          disabled={props.page >= pages}
+          aria-label="Next page"
+          title="Next page (Alt+→)"
+        >
+          <ChevronRight className="size-4" />
         </Button>
       </div>
     </div>
@@ -340,107 +465,381 @@ function Pagination(props: {
 export function AppointmentsPage() {
   const allowed = useCan('appointments.read');
   const canSync = useCan('clockify.sync');
-  const status = useSyncStatus();
-  const [filters, setFilters] = useState<Filters>(loadFilters);
-  const [searchInput, setSearchInput] = useState('');
-  const search = useDebounced(searchInput.trim(), 300);
-  const [page, setPage] = useState(1);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canSelect = canEdit || canDelete;
+
+  const status = useSyncStatus();
+  const initial = useMemo(() => loadInitialRangePrefs(), []);
+  const [rangePrefs, setRangePrefs] = useState<RangePrefs>(initial.prefs);
+  const [tab, setTab] = useState<AppointmentTab>('all');
+  const [filterTree, setFilterTree] = useState<AppointmentFilterTree>(initial.legacyFilter);
+  const [sort, setSort] = useState<AppointmentSort | undefined>(undefined);
+  const [searchInput, setSearchInput] = useState('');
+  const search = useDebounced(searchInput.trim(), 300);
+  const [page, setPage] = useState(1);
+
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // Bulk edit: selection is per page and filter; it clears when either changes.
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkRows, setBulkRows] = useState<Appointment[]>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const tableRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => localStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters]);
-  const update = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  // Popover/sheet controlled open states (so keyboard shortcuts F / Shift+F / G / V can open them)
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterMenuField, setFilterMenuField] = useState<AppointmentFilterField | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [groupByOpen, setGroupByOpen] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
 
-  const range = useMemo(() => resolveRange(filters), [filters]);
+  // Debounced draft filter for the Advanced sheet's "Show N appointments" preview count.
+  const [draftFilter, setDraftFilter] = useState<AppointmentFilterTree>(emptyFilterTree<AppointmentFilterField>());
+  const debouncedDraft = useDebounced(draftFilter, 250);
+
+  const tableCardRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Persist ONLY date range & page size (never search text or filter trees).
+  useEffect(() => {
+    try {
+      localStorage.setItem(FILTERS_KEY, JSON.stringify(rangePrefs));
+    } catch {
+      // Ignore storage failures.
+    }
+  }, [rangePrefs]);
+
+  const updateRange = (patch: Partial<RangePrefs>) => setRangePrefs((r) => ({ ...r, ...patch }));
+  const range = useMemo(() => resolveRange(rangePrefs), [rangePrefs]);
+  const rangeOk = 'from' in range;
+  const fromIso = rangeOk ? range.from.toISOString() : '';
+  const toIso = rangeOk ? range.to.toISOString() : '';
+
   const options = useQuery({
-    queryKey: ['appointments', 'filter-options'], // refreshed with the table after a sync
+    queryKey: ['appointments', 'filter-options'],
     queryFn: () => api<AppointmentFilterOptions>('/appointments/filter-options'),
     enabled: allowed,
     staleTime: 5 * 60_000,
   });
   const locationsOn = options.data?.location.enabled ?? false;
   const roomsOn = options.data?.room.enabled ?? false;
-  const location = resolveOption(filters.location, options.data?.location);
-  const room = resolveOption(filters.room, options.data?.room);
 
-  const rangeOk = 'from' in range;
-  const filterKey = JSON.stringify([rangeOk ? [range.from.toISOString(), range.to.toISOString()] : null, search, keyOf(location), keyOf(room), filters.pageSize]);
-  // Any filter change starts again at page 1.
+  const facets = useQuery({
+    queryKey: ['appointments', 'facets', fromIso, toIso],
+    queryFn: () => api<AppointmentsFacetsResponse>('/appointments/facets', { method: 'POST', body: { from: fromIso, to: toIso } }),
+    enabled: allowed && rangeOk,
+    staleTime: 60_000,
+  });
+
+  // Column definitions (client locked as identity anchor like prototype; location/room shown when configured).
+  const allColumns = useMemo<TableColumnDef[]>(
+    () => [
+      { key: 'client', label: 'Client', width: 210, locked: true, sortKey: 'client' },
+      { key: 'date', label: 'Date', width: 148, sortKey: 'start' },
+      { key: 'start', label: 'Start', width: 92 },
+      { key: 'end', label: 'End', width: 100 },
+      { key: 'service', label: 'Service', width: 190, sortKey: 'service' },
+      { key: 'staff', label: 'Staff', width: 156, sortKey: 'staff' },
+      ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136 }] : []),
+      ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112 }] : []),
+      { key: 'billable', label: 'Billable', width: 116 },
+      { key: 'tags', label: 'Tags', width: 168 },
+      { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
+      { key: 'amount', label: 'Amount', width: 112, align: 'end', sortKey: 'amount' },
+    ],
+    [locationsOn, roomsOn],
+  );
+
+  const groupByOptions = useMemo<GroupByOption<AppointmentGroupBy>[]>(
+    () =>
+      APPOINTMENT_GROUP_BY.filter((g) => (g !== 'location' || locationsOn) && (g !== 'room' || roomsOn)).map((key) => ({
+        key,
+        label: GROUP_BY_LABELS[key],
+      })),
+    [locationsOn, roomsOn],
+  );
+
+  const prefs = useTablePrefs<AppointmentGroupBy>({
+    tableKey: 'appointments',
+    allColumns,
+    validGroupBys: APPOINTMENT_GROUP_BY,
+  });
+
+  // Saved views (server-side). Apply the user's default view once when the page opens.
+  const viewsQuery = useTableViews('appointments', allowed);
+  const savedViews = viewsQuery.data?.views ?? [];
+  const defaultAppliedRef = useRef(false);
+
+  const applyView = useCallback(
+    (v: TableView) => {
+      const c = v.config;
+      if (c.tab && (APPOINTMENT_TABS as readonly string[]).includes(c.tab)) {
+        setTab(c.tab as AppointmentTab);
+      } else {
+        setTab('all');
+      }
+      setFilterTree((c.filter as AppointmentFilterTree | undefined) ?? emptyFilterTree<AppointmentFilterField>());
+      setSort(c.sort ? (c.sort as AppointmentSort) : undefined);
+      prefs.applyViewDisplayPrefs(c);
+      setActiveViewId(v.id);
+    },
+    [prefs],
+  );
+
+  useEffect(() => {
+    if (defaultAppliedRef.current || !viewsQuery.isSuccess) return;
+    defaultAppliedRef.current = true;
+    const def = viewsQuery.data.views.find((v) => v.isDefault);
+    if (def) applyView(def);
+  }, [viewsQuery.isSuccess, viewsQuery.data, applyView]);
+
+  const buildCurrentViewConfig = useCallback((): TableViewConfig => {
+    return {
+      tab,
+      ...(countFilterConditions(filterTree) > 0 ? { filter: filterTree } : {}),
+      groupBy: prefs.groupBy,
+      sort: sort ?? null,
+      columns: prefs.columns,
+      pinned: prefs.pinned,
+      density: prefs.density,
+    };
+  }, [tab, filterTree, prefs.groupBy, prefs.columns, prefs.pinned, prefs.density, sort]);
+
+  // Filter field definitions (populated with live facet counts).
+  const filterFields = useMemo<FilterFieldDef<AppointmentFilterField>[]>(() => {
+    const toOptions = (buckets: { value: string | null; count: number }[] | undefined, numericSort = false) => {
+      const list = (buckets ?? []).map((b) => ({
+        value: b.value ?? '',
+        label: b.value ?? 'Not set',
+        count: b.count,
+      }));
+      if (numericSort) {
+        const nonEmpty = list.filter((o) => o.value !== '').sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
+        const empty = list.filter((o) => o.value === '');
+        return [...nonEmpty, ...empty];
+      }
+      return list;
+    };
+
+    return [
+      { key: 'client', label: 'Client', kind: 'enum', icon: UserRound, options: toOptions(facets.data?.client) },
+      { key: 'service', label: 'Service', kind: 'enum', icon: Stethoscope, options: toOptions(facets.data?.service) },
+      { key: 'staff', label: 'Staff', kind: 'enum', icon: Users, options: toOptions(facets.data?.staff) },
+      ...(locationsOn ? [{ key: 'location' as const, label: 'Location', kind: 'enum' as const, icon: MapPin, options: toOptions(facets.data?.location) }] : []),
+      ...(roomsOn ? [{ key: 'room' as const, label: 'Room', kind: 'enum' as const, icon: DoorOpen, options: toOptions(facets.data?.room, true) }] : []),
+      {
+        key: 'billable',
+        label: 'Billable',
+        kind: 'boolean',
+        icon: ReceiptText,
+        options: [
+          { value: 'true', label: 'Billable' },
+          { value: 'false', label: 'Non-billable' },
+        ],
+      },
+      { key: 'duration', label: 'Duration', kind: 'number', icon: Clock, unit: 'min', quickFilter: false },
+      { key: 'date', label: 'Date', kind: 'date', icon: Calendar, quickFilter: false },
+    ];
+  }, [facets.data, locationsOn, roomsOn]);
+
+  const effectiveGroupBy =
+    (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) ? 'none' : prefs.groupBy;
+
+  const hasFilter = countFilterConditions(filterTree) > 0;
+  const filterKey = JSON.stringify([fromIso, toIso, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
+
   useEffect(() => setPage(1), [filterKey]);
 
   const query = useQuery({
-    queryKey: ['appointments', filterKey, page],
+    queryKey: ['appointments', 'list', filterKey, page],
     enabled: allowed && rangeOk,
     queryFn: () =>
       api<AppointmentsResponse>('/appointments/query', {
         method: 'POST',
         body: {
-          from: (range as { from: Date }).from.toISOString(),
-          to: (range as { to: Date }).to.toISOString(),
+          from: fromIso,
+          to: toIso,
           ...(search ? { search } : {}),
-          ...(location !== undefined ? { location } : {}),
-          ...(room !== undefined ? { room } : {}),
+          tab,
+          ...(hasFilter ? { filter: filterTree } : {}),
+          groupBy: effectiveGroupBy,
+          ...(sort ? { sort } : {}),
           page,
-          pageSize: filters.pageSize,
+          pageSize: rangePrefs.pageSize,
+        },
+      }),
+    placeholderData: keepPreviousData,
+  });
+
+  // Live debounced count query while the Advanced filter sheet is open.
+  const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
+  const previewQuery = useQuery({
+    queryKey: ['appointments', 'preview', fromIso, toIso, search, tab, draftHasFilter ? debouncedDraft : null],
+    enabled: allowed && rangeOk && advancedOpen,
+    queryFn: () =>
+      api<AppointmentsResponse>('/appointments/query', {
+        method: 'POST',
+        body: {
+          from: fromIso,
+          to: toIso,
+          ...(search ? { search } : {}),
+          tab,
+          ...(draftHasFilter ? { filter: debouncedDraft } : {}),
+          page: 1,
+          pageSize: 100,
         },
       }),
     placeholderData: keepPreviousData,
   });
 
   const total = query.data?.summary.count ?? 0;
-  // Rows can disappear (a sync, a smaller result): don't stay on a page past the end.
+  const totalPages = Math.max(1, Math.ceil(total / rangePrefs.pageSize));
+
   useEffect(() => {
-    if (query.data && !query.isPlaceholderData && page > 1 && (page - 1) * filters.pageSize >= total) setPage(Math.max(1, Math.ceil(total / filters.pageSize)));
-  }, [query.data, query.isPlaceholderData, page, total, filters.pageSize]);
+    if (query.data && !query.isPlaceholderData && page > 1 && (page - 1) * rangePrefs.pageSize >= total) {
+      setPage(Math.max(1, Math.ceil(total / rangePrefs.pageSize)));
+    }
+  }, [query.data, query.isPlaceholderData, page, total, rangePrefs.pageSize]);
+
   useEffect(() => {
     setSelected(new Set());
     setLastPicked(null);
   }, [page, filterKey]);
-  // New page: back to the top of the table.
-  useEffect(() => {
-    tableRef.current?.querySelector('[data-slot=table-container]')?.scrollTo({ top: 0 });
-  }, [page, filterKey]);
 
-  if (!allowed) return <NoAccess />;
+  useEffect(() => {
+    const el = tableCardRef.current?.querySelector<HTMLElement>('[data-slot=table-container]') ?? null;
+    scrollContainerRef.current = el;
+    el?.scrollTo({ top: 0 });
+  }, [page, filterKey, query.isPending]);
 
   const rows = query.data?.appointments ?? [];
   const summary = query.data?.summary ?? null;
-  const neverSynced = status.data && status.data.workspaces.every((w) => !w.lastSuccessAt);
-  const LOCATION_CELL = 'hidden max-w-32 truncate @[44rem]/table:table-cell';
-  const ROOM_CELL = 'hidden max-w-28 truncate @[62rem]/table:table-cell';
-  // Responsive class per column, for the loading skeleton.
-  const columnClasses = [
-    ...(canSelect ? ['w-10'] : []),
-    undefined,
-    'hidden @[70rem]/table:table-cell',
-    'hidden @[70rem]/table:table-cell',
-    undefined,
-    'hidden @[92rem]/table:table-cell',
-    'hidden @[54rem]/table:table-cell',
-    ...(locationsOn ? [LOCATION_CELL] : []),
-    ...(roomsOn ? [ROOM_CELL] : []),
-    'hidden @[36rem]/table:table-cell',
-    'hidden @[92rem]/table:table-cell',
-    undefined,
-    undefined,
-  ];
-  const filtered = !!search || location !== undefined || room !== undefined;
-  const picked = rows.filter((r) => selected.has(r.id));
+  const tabCounts = query.data?.tabCounts;
+
+  // Build rendered groups on this page, enriched with server-side whole-set group totals.
+  const renderedGroups = useMemo(() => {
+    // While new results load, the rows on screen are the previous query's (possibly another
+    // grouping or none): grouping them would split one key into many groups. Show them flat.
+    if (effectiveGroupBy === 'none' || query.isPlaceholderData) return null;
+    const totalsByKey = new Map<string, { count: number; totalSeconds: number }>();
+    for (const g of query.data?.groups ?? []) {
+      totalsByKey.set(groupId(g.key), { count: g.count, totalSeconds: g.totalSeconds });
+    }
+    const groups: { id: string; key: string | null; rows: Appointment[]; count: number; totalSeconds: number }[] = [];
+    for (const row of rows) {
+      const k = groupKeyOfRow(effectiveGroupBy, row);
+      const gid = groupId(k);
+      const last = groups[groups.length - 1];
+      if (last && last.id === gid) {
+        last.rows.push(row);
+      } else {
+        const srv = totalsByKey.get(gid);
+        groups.push({
+          id: gid,
+          key: k,
+          rows: [row],
+          count: srv?.count ?? 1,
+          totalSeconds: srv?.totalSeconds ?? (row.durationSeconds ?? 0),
+        });
+      }
+    }
+    // Fallback sums if server groups haven't loaded yet.
+    for (const g of groups) {
+      if (!totalsByKey.has(g.id)) {
+        g.count = g.rows.length;
+        g.totalSeconds = g.rows.reduce((sum, r) => sum + (r.durationSeconds ?? 0), 0);
+      }
+    }
+    return groups;
+  }, [effectiveGroupBy, rows, query.data?.groups, query.isPlaceholderData]);
+
+  // Rows currently visible in the DOM (excluding rows inside collapsed groups) for keyboard navigation.
+  const navigableRows = useMemo(() => {
+    if (!renderedGroups) return rows;
+    return renderedGroups.flatMap((g) => (prefs.collapsedGroups.has(g.id) ? [] : g.rows));
+  }, [renderedGroups, rows, prefs.collapsedGroups]);
+
+  const densityMetrics = DENSITY_METRICS[prefs.density];
+  const frozen = useMemo(
+    () => computeFrozenLayout(prefs.visibleColumns, prefs.pinned, canSelect),
+    [prefs.visibleColumns, prefs.pinned, canSelect],
+  );
+
+  const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
-  /** Toggle one row; with Shift, set every row between the last one picked and this one. */
-  const pick = (index: number, shift: boolean) => {
-    const id = rows[index]!.id;
-    const on = !selected.has(id);
+
+  const toggleSelectOne = useCallback((id: string) => {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)));
+  }, [allPicked, rows]);
+
+  const cycleTab = useCallback((dir: -1 | 1) => {
+    setTab((cur) => {
+      const idx = APPOINTMENT_TABS.indexOf(cur);
+      const next = (idx + dir + APPOINTMENT_TABS.length) % APPOINTMENT_TABS.length;
+      return APPOINTMENT_TABS[next]!;
+    });
+    setActiveViewId(null);
+  }, []);
+
+  const { focusedId, setFocusIndex } = useTableKeyboard({
+    rows: navigableRows,
+    enabled: allowed && !query.isPending,
+    headerHeight: densityMetrics.headerHeight,
+    scrollContainerRef,
+    searchInputRef,
+    resetDeps: [page, filterKey, effectiveGroupBy],
+    canSelect,
+    selected,
+    onToggleSelect: toggleSelectOne,
+    onToggleSelectAll: toggleSelectAll,
+    onClearSelection: () => {
+      if (openId) setOpenId(null);
+      else setSelected(new Set());
+    },
+    onOpenRow: (row) => setOpenId(row.id),
+    onEditRow: canEdit ? (row) => setEditingId(row.id) : undefined,
+    onDeleteSelected: canDelete
+      ? () => {
+          if (picked.length > 0) {
+            setBulkRows(picked);
+            setDeleteOpen(true);
+          }
+        }
+      : undefined,
+    onOpenFilter: () => {
+      setFilterMenuField(null);
+      setFilterMenuOpen(true);
+    },
+    onOpenAdvanced: () => setAdvancedOpen(true),
+    onOpenGroupBy: () => setGroupByOpen(true),
+    onOpenViews: () => setViewsOpen(true),
+    onPrevTab: () => cycleTab(-1),
+    onNextTab: () => cycleTab(1),
+    onPrevPage: () => setPage((p) => Math.max(1, p - 1)),
+    onNextPage: () => setPage((p) => Math.min(totalPages, p + 1)),
+  });
+
+  if (!allowed) return <NoAccess />;
+
+  const neverSynced = status.data && status.data.workspaces.every((w) => !w.lastSuccessAt);
+  const hasAnyFilter = !!search || hasFilter || tab !== 'all';
+
+  const pickRange = (rowId: string, shift: boolean) => {
+    const index = rows.findIndex((r) => r.id === rowId);
+    if (index < 0) return;
+    const on = !selected.has(rowId);
     const next = new Set(selected);
     const [from, to] = shift && lastPicked !== null ? [Math.min(lastPicked, index), Math.max(lastPicked, index)] : [index, index];
     for (let i = from; i <= to; i++) {
@@ -450,10 +849,175 @@ export function AppointmentsPage() {
     setSelected(next);
     setLastPicked(index);
   };
-  const clearFilters = () => {
+
+  const clearAllFilters = () => {
     setSearchInput('');
-    update({ location: 'all', room: 'all' });
+    setFilterTree(emptyFilterTree<AppointmentFilterField>());
+    setTab('all');
+    setActiveViewId(null);
   };
+
+  const toggleSort = (key: AppointmentSortKey) => {
+    setActiveViewId(null);
+    const defaultDir = key === 'start' || key === 'duration' || key === 'amount' ? 'desc' : 'asc';
+    const otherDir = defaultDir === 'desc' ? 'asc' : 'desc';
+    setSort((cur) => {
+      if (!cur || cur.key !== key) return { key, dir: defaultDir };
+      if (cur.dir === defaultDir) return { key, dir: otherDir };
+      return undefined;
+    });
+  };
+
+  const tabItems: StatusTabItem<AppointmentTab>[] = APPOINTMENT_TABS.map((id) => ({
+    id,
+    label: TAB_LABELS[id],
+    count: tabCounts?.[id],
+  }));
+
+  const allGroupsCollapsed = !!renderedGroups && renderedGroups.length > 0 && renderedGroups.every((g) => prefs.collapsedGroups.has(g.id));
+
+  const advancedBadgeCount = !isSimpleFilterTree(filterTree) ? countFilterConditions(filterTree) : 0;
+
+  // Sticky style helper for frozen columns.
+  const stickyStyle = (col: TableColumnDef, isHeader: boolean): { style: CSSProperties; className: string } => {
+    const side = prefs.pinned[col.key];
+    const base: CSSProperties = { width: col.width, minWidth: col.width, maxWidth: col.width };
+    if (!side) return { style: base, className: '' };
+    const isLastLeft = col.key === frozen.lastLeftKey;
+    const isFirstRight = col.key === frozen.firstRightKey;
+    return {
+      style: {
+        ...base,
+        position: 'sticky',
+        ...(side === 'left' ? { left: frozen.leftOffsets[col.key] } : { right: frozen.rightOffsets[col.key] }),
+      },
+      className: cn(
+        isHeader ? 'z-30 bg-muted' : 'z-10',
+        isLastLeft && 'border-r shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)]',
+        isFirstRight && 'border-l shadow-[-2px_0_6px_-2px_rgba(0,0,0,0.12)]',
+      ),
+    };
+  };
+
+  const renderCellContent = (colKey: string, a: Appointment) => {
+    switch (colKey) {
+      case 'client':
+        return (
+          <span className="block truncate font-medium" title={a.clientName ?? undefined}>
+            {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
+          </span>
+        );
+      case 'date':
+        return <span className="whitespace-nowrap">{formatDate(a.startAt)}</span>;
+      case 'start':
+        return <span className="whitespace-nowrap tabular-nums">{formatTime(a.startAt)}</span>;
+      case 'end':
+        return (
+          <span className="whitespace-nowrap tabular-nums">
+            <EndTime startAt={a.startAt} endAt={a.endAt} />
+          </span>
+        );
+      case 'service':
+        return (
+          <span className="block truncate" title={a.serviceName ?? undefined}>
+            {a.serviceName ?? <span className="text-muted-foreground">—</span>}
+          </span>
+        );
+      case 'staff':
+        return (
+          <span className="block truncate" title={a.staffName ?? undefined}>
+            {a.staffName ?? <span className="text-muted-foreground">—</span>}
+          </span>
+        );
+      case 'location':
+        return <NotSetBadge value={a.location} />;
+      case 'room':
+        return <NotSetBadge value={a.room} />;
+      case 'billable':
+        return <BillableBadge billable={a.billable} />;
+      case 'tags':
+        return <Tags tags={a.tags} />;
+      case 'duration':
+        return <span className="whitespace-nowrap tabular-nums">{formatDuration(a.durationSeconds)}</span>;
+      case 'amount':
+        return (
+          <span className={cn('whitespace-nowrap tabular-nums', !a.billable && 'text-muted-foreground')}>
+            {a.billable ? formatMoney(a.amountCents, a.currency) : '—'}
+          </span>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const renderDataRow = (a: Appointment) => {
+    const isSelected = selected.has(a.id);
+    const isOpen = a.id === openId;
+    const isFocused = a.id === focusedId;
+    const stickyBg = isSelected || isOpen ? 'bg-accent' : 'bg-card group-hover/row:bg-muted';
+
+    return (
+      <TableRow
+        key={a.id}
+        role="row"
+        tabIndex={0}
+        data-row-id={a.id}
+        aria-selected={isSelected}
+        aria-label={`Open session on ${formatDate(a.startAt)}`}
+        data-state={isSelected || isOpen ? 'selected' : undefined}
+        style={{ height: densityMetrics.rowHeight }}
+        className={cn(
+          'group/row cursor-pointer transition-colors duration-(--dur-instant) focus-visible:outline-none',
+          (isSelected || isOpen) && 'bg-accent hover:bg-accent',
+          isFocused && 'ring-2 ring-inset ring-primary bg-primary/[0.06] dark:bg-primary/[0.12]',
+        )}
+        onClick={() => {
+          const idx = navigableRows.findIndex((r) => r.id === a.id);
+          if (idx >= 0) setFocusIndex(idx);
+          setOpenId(a.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpenId(a.id);
+          }
+        }}
+      >
+        {canSelect && (
+          <TableCell
+            style={{ width: SELECT_COL_WIDTH, minWidth: SELECT_COL_WIDTH, maxWidth: SELECT_COL_WIDTH, position: 'sticky', left: 0 }}
+            className={cn('z-10 px-2.5 py-0', stickyBg)}
+            onClick={(e) => {
+              e.stopPropagation();
+              pickRange(a.id, e.shiftKey);
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <Checkbox checked={isSelected} aria-label={`Select session on ${formatDate(a.startAt)}`} />
+          </TableCell>
+        )}
+        {frozen.ordered.map((col) => {
+          const st = stickyStyle(col, false);
+          return (
+            <TableCell
+              key={col.key}
+              style={st.style}
+              className={cn(
+                'overflow-hidden px-3 py-0',
+                col.align === 'end' && 'text-right',
+                st.className,
+                prefs.pinned[col.key] && stickyBg,
+              )}
+            >
+              {renderCellContent(col.key, a)}
+            </TableCell>
+          );
+        })}
+      </TableRow>
+    );
+  };
+
+  const totalColSpan = frozen.ordered.length + (canSelect ? 1 : 0);
 
   return (
     <>
@@ -470,42 +1034,228 @@ export function AppointmentsPage() {
             : 'Ask a clinic owner to connect Clockify.'}
         </EmptyState>
       ) : (
-        // Fills the rest of the screen; only the table rows scroll.
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="appt-range">Date range</Label>
-              <DateRangePicker
-                id="appt-range"
-                preset={filters.preset}
-                from={rangeOk ? range.from : null}
-                to={rangeOk ? range.to : null}
-                onPreset={(preset) => update({ preset })}
-                onCustom={(from, to) => update({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) })}
-              />
-            </div>
-            {locationsOn && (
-              <OptionFilter id="appt-location" label="Location" allLabel="All locations" option={options.data!.location} value={location} onChange={(v) => update({ location: v })} />
-            )}
-            {roomsOn && (
-              <OptionFilter id="appt-room" label="Room" allLabel="All rooms" option={options.data!.room} value={room} onChange={(v) => update({ room: v })} numericSort />
-            )}
-            <div className="relative min-w-56 flex-1 sm:max-w-xs">
+          {/* Primary table toolbar: tabs -> search -> date range -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusTabs
+              items={tabItems}
+              value={tab}
+              onChange={(next) => {
+                setTab(next);
+                setActiveViewId(null);
+              }}
+            />
+
+            <div className="relative w-full sm:w-52">
               <Label htmlFor="appt-search" className="sr-only">
-                Search
+                Search appointments
               </Label>
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
+                ref={searchInputRef}
                 id="appt-search"
                 type="search"
-                placeholder="Search client, service or staff"
-                className="pl-8"
+                placeholder="Search… (/)"
+                className="h-8 pl-8 text-xs"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.currentTarget.blur();
+                  }
+                }}
                 autoComplete="off"
               />
             </div>
+
+            <DateRangePicker
+              id="appt-range"
+              preset={rangePrefs.preset}
+              from={rangeOk ? range.from : null}
+              to={rangeOk ? range.to : null}
+              onPreset={(preset) => updateRange({ preset })}
+              onCustom={(from, to) => updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) })}
+              className="text-xs"
+            />
+
+            <FilterMenu
+              fields={filterFields}
+              value={filterTree}
+              onChange={(next) => {
+                setFilterTree(next);
+                setActiveViewId(null);
+              }}
+              open={filterMenuOpen}
+              onOpenChange={(o) => {
+                setFilterMenuOpen(o);
+                if (!o) setFilterMenuField(null);
+              }}
+              initialField={filterMenuField}
+            />
+
+            <AdvancedFilterSheet
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+              fields={filterFields}
+              value={filterTree}
+              onApply={(next) => {
+                setFilterTree(next);
+                setActiveViewId(null);
+              }}
+              onDraftChange={setDraftFilter}
+              previewCount={previewQuery.data?.summary.count ?? null}
+              previewLoading={previewQuery.isFetching}
+              resultNoun="appointments"
+              triggerBadgeCount={advancedBadgeCount}
+            />
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+                {summary ? `${summary.count.toLocaleString()} ${summary.count === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
+              </span>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+                onClick={openShortcutsDialog}
+                title="Keyboard shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+              >
+                <CommandIcon className="size-3.5" aria-hidden="true" />
+                <span className="font-mono font-semibold">?</span>
+              </Button>
+
+              <GroupByMenu
+                options={groupByOptions}
+                value={effectiveGroupBy}
+                onChange={(g) => {
+                  prefs.setGroupBy(g);
+                  setActiveViewId(null);
+                }}
+                open={groupByOpen}
+                onOpenChange={setGroupByOpen}
+              />
+
+              {effectiveGroupBy !== 'none' && renderedGroups && renderedGroups.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() =>
+                    allGroupsCollapsed
+                      ? prefs.expandAllGroups()
+                      : prefs.collapseAllGroups(renderedGroups.map((g) => g.id))
+                  }
+                >
+                  {allGroupsCollapsed ? (
+                    <>
+                      <Maximize2 className="size-3.5" aria-hidden="true" /> Expand all
+                    </>
+                  ) : (
+                    <>
+                      <Minimize2 className="size-3.5" aria-hidden="true" /> Collapse all
+                    </>
+                  )}
+                </Button>
+              )}
+
+              <DisplayMenu
+                density={prefs.density}
+                onChangeDensity={(d) => {
+                  prefs.setDensity(d);
+                  setActiveViewId(null);
+                }}
+                allColumns={allColumns}
+                columns={prefs.columns}
+                defaultColumns={prefs.defaultColumns}
+                onChangeColumns={(cols) => {
+                  prefs.setColumns(cols);
+                  setActiveViewId(null);
+                }}
+                pinned={prefs.pinned}
+                onTogglePin={(k, side) => {
+                  prefs.togglePin(k, side);
+                  setActiveViewId(null);
+                }}
+                onResetColumns={() => {
+                  prefs.resetColumns();
+                  setActiveViewId(null);
+                }}
+              />
+
+              <ViewsMenu
+                table="appointments"
+                views={savedViews}
+                activeViewId={activeViewId}
+                onApply={applyView}
+                buildConfig={buildCurrentViewConfig}
+                fieldLabels={FIELD_LABELS}
+                groupByLabels={GROUP_BY_LABELS}
+                tabLabels={TAB_LABELS}
+                defaultColumnCount={prefs.defaultColumns.length}
+                fallbackLabel="All appointments"
+                open={viewsOpen}
+                onOpenChange={setViewsOpen}
+              />
+            </div>
           </div>
+
+          {/* Active filter chips */}
+          <FilterChips
+            fields={filterFields}
+            value={filterTree}
+            onChange={(next) => {
+              setFilterTree(next);
+              setActiveViewId(null);
+            }}
+            onOpenAdvanced={() => setAdvancedOpen(true)}
+            onOpenField={(field) => {
+              setFilterMenuField(field);
+              setFilterMenuOpen(true);
+            }}
+          />
+
+          {/* Selection action bar */}
+          {canSelect && picked.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected sessions">
+              <span className="text-xs font-medium tabular-nums" aria-live="polite">
+                {picked.length.toLocaleString()} selected
+              </span>
+              <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
+                Clear
+              </Button>
+              <div className="ml-auto flex items-center gap-2">
+                {canDelete && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    onClick={() => {
+                      setBulkRows(picked);
+                      setDeleteOpen(true);
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" /> Delete
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      setBulkRows(picked);
+                      setBulkOpen(true);
+                    }}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" /> Edit {picked.length === 1 ? 'session' : 'sessions'}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           {'error' in range ? (
             <p className="text-sm text-destructive" role="alert">
@@ -514,7 +1264,7 @@ export function AppointmentsPage() {
           ) : query.isError ? (
             <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
           ) : !query.isPending && total === 0 ? (
-            neverSynced && !filtered ? (
+            neverSynced && !hasAnyFilter ? (
               <EmptyState icon={<RefreshCw />} title="Waiting for the first sync">
                 {canSync ? 'Use Sync now to pull sessions from Clockify, or wait for the next scheduled sync.' : 'Sessions will appear after the first sync with Clockify.'}
               </EmptyState>
@@ -523,192 +1273,189 @@ export function AppointmentsPage() {
                 icon={<CalendarX2 />}
                 title="No appointments found"
                 action={
-                  filtered ? (
-                    <Button variant="outline" size="sm" onClick={clearFilters}>
+                  hasAnyFilter ? (
+                    <Button variant="outline" size="sm" onClick={clearAllFilters}>
                       <X aria-hidden="true" /> Clear filters
                     </Button>
                   ) : undefined
                 }
               >
-                {filtered ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
+                {hasAnyFilter ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
               </EmptyState>
             )
           ) : (
-            <>
-              <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-              <div className="text-sm text-muted-foreground" aria-live="polite">
-                {summary ? (
-                  <>
-                    <span className="font-medium text-foreground">{summary.count.toLocaleString()}</span> {summary.count === 1 ? 'session' : 'sessions'} ·{' '}
-                    {formatHours(summary.totalSeconds)} · {formatMoney(summary.billableAmountCents, summary.currency)} billable
-                  </>
-                ) : (
-                  <Skeleton className="inline-block h-4 w-56 align-middle" />
-                )}
-              </div>
-              {canSelect && picked.length > 0 && (
-                <div className="ml-auto flex items-center gap-2" role="toolbar" aria-label="Selected sessions">
-                  <span className="text-sm font-medium tabular-nums" aria-live="polite">
-                    {picked.length} selected
-                  </span>
-                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                    Clear
-                  </Button>
-                  {canDelete && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => {
-                        setBulkRows(picked);
-                        setDeleteOpen(true);
-                      }}
-                    >
-                      <Trash2 aria-hidden="true" /> Delete
-                    </Button>
-                  )}
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setBulkRows(picked);
-                        setBulkOpen(true);
-                      }}
-                    >
-                      <Pencil aria-hidden="true" /> Edit {picked.length === 1 ? 'session' : 'sessions'}
-                    </Button>
-                  )}
-                </div>
-              )}
-              </div>
-              {/* contain:size: the row takes the space left on screen instead of growing with the table's rows. */}
-              <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
-              <Card ref={tableRef} className="@container/table min-w-0 flex-1 gap-0 overflow-hidden py-0">
+            /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
+            <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
+              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
                 <Table
-                  containerClassName={cn('min-h-0 flex-1 overflow-auto transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}
+                  style={{ minWidth: frozen.totalWidth }}
+                  containerClassName={cn(
+                    'min-h-0 flex-1 overflow-auto transition-opacity duration-(--dur-fast)',
+                    query.isPlaceholderData && 'opacity-60',
+                  )}
                 >
-                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
-                    <TableRow className="hover:bg-transparent">
+                  <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
+                    <TableRow className="hover:bg-transparent" style={{ height: densityMetrics.headerHeight }}>
                       {canSelect && (
-                        <TableHead className="w-10">
+                        <TableHead
+                          style={{
+                            width: SELECT_COL_WIDTH,
+                            minWidth: SELECT_COL_WIDTH,
+                            maxWidth: SELECT_COL_WIDTH,
+                            position: 'sticky',
+                            left: 0,
+                          }}
+                          className="z-30 h-auto bg-muted px-2.5 py-0"
+                        >
                           <Checkbox
                             aria-label="Select all sessions on this page"
                             checked={allPicked ? true : picked.length ? 'indeterminate' : false}
-                            onCheckedChange={() => setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)))}
+                            onCheckedChange={toggleSelectAll}
                             disabled={!rows.length || query.isPlaceholderData}
                           />
                         </TableHead>
                       )}
-                      <TableHead className="w-36">Date</TableHead>
-                      <TableHead className="hidden w-24 @[70rem]/table:table-cell">Start</TableHead>
-                      <TableHead className="hidden w-28 @[70rem]/table:table-cell">End</TableHead>
-                      <TableHead>Client</TableHead>
-                      <TableHead className="hidden @[92rem]/table:table-cell">Service</TableHead>
-                      <TableHead className="hidden @[54rem]/table:table-cell">Staff</TableHead>
-                      {locationsOn && <TableHead className="hidden w-32 @[44rem]/table:table-cell">Location</TableHead>}
-                      {roomsOn && <TableHead className="hidden w-28 @[62rem]/table:table-cell">Room</TableHead>}
-                      <TableHead className="hidden w-28 @[36rem]/table:table-cell">Billable</TableHead>
-                      <TableHead className="hidden @[92rem]/table:table-cell">Tags</TableHead>
-                      <TableHead className="w-24 text-right">Duration</TableHead>
-                      <TableHead className="w-28 text-right">Amount</TableHead>
+                      {frozen.ordered.map((col) => {
+                        const st = stickyStyle(col, true);
+                        const isSorted = !!col.sortKey && sort?.key === col.sortKey;
+                        return (
+                          <TableHead
+                            key={col.key}
+                            style={st.style}
+                            className={cn(
+                              'h-auto px-3 py-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase',
+                              col.align === 'end' && 'text-right',
+                              st.className,
+                            )}
+                          >
+                            {col.sortKey ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleSort(col.sortKey as AppointmentSortKey)}
+                                className={cn(
+                                  'inline-flex w-full items-center gap-1 rounded-sm py-1 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                  col.align === 'end' && 'justify-end',
+                                  isSorted && 'text-foreground',
+                                )}
+                              >
+                                <span className="truncate">{col.label}</span>
+                                {isSorted &&
+                                  (sort.dir === 'asc' ? (
+                                    <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                                  ) : (
+                                    <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                                  ))}
+                              </button>
+                            ) : (
+                              <span className="block truncate">{col.label}</span>
+                            )}
+                          </TableHead>
+                        );
+                      })}
                     </TableRow>
                   </TableHeader>
+
                   <TableBody>
-                    {query.isPending
-                      ? Array.from({ length: 12 }, (_, i) => (
-                          <TableRow key={i}>
-                            {columnClasses.map((className, j) => (
-                              <TableCell key={j} className={className}>
-                                <Skeleton className="h-4 w-full max-w-28" />
-                              </TableCell>
-                            ))}
-                          </TableRow>
-                        ))
-                      : rows.map((a, index) => (
-                          <TableRow
-                            key={a.id}
-                            tabIndex={0}
-                            aria-label={`Open session on ${formatDate(a.startAt)}`}
-                            data-state={a.id === openId || selected.has(a.id) ? 'selected' : undefined}
-                            className="cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none"
-                            onClick={() => setOpenId(a.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setOpenId(a.id);
-                              }
-                            }}
-                          >
-                            {canSelect && (
-                              // The cell is the click target (bigger than the box); Shift selects a range.
-                              <TableCell
-                                className="w-10"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  pick(index, e.shiftKey);
-                                }}
-                                onKeyDown={(e) => e.stopPropagation()}
-                              >
-                                <Checkbox checked={selected.has(a.id)} aria-label={`Select session on ${formatDate(a.startAt)}`} />
-                              </TableCell>
-                            )}
-                            <TableCell className="whitespace-nowrap">
-                              {formatDate(a.startAt)}
-                              <span className="block text-xs tabular-nums text-muted-foreground @[70rem]/table:hidden">{formatTimeRange(a.startAt, a.endAt)}</span>
+                    {query.isPending ? (
+                      Array.from({ length: 12 }, (_, i) => (
+                        <TableRow key={i} style={{ height: densityMetrics.rowHeight }}>
+                          {canSelect && (
+                            <TableCell className="px-2.5 py-0">
+                              <Skeleton className="size-4" />
                             </TableCell>
-                            <TableCell className="hidden whitespace-nowrap tabular-nums @[70rem]/table:table-cell">{formatTime(a.startAt)}</TableCell>
-                            <TableCell className="hidden whitespace-nowrap tabular-nums @[70rem]/table:table-cell">
-                              <EndTime startAt={a.startAt} endAt={a.endAt} />
+                          )}
+                          {frozen.ordered.map((col) => (
+                            <TableCell key={col.key} className="px-3 py-0">
+                              <Skeleton className="h-4 w-full max-w-28" />
                             </TableCell>
-                            <TableCell className="max-w-48 truncate font-medium" title={a.clientName ?? undefined}>
-                              {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
-                              <span className="block truncate text-xs font-normal text-muted-foreground @[92rem]/table:hidden">{a.serviceName}</span>
-                            </TableCell>
-                            <TableCell className="hidden max-w-56 truncate @[92rem]/table:table-cell" title={a.serviceName ?? undefined}>
-                              {a.serviceName ?? <span className="text-muted-foreground">—</span>}
-                            </TableCell>
-                            <TableCell className="hidden max-w-44 truncate @[54rem]/table:table-cell">{a.staffName ?? '—'}</TableCell>
-                            {locationsOn && <OptionCell value={a.location} className={LOCATION_CELL} />}
-                            {roomsOn && <OptionCell value={a.room} className={ROOM_CELL} />}
-                            <TableCell className="hidden @[36rem]/table:table-cell">
-                              <BillableBadge billable={a.billable} />
-                            </TableCell>
-                            <TableCell className="hidden max-w-40 @[92rem]/table:table-cell">
-                              <Tags tags={a.tags} />
-                            </TableCell>
-                            <TableCell className="text-right whitespace-nowrap tabular-nums">{formatDuration(a.durationSeconds)}</TableCell>
-                            <TableCell className={cn('text-right whitespace-nowrap tabular-nums', !a.billable && 'text-muted-foreground')}>
-                              {a.billable ? formatMoney(a.amountCents, a.currency) : '—'}
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                          ))}
+                        </TableRow>
+                      ))
+                    ) : renderedGroups ? (
+                      renderedGroups.map((g) => {
+                        const collapsed = prefs.collapsedGroups.has(g.id);
+                        const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
+                        const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
+                        const groupLabel =
+                          g.key === null
+                            ? 'Not set'
+                            : effectiveGroupBy === 'billable'
+                              ? g.key === 'true'
+                                ? 'Billable'
+                                : 'Non-billable'
+                              : effectiveGroupBy === 'date'
+                                ? formatDateGroupKey(g.key)
+                                : g.key;
+                        const groupSwatch =
+                          effectiveGroupBy === 'billable' && g.key !== null ? (
+                            <BillableBadge billable={g.key === 'true'} />
+                          ) : undefined;
+
+                        return (
+                          <Fragment key={g.id}>
+                            <GroupHeaderRow
+                              colSpan={totalColSpan}
+                              groupKey={g.key}
+                              label={groupLabel}
+                              hideLabel={effectiveGroupBy === 'billable' && g.key !== null}
+                              swatch={groupSwatch}
+                              count={g.count}
+                              totalSeconds={g.totalSeconds}
+                              collapsed={collapsed}
+                              onToggleCollapse={() => prefs.toggleGroupCollapsed(g.id)}
+                              canSelect={canSelect}
+                              selectionState={groupAllSelected ? true : groupSomeSelected ? 'indeterminate' : false}
+                              onToggleSelect={() => {
+                                setSelected((cur) => {
+                                  const next = new Set(cur);
+                                  if (groupAllSelected) g.rows.forEach((r) => next.delete(r.id));
+                                  else g.rows.forEach((r) => next.add(r.id));
+                                  return next;
+                                });
+                              }}
+                            />
+                            {!collapsed && g.rows.map(renderDataRow)}
+                          </Fragment>
+                        );
+                      })
+                    ) : (
+                      rows.map(renderDataRow)
+                    )}
                   </TableBody>
                 </Table>
+
                 {summary && (
                   <Pagination
                     page={page}
-                    pageSize={filters.pageSize}
+                    pageSize={rangePrefs.pageSize}
                     total={summary.count}
+                    summaryText={`${formatHours(summary.totalSeconds)} · ${formatMoney(summary.billableAmountCents, summary.currency)} billable`}
                     onPage={setPage}
-                    onPageSize={(pageSize) => update({ pageSize })}
+                    onPageSize={(pageSize) => updateRange({ pageSize })}
                   />
                 )}
               </Card>
+
               {openId && (
-                <AppointmentDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} onEdit={() => setEditingId(openId)} />
+                <AppointmentDetailsPane
+                  key={openId}
+                  id={openId}
+                  onClose={() => setOpenId(null)}
+                  onEdit={() => setEditingId(openId)}
+                />
               )}
-              </div>
-            </>
+            </div>
           )}
         </div>
       )}
+
       <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
       <BulkEditPanel
         open={bulkOpen}
         rows={bulkRows}
         onClose={(keep) => {
           setBulkOpen(false);
-          if (keep) setSelected(new Set(keep)); // after saving, what failed stays selected
+          if (keep) setSelected(new Set(keep));
         }}
       />
       <BulkDeleteDialog
@@ -716,7 +1463,7 @@ export function AppointmentsPage() {
         rows={bulkRows}
         onClose={(keep) => {
           setDeleteOpen(false);
-          if (keep) setSelected(new Set(keep)); // what couldn't be deleted stays selected
+          if (keep) setSelected(new Set(keep));
         }}
       />
     </>

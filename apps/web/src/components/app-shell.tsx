@@ -14,10 +14,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { CommandPalette } from '@/components/command-palette';
 import { Logo, LogoMark } from '@/components/logo';
+import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { api } from '@/lib/api';
 import { useIdleLogout } from '@/lib/idle';
 import { useSession } from '@/lib/session';
+import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
@@ -136,6 +139,7 @@ function useDesktop() {
  */
 export function AppShell() {
   const { data } = useSession();
+  const { resolved, setTheme } = useTheme();
   const signOut = useSignOut();
   const desktop = useDesktop();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -148,16 +152,29 @@ export function AppShell() {
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => localStorage.setItem(PINNED_KEY, pinned ? '1' : '0'), [pinned]);
   useEffect(() => {
+    const onToggleSidebar = () => {
+      setPinned((p) => !p);
+      setPeek(false);
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        setPinned((p) => !p);
-        setPeek(false);
+        onToggleSidebar();
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+        if (isTypingTarget(e.target) || hasOpenOverlay()) return;
+        e.preventDefault();
+        setTheme(resolved === 'dark' ? 'light' : 'dark');
       }
     };
+    window.addEventListener(TOGGLE_SIDEBAR_EVENT, onToggleSidebar);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    return () => {
+      window.removeEventListener(TOGGLE_SIDEBAR_EVENT, onToggleSidebar);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [resolved, setTheme]);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   const open = !desktop || pinned || peek;
@@ -228,6 +245,8 @@ export function AppShell() {
           </div>
         </main>
       </div>
+      <CommandPalette onSignOut={() => void signOut('signed-out')} />
+      <ShortcutsDialog />
     </div>
   );
 }

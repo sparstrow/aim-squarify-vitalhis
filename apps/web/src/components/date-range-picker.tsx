@@ -38,6 +38,7 @@ export function DateRangePicker(props: {
   to: Date | null;
   onPreset: (preset: Exclude<Preset, 'custom'>) => void;
   onCustom: (from: Date, toInclusive: Date) => void;
+  className?: string;
 }) {
   const wide = useWide();
   const [open, setOpen] = useState(false);
@@ -60,8 +61,8 @@ export function DateRangePicker(props: {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button id={props.id} variant="outline" className="min-w-64 justify-start font-normal">
-          <CalendarDays className="text-muted-foreground" aria-hidden="true" />
+        <Button id={props.id} variant="outline" size="sm" className={cn('h-8 justify-start font-normal', props.className)}>
+          <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {props.preset !== 'custom' && <span className="font-medium">{PRESETS[props.preset]}</span>}
           {current?.from && current.to && (
             <span className={props.preset !== 'custom' ? 'text-muted-foreground' : undefined}>{formatDayRange(current.from, current.to)}</span>

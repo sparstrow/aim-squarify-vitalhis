@@ -1,12 +1,35 @@
 import { z } from 'zod';
+import { filterTreeSchema } from './table-filter.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
  * Client = Clockify project, service = Clockify task, staff = Clockify user.
  *
- * The query is a POST body, not URL parameters: search text can contain a
- * client's name, and URLs end up in logs and browser history.
+ * The query is a POST body, not URL parameters: search text and filter values
+ * can contain a client's name, and URLs end up in logs and browser history.
  */
+
+export const APPOINTMENT_TABS = ['all', 'billable', 'non_billable'] as const;
+export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
+
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'billable', 'duration', 'date'] as const;
+export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
+
+export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'date', 'billable'] as const;
+export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
+
+export const APPOINTMENT_SORT_KEYS = ['start', 'client', 'service', 'staff', 'duration', 'amount'] as const;
+export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
+
+export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
+export type AppointmentFilterTree = z.infer<typeof appointmentFilterTreeSchema>;
+
+export const appointmentSortSchema = z.object({
+  key: z.enum(APPOINTMENT_SORT_KEYS),
+  dir: z.enum(['asc', 'desc']),
+});
+export type AppointmentSort = z.infer<typeof appointmentSortSchema>;
+
 export const appointmentsQuerySchema = z
   .object({
     from: z.iso.datetime({ offset: true }),
@@ -16,6 +39,10 @@ export const appointmentsQuerySchema = z
     location: z.string().trim().min(1).max(100).nullable().optional(),
     /** A room, same rules as location. */
     room: z.string().trim().min(1).max(100).nullable().optional(),
+    tab: z.enum(APPOINTMENT_TABS).default('all'),
+    filter: appointmentFilterTreeSchema.optional(),
+    groupBy: z.enum(APPOINTMENT_GROUP_BY).default('none'),
+    sort: appointmentSortSchema.optional(),
     /** 1-based page number. */
     page: z.number().int().min(1).max(10_000).default(1),
     pageSize: z.union([z.literal(100), z.literal(200), z.literal(500)]).default(100),
@@ -55,14 +82,59 @@ export const appointmentsSummarySchema = z.object({
 });
 export type AppointmentsSummary = z.infer<typeof appointmentsSummarySchema>;
 
+export const appointmentsTabCountsSchema = z.object({
+  all: z.number().int(),
+  billable: z.number().int(),
+  non_billable: z.number().int(),
+});
+export type AppointmentsTabCounts = z.infer<typeof appointmentsTabCountsSchema>;
+
+export const appointmentGroupSummarySchema = z.object({
+  key: z.string().nullable(),
+  count: z.number().int(),
+  totalSeconds: z.number().int(),
+});
+export type AppointmentGroupSummary = z.infer<typeof appointmentGroupSummarySchema>;
+
 export const appointmentsResponseSchema = z.object({
   appointments: z.array(appointmentSchema),
   page: z.number().int(),
   pageSize: z.number().int(),
   /** Totals for the whole filter, not just this page. summary.count gives the number of pages. */
   summary: appointmentsSummarySchema,
+  /** Counts per tab for the current filter (excluding the tab itself). */
+  tabCounts: appointmentsTabCountsSchema,
+  /** Group totals across the whole filtered set (present when groupBy !== 'none', capped at 500). */
+  groups: z.array(appointmentGroupSummarySchema).optional(),
 });
 export type AppointmentsResponse = z.infer<typeof appointmentsResponseSchema>;
+
+export const appointmentsFacetsQuerySchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+  })
+  .refine((q) => new Date(q.from) < new Date(q.to), { message: 'from must be before to', path: ['to'] })
+  .refine((q) => new Date(q.to).getTime() - new Date(q.from).getTime() <= 400 * 86_400_000, {
+    message: 'range is limited to about a year',
+    path: ['to'],
+  });
+export type AppointmentsFacetsQuery = z.input<typeof appointmentsFacetsQuerySchema>;
+
+export const facetBucketSchema = z.object({
+  value: z.string().nullable(),
+  count: z.number().int(),
+});
+export type FacetBucket = z.infer<typeof facetBucketSchema>;
+
+export const appointmentsFacetsResponseSchema = z.object({
+  client: z.array(facetBucketSchema),
+  service: z.array(facetBucketSchema),
+  staff: z.array(facetBucketSchema),
+  location: z.array(facetBucketSchema),
+  room: z.array(facetBucketSchema),
+});
+export type AppointmentsFacetsResponse = z.infer<typeof appointmentsFacetsResponseSchema>;
 
 /** Values found on synced sessions for one Clockify custom field (location, room). */
 export const filterOptionSchema = z.object({
