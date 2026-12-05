@@ -755,7 +755,7 @@ export function ServicesPage() {
     }
     if (colKey === 'kind') {
       return (
-        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
           <KindCell service={s} canEdit={canEdit} />
         </span>
       );
@@ -781,7 +781,8 @@ export function ServicesPage() {
   const renderDataRow = (s: CatalogService) => {
     const isSelected = selected.has(s.id);
     const isFocused = s.id === focusedId;
-    const stickyBg = isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted';
+    // Sticky cells paint over the row's border, so they draw their own.
+    const stickyBg = cn(isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
 
     return (
       <TableRow
@@ -810,7 +811,7 @@ export function ServicesPage() {
               e.stopPropagation();
               pickRange(s.id, e.shiftKey);
             }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}
           >
             <Checkbox checked={isSelected} aria-label={`Select ${s.name}`} />
           </TableCell>

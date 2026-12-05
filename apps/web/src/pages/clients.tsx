@@ -14,6 +14,7 @@ import {
   Layers,
   Maximize2,
   Minimize2,
+  Pencil,
   Scale,
   Search,
   Stethoscope,
@@ -46,6 +47,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -53,6 +55,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CareStatusBadge } from '@/components/care-status';
+import { ClientBulkEditDialog } from '@/components/client-bulk-edit-dialog';
 import { ClientDetailsPane } from '@/components/client-panel';
 import {
   AdvancedFilterSheet,
@@ -63,6 +66,7 @@ import {
   FilterMenu,
   GroupByMenu,
   GroupHeaderRow,
+  SELECT_COL_WIDTH,
   StatusTabs,
   useTableKeyboard,
   useTablePrefs,
@@ -81,8 +85,6 @@ import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
 type PageSize = (typeof CLIENT_PAGE_SIZES)[number];
-
-const EMPTY_SELECTED: ReadonlySet<string> = new Set();
 
 const TAB_LABELS: Record<ClientTab, string> = {
   active: 'Active',
@@ -326,6 +328,7 @@ function Pagination(props: {
 
 export function ClientsPage() {
   const allowed = useCan('clients.read');
+  const canEdit = useCan('clients.edit');
   const linkedGroup = (useSearch({ strict: false }) as { priceGroup?: string }).priceGroup;
 
   const [tab, setTab] = useState<ClientTab>('active');
@@ -336,6 +339,9 @@ export function ClientsPage() {
   const [pageSize, setPageSize] = useState<PageSize>(100);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [lastPicked, setLastPicked] = useState<number | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   // Popover/sheet controlled open states (for keyboard shortcuts F / Shift+F / G / V)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -577,9 +583,26 @@ export function ClientsPage() {
 
   const densityMetrics = DENSITY_METRICS[prefs.density];
   const frozen = useMemo(
-    () => computeFrozenLayout(prefs.visibleColumns, prefs.pinned, false),
-    [prefs.visibleColumns, prefs.pinned],
+    () => computeFrozenLayout(prefs.visibleColumns, prefs.pinned, canEdit),
+    [prefs.visibleColumns, prefs.pinned, canEdit],
   );
+
+  // Selection only keeps rows still shown (this page, this filter).
+  const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
+  const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  const toggleSelectOne = useCallback((id: string) => {
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setSelected(allPicked ? new Set() : new Set(rows.map((r) => r.id)));
+  }, [allPicked, rows]);
 
   const cycleTab = useCallback((dir: -1 | 1) => {
     setTab((cur) => {
@@ -597,11 +620,15 @@ export function ClientsPage() {
     scrollContainerRef,
     searchInputRef,
     resetDeps: [page, filterKey, prefs.groupBy],
-    canSelect: false,
-    selected: EMPTY_SELECTED,
+    canSelect: canEdit,
+    selected,
+    onToggleSelect: toggleSelectOne,
+    onToggleSelectAll: toggleSelectAll,
     onClearSelection: () => {
       if (openId) setOpenId(null);
+      setSelected(new Set());
     },
+    onEditSelected: canEdit ? () => picked.length > 0 && setBulkOpen(true) : undefined,
     onOpenRow: (row) => setOpenId(row.id),
     onOpenFilter: () => {
       setFilterMenuField(null);
@@ -624,6 +651,20 @@ export function ClientsPage() {
     setFilterTree(emptyFilterTree<ClientFilterField>());
     setTab('active');
     setActiveViewId(null);
+  };
+
+  const pickRange = (rowId: string, shift: boolean) => {
+    const index = rows.findIndex((r) => r.id === rowId);
+    if (index < 0) return;
+    const on = !selected.has(rowId);
+    const next = new Set(selected);
+    const [from, to] = shift && lastPicked !== null ? [Math.min(lastPicked, index), Math.max(lastPicked, index)] : [index, index];
+    for (let i = from; i <= to; i++) {
+      if (on) next.add(rows[i]!.id);
+      else next.delete(rows[i]!.id);
+    }
+    setSelected(next);
+    setLastPicked(index);
   };
 
   const toggleSort = (key: ClientSortKey) => {
@@ -698,8 +739,10 @@ export function ClientsPage() {
 
   const renderDataRow = (c: Client) => {
     const isOpen = c.id === openId;
+    const isSelected = selected.has(c.id);
     const isFocused = c.id === focusedId;
-    const stickyBg = isOpen ? 'bg-accent' : 'bg-card group-hover/row:bg-muted';
+    // Sticky cells paint over the row's border, so they draw their own.
+    const stickyBg = cn(isOpen || isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
 
     return (
       <TableRow
@@ -707,13 +750,13 @@ export function ClientsPage() {
         role="row"
         tabIndex={0}
         data-row-id={c.id}
-        aria-selected={isOpen}
+        aria-selected={isOpen || isSelected}
         aria-label={`Open ${c.name}`}
-        data-state={isOpen ? 'selected' : undefined}
+        data-state={isOpen || isSelected ? 'selected' : undefined}
         style={{ height: densityMetrics.rowHeight }}
         className={cn(
           'group/row cursor-pointer transition-colors duration-(--dur-instant) focus-visible:outline-none',
-          isOpen && 'bg-accent hover:bg-accent',
+          (isOpen || isSelected) && 'bg-accent hover:bg-accent',
           isFocused && 'ring-2 ring-inset ring-primary bg-primary/[0.06] dark:bg-primary/[0.12]',
         )}
         onClick={() => {
@@ -728,6 +771,19 @@ export function ClientsPage() {
           }
         }}
       >
+        {canEdit && (
+          <TableCell
+            style={{ width: SELECT_COL_WIDTH, minWidth: SELECT_COL_WIDTH, maxWidth: SELECT_COL_WIDTH, position: 'sticky', left: 0 }}
+            className={cn('z-10 cursor-default px-2.5 py-0', stickyBg)}
+            onClick={(e) => {
+              e.stopPropagation();
+              pickRange(c.id, e.shiftKey);
+            }}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}
+          >
+            <Checkbox checked={isSelected} aria-label={`Select ${c.name}`} />
+          </TableCell>
+        )}
         {frozen.ordered.map((col) => {
           const st = stickyStyle(col, false);
           return (
@@ -749,7 +805,7 @@ export function ClientsPage() {
     );
   };
 
-  const totalColSpan = frozen.ordered.length;
+  const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
     <>
@@ -931,6 +987,23 @@ export function ClientsPage() {
           }}
         />
 
+        {/* Selection action bar */}
+        {canEdit && picked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected clients">
+            <span className="text-xs font-medium tabular-nums" aria-live="polite">
+              {picked.length.toLocaleString()} selected
+            </span>
+            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
+              Clear
+            </Button>
+            <div className="ml-auto flex items-center gap-2">
+              <Button size="sm" className="h-7 text-xs" onClick={() => setBulkOpen(true)} title="Edit selected (E)">
+                <Pencil className="size-3.5" aria-hidden="true" /> Edit {picked.length === 1 ? 'client' : 'clients'}
+              </Button>
+            </div>
+          </div>
+        )}
+
         {query.isError ? (
           <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
         ) : !query.isPending && total === 0 ? (
@@ -966,6 +1039,19 @@ export function ClientsPage() {
               >
                 <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
                   <TableRow className="hover:bg-transparent" style={{ height: densityMetrics.headerHeight }}>
+                    {canEdit && (
+                      <TableHead
+                        style={{ width: SELECT_COL_WIDTH, minWidth: SELECT_COL_WIDTH, maxWidth: SELECT_COL_WIDTH, position: 'sticky', left: 0 }}
+                        className="z-30 h-auto bg-muted px-2.5 py-0"
+                      >
+                        <Checkbox
+                          aria-label="Select all clients shown"
+                          checked={allPicked ? true : picked.length ? 'indeterminate' : false}
+                          onCheckedChange={toggleSelectAll}
+                          disabled={!rows.length}
+                        />
+                      </TableHead>
+                    )}
                     {frozen.ordered.map((col) => {
                       const st = stickyStyle(col, true);
                       const isSorted = !!col.sortKey && sort?.key === col.sortKey;
@@ -1009,6 +1095,7 @@ export function ClientsPage() {
                   {query.isPending ? (
                     Array.from({ length: 12 }, (_, i) => (
                       <TableRow key={i} style={{ height: densityMetrics.rowHeight }}>
+                        {canEdit && <TableCell className="px-2.5 py-0" />}
                         {frozen.ordered.map((col) => (
                           <TableCell key={col.key} className="px-3 py-0">
                             <Skeleton className="h-4 w-full max-w-36" />
@@ -1019,6 +1106,8 @@ export function ClientsPage() {
                   ) : renderedGroups ? (
                     renderedGroups.map((g) => {
                       const collapsed = prefs.collapsedGroups.has(g.id);
+                      const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
+                      const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
                       const groupLabel =
                         prefs.groupBy === 'careStatus'
                           ? (CARE_STATUS_LABELS[g.key as CareStatus] ?? g.key ?? 'Not set')
@@ -1049,6 +1138,16 @@ export function ClientsPage() {
                             count={g.count}
                             collapsed={collapsed}
                             onToggleCollapse={() => prefs.toggleGroupCollapsed(g.id)}
+                            canSelect={canEdit}
+                            selectionState={groupAllSelected ? true : groupSomeSelected ? 'indeterminate' : false}
+                            onToggleSelect={() => {
+                              setSelected((cur) => {
+                                const next = new Set(cur);
+                                if (groupAllSelected) g.rows.forEach((r) => next.delete(r.id));
+                                else g.rows.forEach((r) => next.add(r.id));
+                                return next;
+                              });
+                            }}
                           />
                           {!collapsed && g.rows.map(renderDataRow)}
                         </Fragment>
@@ -1066,6 +1165,15 @@ export function ClientsPage() {
             </Card>
 
             {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} />}
+            <ClientBulkEditDialog
+              key={bulkOpen ? 'open' : 'closed'}
+              ids={picked.map((p) => p.id)}
+              open={bulkOpen}
+              onClose={(done) => {
+                setBulkOpen(false);
+                if (done) setSelected(new Set());
+              }}
+            />
           </div>
         )}
       </div>

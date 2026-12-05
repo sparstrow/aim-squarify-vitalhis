@@ -1,7 +1,7 @@
 # Clients
 
 ## Overview
-Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: Active, On hold or Discharged (stopped services). Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
+Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: Active, On hold or Stopped service (stored as `discharged`). Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
 
 Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table-toolkit/README.md).
 - **Toolbar:**
@@ -10,8 +10,9 @@ Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table
   - **Group by** (`G`): Status, Price group, Rate match, or Archived in Clockify (with whole-set group counts and Collapse all / Expand all).
   - **Display:** Compact / Standard / Comfortable row density, column visibility, drag + Up/Down reordering, left/right column freezing, and Reset columns.
   - **Views** (`V`): per-user server-side saved views (`table_key = 'clients'`), plus the `⌘?` keyboard shortcuts button (`J`/`K` row focus, `Enter` opens the client pane, `Alt+←`/`Alt+→` paging).
-- **Table:** client (with an Archived badge), price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), last session and next session (date plus relative time). Sortable by client name, last session, and next session.
+- **Table:** client (with an Archived badge), status, price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), last session and next session (date plus relative time). Sortable by client name, last session, and next session.
 - **Pagination:** 100, 200 or 500 rows per page. Only the table rows scroll.
+- **Bulk select and edit** (`clients.edit`): a checkbox column (click, Shift+click for a range, header box for the page, group header boxes for a group; `X` / `Shift+X` from the keyboard). With rows selected, an action bar shows the count, **Clear** and **Edit clients** (or press `E`). The dialog sets any of: **Status**, **Price group** (or Not assigned), **Services taken** (add or remove services). Fields left on "No change" are untouched; the toast says how many clients changed and how many already matched. Selection covers the rows on the current page only.
 
 Clicking a row opens the client's details pane beside the table. The pane holds:
 - **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
@@ -56,6 +57,7 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 | GET | `/api/price-groups` | `clients.read` | `{ priceGroups: [{ id, name, kind }] }` for the filter and the select. Not PHI, not audited. |
 | PUT | `/api/clients/:id/price-group` | `clients.edit` | Body `{ priceGroupId }` (`null` clears). The group must be live and in the client's workspace (400 `bad_choice`). Returns the updated client. |
 | PUT | `/api/clients/:id/care-status` | `clients.edit` | Body `{ careStatus: 'active' \| 'on_hold' \| 'discharged' }`. Returns the updated client; setting the current status again is a no-op (no audit event). |
+| POST | `/api/clients/bulk-update` | `clients.edit` | Body `{ ids (1–500 client ids), changes: { careStatus?, priceGroupId? (null clears), services?: { mode: 'add' \| 'remove', serviceIds } } }`, at least one change. One transaction: a missing client (404) or a bad choice (400 `bad_choice`; added services must be active client services, the group live and in the client's workspace) changes nothing. Clients already as asked are skipped. Returns `{ updated, unchanged }`. |
 | POST | `/api/clients/price-groups/assign-suggested` | `clients.edit` | Puts every active client with no group on their suggested group. Returns `{ assigned }`. |
 | PUT | `/api/clients/:id/services` | `clients.edit` | Body: `{ serviceIds }` (≤50), the full new list; returns the updated client. A newly added service must be active and in the client's workspace, or the request fails with 400 `bad_choice`. A service the client already has may stay even after it went inactive. Saving the same list does nothing. |
 
@@ -69,6 +71,7 @@ No Clockify ids, notes or rates are returned.
   - Opening a client (`client.viewed`).
   - Every services change (`client.updated`): `{ changed: ['services'], added, removed }` as counts, written in the same transaction as the change.
   - Every status change (`client.updated`, `{ changed: ['careStatus'] }`; never the old or new value).
+  - Every bulk edit: one `client.updated` per changed client (`{ changed, via: 'bulk', added?, removed? }`, service counts only) and one `clients.bulk_updated` (`{ requested, updated, fields }`).
   - Every price group change (`client.updated`, `{ changed: ['priceGroup'] }`; `via: 'suggested'` when bulk-assigned), plus one `clients.price_groups_assigned` (`{ assigned }`) per bulk assignment.
 - The details pane is refreshed from the save's response, not refetched, so one save doesn't log an extra view.
 

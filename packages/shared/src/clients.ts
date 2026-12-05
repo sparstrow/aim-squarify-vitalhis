@@ -19,7 +19,7 @@ export type CareStatus = (typeof CARE_STATUSES)[number];
 export const CARE_STATUS_LABELS: Record<CareStatus, string> = {
   active: 'Active',
   on_hold: 'On hold',
-  discharged: 'Discharged',
+  discharged: 'Stopped service',
 };
 
 export const CLIENT_FILTER_FIELDS = [
@@ -202,3 +202,27 @@ export type ClientPriceGroupUpdate = z.infer<typeof clientPriceGroupUpdateSchema
 /** Set the client's care status. */
 export const clientCareStatusUpdateSchema = z.object({ careStatus: z.enum(CARE_STATUSES) });
 export type ClientCareStatusUpdate = z.infer<typeof clientCareStatusUpdateSchema>;
+
+/** At most this many clients per bulk edit (the largest page). */
+export const CLIENT_BULK_MAX = 500;
+
+/** Bulk edit: every field is optional, at least one must be set. */
+export const clientBulkUpdateSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(CLIENT_BULK_MAX),
+  changes: z
+    .object({
+      careStatus: z.enum(CARE_STATUSES).optional(),
+      /** A price group id, or null to clear. */
+      priceGroupId: z.string().uuid().nullable().optional(),
+      /** Add these services to every client, or remove them. */
+      services: z
+        .object({ mode: z.enum(['add', 'remove']), serviceIds: z.array(z.string().uuid()).min(1).max(50) })
+        .optional(),
+    })
+    .refine((c) => c.careStatus !== undefined || c.priceGroupId !== undefined || c.services !== undefined, {
+      message: 'Pick at least one change.',
+    }),
+});
+export type ClientBulkUpdate = z.infer<typeof clientBulkUpdateSchema>;
+export const clientBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
+export type ClientBulkResult = z.infer<typeof clientBulkResultSchema>;

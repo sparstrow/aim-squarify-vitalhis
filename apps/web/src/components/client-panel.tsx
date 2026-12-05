@@ -159,7 +159,7 @@ function CareStatusSection({ c }: { c: ClientDetail }) {
           <CareStatusBadge status={c.careStatus} />
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Active, on hold, or discharged (stopped services). Kept in VitalHIS only.</p>
+      <p className="text-xs text-muted-foreground">Active, on hold, or stopped service. Kept in VitalHIS only.</p>
     </section>
   );
 }

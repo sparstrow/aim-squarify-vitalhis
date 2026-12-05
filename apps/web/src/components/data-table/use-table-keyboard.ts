@@ -21,6 +21,8 @@ export function useTableKeyboard<T extends { id: string }>(opts: {
   onOpenRow?: (row: T) => void;
   onEditRow?: (row: T) => void;
   onDeleteSelected?: () => void;
+  /** E with rows selected: edit them together (takes precedence over onEditRow). */
+  onEditSelected?: () => void;
   onOpenFilter?: () => void;
   onOpenAdvanced?: () => void;
   onOpenGroupBy?: () => void;
@@ -139,6 +141,12 @@ export function useTableKeyboard<T extends { id: string }>(opts: {
       if (k === 'Delete' && opts.selected.size > 0 && opts.onDeleteSelected) {
         e.preventDefault();
         opts.onDeleteSelected();
+        return;
+      }
+
+      if (k === 'e' && !e.shiftKey && opts.selected.size > 0 && opts.onEditSelected) {
+        e.preventDefault();
+        opts.onEditSelected();
         return;
       }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CARE_STATUS_LABELS,
   CARE_STATUSES,
+  clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
@@ -12,6 +13,7 @@ import {
   filterFieldNames,
   RATE_MATCHES,
   type AssignSuggestedResult,
+  type ClientBulkResult,
   type CareStatus,
   type ClientDetail,
   type ClientFacetOption,
@@ -646,6 +648,113 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       });
     });
     return loadDetail(id);
+  });
+
+  /**
+   * Bulk edit: status, price group, and adding or removing services, for up to CLIENT_BULK_MAX clients.
+   * One transaction: a bad choice or a missing client changes nothing. Clients already as asked are left alone.
+   */
+  app.post('/api/clients/bulk-update', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { ids: rawIds, changes } = clientBulkUpdateSchema.parse(req.body);
+    const ids = [...new Set(rawIds)];
+    const serviceIds = changes.services ? [...new Set(changes.services.serviceIds)] : [];
+
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ id: string; workspace_id: string; care_status: CareStatus; price_group_id: string | null }>(
+        `SELECT id, workspace_id, care_status, price_group_id FROM clients
+          WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND workspace_id = ANY($2::text[])
+          ORDER BY id FOR UPDATE`,
+        [ids, config.clockify.workspaceIds],
+      );
+      if (rows.length !== ids.length) throw new HttpError(404, 'not_found', 'Some of these clients no longer exist. Reload the list.');
+
+      // Check choices once per workspace, so a bad pick fails the whole request.
+      for (const ws of new Set(rows.map((r) => r.workspace_id))) {
+        if (changes.priceGroupId) {
+          const { rowCount } = await tx.query(`SELECT 1 FROM price_groups WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
+            changes.priceGroupId,
+            ws,
+          ]);
+          if (!rowCount) throw new HttpError(400, 'bad_choice', 'Pick a price group from the list.');
+        }
+        if (changes.services?.mode === 'add') {
+          const { rows: ok } = await tx.query(
+            `SELECT id FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND active AND kind = 'client'`,
+            [serviceIds, ws],
+          );
+          if (ok.length !== serviceIds.length) throw new HttpError(400, 'bad_choice', 'Pick services from the list.');
+        }
+      }
+
+      const { rows: current } = await tx.query<{ client_id: string; service_id: string }>(
+        `SELECT client_id, service_id FROM client_services
+          WHERE client_id = ANY($1::uuid[]) AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+        [ids, serviceIds],
+      );
+      const has = new Set(current.map((r) => `${r.client_id}:${r.service_id}`));
+
+      let updated = 0;
+      for (const r of rows) {
+        const changed: string[] = [];
+        if (changes.careStatus !== undefined && changes.careStatus !== r.care_status) {
+          await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [r.id, changes.careStatus]);
+          changed.push('careStatus');
+        }
+        if (changes.priceGroupId !== undefined && changes.priceGroupId !== r.price_group_id) {
+          await tx.query(`UPDATE clients SET price_group_id = $2 WHERE id = $1`, [r.id, changes.priceGroupId]);
+          changed.push('priceGroup');
+        }
+        let added = 0;
+        let removed = 0;
+        if (changes.services?.mode === 'add') {
+          const missing = serviceIds.filter((s) => !has.has(`${r.id}:${s}`));
+          if (missing.length) {
+            await tx.query(
+              `INSERT INTO client_services (client_id, service_id, created_by)
+               SELECT $1, unnest($2::uuid[]), $3
+               ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by`,
+              [r.id, missing, req.auth!.user.id],
+            );
+            added = missing.length;
+          }
+        } else if (changes.services?.mode === 'remove') {
+          const present = serviceIds.filter((s) => has.has(`${r.id}:${s}`));
+          if (present.length) {
+            await tx.query(
+              `UPDATE client_services SET deleted_at = now() WHERE client_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+              [r.id, present],
+            );
+            removed = present.length;
+          }
+        }
+        if (added || removed) changed.push('services');
+        if (!changed.length) continue;
+        updated++;
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'client.updated',
+          outcome: 'success',
+          entityType: 'clients',
+          entityId: r.id,
+          metadata: { changed, via: 'bulk', ...(added || removed ? { added, removed } : {}) },
+        });
+      }
+
+      const fields = [
+        ...(changes.careStatus !== undefined ? ['careStatus'] : []),
+        ...(changes.priceGroupId !== undefined ? ['priceGroup'] : []),
+        ...(changes.services ? ['services'] : []),
+      ];
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'clients.bulk_updated',
+        outcome: 'success',
+        entityType: 'clients',
+        metadata: { requested: ids.length, updated, fields },
+      });
+      const body: ClientBulkResult = { updated, unchanged: ids.length - updated };
+      return body;
+    });
   });
 
   /**

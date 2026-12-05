@@ -602,7 +602,7 @@ describe('client care status', () => {
     expect(facets.careStatus).toEqual([
       { value: 'active', label: 'Active', count: all.total - 1 },
       { value: 'on_hold', label: 'On hold', count: 1 },
-      { value: 'discharged', label: 'Discharged', count: 0 },
+      { value: 'discharged', label: 'Stopped service', count: 0 },
     ]);
 
     expect((await putStatus(alpha, 'discharged')).json().careStatus).toBe('discharged');
@@ -619,5 +619,79 @@ describe('client care status', () => {
     const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
     expect((await putStatus(alpha, 'on_hold', noCsrf)).statusCode).toBe(403);
     expect((await query({ tab: 'all', filter: { match: 'all', items: [{ field: 'careStatus', op: 'is', values: ['on_hold'] }] } })).json().total).toBe(0);
+  });
+});
+
+describe('clients bulk edit', () => {
+  const bulk = (payload: Record<string, unknown>, headers = owner) => t.app.inject({ method: 'POST', url: '/api/clients/bulk-update', headers, payload });
+  const groupId = async (name: string) => (await t.db.query(`SELECT id FROM price_groups WHERE name = $1`, [name])).rows[0].id as string;
+  const state = async (id: string) =>
+    (
+      await t.db.query(
+        `SELECT c.care_status, c.price_group_id,
+                coalesce(array_agg(s.name ORDER BY s.name) FILTER (WHERE s.id IS NOT NULL), '{}') AS services
+           FROM clients c
+           LEFT JOIN client_services cs ON cs.client_id = c.id AND cs.deleted_at IS NULL
+           LEFT JOIN services s ON s.id = cs.service_id
+          WHERE c.id = $1 GROUP BY c.id`,
+        [id],
+      )
+    ).rows[0];
+
+  it('sets status and price group, adds and removes services, skips unchanged clients, audits ids and counts', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const old = await clientId('Old Client (OC)');
+    const brampton = await groupId('Brampton');
+    const speech = await serviceId('Speech Therapy');
+    const before = await state(alpha);
+
+    const res = await bulk({ ids: [alpha, old, alpha], changes: { careStatus: 'on_hold', priceGroupId: brampton, services: { mode: 'add', serviceIds: [speech] } } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ updated: 2, unchanged: 0 });
+    expect(await state(old)).toMatchObject({ care_status: 'on_hold', price_group_id: brampton, services: ['Speech Therapy'] });
+    expect((await state(alpha)).care_status).toBe('on_hold');
+
+    const { rows: perClient } = await t.db.query(
+      `SELECT entity_id, metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = ANY($1::text[]) ORDER BY id DESC LIMIT 2`,
+      [[alpha, old]],
+    );
+    const oldAudit = perClient.find((r) => r.entity_id === old)!;
+    expect(oldAudit.metadata).toEqual({ changed: ['careStatus', 'priceGroup', 'services'], via: 'bulk', added: 1, removed: 0 });
+    const { rows: summary } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.bulk_updated' ORDER BY id DESC LIMIT 1`);
+    expect(summary[0].metadata).toEqual({ requested: 2, updated: 2, fields: ['careStatus', 'priceGroup', 'services'] });
+
+    // Same again: nothing to change.
+    expect((await bulk({ ids: [alpha, old], changes: { careStatus: 'on_hold' } })).json()).toEqual({ updated: 0, unchanged: 2 });
+
+    // Remove the service and clear the group; back to active.
+    const undo = await bulk({ ids: [old], changes: { careStatus: 'active', priceGroupId: null, services: { mode: 'remove', serviceIds: [speech] } } });
+    expect(undo.json()).toEqual({ updated: 1, unchanged: 0 });
+    expect(await state(old)).toMatchObject({ care_status: 'active', price_group_id: null, services: [] });
+    await bulk({
+      ids: [alpha],
+      changes: {
+        careStatus: 'active',
+        priceGroupId: before.price_group_id,
+        ...(before.services.includes('Speech Therapy') ? {} : { services: { mode: 'remove', serviceIds: [speech] } }),
+      },
+    });
+    expect(await state(alpha)).toEqual(before);
+  });
+
+  it('changes nothing when a choice or client is bad, and refuses staff and empty edits', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const missing = '00000000-0000-4000-8000-000000000000';
+    const before = await state(alpha);
+    expect((await bulk({ ids: [alpha], changes: { careStatus: 'discharged', priceGroupId: missing } })).statusCode).toBe(400);
+    expect((await bulk({ ids: [alpha], changes: { careStatus: 'discharged', services: { mode: 'add', serviceIds: [await serviceId('Retired Service')] } } })).statusCode).toBe(400);
+    expect((await bulk({ ids: [alpha, missing], changes: { careStatus: 'discharged' } })).statusCode).toBe(404);
+    expect(await state(alpha)).toEqual(before);
+
+    expect((await bulk({ ids: [alpha], changes: {} })).statusCode).toBe(400);
+    expect((await bulk({ ids: [], changes: { careStatus: 'active' } })).statusCode).toBe(400);
+    expect((await bulk({ ids: [alpha], changes: { careStatus: 'on_hold' } }, staff)).statusCode).toBe(403);
+    const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
+    expect((await bulk({ ids: [alpha], changes: { careStatus: 'on_hold' } }, noCsrf)).statusCode).toBe(403);
+    expect(await state(alpha)).toEqual(before);
   });
 });

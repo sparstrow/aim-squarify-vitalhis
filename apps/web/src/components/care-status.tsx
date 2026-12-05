@@ -8,7 +8,7 @@ const STYLES: Record<CareStatus, string> = {
   discharged: 'text-muted-foreground',
 };
 
-/** Active / On hold / Discharged, as a small badge. */
+/** Active / On hold / Stopped service, as a small badge. */
 export function CareStatusBadge({ status, className }: { status: CareStatus; className?: string }) {
   return (
     <Badge variant="outline" className={cn('font-normal', STYLES[status], className)}>

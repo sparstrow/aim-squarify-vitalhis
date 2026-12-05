@@ -954,7 +954,8 @@ export function AppointmentsPage() {
     const isSelected = selected.has(a.id);
     const isOpen = a.id === openId;
     const isFocused = a.id === focusedId;
-    const stickyBg = isSelected || isOpen ? 'bg-accent' : 'bg-card group-hover/row:bg-muted';
+    // Sticky cells paint over the row's border, so they draw their own.
+    const stickyBg = cn(isSelected || isOpen ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
 
     return (
       <TableRow
@@ -991,7 +992,7 @@ export function AppointmentsPage() {
               e.stopPropagation();
               pickRange(a.id, e.shiftKey);
             }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}
           >
             <Checkbox checked={isSelected} aria-label={`Select session on ${formatDate(a.startAt)}`} />
           </TableCell>
