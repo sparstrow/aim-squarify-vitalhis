@@ -26,8 +26,8 @@ export const catalogServiceSchema = z.object({
   /** Hourly rate in cents per template price group id; a group that doesn't price it is absent. */
   rates: z.record(z.string(), z.number().int()),
   currency: z.string().nullable(),
-  /** Sessions logged in the last 90 days. */
-  sessions90d: z.number().int(),
+  /** Sessions last week: the previous Monday to Sunday, in the clinic's time zone. */
+  sessionsLastWeek: z.number().int(),
   /** Active clients who have it picked. */
   clientCount: z.number().int(),
 });
@@ -47,6 +47,8 @@ export const rateCheckSchema = z.object({
 export type RateCheck = z.infer<typeof rateCheckSchema>;
 
 export const servicesCatalogSchema = z.object({
+  /** The week sessionsLastWeek counts: Monday and Sunday as YYYY-MM-DD (clinic time zone). */
+  lastWeek: z.object({ from: z.string(), to: z.string() }),
   priceGroups: z.array(priceGroupSummarySchema),
   services: z.array(catalogServiceSchema),
   rateCheck: rateCheckSchema,
@@ -58,3 +60,12 @@ export type ServiceUpdate = z.infer<typeof serviceUpdateSchema>;
 
 export const assignSuggestedResultSchema = z.object({ assigned: z.number().int() });
 export type AssignSuggestedResult = z.infer<typeof assignSuggestedResultSchema>;
+
+export const SERVICE_BULK_MAX = 200;
+export const serviceBulkUpdateSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(SERVICE_BULK_MAX),
+  kind: z.enum(SERVICE_KINDS),
+});
+export type ServiceBulkUpdate = z.infer<typeof serviceBulkUpdateSchema>;
+export const serviceBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
+export type ServiceBulkResult = z.infer<typeof serviceBulkResultSchema>;

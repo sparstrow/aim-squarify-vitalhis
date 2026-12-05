@@ -18,10 +18,14 @@ The **Services** page (`/services`) has two parts.
 - A warning when clients are on a group their Clockify rates don't match. It links to the Clients page's **Needs review** filter.
 
 **Services table**
-- Columns: service (with an Inactive badge), type, each template's hourly rate (— if it doesn't price the service), sessions in the last 90 days and the number of clients who have it picked.
+- Columns: service, status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked.
+- **Status:** a service is Inactive when no active task on a non-archived Clockify project has that name any more. Today that is only the three `_TEST…` tasks from testing. Inactive services are hidden by default (a "Status: Active" filter chip that can be cleared).
 - **Type** is **Client service** or **Internal**. Internal means staff time that isn't charged to clients but is paid to the therapist, such as Admin Hours, IT Assistance and Lead IT Hours. With `services.edit` the type is a select that saves on change.
 - Internal services aren't offered in a client's services multi-select.
-- Filters: type, show inactive and search.
+- **Column menus:** clicking any column header opens a menu with sort (ascending / descending / clear) and a filter that fits the column: a checklist with counts for status and type, contains / doesn't contain / is exactly for the service name, and = > < between for rates (in dollars) and counts. Active filters turn the header blue and show as chips above the table (each removable, plus Clear all). This is the "column header menu" option from the prototype's column filter study. Filters and sort aren't saved.
+- **Bulk edit:** with `services.edit`, a checkbox column (the header box selects every row shown). **Edit services** opens a dialog to set the type of all selected services at once.
+- Search box for the service name.
+- Only the table rows scroll; the price group cards and filter bar stay put.
 
 States: loading, no services yet, error with retry, no matches, and no access.
 
@@ -66,17 +70,18 @@ Rates with no amount, such as the template's Floater Session, are skipped.
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], services: [{ id, name, active, kind, rates: { [groupId]: cents }, currency, sessions90d, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
+| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, services: [{ id, name, active, kind, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
 | PATCH | `/api/services/:id` | `services.edit` | Body `{ kind: 'client' \| 'internal' }`. Returns `{ id, kind }`. |
+| POST | `/api/services/bulk-update` | `services.edit` | Body `{ ids: uuid[] (1–200), kind }`. Returns `{ updated, unchanged }`. 404 if any id is unknown (nothing changes). |
 | GET | `/api/services` | `clients.read` | The catalogue for the clients multi-select: `{ id, name, active, kind }`. |
 
 The client endpoints for price groups (`/api/price-groups`, `PUT /api/clients/:id/price-group`, `POST /api/clients/price-groups/assign-suggested`) are in [clients](../clients/README.md#api).
 
 ## Access & audit
 - **Roles:** owner and admin have `services.read` and `services.edit`. Staff have neither.
-- **Audited:** changing a service's type (`service.updated`, `{ changed: ['kind'], kind }`). Price group changes on clients are audited as described in [clients](../clients/README.md#access--audit).
+- **Audited:** changing a service's type (`service.updated`, `{ changed: ['kind'], kind }`, plus `via: 'bulk'` from a bulk edit), and one `services.bulk_updated` per bulk edit (`{ requested, updated, kind }`). Price group changes on clients are audited as described in [clients](../clients/README.md#access--audit).
 
 ## Notes / not yet built
 - Rates can't be edited here. Change them in Clockify: on the template for a group, or on the client's project for Custom rates.
 - **Internal hours tracking is next:** hours logged against internal services, per therapist, for pay. Today internal services are only labelled.
-- Duplicate or old task names in Clockify (for example "Late Pick up" and "Late Pick-up") show as separate services until they're renamed there.
+- Duplicate or old task names in Clockify (for example "Late Pick up" and "Late Pick-up") show as separate services until they're renamed there. As of Dec 2026 neither has ever been used on a time entry. "Late Pick up" only sits on three projects: "Not Available", "ST Hours" and "Test Client".

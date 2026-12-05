@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = [
   'client.updated',
   'clients.price_groups_assigned',
   'service.updated',
+  'services.bulk_updated',
   'clockify.sync.requested',
   'clockify.sync.succeeded',
   'clockify.sync.failed',

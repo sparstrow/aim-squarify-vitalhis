@@ -218,6 +218,38 @@ describe('price groups', () => {
     expect(rows.map((r) => r.metadata)).toEqual([{ changed: ['kind'], kind: 'internal' }]);
   });
 
+  it('counts sessions in last week (Monday to Sunday, clinic time zone)', async () => {
+    const c = (await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: owner })).json();
+    const from = new Date(`${c.lastWeek.from}T12:00:00Z`);
+    const to = new Date(`${c.lastWeek.to}T12:00:00Z`);
+    expect(from.getUTCDay()).toBe(1);
+    expect((to.getTime() - from.getTime()) / DAY).toBe(6);
+    const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: t.config.timeZone });
+    const expected = entries.filter((e) => {
+      const d = localDay.format(new Date((e.timeInterval as { start: string }).start));
+      return d >= c.lastWeek.from && d <= c.lastWeek.to;
+    }).length;
+    expect(c.services.find((s: { name: string }) => s.name === 'Speech Therapy').sessionsLastWeek).toBe(expected);
+  });
+
+  it('bulk-sets the type of services and audits each one', async () => {
+    const ids = [await serviceId('Admin Hours'), await serviceId('Extra Fee')];
+    const bulk = (payload: Record<string, unknown>, headers = owner) => t.app.inject({ method: 'POST', url: '/api/services/bulk-update', headers, payload });
+    expect((await bulk({ ids, kind: 'internal' })).json()).toEqual({ updated: 1, unchanged: 1 });
+    const { rows } = await t.db.query(`SELECT name, kind FROM services WHERE id = ANY($1::uuid[]) ORDER BY name`, [ids]);
+    expect(rows).toEqual([
+      { name: 'Admin Hours', kind: 'internal' },
+      { name: 'Extra Fee', kind: 'internal' },
+    ]);
+    const { rows: audit } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'services.bulk_updated' ORDER BY id DESC LIMIT 1`);
+    expect(audit[0].metadata).toEqual({ requested: 2, updated: 1, kind: 'internal' });
+    expect((await bulk({ ids: [...ids, '00000000-0000-4000-8000-000000000000'], kind: 'client' })).statusCode).toBe(404);
+    expect((await bulk({ ids: [], kind: 'client' })).statusCode).toBe(400);
+    expect((await bulk({ ids, kind: 'client' }, staff)).statusCode).toBe(403);
+    // Put Extra Fee back for the tests after this one.
+    await bulk({ ids: [ids[1]], kind: 'client' });
+  });
+
   it('refuses staff', async () => {
     const alpha = await clientId('Alpha Client (AC)');
     expect((await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: staff })).statusCode).toBe(403);
