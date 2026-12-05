@@ -71,5 +71,33 @@ Every shortcut must be listed in the registry; the `?` dialog renders from it, g
 - Docs: `docs/table-toolkit/README.md` (Overview / Data model / API / Access & audit / Notes, incl. the full shortcut list) and an entry in `docs/README.md`; update `docs/appointments/README.md`.
 - Must pass from the repo root: `pnpm typecheck`, `pnpm test`, `pnpm build`. Postgres is running on :15432. Do not start dev servers. Do not commit. Do not touch `prototype/`, `.env` files or Clockify.
 
-## Phase 2 (later, separate run): Clients and Services pages
-Same toolkit on `apps/web/src/pages/clients.tsx` (tabs Active / Archived / All, server filter tree on `POST /api/clients/query`) and `apps/web/src/pages/services.tsx` (client-side; tabs All / Client services / Internal / Inactive).
+## Phase 2 (do this now): Clients and Services pages
+Phase 1 is built and committed. **Reuse it; don't fork it.** Study what exists first: `apps/web/src/components/data-table/*` (toolkit), `apps/web/src/pages/appointments.tsx` (the reference page using it), `apps/api/src/lib/filter-sql.ts`, `apps/api/src/routes/table-views.ts`, `apps/web/src/lib/shortcuts.ts`, `docs/table-toolkit/README.md`. Lessons from Phase 1 review that you must respect:
+- Never group placeholder rows (TanStack `isPlaceholderData`) — show them flat while new results load.
+- Collapsed group keys, filter trees and search text never go to localStorage (group keys can be client names).
+- Sortable header buttons need `uppercase` like plain headers.
+
+### Clients page (`apps/web/src/pages/clients.tsx`, `POST /api/clients/query`)
+Server-side, like Appointments. Keep every existing behaviour (client pane `components/client-panel.tsx`, price group cell + mismatch tooltip, `/clients?priceGroup=` deep links from the Services page — map them into the filter tree on load, pagination, states, only-rows-scroll layout).
+- **Tabs:** Active / Archived / All with counts (`tabCounts` from the server; same filter minus the tab). Replaces the `status` select.
+- **Filter fields** (whitelisted, `filterTreeSchema`): `name` (text), `service` (values = service ids, plus '' for "no services": compile with `EXISTS`/`NOT EXISTS` over `client_services` where `deleted_at IS NULL`), `priceGroup` (values = price group ids, '' = not assigned), `rateMatch` (template|custom|ambiguous|none), `priceCheck` (single value `needs_review` = no group, or a group their Clockify rates don't match — same SQL as today's `review`), `lastSession` / `nextSession` (date in `config.timeZone`, numeric-style ops, is_empty). Extend `filter-sql.ts` with a field kind that lets a field supply its own SQL builder for these EXISTS cases, still binding every value as a parameter; add unit tests for it.
+- Keep the old `service`/`priceGroup` body params working (other code/tests use them) but the page should send only the filter tree.
+- **Group by:** offer `priceGroup`, `rateMatch` and `archived`. Whole-set group totals (`groups: [{ key, count }]`) like Appointments; group label for priceGroup = group name ("Not assigned" for null).
+- **Sort:** name, last session, next session.
+- **Facets:** `POST /api/clients/facets` → services and price groups with client counts (no client names; still `clients.read`, audit `clients.facets_viewed` with counts only). Value labels come from names, but filter values are ids.
+- Audit `clients.viewed` gains `tab`, `groupBy`, `filterFields`, `conditionCount` — never values.
+- Display / Views / keyboard exactly like Appointments (table key `clients`). Keyboard: `Enter` opens the focused client's pane; `E` not needed.
+
+### Services page (`apps/web/src/pages/services.tsx`)
+Client-side (the catalogue is small and already loaded whole by `GET /api/services/catalog`; no API change needed). Replace its column-header-menu filters and chips with the toolkit, but keep: price group cards + assign-suggestions banner + mismatch alert at the top, inline Type select, bulk select + Edit services dialog, rates per template, sessions-last-week column with its date range under the header, clients-taking column, only-rows-scroll layout, all states.
+- **Tabs:** All / Client services / Internal / Inactive with counts. All, Client services and Internal show active services only; Inactive shows `active=false`. Default tab: **All** (this replaces today's default \"Status: Active\" chip).
+- **Filter fields:** name (text), type (client|internal), status (active|inactive), each template rate (number, dollars), sessions last week (number), clients taking (number). Evaluate the filter tree in the browser with a small pure helper `apps/web/src/components/data-table/evaluate-filter.ts` (same semantics as the SQL compiler: case-insensitive text, '' = empty, numeric ops) with a unit test if the web package has a test runner; otherwise keep it trivially simple.
+- **Group by:** type, status, offer `type` and `status` only, with counts.
+- Saved views table key `services`. Display (density/columns/freeze) and keyboard like Appointments; `X` select, `Enter` does nothing special (no pane) — skip it there.
+- Remove `components/column-header-menu.tsx` if nothing uses it any more; otherwise leave it.
+
+### Also
+- Shortcuts registry: keep one "Tables" scope (shared) and only add per-page entries where behaviour differs.
+- Tests: clients filter tree (each field incl. service EXISTS and '' cases, priceCheck, dates), tabCounts, groups totals, facets audit has no names, old params still work. Update `apps/api/test/clients.test.ts` / `auth.test.ts` only as needed.
+- Docs: update `docs/table-toolkit/README.md` (now covers all three tables), `docs/clients/README.md`, `docs/services/README.md`; `docs/README.md` status column.
+- Must pass from the repo root: `pnpm typecheck`, `pnpm test`, `pnpm build`. Postgres is running on :15432. Do not start dev servers. Do not commit. Do not touch `prototype/`, `.env` files or Clockify.
