@@ -64,6 +64,8 @@ export function ClientViewPage() {
       onPrev: () => step(subWeeks(date, 1)),
       onNext: () => step(addWeeks(date, 1)),
       onFocusSearch: () => searchRef.current?.focus(),
+      // Already a week view; D / M / A open the Schedule.
+      views: { w: () => {} },
     },
     allowed,
   );

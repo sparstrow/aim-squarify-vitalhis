@@ -12,7 +12,7 @@ import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
-import { dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
 import { useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -25,7 +25,7 @@ const VIEWS = [
 ] as const;
 type ScheduleView = (typeof VIEWS)[number]['id'];
 
-const VIEW_STORAGE_KEY = 'vitalhis.calendar.view';
+const VIEW_STORAGE_KEY = SCHEDULE_VIEW_KEY;
 
 /** The remembered view; anything unexpected (or storage being unavailable) means Week. */
 function readView(): ScheduleView {

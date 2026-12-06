@@ -131,9 +131,11 @@ export function CalendarToolbar(props: {
  */
 export function CalendarWithPane({ openId, onClose, children }: { openId: string | null; onClose: () => void; children: ReactNode }) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  // contain:size: the box takes the space left on screen instead of growing with its content, so
+  // only the grid (and the pane) scroll, not the whole page.
   return (
-    <div className="flex min-h-0 flex-1 gap-4">
-      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    <div className="flex min-h-80 flex-1 gap-4 [contain:size]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} />}
       <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
     </div>

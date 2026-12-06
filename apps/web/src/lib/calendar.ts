@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { addDays, format, isSameDay, startOfDay, startOfWeek } from 'date-fns';
 import type { CalendarResponse, CalendarSession, CalendarView } from '@vitalhis/shared';
@@ -86,6 +87,10 @@ export const NO_DISCIPLINE_TONE: Tone = NEUTRAL_TONE;
 
 // ─── Keyboard ───
 
+/** Where the Schedule page remembers its view (the view name only). */
+export const SCHEDULE_VIEW_KEY = 'vitalhis.calendar.view';
+const SCHEDULE_VIEW_LETTERS: Record<string, string> = { d: 'day', w: 'week', m: 'month', a: 'agenda' };
+
 export interface CalendarKeyHandlers {
   onToday?: () => void;
   onPrev?: () => void;
@@ -97,10 +102,12 @@ export interface CalendarKeyHandlers {
 
 /**
  * Page shortcuts for the calendar screens (registered in lib/shortcuts.ts under "Calendar"):
- * T today, ← / → previous / next, / search, and the page's view letters.
+ * T today, ← / → previous / next, / search, and the page's view letters. D / W / M / A that the
+ * page doesn't handle open the Schedule in that view.
  * Ignored while typing in a field or while a dialog, menu or sheet is open.
  */
 export function useCalendarKeys(h: CalendarKeyHandlers, enabled = true) {
+  const navigate = useNavigate();
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -117,8 +124,19 @@ export function useCalendarKeys(h: CalendarKeyHandlers, enabled = true) {
       else if (k === 'ArrowRight') run(h.onNext);
       else if (k === '/') run(h.onFocusSearch);
       else if (!e.shiftKey && h.views?.[k]) run(h.views[k]);
+      else if (!e.shiftKey && k in SCHEDULE_VIEW_LETTERS) {
+        // A view this page doesn't have (e.g. M on Staff view): open the Schedule in that view.
+        run(() => {
+          try {
+            localStorage.setItem(SCHEDULE_VIEW_KEY, SCHEDULE_VIEW_LETTERS[k]!);
+          } catch {
+            // Storage unavailable: the Schedule opens in its default view.
+          }
+          void navigate({ to: '/calendar' });
+        });
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [h, enabled]);
+  }, [h, enabled, navigate]);
 }

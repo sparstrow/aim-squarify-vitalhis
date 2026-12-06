@@ -24,13 +24,15 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Only clients with sessions** is on by default, because there are about 300 clients in care.
   - The search box searches client names.
 
+**Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
+
 **Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A legend sits above each screen.
 
 **Keyboard.** These work on all three screens:
 - **T** jumps to today.
 - **← / →** step back or forward.
 - **/** focuses the search box.
-- **D / W / M / A** switch the view (Schedule), and **D / W** do so in Staff view.
+- **D / W / M / A** switch to the Day, Week, Month or Agenda view (lower-case; Shift+D is the theme toggle). On Staff view D / W switch its own mode; a view the page doesn't have (M / A there, D / M / A on Client view) opens the Schedule in that view.
 - **Esc** closes the details pane.
 
 All of them appear under "Calendar" in the shortcuts sheet (`?`).
