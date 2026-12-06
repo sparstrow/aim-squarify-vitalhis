@@ -320,3 +320,25 @@ describe('services offered and the fill from the report', () => {
     expect(again.clients.added + again.staff.added).toBe(0);
   });
 });
+
+describe('staff details pane sessions', () => {
+  it('returns recent and upcoming sessions and audits the read without names', async () => {
+    const ana = await byUser('u-ana');
+    const res = await t.app.inject({ method: 'GET', url: `/api/staff/${ana.id}/sessions`, headers: owner });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.recent.length).toBeGreaterThan(0);
+    expect(body.upcoming).toHaveLength(1);
+    expect(body.recent[0]).toMatchObject({ clientName: 'Client (C)', serviceName: 'Speech Therapy' });
+    expect(new Date(body.recent[0].startAt) >= new Date(body.recent.at(-1).startAt)).toBe(true);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.sessions_viewed' AND entity_id = $1`, [ana.id]);
+    expect(rows[0].metadata).toEqual({ recent: body.recent.length, upcoming: 1 });
+    expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Client/);
+  });
+
+  it('refuses the staff role and unknown ids', async () => {
+    const ana = await byUser('u-ana');
+    expect((await t.app.inject({ method: 'GET', url: `/api/staff/${ana.id}/sessions`, headers: staff })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/staff/00000000-0000-4000-8000-000000000000/sessions', headers: owner })).statusCode).toBe(404);
+  });
+});

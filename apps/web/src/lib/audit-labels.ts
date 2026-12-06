@@ -32,6 +32,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'staff.bulk_updated': 'Bulk-edited staff',
   'staff.discovered': 'Found staff in Clockify history',
   'staff.status_imported': 'Imported active staff list',
+  'staff.sessions_viewed': 'Viewed staff sessions',
   'services.filled_from_report': 'Filled services from Clockify report',
   'service.updated': 'Edited a service',
   'services.bulk_updated': 'Bulk-edited services',

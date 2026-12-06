@@ -6,8 +6,6 @@ import {
   ArrowUp,
   Calendar,
   CalendarClock,
-  Check,
-  ChevronsUpDown,
   Command as CommandIcon,
   History,
   Maximize2,
@@ -21,28 +19,20 @@ import {
   countFilterConditions,
   emptyFilterTree,
   isSimpleFilterTree,
-  ROLE_LABELS,
   STAFF_RECENT_DAYS,
   STAFF_TABS,
   type FilterTree,
   type StaffBulkResult,
-  type StaffLinkableUsersResponse,
-  type StaffListResponse,
   type StaffMember,
   type StaffTab,
   type TableView,
   type TableViewConfig,
 } from '@vitalhis/shared';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { servicesQuery } from '@/components/client-panel';
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -69,10 +59,10 @@ import {
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
-import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane, staffQuery, StatusBadge, StatusCell } from '@/components/staff-panel';
 
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
@@ -86,11 +76,8 @@ const TAB_LABELS: Record<StaffTab, string> = { active: 'Active', inactive: 'Inac
 const GROUP_BY_LABELS: Record<StaffGroupBy, string> = { none: 'None', status: 'Status' };
 const GROUP_BY_OPTIONS: GroupByOption<StaffGroupBy>[] = STAFF_GROUP_BY.map((key) => ({ key, label: GROUP_BY_LABELS[key] }));
 
-const STATUS_LABEL = (active: boolean) => (active ? 'Active' : 'Inactive');
 const localDay = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('sv-SE') : null);
 const hoursOf = (s: StaffMember) => s.recentSeconds / 3600;
-
-export const staffQuery = { queryKey: ['staff'], queryFn: () => api<StaffListResponse>('/staff') };
 
 function matchesTab(s: StaffMember, tab: StaffTab): boolean {
   return tab === 'all' ? true : tab === 'active' ? s.active : !s.active;
@@ -102,209 +89,12 @@ function groupKeyOfRow(groupBy: StaffGroupBy, s: StaffMember): string | null {
 
 const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
 
-function StatusBadge({ active }: { active: boolean }) {
-  return (
-    <Badge variant="outline" className={cn('font-normal', active ? 'border-transparent bg-primary/10 text-primary' : 'text-muted-foreground')}>
-      {STATUS_LABEL(active)}
-    </Badge>
-  );
-}
-
-function SessionCell({ iso, empty }: { iso: string | null; empty: string }) {
-  if (!iso) return <span className="text-muted-foreground">{empty}</span>;
-  return (
-    <div className="leading-tight">
-      <span className="block whitespace-nowrap">{formatDate(iso)}</span>
-      <span className="block truncate text-[11px] text-muted-foreground">{formatRelative(iso)}</span>
-    </div>
-  );
-}
-
-function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: (active: boolean) => api<StaffMember>(`/staff/${member.id}`, { method: 'PATCH', body: { active } }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
-      toast.success(`Marked ${member.name} ${updated.active ? 'active' : 'inactive'}`);
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  if (!canEdit) return <StatusBadge active={member.active} />;
-  return (
-    <Select value={member.active ? 'active' : 'inactive'} onValueChange={(v) => save.mutate(v === 'active')} disabled={save.isPending}>
-      <SelectTrigger size="sm" className="h-7 w-28 text-xs" aria-label={`Status of ${member.name}`}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="active">Active</SelectItem>
-        <SelectItem value="inactive">Inactive</SelectItem>
-      </SelectContent>
-    </Select>
-  );
-}
-
-function ServiceChips({ services }: { services: StaffMember['services'] }) {
-  if (!services.length) return <span className="text-muted-foreground">None yet</span>;
-  const shown = services.slice(0, 2);
-  return (
-    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-      {shown.map((s) => (
-        <Badge key={s.id} variant="secondary" className="max-w-36 font-normal">
-          <span className="truncate">{s.name}</span>
-        </Badge>
-      ))}
-      {services.length > shown.length && (
-        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
-          +{services.length - shown.length}
-        </Badge>
-      )}
-    </span>
-  );
-}
-
-/** Services this staff member offers. Picks are saved when the list closes. */
-function ServicesCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string[]>([]);
-  const services = useQuery({ ...servicesQuery, enabled: canEdit && open });
-  const save = useMutation({
-    mutationFn: (serviceIds: string[]) => api<StaffMember>(`/staff/${member.id}/services`, { method: 'PUT', body: { serviceIds } }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
-      toast.success(`Saved services for ${member.name}`);
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const title = member.services.map((s) => s.name).join(', ') || undefined;
-  if (!canEdit) {
-    return (
-      <span className="block" title={title}>
-        <ServiceChips services={member.services} />
-      </span>
-    );
-  }
-  const current = member.services.map((s) => s.id);
-  // Offered client services, plus any already picked that are no longer offered.
-  const options = [
-    ...(services.data?.services ?? []).filter((s) => s.kind === 'client' && s.active).map((s) => ({ id: s.id, name: s.name })),
-    ...member.services.filter((m) => !services.data?.services.some((s) => s.id === m.id && s.kind === 'client' && s.active)),
-  ];
-  const onOpenChange = (next: boolean) => {
-    if (next) setDraft(current);
-    else {
-      const changed = draft.length !== current.length || draft.some((id) => !current.includes(id));
-      if (changed) save.mutate(draft);
-    }
-    setOpen(next);
-  };
-  const toggle = (id: string) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-full justify-between gap-1 px-1.5 font-normal"
-          disabled={save.isPending}
-          title={title}
-          aria-label={`Services offered by ${member.name}`}
-        >
-          <ServiceChips services={member.services} />
-          <ChevronsUpDown className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-0" align="start">
-        <Command>
-          <CommandInput placeholder="Search services…" />
-          <CommandList>
-            {services.isPending ? (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">Loading services…</p>
-            ) : services.isError ? (
-              <p className="px-3 py-6 text-center text-sm text-destructive">Couldn’t load services.</p>
-            ) : (
-              <>
-                <CommandEmpty>No match.</CommandEmpty>
-                <CommandGroup>
-                  {options.map((o) => (
-                    <CommandItem key={o.id} value={`${o.name} ${o.id}`} onSelect={() => toggle(o.id)}>
-                      <Check className={cn(draft.includes(o.id) ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-                      {o.name}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </>
-            )}
-          </CommandList>
-        </Command>
-        <p className="border-t px-3 py-2 text-xs text-muted-foreground">Saved when you close this list.</p>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-const NOT_LINKED = 'none';
-const linkableUsersQuery = {
-  queryKey: ['staff', 'linkable-users'],
-  queryFn: () => api<StaffLinkableUsersResponse>('/staff/linkable-users'),
-  staleTime: 60_000,
-};
-
-/** The app account that sees this staff member's sessions. Owners and admins pick it here. */
-function AccountCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
-  const users = useQuery({ ...linkableUsersQuery, enabled: canEdit });
-  const save = useMutation({
-    mutationFn: (userId: string | null) => api<StaffMember>(`/staff/${member.id}/user`, { method: 'PUT', body: { userId } }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
-      toast.success(updated.user ? `Linked ${member.name} to ${updated.user.name}` : `Unlinked ${member.name}`);
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  if (!canEdit) {
-    return member.user ? <span className="block truncate">{member.user.name}</span> : <span className="text-muted-foreground">Not linked</span>;
-  }
-  const options = users.data?.users ?? [];
-  // Keep the current account listed even if it was turned off since.
-  const current = member.user && !options.some((u) => u.id === member.user!.id) ? [{ id: member.user.id, name: member.user.name, email: '', role: 'staff' as const }] : [];
-  return (
-    <Select
-      value={member.user?.id ?? NOT_LINKED}
-      onValueChange={(v) => save.mutate(v === NOT_LINKED ? null : v)}
-      disabled={save.isPending || users.isPending}
-    >
-      <SelectTrigger size="sm" className="h-7 w-full max-w-48 text-xs" aria-label={`App account for ${member.name}`}>
-        <SelectValue placeholder={users.isError ? 'Couldn’t load accounts' : 'Loading…'} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={NOT_LINKED}>
-          <span className="text-muted-foreground">Not linked</span>
-        </SelectItem>
-        <SelectSeparator />
-        {[...current, ...options].map((u) => (
-          <SelectItem key={u.id} value={u.id}>
-            {u.name}
-            {u.email && <span className="text-muted-foreground"> · {ROLE_LABELS[u.role]}</span>}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
 // ─── Page ───
 
 export function StaffPage() {
   const allowed = useCan('staff.read');
   const canEdit = useCan('staff.edit');
+  const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<StaffTab>('active');
@@ -573,7 +363,11 @@ export function StaffPage() {
     selected,
     onToggleSelect: toggleSelectOne,
     onToggleSelectAll: toggleSelectAll,
-    onClearSelection: () => setSelected(new Set()),
+    onClearSelection: () => {
+      if (openId) setOpenId(null);
+      setSelected(new Set());
+    },
+    onOpenRow: (row) => setOpenId(row.id),
     // E has no dialog here; the action bar's buttons do the editing. Focus them instead.
     onEditSelected: canEdit ? () => document.getElementById('staff-bulk-active')?.focus() : undefined,
     onOpenFilter: () => {
@@ -588,6 +382,8 @@ export function StaffPage() {
   });
 
   if (!allowed) return <NoAccess />;
+
+  const openMember = openId ? data?.staff.find((m) => m.id === openId) : undefined;
 
   const pickRange = (rowId: string, shift: boolean) => {
     const index = rows.findIndex((r) => r.id === rowId);
@@ -686,10 +482,11 @@ export function StaffPage() {
   };
 
   const renderDataRow = (s: StaffMember) => {
+    const isOpen = s.id === openId;
     const isSelected = selected.has(s.id);
     const isFocused = s.id === focusedId;
     // Sticky cells paint over the row's border, so they draw their own.
-    const stickyBg = cn(isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
+    const stickyBg = cn(isOpen || isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
 
     return (
       <TableRow
@@ -697,17 +494,25 @@ export function StaffPage() {
         role="row"
         tabIndex={0}
         data-row-id={s.id}
-        aria-selected={isSelected}
-        data-state={isSelected ? 'selected' : undefined}
+        aria-selected={isOpen || isSelected}
+        aria-label={`Open ${s.name}`}
+        data-state={isOpen || isSelected ? 'selected' : undefined}
         style={{ height: densityMetrics.rowHeight }}
         className={cn(
-          'group/row transition-colors duration-(--dur-instant) focus-visible:outline-none',
-          isSelected && 'bg-accent hover:bg-accent',
+          'group/row cursor-pointer transition-colors duration-(--dur-instant) focus-visible:outline-none',
+          (isOpen || isSelected) && 'bg-accent hover:bg-accent',
           isFocused && 'ring-2 ring-inset ring-primary bg-primary/[0.06] dark:bg-primary/[0.12]',
         )}
         onClick={() => {
           const idx = navigableRows.findIndex((r) => r.id === s.id);
           if (idx >= 0) setFocusIndex(idx);
+          setOpenId(s.id);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpenId(s.id);
+          }
         }}
       >
         {canEdit && (
@@ -954,7 +759,7 @@ export function StaffPage() {
           )}
 
           {/* contain:size: the table takes the space left on screen instead of growing the page. */}
-          <div className="flex min-h-64 flex-1 [contain:size]">
+          <div className="flex min-h-64 flex-1 gap-3 [contain:size]">
             <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
               <Table style={{ minWidth: frozen.totalWidth }} containerClassName="min-h-0 flex-1 overflow-auto">
                 <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
@@ -1062,6 +867,7 @@ export function StaffPage() {
                 {rows.length.toLocaleString()} of {data.staff.length.toLocaleString()} staff. Sessions and hours count the last {STAFF_RECENT_DAYS} days of synced sessions.
               </p>
             </Card>
+            {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} />}
           </div>
         </section>
       )}

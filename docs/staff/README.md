@@ -5,6 +5,8 @@ Staff are the people who log sessions in Clockify. Clockify's users API doesn't 
 
 Screen: **Staff** (`/staff`), on the shared [table toolkit](../table-toolkit/README.md): Active / Inactive / All tabs, search, Filter / Advanced, Group by status, Display, saved Views, keyboard shortcuts, and bulk select with **Mark active** / **Mark inactive**. Columns: name, status, services offered, app account, last and next session, sessions and hours in the last 30 days. The ~80 rows are loaded once and filtered in the browser.
 
+**Details pane:** click a row (or Enter on it) to open a pane beside the table, as on Clients: status, app account, services offered (multi-select with **Reset** / **Save services**), last and next session, hours in the last 30 days, the next 5 upcoming sessions and the 10 most recent (date, time, client, service). Esc or the close button shuts it. Users without `staff.edit` see it read-only.
+
 ## Where staff come from
 - **Every Clockify sync** (scheduled, manual, CLI) upserts staff from the entries it fetched, inside the same transaction as the sessions. New staff start **active**.
 - **Renames:** a staff member is keyed on their **Clockify user id**, which never changes. Clockify reports carry the user's *current* name on every entry, so after a rename the next sync that fetches any of their entries updates the name. A name is only replaced by one read from a newer-or-equal session (`name_seen_at`), so a backfill of old history never overwrites a newer name. Someone renamed in Clockify who hasn't logged a session in the sync window keeps their old name until they do (or until `staff:discover` is run over a range that includes their sessions).
@@ -34,6 +36,7 @@ The **App account** column links a staff member to someone who signs in to Vital
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }] }] }`, sorted by name. |
+| GET | `/api/staff/:id/sessions` | `staff.read` | `{ recent (10, newest first), upcoming (5, soonest first) }`, each `{ id, startAt, endAt, durationSeconds, clientName, serviceName }`. Names clients, so audited (`staff.sessions_viewed`: counts only). 404 if the staff member is gone. |
 | PUT | `/api/staff/:id/services` | `staff.edit` | Body `{ serviceIds }` (≤ 100), replaces the set. New picks must be active client services; one already there may stay. 400 `bad_choice` otherwise. No-op (no audit) when unchanged. Returns the member. |
 | GET | `/api/staff/linkable-users` | `staff.edit` | `{ users: [{ id, name, email, role }] }`: active app accounts, for the picker. |
 | PUT | `/api/staff/:id/user` | `staff.edit` | Body `{ userId \| null }`. Links or unlinks. 404 if the staff member or account is gone or turned off. No-op (no audit) when unchanged. Returns the member. |
@@ -43,7 +46,7 @@ The **App account** column links a staff member to someone who signs in to Vital
 ## Access & audit
 - `staff.read` / `staff.edit`: owner and admin. The staff role has neither; it has `appointments.read_own` (see [appointments](../appointments/README.md)).
 - Staff names and session counts are workforce data with no client named, so reading the list isn't audited.
-- Audited: `staff.updated` per change (`{ changed: ['active'], active, via? }`, `via` = `bulk` or `import`; links: `{ changed: ['user'], userId, previousUserId }`; services: `{ changed: ['services'], added, removed, via? }`, `via` = `report` from the fill), `services.filled_from_report` (`{ via, entries, matched, fees, unmatchedNames, clientsUpdated, clientServicesAdded, staffUpdated, staffServicesAdded }`), `staff.bulk_updated` (`{ requested, updated, active }`), `staff.discovered` (`{ fetched, seen, added, renamed }`), `staff.status_imported` (`{ listed, activated, deactivated, unmatched }`). The sync's `clockify.sync.succeeded` metadata now includes `staff`, `staffAdded`, `staffRenamed`. No names in any audit metadata.
+- Audited: `staff.sessions_viewed` (`{ recent, upcoming }` counts) when the pane loads sessions; `staff.updated` per change (`{ changed: ['active'], active, via? }`, `via` = `bulk` or `import`; links: `{ changed: ['user'], userId, previousUserId }`; services: `{ changed: ['services'], added, removed, via? }`, `via` = `report` from the fill), `services.filled_from_report` (`{ via, entries, matched, fees, unmatchedNames, clientsUpdated, clientServicesAdded, staffUpdated, staffServicesAdded }`), `staff.bulk_updated` (`{ requested, updated, active }`), `staff.discovered` (`{ fetched, seen, added, renamed }`), `staff.status_imported` (`{ listed, activated, deactivated, unmatched }`). The sync's `clockify.sync.succeeded` metadata now includes `staff`, `staffAdded`, `staffRenamed`. No names in any audit metadata.
 
 ## Notes
 - New people appear as active on their first synced session; mark former staff inactive here or re-import Clockify's member list.

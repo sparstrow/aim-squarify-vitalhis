@@ -37,6 +37,26 @@ export type StaffListResponse = z.infer<typeof staffListResponseSchema>;
 export const staffUpdateSchema = z.object({ active: z.boolean() });
 export type StaffUpdate = z.infer<typeof staffUpdateSchema>;
 
+/** A staff member's sessions for the details pane. Names clients, so reading it is audited. */
+export const staffSessionSchema = z.object({
+  id: z.string().uuid(),
+  startAt: z.string(),
+  endAt: z.string().nullable(),
+  durationSeconds: z.number().int().nullable(),
+  clientName: z.string().nullable(),
+  serviceName: z.string().nullable(),
+});
+export type StaffSession = z.infer<typeof staffSessionSchema>;
+export const STAFF_PANE_RECENT = 10;
+export const STAFF_PANE_UPCOMING = 5;
+export const staffSessionsResponseSchema = z.object({
+  /** Newest first, up to STAFF_PANE_RECENT. */
+  recent: z.array(staffSessionSchema),
+  /** Soonest first, up to STAFF_PANE_UPCOMING. */
+  upcoming: z.array(staffSessionSchema),
+});
+export type StaffSessionsResponse = z.infer<typeof staffSessionsResponseSchema>;
+
 /** Replace the services a staff member offers. */
 export const staffServicesUpdateSchema = z.object({ serviceIds: z.array(z.string().uuid()).max(100) });
 export type StaffServicesUpdate = z.infer<typeof staffServicesUpdateSchema>;

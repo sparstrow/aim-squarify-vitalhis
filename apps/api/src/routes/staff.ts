@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  STAFF_PANE_RECENT,
+  STAFF_PANE_UPCOMING,
   STAFF_RECENT_DAYS,
   staffBulkUpdateSchema,
   staffUpdateSchema,
@@ -10,6 +12,8 @@ import {
   type StaffLinkableUsersResponse,
   type StaffListResponse,
   type StaffMember,
+  type StaffSession,
+  type StaffSessionsResponse,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
@@ -84,6 +88,48 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
   app.get('/api/staff', { preHandler: requirePermission(db, 'staff.read') }, async () => {
     const { rows } = await db.query<Row>(`${SELECT} ORDER BY lower(s.name), s.id`, [ws, STAFF_RECENT_DAYS]);
     const body: StaffListResponse = { staff: rows.map(toMember) };
+    return body;
+  });
+
+  /** Recent and upcoming sessions for the details pane. Lists client names (PHI), so it is audited. */
+  app.get('/api/staff/:id/sessions', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { rows: found } = await db.query<{ workspace_id: string; clockify_user_id: string }>(
+      `SELECT workspace_id, clockify_user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [id, ws],
+    );
+    if (!found[0]) throw notFound();
+    type SessionRow = { id: string; start_at: Date; end_at: Date | null; duration_seconds: number | null; project_name: string | null; task_name: string | null };
+    const sessions = async (upcoming: boolean, limit: number) =>
+      (
+        await db.query<SessionRow>(
+          `SELECT id, start_at, end_at, duration_seconds, project_name, task_name
+             FROM clockify_time_entries
+            WHERE workspace_id = $1 AND clockify_user_id = $2 AND deleted_in_source_at IS NULL
+              AND ${upcoming ? 'start_at > now()' : 'start_at <= now()'}
+            ORDER BY start_at ${upcoming ? 'ASC' : 'DESC'}, id
+            LIMIT $3`,
+          [found[0]!.workspace_id, found[0]!.clockify_user_id, limit],
+        )
+      ).rows.map(
+        (r): StaffSession => ({
+          id: r.id,
+          startAt: r.start_at.toISOString(),
+          endAt: r.end_at?.toISOString() ?? null,
+          durationSeconds: r.duration_seconds,
+          clientName: r.project_name,
+          serviceName: r.task_name,
+        }),
+      );
+    const body: StaffSessionsResponse = { recent: await sessions(false, STAFF_PANE_RECENT), upcoming: await sessions(true, STAFF_PANE_UPCOMING) };
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'staff.sessions_viewed',
+      outcome: 'success',
+      entityType: 'staff',
+      entityId: id,
+      metadata: { recent: body.recent.length, upcoming: body.upcoming.length },
+    });
     return body;
   });
 

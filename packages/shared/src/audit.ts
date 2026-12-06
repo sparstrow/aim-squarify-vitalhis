@@ -34,6 +34,7 @@ export const AUDIT_ACTIONS = [
   'clients.bulk_updated',
   'service.updated',
   'services.bulk_updated',
+  'staff.sessions_viewed',
   'staff.updated',
   'staff.bulk_updated',
   'staff.discovered',
