@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarDays, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, ShieldCheck, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,7 +26,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
+  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/roles' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -41,6 +41,7 @@ const NAV: NavItem[] = [
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
+  { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
 ];
 
@@ -50,7 +51,7 @@ const fade = (collapsed: boolean) =>
 
 function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate: () => void }) {
   const { data } = useSession();
-  if (item.permission && !(data && allowedTo(data.user.role, item.permission))) return null;
+  if (item.permission && !(data && allowedTo(data.user.permissions, item.permission))) return null;
   const Icon = item.icon;
   return (
     <Link
@@ -96,7 +97,7 @@ function UserMenu({ collapsed, onSignOut }: { collapsed: boolean; onSignOut: () 
           <span className={cn('min-w-0 text-left', fade(collapsed))}>
             <span className="block truncate text-sm font-medium">{user.name}</span>
             {/* Roles are shown only to people who manage access; everyone else sees their email. */}
-            <span className="block truncate text-xs text-muted-foreground">{allowedTo(user.role, 'users.manage') ? ROLE_LABELS[user.role] : user.email}</span>
+            <span className="block truncate text-xs text-muted-foreground">{allowedTo(user.permissions, 'users.manage') ? ROLE_LABELS[user.role] : user.email}</span>
           </span>
         </Button>
       </DropdownMenuTrigger>

@@ -24,6 +24,7 @@ import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
 import { accessRoutes } from './routes/access.ts';
+import { rolesRoutes } from './routes/roles.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
 export async function buildApp({
@@ -116,6 +117,7 @@ export async function buildApp({
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
+  await app.register(rolesRoutes, { db });
   await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
 
   return app;

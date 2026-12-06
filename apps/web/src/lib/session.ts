@@ -23,13 +23,13 @@ export function useSession() {
 /** UI-only check for showing or hiding things. The API enforces the real rule. */
 export function useCan(permission: Permission): boolean {
   const { data } = useSession();
-  return data ? can(data.user.role, permission) : false;
+  return data ? can(data.user.permissions, permission) : false;
 }
 
-/** True if the role holds any of the permissions. */
+/** True if the signed-in user holds any of the permissions. */
 export function useCanAny(permissions: readonly Permission[]): boolean {
   const { data } = useSession();
-  return data ? allowedTo(data.user.role, permissions) : false;
+  return data ? allowedTo(data.user.permissions, permissions) : false;
 }
 
 /** Only allow same-app paths as a post-login destination (no open redirects). */

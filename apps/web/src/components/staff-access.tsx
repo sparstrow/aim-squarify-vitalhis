@@ -1,18 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Loader2, Mail, Minus, ShieldCheck, UserRound } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Check, Copy, Loader2, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  ACCESS_AREAS,
-  ACCESS_OPS,
-  accessLevel,
   canAssignRole,
   INVITE_TTL_DAYS,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   ROLES,
-  type AccessLevel,
-  type AccessOp,
   type AccountUpdate,
   type InviteCreateResult,
   type Role,
@@ -26,7 +22,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -42,7 +37,7 @@ const accessKey = (staffId: string) => ['staff', 'access', staffId] as const;
 
 /** Roles the signed-in owner/admin may give, most access first. */
 function useAssignableRoles(): Role[] {
-  const me = useSession().data?.user.role;
+  const me = useSession().data?.user;
   return me ? ROLES.filter((r) => canAssignRole(me, r)) : [];
 }
 
@@ -184,83 +179,6 @@ function InviteDialog({
   );
 }
 
-// ─── What each role can do ───
-
-const OP_LETTER: Record<AccessOp, string> = { create: 'C', read: 'R', update: 'U', delete: 'D' };
-const OP_NAME: Record<AccessOp, string> = { create: 'Create', read: 'Read', update: 'Update', delete: 'Delete' };
-
-function LevelCell({ level }: { level: AccessLevel }) {
-  if (level === 'yes') return <Check className="mx-auto size-4 text-primary" aria-label="Yes" />;
-  if (level === 'own')
-    return (
-      <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-        Own only
-      </Badge>
-    );
-  return <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="No" />;
-}
-
-/** Create / read / update / delete per area and role, built from the same permissions the API checks. */
-export function RoleMatrixDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>What each role can do</DialogTitle>
-          <DialogDescription>
-            C create · R read · U update · D delete. Sessions and clients come from Clockify, so they aren’t created here.
-          </DialogDescription>
-        </DialogHeader>
-        <Table className="text-sm">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[38%]">Area</TableHead>
-              {ROLES.map((r) => (
-                <TableHead key={r} className="text-center">
-                  {ROLE_LABELS[r]}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ACCESS_AREAS.flatMap((area) =>
-              ACCESS_OPS.filter((op) => area.ops[op]).map((op, i) => (
-                <TableRow key={`${area.key}:${op}`} className={cn(i === 0 && 'border-t-2')}>
-                  <TableCell className="whitespace-normal">
-                    {i === 0 && <span className="block font-medium">{area.label}</span>}
-                    <span className="flex items-center gap-2 text-muted-foreground">
-                      <span
-                        className="inline-flex size-5 shrink-0 items-center justify-center rounded border text-[10px] font-semibold"
-                        title={OP_NAME[op]}
-                        aria-label={OP_NAME[op]}
-                      >
-                        {OP_LETTER[op]}
-                      </span>
-                      {area.ops[op]!.label}
-                    </span>
-                  </TableCell>
-                  {ROLES.map((r) => (
-                    <TableCell key={r} className="text-center">
-                      <LevelCell level={accessLevel(r, area, op)} />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              )),
-            )}
-          </TableBody>
-        </Table>
-        <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-          {ROLES.map((r) => (
-            <p key={r}>
-              <span className="font-medium text-foreground">{ROLE_LABELS[r]}:</span> {ROLE_DESCRIPTIONS[r]}
-            </p>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 // ─── The section ───
 
 export function AccessSection({ member }: { member: StaffMember }) {
@@ -269,7 +187,6 @@ export function AccessSection({ member }: { member: StaffMember }) {
   const roles = useAssignableRoles();
   const queryClient = useQueryClient();
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [matrixOpen, setMatrixOpen] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
 
   const access = useQuery({
@@ -309,8 +226,8 @@ export function AccessSection({ member }: { member: StaffMember }) {
         <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
         Access
       </h3>
-      <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setMatrixOpen(true)}>
-        What each role can do
+      <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
+        <Link to="/roles">What each role can do</Link>
       </Button>
     </div>
   );
@@ -438,7 +355,6 @@ export function AccessSection({ member }: { member: StaffMember }) {
           initial={invite ? { email: invite.email, role: invite.role } : null}
         />
       )}
-      <RoleMatrixDialog open={matrixOpen} onOpenChange={setMatrixOpen} />
     </section>
   );
 }

@@ -11,7 +11,7 @@ The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon 
 ## Data model (`apps/api/migrations/0001_foundation.sql`)
 | Table | Purpose |
 |---|---|
-| `roles` | Valid role keys: `owner`, `admin`, `accountant`, `scheduler`, `staff` (shown as Therapist). What each role may do is in `packages/shared/src/rbac.ts`; see [access](../access/README.md). |
+| `roles` | Valid role keys: `owner`, `admin`, `accountant`, `scheduler`, `staff` (shown as Therapist). What each role may do is stored in `role_permissions` and edited on the Roles & access page; see [access](../access/README.md). |
 | `users` | People who sign in. Email stored lowercase, unique among non-deleted users. Argon2id password hash. Lockout counters. Soft delete (`deleted_at`). |
 | `sessions` | One row per sign-in. Stores only the SHA-256 of the cookie token. `last_seen_at` drives the idle timeout; `expires_at` is the hard cap; `revoked_at` on sign-out/expiry. |
 | `audit_log` | Append-only (a trigger blocks UPDATE, DELETE, TRUNCATE). Who, what, outcome, which record, IP, user agent, request id, PHI-free metadata. |
@@ -29,7 +29,7 @@ The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon 
 All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every response is `cache-control: no-store`. Errors are `{ error: { code, message } }` and never echo submitted values.
 
 ## Access & audit
-- **Roles:** owner and admin can read the audit log; staff can't. Add permissions in `rbac.ts` as features need them.
+- **Roles:** owner and admin can read the audit log; staff can't. Add permissions in `rbac.ts` as features need them, and grant them in a migration.
 - **Sessions:** httpOnly, SameSite=Strict cookie (`__Host-vh_session` in production), cleared when the browser closes. Server idle timeout 15 min (`SESSION_IDLE_MINUTES`), hard cap 12 h (`SESSION_MAX_HOURS`). The client warns at 14 min and signs out at 15, sharing activity across tabs, and clears all cached data when the session ends.
 - **Lockout:** 5 failed passwords locks the account for 15 min (`LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES`).
 - **Audited events:** sign-in succeeded/failed/locked, sign-out, session expired, user created, email/password changed, audit log viewed, access denied. Failed sign-ins for unknown accounts don't store the typed email.

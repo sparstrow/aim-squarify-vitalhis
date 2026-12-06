@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Role } from '@vitalhis/shared';
+import type { Permission, Role } from '@vitalhis/shared';
+import { effectivePermissions, rolePermissionsSql } from './permissions.ts';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 
@@ -27,6 +28,8 @@ export interface AuthedUser {
   email: string;
   name: string;
   role: Role;
+  /** What the role can do right now (Roles & access page). */
+  permissions: Permission[];
 }
 
 export type SessionLookup =
@@ -41,9 +44,9 @@ const TOUCH_INTERVAL_SECONDS = 60;
 export async function lookupSession(db: DbClient, config: Config, token: string): Promise<SessionLookup> {
   const tokenHash = hashToken(token);
   const { rows } = await db.query<
-    AuthedUser & { expired: boolean; stale: boolean }
+    Omit<AuthedUser, 'permissions'> & { permissions: string[]; expired: boolean; stale: boolean }
   >(
-    `SELECT u.id, u.email, u.name, u.role,
+    `SELECT u.id, u.email, u.name, u.role, ${rolePermissionsSql('u.role')} AS permissions,
             (s.expires_at <= now() OR s.last_seen_at <= now() - make_interval(secs => $2)) AS expired,
             (s.last_seen_at <= now() - make_interval(secs => $3)) AS stale
        FROM sessions s
@@ -56,7 +59,7 @@ export async function lookupSession(db: DbClient, config: Config, token: string)
   );
   const row = rows[0];
   if (!row) return { status: 'invalid' };
-  const user: AuthedUser = { id: row.id, email: row.email, name: row.name, role: row.role };
+  const user: AuthedUser = { id: row.id, email: row.email, name: row.name, role: row.role, permissions: effectivePermissions(row.role, row.permissions) };
   if (row.expired) {
     await revokeSession(db, tokenHash);
     return { status: 'expired', tokenHash, user };

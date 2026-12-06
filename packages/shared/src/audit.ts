@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = [
   'user.created',
   'user.credentials_changed',
   'user.role_changed',
+  'role.permissions_changed',
   'user.deactivated',
   'user.reactivated',
   'invite.created',

@@ -12,7 +12,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Calendar: read-only Schedule (day / week / month / agenda), Staff view and Client view of Clockify sessions, coloured by discipline | Built | [calendar](calendar/README.md) |
 | Staff: found from Clockify sessions (limited members included), renames followed by user id, active list import, bulk active/inactive, linking app accounts so Staff-role users see their own sessions, services offered (filled from the report with clients' services taken) | Built | [staff](staff/README.md) |
 | Notifications and service reviews: where each service came from, sync adds services from sessions, "needs review" when no session uses one, bell, notifications page with history | Built | [notifications](notifications/README.md) |
-| Access: roles (Owner, Admin, Accountant, Scheduler, Therapist), invites by email from a staff profile that link the new account, role changes and turning accounts off, dollar values only with billing access, a create/read/update/delete matrix per role | Built | [access](access/README.md) |
+| Access: roles (Owner, Admin, Accountant, Scheduler, Therapist), invites by email from a staff profile that link the new account, role changes and turning accounts off, dollar values only with billing access, a **Roles & access** page where owners and admins tick what each role can do (with a live create/read/update/delete summary) | Built | [access](access/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
 | Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built | [table-toolkit](table-toolkit/README.md) |
 

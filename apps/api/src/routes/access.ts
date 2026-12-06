@@ -17,6 +17,7 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission, setSessionCookie } from '../auth/plugin.ts';
+import { loadPermissions } from '../auth/permissions.ts';
 import { hashPassword } from '../auth/password.ts';
 import { createSession, hashToken, revokeSession } from '../auth/sessions.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -105,7 +106,7 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
 
   /** Refuse (and audit) giving or changing a role the actor may not touch. */
   async function needRole(req: FastifyRequest, role: Role) {
-    if (canAssignRole(req.auth!.user.role, role)) return;
+    if (canAssignRole(req.auth!.user, role)) return;
     await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { permission: 'users.manage', role } });
     throw new HttpError(403, 'owner_only', 'Only an owner can give or change Owner access.');
   }
@@ -285,7 +286,7 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
       await writeAudit(tx, { ...who, action: 'invite.accepted', entityType: 'staff', entityId: inv.staff_id, metadata: { inviteId: inv.id } });
       const t = await createSession(tx, config, userId, { ip: req.ip, userAgent: req.headers['user-agent'] ?? null });
       await writeAudit(tx, { ...who, action: 'auth.login.succeeded', metadata: { via: 'invite' } });
-      return { user: { id: userId, email: inv.email, name, role: inv.role }, sessionToken: t };
+      return { user: { id: userId, email: inv.email, name, role: inv.role, permissions: await loadPermissions(tx, inv.role) }, sessionToken: t };
     });
 
     setSessionCookie(reply, config, sessionToken);

@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { loginRequestSchema, permissionsFor, type SessionResponse } from '@vitalhis/shared';
+import { loginRequestSchema, type SessionResponse } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { burnPasswordCheck, verifyPassword } from '../auth/password.ts';
 import { createSession, revokeSession, type AuthedUser } from '../auth/sessions.ts';
+import { loadPermissions } from '../auth/permissions.ts';
 import { clearSessionCookie, requireAuth, setSessionCookie } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 
@@ -14,12 +15,12 @@ const LOCKED = () =>
 
 export function sessionBody(config: Config, user: AuthedUser): SessionResponse {
   return {
-    user: { ...user, permissions: permissionsFor(user.role) },
+    user,
     idleTimeoutSeconds: config.session.idleSeconds,
   };
 }
 
-interface UserRow extends AuthedUser {
+interface UserRow extends Omit<AuthedUser, 'permissions'> {
   password_hash: string;
   is_active: boolean;
   locked: boolean;
@@ -85,7 +86,7 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
       // Rotate: drop any session this browser already had (session fixation).
       if (req.auth) await revokeSession(db, req.auth.tokenHash);
 
-      const authed: AuthedUser = { id: user.id, email: user.email, name: user.name, role: user.role };
+      const authed: AuthedUser = { id: user.id, email: user.email, name: user.name, role: user.role, permissions: await loadPermissions(db, user.role) };
       const token = await withTransaction(db, async (tx) => {
         await tx.query(
           `UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = now() WHERE id = $1`,

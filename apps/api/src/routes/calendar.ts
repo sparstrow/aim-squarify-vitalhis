@@ -42,7 +42,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const q = calendarQuerySchema.parse(req.body);
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
-    const role = req.auth!.user.role;
+    const granted = req.auth!.user.permissions;
 
     const { rows } = await db.query<SessionRow>(
       `SELECT e.id, e.start_at, e.end_at,
@@ -77,12 +77,12 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
           AND CASE WHEN $2::uuid IS NOT NULL THEN s.user_id = $2::uuid
                    ELSE (($3::boolean AND s.active) OR s.id = ANY($4::uuid[])) END
         ORDER BY lower(s.name), s.id`,
-      [ws, ownUserId, can(role, 'staff.read'), seenStaff],
+      [ws, ownUserId, can(granted, 'staff.read'), seenStaff],
     );
 
     // Client rows: clients in care (when the account may read clients) plus anyone in the range.
     // Own accounts only ever get clients from their own sessions.
-    const rosterClients = !own && can(role, 'clients.read');
+    const rosterClients = !own && can(granted, 'clients.read');
     const { rows: clients } = await db.query<{ id: string; name: string; care_status: CareStatus }>(
       `SELECT c.id, c.name, c.care_status
          FROM clients c

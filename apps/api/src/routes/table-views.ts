@@ -40,7 +40,7 @@ const uuidSchema = z.string().uuid();
 async function assertTableRead(db: Db, req: FastifyRequest, table: TableKey): Promise<void> {
   if (!req.auth) throw unauthorized();
   const permission = TABLE_PERMISSION[table];
-  if (!can(req.auth.user.role, permission)) {
+  if (!can(req.auth.user.permissions, permission)) {
     await writeAudit(db, {
       ...auditContext(req),
       action: 'access.denied',

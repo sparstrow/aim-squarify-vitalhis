@@ -25,8 +25,8 @@ const READ = ['clients.read', 'staff.read'] as const;
 
 /** Subject types the user may see, as a SQL-ready array. */
 function visibleTypes(req: FastifyRequest): string[] {
-  const role = req.auth!.user.role;
-  return [...(can(role, 'clients.read') ? ['client'] : []), ...(can(role, 'staff.read') ? ['staff'] : [])];
+  const granted = req.auth!.user.permissions;
+  return [...(can(granted, 'clients.read') ? ['client'] : []), ...(can(granted, 'staff.read') ? ['staff'] : [])];
 }
 
 const OPEN = `n.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM notification_dismissals d WHERE d.notification_id = n.id AND d.user_id = $3)`;

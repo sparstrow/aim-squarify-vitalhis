@@ -719,7 +719,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
    */
   app.post('/api/clients/bulk-update', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { ids: rawIds, changes } = clientBulkUpdateSchema.parse(req.body);
-    if (changes.priceGroupId !== undefined && !can(req.auth!.user.role, 'billing.edit')) throw billingOnly();
+    if (changes.priceGroupId !== undefined && !can(req.auth!.user.permissions, 'billing.edit')) throw billingOnly();
     const ids = [...new Set(rawIds)];
     const serviceIds = changes.services ? [...new Set(changes.services.serviceIds)] : [];
 

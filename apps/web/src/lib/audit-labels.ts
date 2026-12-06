@@ -9,6 +9,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'user.created': 'User created',
   'user.credentials_changed': 'Email or password changed',
   'user.role_changed': 'Changed an account’s role',
+  'role.permissions_changed': 'Changed what a role can do',
   'user.deactivated': 'Turned an account off',
   'user.reactivated': 'Turned an account back on',
   'invite.created': 'Sent an invite',

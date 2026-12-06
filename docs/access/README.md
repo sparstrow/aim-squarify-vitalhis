@@ -1,10 +1,10 @@
 # Access: roles, invites and dollar values
 
 ## Overview
-Each person who signs in has one **role**. Owners and admins give roles from a staff member's profile on the **Staff** page.
+Each person who signs in has one **role**. Owners and admins give roles from a staff member's profile on the **Staff** page, and decide what each role can do on the **Roles & access** page (`/roles`).
 
-### Roles
-| Role | For | Can |
+### Roles (defaults; editable on Roles & access)
+| Role | For | Can by default |
 |---|---|---|
 | **Owner** | Clinic owners | Everything, including giving and taking away Owner access. |
 | **Admin** | Office managers | Everything except changing Owner accounts or making someone an Owner. |
@@ -12,7 +12,17 @@ Each person who signs in has one **role**. Owners and admins give roles from a s
 | **Scheduler** | Front desk | Calendar and appointments (see and edit), clients (care status, services taken), services and staff (see only), Clockify sync. **No dollar values anywhere.** |
 | **Therapist** (`staff`) | Therapists | Only their own sessions (via the staff member their account is linked to), without amounts. |
 
-The full create / read / update / delete table is in the app: **Staff → Roles & access**, or **What each role can do** in a profile's Access section. It is built from `packages/shared/src/access.ts` (`ACCESS_AREAS`), which uses the same permissions the API checks, so it always matches what's enforced.
+### Roles & access page (`/roles`; owner and admin only)
+Open it from the sidebar, the **Roles & access** button on the Staff page, or **What each role can do** in a profile's Access section.
+- A grid of permissions (rows, grouped by area) by role (columns). Tick or untick, then **Save changes**; **Discard** drops unsaved ticks. Changed cells are highlighted, and closing the tab with unsaved ticks asks first.
+- Each column shows how many active accounts have the role, and **Default** when it differs from the defaults below.
+- Some permissions need others: ticking **Edit clients** also ticks **See clients**, and unticking **See clients** also unticks **Edit clients**. The same for sessions, services, staff and dollar values, and **Manage accounts and access** needs **See staff** (the Access section is on staff profiles). The server applies the same rule.
+- **Owner** is locked: it always has every permission, so there is always someone who can fix the others.
+- You can't take **Manage accounts and access** (or **See staff**, which it needs) away from your own role. An owner can take it away from Admin.
+- Changes apply on everyone's next request: permissions are read with the session on every request, so nobody has to sign out.
+- Below the grid, **What that means: create, read, update, delete** turns the ticks (unsaved ones included) into a C/R/U/D table per area. It is built from `ACCESS_AREAS` in `packages/shared/src/access.ts`.
+
+The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015):
 
 | Area | Action | Owner | Admin | Accountant | Scheduler | Therapist |
 |---|---|---|---|---|---|---|
@@ -51,7 +61,7 @@ Sessions and clients come from Clockify, so nobody creates them in the app.
   - **Turn off account** (asks first) signs them out everywhere and blocks sign-in. **Turn account back on** undoes it. Nothing is deleted.
   - You can't change your own access, and only an owner can change an Owner account.
 
-**Nobody else sees roles.** The Access section isn't shown without `users.manage`. The sidebar shows the role under your name only for owners and admins; everyone else sees their email.
+**Nobody else sees roles.** The Access section and the Roles & access page aren't shown without `users.manage`. The sidebar shows the role under your name only for owners and admins; everyone else sees their email.
 
 ### Accepting an invite (`/accept-invite`)
 The email holds a link `…/accept-invite#token=…`.
@@ -61,7 +71,7 @@ The email holds a link `…/accept-invite#token=…`.
 - A used, cancelled, replaced or expired link shows "This invite link can't be used".
 
 ### Dollar values
-Without `billing.read`, which applies to Schedulers and Therapists, the API leaves dollar values out. The web app hides the matching columns and sections:
+Without `billing.read` (by default Schedulers and Therapists), the API leaves dollar values out. The web app hides the matching columns and sections:
 - **Appointments:**
   - `amountCents` is null and the billable total is 0.
   - Sorting by amount falls back to newest first.
@@ -77,13 +87,14 @@ Without `billing.read`, which applies to Schedulers and Therapists, the API leav
 - **Services:** rates are `{}`, there are no price groups, and the rate check is zeroed. The rate columns and the price-group card are hidden.
 - **Price group changes** need `billing.edit`. That covers `/api/price-groups`, `PUT /clients/:id/price-group`, bulk edit with `priceGroupId`, and "assign from Clockify rates".
 
-## Data model (`apps/api/migrations/0014_roles_invites.sql`)
+## Data model (`apps/api/migrations/0014_roles_invites.sql`, `0015_role_permissions.sql`)
 - `roles`: adds `accountant` and `scheduler`. `staff` is now labelled Therapist.
 - `user_invites`: `staff_id`, `email` (lower-case), `role`, `token_hash` (SHA-256 of the link's token; the token itself isn't stored), `invited_by`, `expires_at` (7 days), `accepted_at` / `accepted_user_id`, `revoked_at`, timestamps.
   - A staff member has at most one open invite.
 - Accepting an invite inserts into `users` and sets `staff.user_id`.
+- `role_permissions`: (`role`, `permission`) pairs, plus `granted_by` and `created_at`. Seeded with the defaults. Rows for `owner` are ignored: the owner always has everything.
 
-Permissions are in `packages/shared/src/rbac.ts`: `billing.read`, `billing.edit` and `users.manage` are new. `canAssignRole` holds the owner-only rule.
+The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISSION_REQUIRES`) and the defaults are in `packages/shared/src/rbac.ts`. The session lookup (`apps/api/src/auth/sessions.ts`) reads the role's permissions on every request; `requirePermission` and the money checks use them. `canAssignRole` holds the owner-only rule.
 
 ## API
 | Method | Path | Permission | Notes |
@@ -92,6 +103,8 @@ Permissions are in `packages/shared/src/rbac.ts`: `billing.read`, `billing.edit`
 | POST | `/api/staff/:id/invite` | `users.manage` | Body `{ email, role }`. Returns 201 `{ access, emailSent, link }`. 409 `already_linked` / `email_taken`; 403 `owner_only`. Replaces an open invite. |
 | DELETE | `/api/staff/:id/invite` | `users.manage` | Cancels the open invite. 404 if there is none. |
 | PATCH | `/api/staff/:id/account` | `users.manage` | Body `{ role?, isActive? }`. 403 `self` for your own account, 403 `owner_only`. Turning an account off revokes its sessions. |
+| GET | `/api/roles` | `users.manage` | `{ roles: [{ role, label, description, permissions, defaults, locked, accounts }] }`. |
+| PUT | `/api/roles` | `users.manage` | Body `{ grants: { scheduler?: [...], ... } }` replaces those roles' permissions (required ones are added). 403 `role_locked` for Owner, 403 `self_lockout` for removing `users.manage` from your own role. Returns the roles. |
 | POST | `/api/invites/inspect` | public, rate limited | Body `{ token }`. Returns `{ email, name, expiresAt }`, or 404 `invite_invalid`. |
 | POST | `/api/invites/accept` | public, rate limited | Body `{ token, name, password }`. Creates the account, links it, signs in (sets the session cookie) and returns the session. 404 `invite_invalid`, 409 `email_taken`. |
 
@@ -108,11 +121,13 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
   - `user.role_changed` `{ from, to, staffId }`.
   - `user.deactivated` `{ staffId, sessionsRevoked }`.
   - `user.reactivated`.
-- Refused role changes write `access.denied`.
+  - `role.permissions_changed` `{ role, added, removed }` (permission keys), one per changed role.
+- Refused role changes and refused Roles & access edits write `access.denied`.
 - Account emails and roles are workforce data, not PHI, so reading the Access section isn't audited.
-- Tests: `apps/api/test/access.test.ts`.
+- Tests: `apps/api/test/access.test.ts`, `apps/api/test/roles.test.ts`.
 
 ## Notes
-- Therapists still see only their own sessions.
-- Scheduler doesn't include deleting sessions in Clockify or editing services and staff. To change what a role can do, edit `GRANTS` in `rbac.ts`. The matrix updates with it.
+- By default Therapists see only their own sessions. To let them see everyone's, tick **See all sessions** for Therapist on Roles & access.
+- Roles themselves are fixed (Owner, Admin, Accountant, Scheduler, Therapist); only what they can do is editable. A new permission for a new feature needs a migration that grants it to the right roles.
+- The web app refreshes your own permissions when you save, and everyone else's within 5 minutes or on reload. The server applies changes at once either way.
 - There's no password reset by email yet. An owner can reset a password with `pnpm user:update`.

@@ -8,7 +8,7 @@ import { can } from '@vitalhis/shared';
  */
 export function ownSessionsUserId(req: FastifyRequest): string | null {
   const user = req.auth!.user;
-  return can(user.role, 'appointments.read') ? null : user.id;
+  return can(user.permissions, 'appointments.read') ? null : user.id;
 }
 
 /**
@@ -26,5 +26,5 @@ export function ownSessionsSql(param: number, alias = ''): string {
  * leave them out (null / empty) for everyone else. Call after requirePermission.
  */
 export function seesMoney(req: FastifyRequest): boolean {
-  return can(req.auth!.user.role, 'billing.read');
+  return can(req.auth!.user.permissions, 'billing.read');
 }

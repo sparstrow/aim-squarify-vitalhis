@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearch } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import {
   Activity,
   ArrowDown,
@@ -61,7 +61,6 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { RoleMatrixDialog } from '@/components/staff-access';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -99,7 +98,6 @@ export function StaffPage() {
   const allowed = useCan('staff.read');
   const canEdit = useCan('staff.edit');
   const canManageAccess = useCan('users.manage');
-  const [matrixOpen, setMatrixOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -581,14 +579,15 @@ export function StaffPage() {
         description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
         actions={
           canManageAccess ? (
-            <Button variant="outline" size="sm" onClick={() => setMatrixOpen(true)}>
-              <ShieldCheck aria-hidden="true" />
-              Roles & access
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/roles">
+                <ShieldCheck aria-hidden="true" />
+                Roles & access
+              </Link>
             </Button>
           ) : undefined
         }
       />
-      {canManageAccess && <RoleMatrixDialog open={matrixOpen} onOpenChange={setMatrixOpen} />}
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !data ? (

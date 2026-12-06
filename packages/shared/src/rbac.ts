@@ -1,9 +1,13 @@
+import { z } from 'zod';
+
 /**
- * Role-based access control - the single source of truth for who may do what.
- * The API enforces these on every route; the web app only uses them to decide
- * what to show. Never rely on the client-side check for security.
+ * Role-based access control. The permissions and their defaults live here; what each role actually
+ * holds is stored in the database (`role_permissions`) and edited by owners and admins on the
+ * Roles & access page. The API checks the signed-in user's permissions on every route; the web app
+ * only uses them to decide what to show. Never rely on the client-side check for security.
  *
- * Add a permission here when a feature needs one, then grant it to roles below.
+ * Add a permission here when a feature needs one, describe it in PERMISSION_INFO, and grant it in a
+ * migration (and DEFAULT_GRANTS).
  */
 export const ROLES = ['owner', 'admin', 'accountant', 'scheduler', 'staff'] as const;
 export type Role = (typeof ROLES)[number];
@@ -16,13 +20,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   staff: 'Therapist',
 };
 
-/** One line per role, shown where access is given (Access section, invite dialog). */
+/** Who each role is for. What it can do is on the Roles & access page, since that can be changed. */
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  owner: 'Everything, including giving and taking away Owner access.',
-  admin: 'Everything except changing Owner accounts.',
-  accountant: 'What a Scheduler can do, plus dollar values: session amounts, rates and price groups.',
-  scheduler: 'Calendar, appointments and clients. No dollar values.',
-  staff: 'Only their own sessions, without amounts.',
+  owner: 'Clinic owners. Always has full access.',
+  admin: 'Office managers.',
+  accountant: 'Billing.',
+  scheduler: 'Front desk.',
+  staff: 'Therapists.',
 };
 
 export const PERMISSIONS = [
@@ -42,10 +46,71 @@ export const PERMISSIONS = [
   'billing.read',
   /** Change which price group a client is on. */
   'billing.edit',
-  /** Invite people, set their role, turn accounts off. */
+  /** Invite people, set their role, turn accounts off, edit what roles can do. */
   'users.manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
+
+export const PERMISSION_GROUPS = [
+  { key: 'sessions', label: 'Calendar & appointments' },
+  { key: 'clients', label: 'Clients' },
+  { key: 'services', label: 'Services & disciplines' },
+  { key: 'staff', label: 'Staff' },
+  { key: 'billing', label: 'Dollar values' },
+  { key: 'admin', label: 'Administration' },
+] as const;
+export type PermissionGroup = (typeof PERMISSION_GROUPS)[number]['key'];
+
+/** How each permission is shown on the Roles & access page. */
+export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label: string; hint: string }> = {
+  'appointments.read': { group: 'sessions', label: 'See all sessions', hint: 'Calendar, Appointments, session details.' },
+  'appointments.read_own': {
+    group: 'sessions',
+    label: 'See own sessions only',
+    hint: 'Only the sessions of the staff member their account is linked to.',
+  },
+  'appointments.edit': { group: 'sessions', label: 'Edit sessions', hint: 'Changes are saved to Clockify.' },
+  'appointments.delete': { group: 'sessions', label: 'Delete sessions', hint: 'Deletes them in Clockify.' },
+  'clockify.sync': { group: 'sessions', label: 'Sync from Clockify', hint: 'The Sync now button.' },
+  'clients.read': { group: 'clients', label: 'See clients', hint: 'Client list and profiles.' },
+  'clients.edit': { group: 'clients', label: 'Edit clients', hint: 'Care status and services taken.' },
+  'services.read': { group: 'services', label: 'See services', hint: 'The Services page.' },
+  'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
+  'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
+  'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
+  'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
+  'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
+  'users.manage': {
+    group: 'admin',
+    label: 'Manage accounts and access',
+    hint: 'Invite people, change roles, turn accounts off, and edit this page.',
+  },
+  'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
+};
+
+/** A permission is only useful together with these; granting it grants them too. */
+export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission[]>> = {
+  'appointments.edit': ['appointments.read'],
+  'appointments.delete': ['appointments.read'],
+  'clients.edit': ['clients.read'],
+  'services.edit': ['services.read'],
+  'staff.edit': ['staff.read'],
+  'billing.edit': ['billing.read'],
+  // The Access section and invites live on staff profiles.
+  'users.manage': ['staff.read'],
+};
+
+/** Add what each permission requires, drop duplicates, and keep the PERMISSIONS order. */
+export function normalizePermissions(granted: readonly Permission[]): Permission[] {
+  const set = new Set<Permission>(granted);
+  for (const p of granted) for (const r of PERMISSION_REQUIRES[p] ?? []) set.add(r);
+  return PERMISSIONS.filter((p) => set.has(p));
+}
+
+/** The permissions that need this one (to take away with it). */
+export function permissionDependents(permission: Permission): Permission[] {
+  return PERMISSIONS.filter((p) => PERMISSION_REQUIRES[p]?.includes(permission));
+}
 
 const SCHEDULER: readonly Permission[] = [
   'appointments.read',
@@ -57,40 +122,68 @@ const SCHEDULER: readonly Permission[] = [
   'clockify.sync',
 ];
 
-/** Owner and admin: everything (seeing all sessions makes appointments.read_own moot). */
-const EVERYTHING = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
+/** Everything (seeing all sessions makes appointments.read_own moot). The owner always holds this. */
+export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
 
-const GRANTS: Record<Role, readonly Permission[]> = {
-  owner: EVERYTHING,
-  admin: EVERYTHING,
+/** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
+export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
+  owner: ALL_PERMISSIONS,
+  admin: ALL_PERMISSIONS,
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit'],
   scheduler: SCHEDULER,
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own'],
 };
 
-export function can(role: Role, permission: Permission): boolean {
-  return GRANTS[role].includes(permission);
+/** The owner's access can't be edited, so there is always someone who can fix the others. */
+export const LOCKED_ROLES: readonly Role[] = ['owner'];
+
+export function can(granted: readonly Permission[], permission: Permission): boolean {
+  return granted.includes(permission);
 }
 
-/** True if the role holds any of the permissions. */
-export function canAny(role: Role, permissions: readonly Permission[]): boolean {
-  return permissions.some((p) => can(role, p));
+/** True if any of the permissions is granted. */
+export function canAny(granted: readonly Permission[], permissions: readonly Permission[]): boolean {
+  return permissions.some((p) => granted.includes(p));
 }
 
 /** One permission, or any of a list. */
-export function allowedTo(role: Role, permission: Permission | readonly Permission[]): boolean {
-  return typeof permission === 'string' ? can(role, permission) : canAny(role, permission);
+export function allowedTo(granted: readonly Permission[], permission: Permission | readonly Permission[]): boolean {
+  return typeof permission === 'string' ? can(granted, permission) : canAny(granted, permission);
 }
 
 /** Seeing sessions at all: every session, or only one's own. */
 export const APPOINTMENT_READ_PERMISSIONS = ['appointments.read', 'appointments.read_own'] as const satisfies readonly Permission[];
 
-export function permissionsFor(role: Role): Permission[] {
-  return [...GRANTS[role]];
+/** Only an owner may give the Owner role or change an owner's account. */
+export function canAssignRole(actor: { role: Role; permissions: readonly Permission[] }, target: Role): boolean {
+  return can(actor.permissions, 'users.manage') && (target !== 'owner' || actor.role === 'owner');
 }
 
-/** Only an owner may give the Owner role or change an owner's account. */
-export function canAssignRole(actor: Role, target: Role): boolean {
-  return can(actor, 'users.manage') && (target !== 'owner' || actor === 'owner');
-}
+// ─── Roles & access page ───
+
+export const roleAccessSchema = z.object({
+  role: z.enum(ROLES),
+  label: z.string(),
+  description: z.string(),
+  permissions: z.array(z.enum(PERMISSIONS)),
+  defaults: z.array(z.enum(PERMISSIONS)),
+  /** Can't be edited (Owner). */
+  locked: z.boolean(),
+  /** Active accounts with this role. */
+  accounts: z.number().int(),
+});
+export type RoleAccess = z.infer<typeof roleAccessSchema>;
+
+export const rolesResponseSchema = z.object({ roles: z.array(roleAccessSchema) });
+export type RolesResponse = z.infer<typeof rolesResponseSchema>;
+
+const grantList = z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).optional();
+
+/** Replace what one or more roles can do. Missing roles are left alone. */
+export const rolesUpdateSchema = z.object({
+  grants: z
+    .object({ owner: grantList, admin: grantList, accountant: grantList, scheduler: grantList, staff: grantList } satisfies Record<Role, unknown>)
+    .strict(),
+});
+export type RolesUpdate = z.infer<typeof rolesUpdateSchema>;

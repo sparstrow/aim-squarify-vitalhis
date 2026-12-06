@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { passwordSchema } from './auth.ts';
-import { canAny, ROLES, type Permission, type Role } from './rbac.ts';
+import { canAny, ROLES, type Permission } from './rbac.ts';
 
 // ─── What each role can do, as create / read / update / delete per area ───
-// Built from the permissions in rbac.ts, so it can't drift from what the API enforces.
+// Built from a role's granted permissions (the same ones the API checks), so it can't drift.
 
 export const ACCESS_OPS = ['create', 'read', 'update', 'delete'] as const;
 export type AccessOp = (typeof ACCESS_OPS)[number];
@@ -70,7 +70,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     ops: {
       create: { label: 'Invite people', any: ['users.manage'] },
       read: { label: 'See who has which access', any: ['users.manage'] },
-      update: { label: 'Change roles', any: ['users.manage'] },
+      update: { label: 'Change roles, and what each role can do', any: ['users.manage'] },
       delete: { label: 'Turn accounts off, cancel invites', any: ['users.manage'] },
     },
   },
@@ -84,11 +84,11 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
 /** 'yes', 'own' (only their own records), 'no', or 'n/a' when the area has no such action. */
 export type AccessLevel = 'yes' | 'own' | 'no' | 'n/a';
 
-export function accessLevel(role: Role, area: AccessArea, op: AccessOp): AccessLevel {
+export function accessLevel(granted: readonly Permission[], area: AccessArea, op: AccessOp): AccessLevel {
   const o = area.ops[op];
   if (!o) return 'n/a';
-  if (canAny(role, o.any)) return 'yes';
-  if (o.own && canAny(role, [o.own])) return 'own';
+  if (canAny(granted, o.any)) return 'yes';
+  if (o.own && canAny(granted, [o.own])) return 'own';
   return 'no';
 }
 
