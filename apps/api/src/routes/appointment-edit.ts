@@ -19,6 +19,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
+import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 
 /**
@@ -45,6 +46,7 @@ interface EntryRow {
   clockify_task_id: string | null;
   task_name: string | null;
   user_name: string | null;
+  clockify_user_id: string | null;
   billable: boolean;
   rate_cents: string | null;
   amount_cents: string | null;
@@ -55,7 +57,7 @@ interface EntryRow {
 }
 
 const ROW_COLUMNS = `id, workspace_id, clockify_id, start_at, end_at, duration_seconds, clockify_project_id, project_name,
-  clockify_task_id, task_name, user_name, billable, rate_cents, amount_cents, currency, location, room, raw`;
+  clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, raw`;
 
 const rawTags = (raw: Record<string, unknown>) =>
   (Array.isArray(raw.tags) ? raw.tags : [])
@@ -333,6 +335,23 @@ export async function appointmentEditRoutes(
       t.room !== row.room && 'room',
     ].filter((x): x is string => !!x);
     if (!changed.length) return { status: 'unchanged', row };
+
+    // A known room must have space for the session (an assistant, supervisor or dyad joins one already there).
+    if (t.location && t.room && ['start', 'end', 'client', 'location', 'room'].some((c) => changed.includes(c))) {
+      const occ = await roomOccupancy(db, config.clockify.workspaceIds, {
+        excludeId: row.id,
+        staff: row.clockify_user_id,
+        client: t.projectId,
+        start: new Date(t.start),
+        end: new Date(t.end),
+        location: t.location,
+      });
+      const room = occ?.rooms.find((r) => norm(r.room.clockifyValue) === norm(t.room!));
+      if (room?.full) {
+        await writeAudit(db, audit('failure', { reason: 'room_full', changed }));
+        throw new HttpError(409, 'room_full', 'That room is full at this time. Pick another room or time.');
+      }
+    }
 
     const current = await readFresh(row, (reason) => writeAudit(db, audit('failure', { reason })), 'edited');
 

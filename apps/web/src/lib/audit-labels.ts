@@ -53,6 +53,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'room.updated': 'Changed a room',
   'room.deleted': 'Removed a room',
   'locations.usage_viewed': 'Viewed location usage',
+  'rooms.availability_viewed': 'Checked room space for a session',
   'staff.discovered': 'Found staff in Clockify history',
   'staff.status_imported': 'Imported active staff list',
   'staff.sessions_viewed': 'Viewed staff sessions',

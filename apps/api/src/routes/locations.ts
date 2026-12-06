@@ -7,6 +7,7 @@ import {
   locationHoursUpdateSchema,
   locationInputSchema,
   locationUsageQuerySchema,
+  roomAvailabilityQuerySchema,
   roomInputSchema,
   roomsCapacity,
   unitInputSchema,
@@ -16,6 +17,7 @@ import {
   type LocationUsageResponse,
   type LocationsResponse,
   type Room,
+  type RoomAvailability,
   type TimedEntry,
   type Unit,
   type UsageCounts,
@@ -55,7 +57,7 @@ function rethrowDuplicate(err: unknown): never {
 }
 
 /** How Clockify values are compared: case and spacing don't matter. */
-const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+export const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** Synced entries that are sessions: not deleted in Clockify, finished, and not an internal (non-client) task. */
 const SESSION_WHERE = `
@@ -152,6 +154,55 @@ async function checkRoomRefs(tx: pg.PoolClient, locationId: string, unitId: stri
     const { rows } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM disciplines WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [disciplineIds]);
     if (rows[0]!.n !== disciplineIds.length) throw new HttpError(400, 'invalid_discipline', 'A discipline no longer exists. Reload the page.');
   }
+}
+
+// ─── How full each room is while a session runs ───
+
+export interface RoomOccupancy {
+  room: Room;
+  unitName: string | null;
+  inUse: number;
+  joins: boolean;
+  full: boolean;
+}
+
+/**
+ * Rooms at the location with Clockify value `location` (null if no location matches), and how full
+ * each is between start and end, leaving out session `excludeId`. The session itself (staff, client)
+ * joins one already there if it shares either with it; otherwise it needs a free space.
+ */
+export async function roomOccupancy(
+  db: DbClient,
+  ws: readonly string[],
+  s: { excludeId: string; staff: string | null; client: string | null; start: Date; end: Date; location: string },
+): Promise<{ location: Location; rooms: RoomOccupancy[] } | null> {
+  const location = (await loadLocations(db)).find((l) => norm(l.clockifyValue) === norm(s.location));
+  if (!location) return null;
+  const { rows } = await db.query<{ start_at: Date; end_at: Date; room: string; staff: string | null; client: string | null }>(
+    `SELECT e.start_at, e.end_at, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
+       FROM clockify_time_entries e
+      WHERE ${SESSION_WHERE}
+        AND e.id <> $2
+        AND e.room IS NOT NULL
+        AND lower(regexp_replace(btrim(e.location), '[[:space:]]+', ' ', 'g')) = $3
+        AND e.start_at < $5 AND e.end_at > $4`,
+    [ws, s.excludeId, norm(location.clockifyValue), s.start, s.end],
+  );
+  const from = s.start.getTime();
+  const to = s.end.getTime();
+  // Only the part of each session inside this one's time counts.
+  const clip = (e: (typeof rows)[number]): TimedEntry => ({ start: Math.max(from, e.start_at.getTime()), end: Math.min(to, e.end_at.getTime()), staff: e.staff, client: e.client });
+  const me: TimedEntry = { start: from, end: to, staff: s.staff, client: s.client };
+  return {
+    location,
+    rooms: location.rooms.map((room) => {
+      const here = rows.filter((e) => norm(e.room) === norm(room.clockifyValue)).map(clip);
+      const inUse = countConcurrent(here, Infinity).peak;
+      const withMe = countConcurrent([...here, me], Infinity).peak;
+      const joins = here.some((e) => (me.staff !== null && e.staff === me.staff) || (me.client !== null && e.client === me.client));
+      return { room, unitName: location.units.find((u) => u.id === room.unitId)?.name ?? null, inUse, joins, full: withMe > room.capacity };
+    }),
+  };
 }
 
 export async function locationRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -443,6 +494,55 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
       await writeAudit(tx, { ...auditContext(req), action: 'room.deleted', outcome: 'success', entityType: 'room', entityId: roomId, metadata: { locationId: id } });
     });
     return reply.code(204).send();
+  });
+
+  // ─── Rooms for a session being edited ───
+
+  app.post('/api/locations/room-availability', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+    const q = roomAvailabilityQuerySchema.parse(req.body);
+    const { rows } = await db.query<{ workspace_id: string; staff: string | null }>(
+      `SELECT workspace_id, clockify_user_id AS staff FROM clockify_time_entries
+        WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [q.appointmentId, ws],
+    );
+    const entry = rows[0];
+    if (!entry) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
+
+    const [occ, disc] = await Promise.all([
+      roomOccupancy(db, ws, { excludeId: q.appointmentId, staff: entry.staff, client: q.projectId, start: new Date(q.start), end: new Date(q.end), location: q.location }),
+      q.service
+        ? db.query<{ id: string; name: string }>(
+            `SELECT d.id, d.name FROM services s JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
+              WHERE s.workspace_id = $1 AND s.name = $2 LIMIT 1`,
+            [entry.workspace_id, q.service],
+          )
+        : null,
+    ]);
+    const discipline = disc?.rows[0] ?? null;
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'rooms.availability_viewed',
+      outcome: 'success',
+      entityType: 'clockify_time_entries',
+      entityId: q.appointmentId,
+      metadata: { locationId: occ?.location.id ?? null, rooms: occ?.rooms.length ?? 0, full: occ?.rooms.filter((r) => r.full).length ?? 0 },
+    });
+    const body: RoomAvailability = {
+      locationId: occ?.location.id ?? null,
+      discipline,
+      rooms: (occ?.rooms ?? []).map((o) => ({
+        id: o.room.id,
+        name: o.room.name,
+        unitName: o.unitName,
+        clockifyValue: o.room.clockifyValue,
+        capacity: o.room.capacity,
+        inUse: o.inUse,
+        joins: o.joins,
+        full: o.full,
+        fitsDiscipline: !discipline || !o.room.disciplineIds.length || o.room.disciplineIds.includes(discipline.id),
+      })),
+    };
+    return body;
   });
 
   // ─── Usage ───

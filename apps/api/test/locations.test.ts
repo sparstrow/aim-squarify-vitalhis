@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { countConcurrent, type Location, type LocationsResponse, type LocationUsageResponse, type Room } from '@vitalhis/shared';
+import { countConcurrent, type Location, type RoomAvailability, type LocationsResponse, type LocationUsageResponse, type Room } from '@vitalhis/shared';
+import type { ClockifyClient } from '../src/clockify/client.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -14,7 +15,7 @@ let owner: Record<string, string>;
 let scheduler: Record<string, string>;
 let staff: Record<string, string>;
 
-const req = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, headers = owner, payload?: unknown) =>
+const req = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, headers = owner, payload?: unknown) =>
   t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
 const list = async () => (await req('GET', '/api/locations')).json<LocationsResponse>();
 const byName = (r: LocationsResponse, name: string) => r.locations.find((l) => l.name === name)!;
@@ -33,7 +34,9 @@ async function entry(day: string, from: string, to: string, opts: { staff: strin
 }
 
 beforeAll(async () => {
-  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLINIC_TIME_ZONE: 'America/Toronto' });
+  // Edits never reach Clockify here: a full room is refused before anything is written.
+  const clockify = new Proxy({}, { get: () => () => Promise.reject(new Error('not used')) }) as ClockifyClient;
+  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLINIC_TIME_ZONE: 'America/Toronto' }, null, clockify);
   for (const u of [OWNER, SCHEDULER, STAFF]) await createUser(t.db, u, { userId: null, via: 'cli' });
   owner = await signIn(t, OWNER.email, OWNER.password);
   scheduler = await signIn(t, SCHEDULER.email, SCHEDULER.password);
@@ -246,5 +249,83 @@ describe('GET /api/locations/usage', () => {
   it('rejects a backwards or too long range', async () => {
     expect((await req('GET', '/api/locations/usage?from=2026-11-15&to=2026-11-09')).statusCode).toBe(400);
     expect((await req('GET', '/api/locations/usage?from=2026-01-01&to=2026-03-01')).statusCode).toBe(400);
+  });
+});
+
+describe('rooms for a session being edited', () => {
+  const day = '2026-11-20';
+  const at = (hm: string) => new Date(`${day}T${hm}:00-05:00`).toISOString();
+  let target: string;
+  const ask = (over: Record<string, unknown> = {}, headers = scheduler) =>
+    req('POST', '/api/locations/room-availability', headers, {
+      appointmentId: target,
+      start: at('10:00'),
+      end: at('11:00'),
+      location: 'mississauga',
+      projectId: 'c9',
+      service: null,
+      ...over,
+    });
+  const room = (r: RoomAvailability, name: string) => r.rooms.find((x) => x.name === name)!;
+
+  beforeAll(async () => {
+    const ll = { location: 'Mississauga', room: 'Little Learners' };
+    await entry(day, '10:00', '11:00', { staff: 'a1', client: 'k1', ...ll });
+    await entry(day, '10:00', '11:00', { staff: 'a2', client: 'k2', ...ll });
+    await entry(day, '10:30', '11:30', { staff: 'a3', client: 'k3', ...ll });
+    await entry(day, '09:00', '10:00', { staff: 'a4', client: 'k4', location: 'Mississauga', room: 'Advanced Learners' }); // ends as ours starts
+    await entry(day, '10:00', '11:00', { staff: 'a9', client: 'c9', location: 'Mississauga' });
+    target = (await t.db.query<{ id: string }>(`SELECT id FROM clockify_time_entries WHERE clockify_id = $1`, [`e${n}`])).rows[0]!.id;
+    const speech = (await t.db.query<{ id: string }>(`SELECT id FROM disciplines WHERE name = 'Speech'`)).rows[0]!.id;
+    await t.db.query(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'Speech Therapy', 'client', $2)`, [WS, speech]);
+  });
+
+  it('shows how full each room is at that time, and which are full', async () => {
+    const res = await ask();
+    expect(res.statusCode).toBe(200);
+    const r = res.json<RoomAvailability>();
+    expect(r.discipline).toBeNull();
+    expect(room(r, 'Little Learners Room')).toMatchObject({ capacity: 3, inUse: 3, joins: false, full: true, fitsDiscipline: true });
+    expect(room(r, 'Advanced Learners Room')).toMatchObject({ capacity: 4, inUse: 0, full: false });
+  });
+
+  it('lets a session join one already there (same child: an assistant or supervisor)', async () => {
+    const r = (await ask({ projectId: 'k1' })).json<RoomAvailability>();
+    expect(room(r, 'Little Learners Room')).toMatchObject({ inUse: 3, joins: true, full: false });
+  });
+
+  it('is not full before the others start', async () => {
+    const r = (await ask({ start: at('08:00'), end: at('09:00') })).json<RoomAvailability>();
+    expect(room(r, 'Little Learners Room')).toMatchObject({ inUse: 0, full: false });
+  });
+
+  it('marks which rooms are for the service’s discipline', async () => {
+    const r = (await ask({ service: 'Speech Therapy' })).json<RoomAvailability>();
+    expect(r.discipline?.name).toBe('Speech');
+    expect(room(r, 'Little Learners Room').fitsDiscipline).toBe(true);
+    expect(room(r, 'Sensory Motor Room').fitsDiscipline).toBe(false);
+  });
+
+  it('returns no rooms for an unknown location, and needs appointments.edit', async () => {
+    expect((await ask({ location: 'Nowhere' })).json()).toEqual({ locationId: null, discipline: null, rooms: [] });
+    expect((await ask({}, staff)).statusCode).toBe(403);
+    expect((await ask({ appointmentId: MISSING_ID })).statusCode).toBe(404);
+  });
+
+  it('refuses to save a session into a full room', async () => {
+    const res = await req('PATCH', `/api/appointments/${target}`, owner, {
+      projectId: 'c9',
+      taskId: null,
+      start: at('10:00'),
+      end: at('11:00'),
+      billable: false,
+      tagIds: [],
+      location: 'Mississauga',
+      room: 'Little Learners',
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('room_full');
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointment.updated' AND entity_id = $1`, [target]);
+    expect(rows[0].metadata).toMatchObject({ reason: 'room_full' });
   });
 });

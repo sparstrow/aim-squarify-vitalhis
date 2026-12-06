@@ -230,3 +230,52 @@ export function countConcurrent(entries: readonly TimedEntry[], capacity: number
 
 /** Total capacity of a set of rooms. */
 export const roomsCapacity = (rooms: readonly Pick<Room, 'capacity'>[]) => rooms.reduce((n, r) => n + r.capacity, 0);
+
+// ─── Rooms for a session being scheduled ───
+
+/**
+ * Which rooms at a location fit a session, and how much space each has at that time. Sent when
+ * editing a session: the time, client and service come from the form (they may not be saved yet).
+ * Ids and names of services only: no client is named.
+ */
+export const roomAvailabilityQuerySchema = z
+  .object({
+    /** The session being edited: left out of the counts, and its staff member counts as "joining". */
+    appointmentId: z.uuid(),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    /** The Location value chosen. */
+    location: z.string().trim().min(1).max(120),
+    /** Clockify project (client) id from the form. */
+    projectId: z.string().regex(/^[a-zA-Z0-9]{1,64}$/).nullable(),
+    /** Service (Clockify task) name from the form, to find its discipline. */
+    service: z.string().max(200).nullable(),
+  })
+  .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
+export type RoomAvailabilityQuery = z.input<typeof roomAvailabilityQuerySchema>;
+
+export const roomAvailabilitySchema = z.object({
+  /** Our location for that value, or null if none matches (then `rooms` is empty). */
+  locationId: z.uuid().nullable(),
+  /** The service's discipline, or null (then every room fits). */
+  discipline: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  /** Every room at the location, by unit then name. */
+  rooms: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      unitName: z.string().nullable(),
+      clockifyValue: z.string(),
+      capacity: z.number().int(),
+      /** Most other sessions in the room at once during that time. */
+      inUse: z.number().int(),
+      /** The session shares a staff member or client with one already there, so it takes no extra space. */
+      joins: z.boolean(),
+      /** No space for this session: it can't be put here. */
+      full: z.boolean(),
+      /** The room is for the service's discipline (or for any). */
+      fitsDiscipline: z.boolean(),
+    }),
+  ),
+});
+export type RoomAvailability = z.infer<typeof roomAvailabilitySchema>;

@@ -35,6 +35,7 @@ import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-
 import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
+import { PlacePicker } from '@/components/locations/place-picker';
 import { cn } from '@/lib/utils';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -267,6 +268,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const initial = useMemo(() => toForm(a), [a]);
   const [form, setForm] = useState<FormState>(initial);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   const dirty = !sameForm(form, initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -310,7 +312,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty) save.mutate(update);
+        if (update && dirty && !roomBlocked) save.mutate(update);
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -450,22 +452,19 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-location`}>Location</Label>
-            <Input id={`${ids}-location`} list={`${ids}-locations`} value={form.location} maxLength={100} placeholder="Not set" onChange={(e) => set({ location: e.target.value })} autoComplete="off" />
-            <datalist id={`${ids}-locations`}>
-              {filterOptions?.location.values.map((v) => <option key={v.name} value={v.name} />)}
-            </datalist>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-room`}>Room</Label>
-            <Input id={`${ids}-room`} list={`${ids}-rooms`} value={form.room} maxLength={100} placeholder="Not set" onChange={(e) => set({ room: e.target.value })} autoComplete="off" />
-            <datalist id={`${ids}-rooms`}>
-              {filterOptions?.room.values.map((v) => <option key={v.name} value={v.name} />)}
-            </datalist>
-          </div>
-        </div>
+        <PlacePicker
+          idPrefix={ids}
+          appointmentId={a.id}
+          location={form.location}
+          room={form.room}
+          start={start}
+          end={end}
+          projectId={form.clientId || null}
+          service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null)}
+          onChange={set}
+          onBlocked={setRoomBlocked}
+          suggestions={filterOptions}
+        />
 
         <div className="space-y-1.5">
           <Label htmlFor={`${ids}-tags`}>Tags</Label>
@@ -494,7 +493,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <Button type="button" variant="outline" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!update || !dirty || save.isPending}>
+        <Button type="submit" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : 'Save changes'}
         </Button>

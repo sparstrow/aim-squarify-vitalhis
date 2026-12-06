@@ -69,6 +69,24 @@ Only sessions count: not deleted in Clockify, finished, and not on an internal (
 - Renaming a value here doesn't change sessions in Clockify: they keep the old value until edited there.
 - Today every session has a Location, or none. Room no. isn't filled in on sessions yet, so room usage stays at 0 until staff start entering it.
 
+### Picking a room when editing a session
+In the session edit form (Calendar, Appointments), **Location** is a dropdown of the locations here. Choosing one clears Room.
+
+**Room** lists that location's rooms:
+- Only rooms for the service's discipline (and rooms for any discipline). The hint under it says how many others are hidden.
+- Grouped by unit.
+- Each shows its space **at the session's time**, updating as date, time, client or service change:
+  - "2 of 3 free".
+  - "Joins a session here": the child or the therapist is already in that room then (an assistant, supervisor or dyad), so no extra space is needed.
+  - **Full**: shown, but it can't be picked.
+- If the chosen room becomes full after a time change, the form says so and Save is off.
+
+The API checks the same thing on save:
+- Saving a session into a full room is refused with 409 `room_full`, audited as a failed `appointment.updated`. This covers bulk edit too.
+- The check only runs when the time, client, location or room changes, so a session already over capacity can still have its tags edited.
+
+Accounts without `locations.read` keep the free-text Location and Room fields.
+
 ## Data model
 Migration `0017_locations.sql`. Not PHI.
 
@@ -104,6 +122,7 @@ Shapes are in `packages/shared/src/locations.ts`.
 | `PUT /api/locations/:id/hours` | `locations.edit` | Replace weekly hours and holidays. 400 if a weekday or holiday date repeats, or opening isn't before closing |
 | `POST / PUT / DELETE /api/locations/:id/units[/:unitId]` | `locations.edit` | Add, rename, remove a unit. Removing keeps its rooms, without a unit |
 | `POST / PUT / DELETE /api/locations/:id/rooms[/:roomId]` | `locations.edit` | Add, change, remove a room. 400 `invalid_unit` / `invalid_discipline`, 409 `duplicate_value`, up to 100 rooms per location |
+| `POST /api/locations/room-availability` | `appointments.edit` | For a session being edited (`appointmentId`, `start`, `end`, `location`, `projectId`, `service` name): every room at that location with capacity, sessions already in it at once during that time, `joins`, `full`, and whether it fits the service's discipline. The session itself is left out of the counts |
 | `GET /api/locations/usage?from=&to=` | `locations.read` | Per location: total sessions, peak, when it was first reached, and minutes over capacity. The same per room, plus sessions without a room, and sessions and peak per day. Dates in clinic time, up to 31 days |
 
 ## Access & audit
@@ -114,9 +133,10 @@ Shapes are in `packages/shared/src/locations.ts`.
   - `location_unit.created` / `updated` / `deleted` (`roomsMoved`).
   - `room.created` / `updated` (`changed`, `capacity`) / `deleted`.
 - `GET /api/locations/usage` reads session data, so it writes `locations.usage_viewed` with the range and counts only.
+- `POST /api/locations/room-availability` writes `rooms.availability_viewed`, with the session id, location id, and counts of rooms and full rooms.
 - Nothing returned names a client or staff member.
 
 ## Notes
 - No floor-plan editor: the mini-maps are drawn from capacity, not drawn by hand.
-- Room disciplines are shown, not enforced against sessions.
+- Room disciplines decide which rooms the session form offers. The API doesn't refuse a room for another discipline.
 - Holidays don't yet affect the Calendar or Availability.

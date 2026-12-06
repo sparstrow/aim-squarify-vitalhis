@@ -64,6 +64,7 @@ export const AUDIT_ACTIONS = [
   'room.updated',
   'room.deleted',
   'locations.usage_viewed',
+  'rooms.availability_viewed',
   'staff.discovered',
   'staff.status_imported',
   'services.filled_from_report',
