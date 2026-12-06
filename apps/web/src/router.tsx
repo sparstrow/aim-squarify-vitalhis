@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { NotFound } from '@/components/states';
 import { sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
+import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
 import { AppointmentsPage } from '@/pages/appointments';
@@ -39,6 +40,9 @@ const loginRoute = createRoute({
   },
   component: LoginPage,
 });
+
+/** Public: the link in an invite email. Works whether or not someone is signed in on this browser. */
+const acceptInviteRoute = createRoute({ getParentRoute: () => rootRoute, path: '/accept-invite', component: AcceptInvitePage });
 
 /** Everything under this route requires a signed-in user. */
 const appRoute = createRoute({
@@ -80,7 +84,7 @@ const calendarStaffRoute = createRoute({ getParentRoute: () => appRoute, path: '
 const calendarClientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/clients', component: ClientViewPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, notificationsRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, notificationsRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

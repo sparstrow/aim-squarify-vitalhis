@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { linkedServiceSchema } from './clients.ts';
+import { ROLES } from './rbac.ts';
 
 /**
  * Staff = the people on Clockify time entries, found from the detailed report (limited members
@@ -71,7 +72,7 @@ export const staffLinkableUserSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   email: z.string(),
-  role: z.enum(['owner', 'admin', 'staff']),
+  role: z.enum(ROLES),
 });
 export type StaffLinkableUser = z.infer<typeof staffLinkableUserSchema>;
 export const staffLinkableUsersResponseSchema = z.object({ users: z.array(staffLinkableUserSchema) });

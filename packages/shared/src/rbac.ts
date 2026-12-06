@@ -5,21 +5,66 @@
  *
  * Add a permission here when a feature needs one, then grant it to roles below.
  */
-export const ROLES = ['owner', 'admin', 'staff'] as const;
+export const ROLES = ['owner', 'admin', 'accountant', 'scheduler', 'staff'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Owner',
   admin: 'Admin',
-  staff: 'Staff',
+  accountant: 'Accountant',
+  scheduler: 'Scheduler',
+  staff: 'Therapist',
 };
 
-export const PERMISSIONS = ['audit.read', 'appointments.read', 'appointments.read_own', 'appointments.edit', 'appointments.delete', 'clients.read', 'clients.edit', 'services.read', 'services.edit', 'staff.read', 'staff.edit', 'clockify.sync'] as const;
+/** One line per role, shown where access is given (Access section, invite dialog). */
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  owner: 'Everything, including giving and taking away Owner access.',
+  admin: 'Everything except changing Owner accounts.',
+  accountant: 'What a Scheduler can do, plus dollar values: session amounts, rates and price groups.',
+  scheduler: 'Calendar, appointments and clients. No dollar values.',
+  staff: 'Only their own sessions, without amounts.',
+};
+
+export const PERMISSIONS = [
+  'audit.read',
+  'appointments.read',
+  'appointments.read_own',
+  'appointments.edit',
+  'appointments.delete',
+  'clients.read',
+  'clients.edit',
+  'services.read',
+  'services.edit',
+  'staff.read',
+  'staff.edit',
+  'clockify.sync',
+  /** Dollar values: session amounts, service and client rates, price groups. */
+  'billing.read',
+  /** Change which price group a client is on. */
+  'billing.edit',
+  /** Invite people, set their role, turn accounts off. */
+  'users.manage',
+] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+const SCHEDULER: readonly Permission[] = [
+  'appointments.read',
+  'appointments.edit',
+  'clients.read',
+  'clients.edit',
+  'services.read',
+  'staff.read',
+  'clockify.sync',
+];
+
+/** Owner and admin: everything (seeing all sessions makes appointments.read_own moot). */
+const EVERYTHING = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
+
 const GRANTS: Record<Role, readonly Permission[]> = {
-  owner: ['audit.read', 'appointments.read', 'appointments.edit', 'appointments.delete', 'clients.read', 'clients.edit', 'services.read', 'services.edit', 'staff.read', 'staff.edit', 'clockify.sync'],
-  admin: ['audit.read', 'appointments.read', 'appointments.edit', 'appointments.delete', 'clients.read', 'clients.edit', 'services.read', 'services.edit', 'staff.read', 'staff.edit', 'clockify.sync'],
+  owner: EVERYTHING,
+  admin: EVERYTHING,
+  accountant: [...SCHEDULER, 'billing.read', 'billing.edit'],
+  scheduler: SCHEDULER,
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own'],
 };
@@ -43,4 +88,9 @@ export const APPOINTMENT_READ_PERMISSIONS = ['appointments.read', 'appointments.
 
 export function permissionsFor(role: Role): Permission[] {
   return [...GRANTS[role]];
+}
+
+/** Only an owner may give the Owner role or change an owner's account. */
+export function canAssignRole(actor: Role, target: Role): boolean {
+  return can(actor, 'users.manage') && (target !== 'owner' || actor === 'owner');
 }

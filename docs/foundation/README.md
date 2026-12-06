@@ -11,7 +11,7 @@ The sidebar can be **pinned** (15rem, labels shown) or **collapsed** to an icon 
 ## Data model (`apps/api/migrations/0001_foundation.sql`)
 | Table | Purpose |
 |---|---|
-| `roles` | Valid role keys: `owner`, `admin`, `staff`. What each role may do is in `packages/shared/src/rbac.ts`. |
+| `roles` | Valid role keys: `owner`, `admin`, `accountant`, `scheduler`, `staff` (shown as Therapist). What each role may do is in `packages/shared/src/rbac.ts`; see [access](../access/README.md). |
 | `users` | People who sign in. Email stored lowercase, unique among non-deleted users. Argon2id password hash. Lockout counters. Soft delete (`deleted_at`). |
 | `sessions` | One row per sign-in. Stores only the SHA-256 of the cookie token. `last_seen_at` drives the idle timeout; `expires_at` is the hard cap; `revoked_at` on sign-out/expiry. |
 | `audit_log` | Append-only (a trigger blocks UPDATE, DELETE, TRUNCATE). Who, what, outcome, which record, IP, user agent, request id, PHI-free metadata. |
@@ -36,7 +36,7 @@ All POST/PUT/PATCH/DELETE requests must send `x-vitalhis-csrf: 1`. Every respons
 - **Transport:** in production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.
 
 ## Notes
-- Accounts are created with `pnpm user:create` until there's a user-management screen. No self-service password reset yet; an owner resets it.
+- Accounts are created by invite from a staff profile (see [access](../access/README.md)), or with `pnpm user:create`. No self-service password reset yet; an owner resets it.
 - Change an account's email and password with `pnpm user:update --from old@clinic.ca --email new@clinic.ca`. The new password is typed at a hidden prompt (or `VITALHIS_NEW_USER_PASSWORD`), never an argument. It clears any lockout, signs out all of that account's sessions, and writes a `user.credentials_changed` audit event (no email or password in it).
 - Database is plain Postgres, so it can move from Supabase to AWS RDS by changing `DATABASE_URL` (and `DATABASE_SSL_CA`).
 - Not yet built: MFA, password reset, user management UI, audit log filters/export, audit retention policy (HIPAA expects 6 years).

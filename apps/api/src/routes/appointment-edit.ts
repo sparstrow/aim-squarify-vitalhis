@@ -16,7 +16,7 @@ import type { Db } from '../db/pool.ts';
 import { withTransaction } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
@@ -176,7 +176,7 @@ export async function appointmentEditRoutes(
       ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
     });
     const detail = toDetail(row);
-    return ownUserId ? { ...detail, amountCents: null } : detail;
+    return seesMoney(req) ? detail : { ...detail, amountCents: null };
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.
@@ -425,7 +425,8 @@ export async function appointmentEditRoutes(
     try {
       const { status, row: saved } = await applyEdit(req, row, { ...u, location: u.location ?? null, room: u.room ?? null });
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
-      return toDetail(saved);
+      const detail = toDetail(saved);
+      return seesMoney(req) ? detail : { ...detail, amountCents: null };
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
       throw err;

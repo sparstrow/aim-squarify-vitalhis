@@ -134,6 +134,22 @@ const GROUP_BY_OPTIONS: GroupByOption<ClientGroupBy>[] = CLIENT_GROUP_BY.map((ke
   label: GROUP_BY_LABELS[key],
 }));
 
+// Without billing.read (e.g. Scheduler) price groups and rate matches aren't shown, filtered or grouped
+// by; the server refuses them too.
+const PRICING_FIELDS: ReadonlySet<string> = new Set(['priceGroup', 'rateMatch', 'priceCheck']);
+const NO_MONEY_COLUMNS = ALL_COLUMNS.filter((c) => !PRICING_FIELDS.has(c.key));
+const NO_MONEY_GROUP_BYS = CLIENT_GROUP_BY.filter((g) => !PRICING_FIELDS.has(g));
+const NO_MONEY_GROUP_BY_OPTIONS = GROUP_BY_OPTIONS.filter((o) => !PRICING_FIELDS.has(o.key));
+
+/** The filter tree without price conditions (from a saved view or a link made by someone with billing access). */
+function withoutPricing(tree: ClientFilterTree): ClientFilterTree {
+  const keep = (c: { field: string }) => !PRICING_FIELDS.has(c.field);
+  const items = tree.items
+    .map((it) => ('conditions' in it ? { ...it, conditions: it.conditions.filter(keep) } : it))
+    .filter((it) => ('conditions' in it ? it.conditions.length > 0 : keep(it)));
+  return { ...tree, items };
+}
+
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => {
@@ -320,12 +336,15 @@ function Pagination(props: {
 export function ClientsPage() {
   const allowed = useCan('clients.read');
   const canEdit = useCan('clients.edit');
+  const seesMoney = useCan('billing.read');
+  const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
   const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string };
   const linkedGroup = linkedSearch.priceGroup;
   const linkedServices = linkedSearch.services;
 
   const [tab, setTab] = useState<ClientTab>(linkedServices === 'review' ? 'all' : 'active');
-  const [filterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
+  const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
+  const filterTree = useMemo(() => (seesMoney ? rawFilterTree : withoutPricing(rawFilterTree)), [rawFilterTree, seesMoney]);
   const [sort, setSort] = useState<ClientSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
@@ -366,8 +385,8 @@ export function ClientsPage() {
 
   const prefs = useTablePrefs<ClientGroupBy>({
     tableKey: 'clients',
-    allColumns: ALL_COLUMNS,
-    validGroupBys: CLIENT_GROUP_BY,
+    allColumns,
+    validGroupBys: seesMoney ? CLIENT_GROUP_BY : NO_MONEY_GROUP_BYS,
   });
 
   // Saved views (server-side). Apply the user's default view once on load unless a deep link was passed.
@@ -427,7 +446,7 @@ export function ClientsPage() {
         count: o.count,
       }));
 
-    return [
+    const fields = [
       { key: 'name', label: 'Client', kind: 'text', icon: UserRound, quickFilter: false },
       {
         key: 'careStatus',
@@ -487,8 +506,9 @@ export function ClientsPage() {
       },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History, quickFilter: false },
       { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock, quickFilter: false },
-    ];
-  }, [facets.data]);
+    ] satisfies FilterFieldDef<ClientFilterField>[];
+    return seesMoney ? fields : fields.filter((f) => !PRICING_FIELDS.has(f.key));
+  }, [facets.data, seesMoney]);
 
   const hasFilter = countFilterConditions(filterTree) > 0;
   const filterKey = JSON.stringify([search, tab, hasFilter ? filterTree : null, prefs.groupBy, sort ?? null, pageSize]);
@@ -901,7 +921,7 @@ export function ClientsPage() {
             </Button>
 
             <GroupByMenu
-              options={GROUP_BY_OPTIONS}
+              options={seesMoney ? GROUP_BY_OPTIONS : NO_MONEY_GROUP_BY_OPTIONS}
               value={prefs.groupBy}
               onChange={(g) => {
                 prefs.setGroupBy(g);
@@ -941,7 +961,7 @@ export function ClientsPage() {
                 prefs.setDensity(d);
                 setActiveViewId(null);
               }}
-              allColumns={ALL_COLUMNS}
+              allColumns={allColumns}
               columns={prefs.columns}
               defaultColumns={prefs.defaultColumns}
               onChangeColumns={(cols) => {

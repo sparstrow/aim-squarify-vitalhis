@@ -13,6 +13,7 @@ import {
   type StaffBulkResult,
   type StaffLinkableUsersResponse,
   type StaffListResponse,
+  type Role,
   type StaffMember,
   type StaffSession,
   type StaffSessionsResponse,
@@ -229,7 +230,7 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
 
   /** App accounts that can be linked to staff (Staff page picker). */
   app.get('/api/staff/linkable-users', { preHandler: requirePermission(db, 'staff.edit') }, async () => {
-    const { rows } = await db.query<{ id: string; name: string; email: string; role: 'owner' | 'admin' | 'staff' }>(
+    const { rows } = await db.query<{ id: string; name: string; email: string; role: Role }>(
       `SELECT id, name, email, role FROM users WHERE deleted_at IS NULL AND is_active ORDER BY lower(name), id`,
     );
     const body: StaffLinkableUsersResponse = { users: rows };

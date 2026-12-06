@@ -243,7 +243,7 @@ function KindCell({ service, canEdit }: { service: CatalogService; canEdit: bool
 
 /** Counts of clients per price group, and the "assign from Clockify rates" action. */
 function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
-  const canAssign = useCan('clients.edit');
+  const canAssign = useCan('billing.edit');
   const queryClient = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const { rateCheck: rc, priceGroups } = catalog;
@@ -438,6 +438,8 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
 export function ServicesPage() {
   const allowed = useCan('services.read');
   const canEdit = useCan('services.edit');
+  // Rates and price groups are dollar values (the server sends none without billing.read).
+  const seesMoney = useCan('billing.read');
 
   const [tab, setTab] = useState<ServiceTab>('all');
   const [filterTree, setFilterTree] = useState<ServiceFilterTree>(() => emptyFilterTree<ServiceFilterField>());
@@ -1008,7 +1010,7 @@ export function ServicesPage() {
       ) : (
         // Fills the rest of the screen; only the table rows scroll.
         <div className="flex min-h-0 flex-1 flex-col gap-5">
-          <PriceGroups catalog={data} />
+          {seesMoney && <PriceGroups catalog={data} />}
 
           <section aria-labelledby="services-heading" className="flex min-h-0 flex-1 flex-col gap-3">
             <h2 id="services-heading" className="sr-only">

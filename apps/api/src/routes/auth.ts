@@ -12,7 +12,7 @@ const INVALID = () => new HttpError(401, 'invalid_credentials', 'Email or passwo
 const LOCKED = () =>
   new HttpError(429, 'account_locked', 'Too many failed attempts. Try again later, or ask an owner to unlock your account.');
 
-function sessionBody(config: Config, user: AuthedUser): SessionResponse {
+export function sessionBody(config: Config, user: AuthedUser): SessionResponse {
   return {
     user: { ...user, permissions: permissionsFor(user.role) },
     idleTimeoutSeconds: config.session.idleSeconds,

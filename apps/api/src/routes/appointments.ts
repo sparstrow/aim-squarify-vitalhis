@@ -20,7 +20,7 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { clockifyConfigured, type Jobs } from '../jobs/index.ts';
@@ -121,6 +121,8 @@ export async function appointmentRoutes(
     // Staff accounts see only their linked staff's sessions, and no amounts.
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
+    // Amounts need billing.read (Staff-role accounts never have it).
+    const money = seesMoney(req);
     // location / room: undefined = all, null = not set, a name = that one.
     const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
     const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone), baseParams.length + 1);
@@ -144,7 +146,9 @@ export async function appointmentRoutes(
     const tzParamIdx = filterParams.length + 1;
     const groupParams = needsTz ? [...filterParams, config.timeZone] : filterParams;
     const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy, tzParamIdx) : null;
-    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
+    // Sorting by amount would reveal amounts: without billing.read it falls back to the default order.
+    const sort = q.sort?.key === 'amount' && !money ? undefined : q.sort;
+    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(sort)}` : sortSql(sort);
 
     const rowParams = [...groupParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
@@ -228,7 +232,7 @@ export async function appointmentRoutes(
         serviceName: r.task_name,
         staffName: r.user_name,
         billable: r.billable,
-        amountCents: own || r.amount_cents === null ? null : Number(r.amount_cents),
+        amountCents: !money || r.amount_cents === null ? null : Number(r.amount_cents),
         currency: r.currency,
         location: r.location,
         room: r.room,
@@ -236,7 +240,7 @@ export async function appointmentRoutes(
       })),
       page: q.page,
       pageSize: q.pageSize,
-      summary: { count: t.count, totalSeconds: Number(t.total_seconds), billableAmountCents: own ? 0 : Number(t.billable_cents), currency: t.currency },
+      summary: { count: t.count, totalSeconds: Number(t.total_seconds), billableAmountCents: money ? Number(t.billable_cents) : 0, currency: t.currency },
       tabCounts,
       ...(groups ? { groups } : {}),
       ...(own ? { own: { linkedStaff: await linkedStaffCount(ownUserId) } } : {}),

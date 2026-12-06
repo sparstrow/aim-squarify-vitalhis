@@ -31,6 +31,11 @@ const envSchema = z.object({
   CLOCKIFY_LOCATION_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_ROOM_FIELD_ID: z.string().max(64).optional(),
   CLINIC_TIME_ZONE: z.string().default('America/Toronto'),
+  // Invite emails. Without SMTP_URL nothing is sent and the invite link is shown to the owner to share.
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().max(200).optional(),
+  /** Where the web app is served, for links in emails. Defaults to the first WEB_ORIGIN. */
+  APP_URL: z.union([z.literal(''), z.string().url()]).optional(),
 });
 
 export type Config = ReturnType<typeof loadConfig>;
@@ -89,5 +94,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       roomFieldId: e.CLOCKIFY_ROOM_FIELD_ID?.trim() || null,
     },
     timeZone: e.CLINIC_TIME_ZONE,
+    mail: {
+      smtpUrl: e.SMTP_URL?.trim() || null,
+      from: e.MAIL_FROM?.trim() || 'VitalHIS <no-reply@localhost>',
+    },
+    appUrl: (e.APP_URL || e.WEB_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, ''),
   };
 }

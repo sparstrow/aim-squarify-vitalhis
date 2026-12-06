@@ -23,12 +23,15 @@ import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
+import { accessRoutes } from './routes/access.ts';
+import { createMailer, type Mailer } from './mail/mailer.ts';
 
 export async function buildApp({
   config,
   db,
   jobs = null,
   clockify,
+  mailer,
 }: {
   config: Config;
   db: Db;
@@ -36,6 +39,8 @@ export async function buildApp({
   jobs?: Pick<Jobs, 'requestClockifySync'> | null;
   /** Clockify API for edits. Defaults to the real one when configured; tests pass a fake. */
   clockify?: ClockifyClient | null;
+  /** Sends invite emails. Defaults to SMTP when configured; tests pass a fake. */
+  mailer?: Mailer | null;
 }) {
   const clockifyClient =
     clockify !== undefined
@@ -111,6 +116,7 @@ export async function buildApp({
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
+  await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
 
   return app;
 }

@@ -20,3 +20,11 @@ export function ownSessionsSql(param: number, alias = ''): string {
   return `($${param}::uuid IS NULL OR (${a}workspace_id, ${a}clockify_user_id) IN (
             SELECT ls.workspace_id, ls.clockify_user_id FROM staff ls WHERE ls.user_id = $${param}::uuid AND ls.deleted_at IS NULL))`;
 }
+
+/**
+ * Dollar values (session amounts, rates, price groups) need billing.read. Routes that return them
+ * leave them out (null / empty) for everyone else. Call after requirePermission.
+ */
+export function seesMoney(req: FastifyRequest): boolean {
+  return can(req.auth!.user.role, 'billing.read');
+}

@@ -95,7 +95,8 @@ function UserMenu({ collapsed, onSignOut }: { collapsed: boolean; onSignOut: () 
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
           <span className={cn('min-w-0 text-left', fade(collapsed))}>
             <span className="block truncate text-sm font-medium">{user.name}</span>
-            <span className="block truncate text-xs text-muted-foreground">{ROLE_LABELS[user.role]}</span>
+            {/* Roles are shown only to people who manage access; everyone else sees their email. */}
+            <span className="block truncate text-xs text-muted-foreground">{allowedTo(user.role, 'users.manage') ? ROLE_LABELS[user.role] : user.email}</span>
           </span>
         </Button>
       </DropdownMenuTrigger>

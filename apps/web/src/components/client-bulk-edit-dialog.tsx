@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TagPicker } from '@/components/appointment-panel';
 import { priceGroupsQuery, servicesQuery } from '@/components/client-panel';
+import { useCan } from '@/lib/session';
 import { api } from '@/lib/api';
 
 const KEEP = 'keep';
@@ -18,7 +19,9 @@ type ServicesMode = typeof KEEP | 'add' | 'remove';
 /** Change status, price group and services for many clients at once. Fields left on "No change" are untouched. */
 export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; open: boolean; onClose: (done: boolean) => void }) {
   const queryClient = useQueryClient();
-  const groups = useQuery({ ...priceGroupsQuery, enabled: open });
+  // Price groups are billing data: only with billing.edit.
+  const canSetGroup = useCan('billing.edit');
+  const groups = useQuery({ ...priceGroupsQuery, enabled: open && canSetGroup });
   const services = useQuery({ ...servicesQuery, enabled: open });
 
   const [status, setStatus] = useState<CareStatus | typeof KEEP>(KEEP);
@@ -89,6 +92,7 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
             </Select>
           </div>
 
+          {canSetGroup && (
           <div className="space-y-1.5">
             <Label htmlFor="bulk-group">Price group</Label>
             <Select value={group} onValueChange={setGroup} disabled={!groups.data}>
@@ -108,6 +112,7 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
               </SelectContent>
             </Select>
           </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="bulk-services-mode">Services taken</Label>

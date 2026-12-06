@@ -24,6 +24,7 @@ import { servicesQuery } from '@/components/client-panel';
 import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
+import { AccessSection } from '@/components/staff-access';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -325,6 +326,8 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
             <AccountCell member={member} canEdit={canEdit} />
           </DetailRow>
         </div>
+
+        <AccessSection member={member} />
 
         <section className="space-y-2">
           <Label htmlFor="staff-pane-services" className="flex items-center gap-2">

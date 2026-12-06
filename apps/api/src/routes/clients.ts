@@ -29,11 +29,13 @@ import {
   type Service,
   type ServicesResponse,
   serviceReviewActionSchema,
+  can,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
@@ -294,9 +296,28 @@ const toClient = (r: ClientRow) => ({
   nextSessionAt: r.next_session_at?.toISOString() ?? null,
 });
 
+/** What a client looks like to someone without billing.read: no price group or rate match. */
+const NO_MONEY = { priceGroup: null, rateMatch: 'none', suggestedPriceGroup: null } as const;
+const billingOnly = () => new HttpError(403, 'billing_only', 'Price groups and rates need billing access.');
+
+/** Whether a client list request filters or groups by price group, rate match or price check. */
+function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
+  const fields = filterFieldNames(q.filter);
+  return (
+    q.priceGroup !== undefined ||
+    q.groupBy === 'priceGroup' ||
+    q.groupBy === 'rateMatch' ||
+    fields.includes('priceGroup') ||
+    fields.includes('rateMatch') ||
+    fields.includes('priceCheck')
+  );
+}
+
 export async function clientRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   app.post('/api/clients/query', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const q = clientsQuerySchema.parse(req.body);
+    const money = seesMoney(req);
+    if (!money && usesPricing(q)) throw billingOnly();
     const effectiveTab = q.tab ?? q.status ?? 'active';
     const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
     const baseParams: unknown[] = [
@@ -389,7 +410,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       },
     });
     const body: ClientsResponse = {
-      clients: rows.map(toClient),
+      clients: money ? rows.map(toClient) : rows.map((r) => ({ ...toClient(r), ...NO_MONEY })),
       page: q.page,
       pageSize: q.pageSize,
       total,
@@ -493,7 +514,9 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       metadata: { services: service.length, priceGroups: priceGroup.length },
     });
 
-    const body: ClientsFacetsResponse = { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck };
+    const body: ClientsFacetsResponse = seesMoney(req)
+      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck }
+      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck };
     return body;
   });
 
@@ -508,7 +531,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   });
 
   // Price group names (Clockify template names, Custom rates): not PHI, so not audited.
-  app.get('/api/price-groups', { preHandler: requirePermission(db, 'clients.read') }, async () => {
+  app.get('/api/price-groups', { preHandler: requirePermission(db, 'billing.read') }, async () => {
     const { rows } = await db.query<PriceGroupRef>(
       `SELECT id, name, kind FROM price_groups WHERE workspace_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY kind = 'custom', lower(name)`,
       [config.clockify.workspaceIds],
@@ -516,7 +539,13 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     return { priceGroups: rows };
   });
 
-  async function loadDetail(id: string): Promise<ClientDetail> {
+  /** One client; price group, rate match and rates only with billing.read. */
+  async function loadDetail(id: string, money: boolean): Promise<ClientDetail> {
+    const d = await loadFullDetail(id);
+    return money ? d : { ...d, ...NO_MONEY, rates: [] };
+  }
+
+  async function loadFullDetail(id: string): Promise<ClientDetail> {
     const { rows } = await db.query<ClientRow & { clockify_project_id: string }>(
       `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c${SESS_LATERAL}
         WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
@@ -571,7 +600,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
 
   app.get('/api/clients/:id', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const detail = await loadDetail(id);
+    const detail = await loadDetail(id, seesMoney(req));
     await writeAudit(db, { ...auditContext(req), action: 'client.viewed', outcome: 'success', entityType: 'clients', entityId: id });
     return detail;
   });
@@ -580,7 +609,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.put('/api/clients/:id/services', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const wanted = [...new Set(clientServicesUpdateSchema.parse(req.body).serviceIds)];
-    const current = await loadDetail(id);
+    const current = await loadDetail(id, seesMoney(req));
     const had = new Set(current.services.map((s) => s.id));
 
     const { rows: valid } = await db.query<{ id: string; active: boolean }>(
@@ -621,27 +650,27 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['services'], added: added.length, removed: removed.length },
       });
     });
-    return loadDetail(id);
+    return loadDetail(id, seesMoney(req));
   });
 
   /** From a review: remove a service sessions added, or keep it as the user's. */
   app.post('/api/clients/:id/services/:serviceId/review', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
     const { action } = serviceReviewActionSchema.parse(req.body);
-    const current = await loadDetail(id);
+    const current = await loadDetail(id, seesMoney(req));
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await reviewServiceLink(tx, req, 'client', id, serviceId, action);
       await refreshServiceState(tx, current.workspaceId);
     });
-    return loadDetail(id);
+    return loadDetail(id, seesMoney(req));
   });
 
   /** Put a client on a price group (or clear it). The group must be live and in the client's workspace. */
-  app.put('/api/clients/:id/price-group', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+  app.put('/api/clients/:id/price-group', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { priceGroupId } = clientPriceGroupUpdateSchema.parse(req.body);
-    const current = await loadDetail(id);
+    const current = await loadDetail(id, seesMoney(req));
     if (priceGroupId) {
       const { rowCount } = await db.query(`SELECT 1 FROM price_groups WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
         priceGroupId,
@@ -661,14 +690,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['priceGroup'] },
       });
     });
-    return loadDetail(id);
+    return loadDetail(id, seesMoney(req));
   });
 
   /** Set where the client is with the clinic: active, on hold, or discharged. */
   app.put('/api/clients/:id/care-status', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { careStatus } = clientCareStatusUpdateSchema.parse(req.body);
-    const current = await loadDetail(id);
+    const current = await loadDetail(id, seesMoney(req));
     if (current.careStatus === careStatus) return current;
     await withTransaction(db, async (tx) => {
       await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [id, careStatus]);
@@ -681,7 +710,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['careStatus'] },
       });
     });
-    return loadDetail(id);
+    return loadDetail(id, seesMoney(req));
   });
 
   /**
@@ -690,6 +719,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
    */
   app.post('/api/clients/bulk-update', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { ids: rawIds, changes } = clientBulkUpdateSchema.parse(req.body);
+    if (changes.priceGroupId !== undefined && !can(req.auth!.user.role, 'billing.edit')) throw billingOnly();
     const ids = [...new Set(rawIds)];
     const serviceIds = changes.services ? [...new Set(changes.services.serviceIds)] : [];
 
@@ -797,7 +827,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
    * Every active client with no price group gets the one their Clockify rates point to (a template, or
    * Custom rates). Clients already on a group, and those with no suggestion, are left alone.
    */
-  app.post('/api/clients/price-groups/assign-suggested', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+  app.post('/api/clients/price-groups/assign-suggested', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {
     const assigned = await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
         `UPDATE clients c SET price_group_id = c.suggested_price_group_id

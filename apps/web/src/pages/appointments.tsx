@@ -468,6 +468,8 @@ export function AppointmentsPage() {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   // Staff accounts see only their own sessions (linked on the Staff page), without amounts.
   const seesAll = useCan('appointments.read');
+  // Session amounts are dollar values: billing.read only (the server leaves them out otherwise).
+  const seesMoney = useCan('billing.read');
   const canSync = useCan('clockify.sync');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
@@ -552,9 +554,9 @@ export function AppointmentsPage() {
       { key: 'billable', label: 'Billable', width: 116 },
       { key: 'tags', label: 'Tags', width: 168 },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
-      ...(seesAll ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
+      ...(seesMoney ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
-    [locationsOn, roomsOn, seesAll],
+    [locationsOn, roomsOn, seesMoney],
   );
 
   const groupByOptions = useMemo<GroupByOption<AppointmentGroupBy>[]>(
@@ -1438,7 +1440,7 @@ export function AppointmentsPage() {
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}
                     summaryText={
-                      seesAll
+                      seesMoney
                         ? `${formatHours(summary.totalSeconds)} · ${formatMoney(summary.billableAmountCents, summary.currency)} billable`
                         : formatHours(summary.totalSeconds)
                     }

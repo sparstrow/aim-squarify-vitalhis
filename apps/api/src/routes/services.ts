@@ -16,6 +16,7 @@ import type pg from 'pg';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { seesMoney } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -39,7 +40,7 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
   const ws = config.clockify.workspaceIds;
   const tz = config.timeZone;
 
-  app.get('/api/services/catalog', { preHandler: requirePermission(db, 'services.read') }, async () => {
+  app.get('/api/services/catalog', { preHandler: requirePermission(db, 'services.read') }, async (req) => {
     // Last week = the previous Monday 00:00 to this Monday 00:00, in the clinic's time zone.
     const { rows: week } = await db.query<{ from_ts: Date; to_ts: Date; from_day: string; to_day: string }>(
       `WITH b AS (SELECT date_trunc('week', now() AT TIME ZONE $1) AS this_monday)
@@ -127,6 +128,15 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
       services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null })),
       rateCheck: { unassigned, suggested, noSuggestion, mismatched },
     };
+    // Rates and price groups are dollar values: only with billing.read.
+    if (!seesMoney(req)) {
+      return {
+        ...body,
+        priceGroups: [],
+        services: body.services.map((x) => ({ ...x, rates: {}, currency: null })),
+        rateCheck: { unassigned: 0, suggested: {}, noSuggestion: 0, mismatched: 0 },
+      } satisfies ServicesCatalog;
+    }
     return body;
   });
 

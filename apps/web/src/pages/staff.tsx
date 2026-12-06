@@ -15,6 +15,7 @@ import {
   Stethoscope,
   UserCog,
   X,
+  ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -60,6 +61,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { RoleMatrixDialog } from '@/components/staff-access';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -96,6 +98,8 @@ const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`)
 export function StaffPage() {
   const allowed = useCan('staff.read');
   const canEdit = useCan('staff.edit');
+  const canManageAccess = useCan('users.manage');
+  const [matrixOpen, setMatrixOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -575,7 +579,16 @@ export function StaffPage() {
       <PageHeader
         title="Staff"
         description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
+        actions={
+          canManageAccess ? (
+            <Button variant="outline" size="sm" onClick={() => setMatrixOpen(true)}>
+              <ShieldCheck aria-hidden="true" />
+              Roles & access
+            </Button>
+          ) : undefined
+        }
       />
+      {canManageAccess && <RoleMatrixDialog open={matrixOpen} onOpenChange={setMatrixOpen} />}
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
       ) : !data ? (

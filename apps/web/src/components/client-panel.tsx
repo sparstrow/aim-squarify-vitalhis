@@ -38,7 +38,7 @@ const MATCH_TEXT = {
 
 /** Which price group the client is on, what their Clockify rates say, and their rates. */
 function PriceGroupSection({ c }: { c: ClientDetail }) {
-  const canEdit = useCan('clients.edit');
+  const canEdit = useCan('billing.edit');
   const queryClient = useQueryClient();
   const groups = useQuery({ ...priceGroupsQuery, enabled: canEdit });
   const save = useMutation({
@@ -178,6 +178,7 @@ function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
 /** Client details beside the table, with the services they take (editable here). */
 export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => void }) {
   const canEdit = useCan('clients.edit');
+  const seesMoney = useCan('billing.read');
   const queryClient = useQueryClient();
   const fieldId = useId();
   const detail = useQuery({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
@@ -303,7 +304,7 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
           </section>
 
-          <PriceGroupSection c={c} />
+          {seesMoney && <PriceGroupSection c={c} />}
 
           <div>
             <DetailRow icon={<History />} label="Last session">
