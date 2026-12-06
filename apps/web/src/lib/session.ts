@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { can, type Permission, type SessionResponse } from '@vitalhis/shared';
+import { allowedTo, can, type Permission, type SessionResponse } from '@vitalhis/shared';
 import { api, ApiRequestError } from './api';
 
 export const sessionQuery = queryOptions({
@@ -24,6 +24,12 @@ export function useSession() {
 export function useCan(permission: Permission): boolean {
   const { data } = useSession();
   return data ? can(data.user.role, permission) : false;
+}
+
+/** True if the role holds any of the permissions. */
+export function useCanAny(permissions: readonly Permission[]): boolean {
+  const { data } = useSession();
+  return data ? allowedTo(data.user.role, permissions) : false;
 }
 
 /** Only allow same-app paths as a post-login destination (no open redirects). */

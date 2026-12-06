@@ -106,6 +106,11 @@ export const appointmentsResponseSchema = z.object({
   tabCounts: appointmentsTabCountsSchema,
   /** Group totals across the whole filtered set (present when groupBy !== 'none', capped at 500). */
   groups: z.array(appointmentGroupSummarySchema).optional(),
+  /**
+   * Present when the signed-in account sees only its own sessions (appointments.read_own):
+   * how many Clockify staff it is linked to. Amounts are left out (null / 0) for these accounts.
+   */
+  own: z.object({ linkedStaff: z.number().int() }).optional(),
 });
 export type AppointmentsResponse = z.infer<typeof appointmentsResponseSchema>;
 

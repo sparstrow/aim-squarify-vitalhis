@@ -24,6 +24,8 @@ export const staffMemberSchema = z.object({
   recentSeconds: z.number().int(),
   /** Next session ahead (logged ahead in Clockify), or null. */
   nextSessionAt: z.string().nullable(),
+  /** The app account that sees this staff member's sessions (Staff role: their own only). */
+  user: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 
@@ -32,6 +34,21 @@ export type StaffListResponse = z.infer<typeof staffListResponseSchema>;
 
 export const staffUpdateSchema = z.object({ active: z.boolean() });
 export type StaffUpdate = z.infer<typeof staffUpdateSchema>;
+
+/** Link a staff member to an app account, or unlink with null. */
+export const staffUserLinkSchema = z.object({ userId: z.string().uuid().nullable() });
+export type StaffUserLink = z.infer<typeof staffUserLinkSchema>;
+
+/** App accounts that can be linked to staff. */
+export const staffLinkableUserSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  email: z.string(),
+  role: z.enum(['owner', 'admin', 'staff']),
+});
+export type StaffLinkableUser = z.infer<typeof staffLinkableUserSchema>;
+export const staffLinkableUsersResponseSchema = z.object({ users: z.array(staffLinkableUserSchema) });
+export type StaffLinkableUsersResponse = z.infer<typeof staffLinkableUsersResponseSchema>;
 
 export const STAFF_BULK_MAX = 500;
 export const staffBulkUpdateSchema = z.object({

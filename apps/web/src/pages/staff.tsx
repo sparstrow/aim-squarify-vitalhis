@@ -19,10 +19,12 @@ import {
   countFilterConditions,
   emptyFilterTree,
   isSimpleFilterTree,
+  ROLE_LABELS,
   STAFF_RECENT_DAYS,
   STAFF_TABS,
   type FilterTree,
   type StaffBulkResult,
+  type StaffLinkableUsersResponse,
   type StaffListResponse,
   type StaffMember,
   type StaffTab,
@@ -35,7 +37,7 @@ import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
@@ -139,6 +141,58 @@ function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean
   );
 }
 
+const NOT_LINKED = 'none';
+const linkableUsersQuery = {
+  queryKey: ['staff', 'linkable-users'],
+  queryFn: () => api<StaffLinkableUsersResponse>('/staff/linkable-users'),
+  staleTime: 60_000,
+};
+
+/** The app account that sees this staff member's sessions. Owners and admins pick it here. */
+function AccountCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const users = useQuery({ ...linkableUsersQuery, enabled: canEdit });
+  const save = useMutation({
+    mutationFn: (userId: string | null) => api<StaffMember>(`/staff/${member.id}/user`, { method: 'PUT', body: { userId } }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
+        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
+      );
+      toast.success(updated.user ? `Linked ${member.name} to ${updated.user.name}` : `Unlinked ${member.name}`);
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  if (!canEdit) {
+    return member.user ? <span className="block truncate">{member.user.name}</span> : <span className="text-muted-foreground">Not linked</span>;
+  }
+  const options = users.data?.users ?? [];
+  // Keep the current account listed even if it was turned off since.
+  const current = member.user && !options.some((u) => u.id === member.user!.id) ? [{ id: member.user.id, name: member.user.name, email: '', role: 'staff' as const }] : [];
+  return (
+    <Select
+      value={member.user?.id ?? NOT_LINKED}
+      onValueChange={(v) => save.mutate(v === NOT_LINKED ? null : v)}
+      disabled={save.isPending || users.isPending}
+    >
+      <SelectTrigger size="sm" className="h-7 w-full max-w-48 text-xs" aria-label={`App account for ${member.name}`}>
+        <SelectValue placeholder={users.isError ? 'Couldn’t load accounts' : 'Loading…'} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NOT_LINKED}>
+          <span className="text-muted-foreground">Not linked</span>
+        </SelectItem>
+        <SelectSeparator />
+        {[...current, ...options].map((u) => (
+          <SelectItem key={u.id} value={u.id}>
+            {u.name}
+            {u.email && <span className="text-muted-foreground"> · {ROLE_LABELS[u.role]}</span>}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 // ─── Page ───
 
 export function StaffPage() {
@@ -172,6 +226,7 @@ export function StaffPage() {
     () => [
       { key: 'name', label: 'Name', width: 240, locked: true, sortKey: 'name' },
       { key: 'status', label: 'Status', width: 140, sortKey: 'status' },
+      { key: 'account', label: 'App account', width: 200, sortKey: 'account' },
       { key: 'lastSession', label: 'Last session', width: 150, sortKey: 'lastSession' },
       { key: 'nextSession', label: 'Next session', width: 150, sortKey: 'nextSession' },
       { key: 'sessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, width: 140, align: 'end', sortKey: 'sessions' },
@@ -291,6 +346,8 @@ export function StaffPage() {
         return s.name;
       case 'status':
         return STATUS_LABEL(s.active);
+      case 'account':
+        return s.user?.name ?? null;
       case 'lastSession':
         return s.lastSessionAt;
       case 'nextSession':
@@ -493,6 +550,12 @@ export function StaffPage() {
         return (
           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
             <StatusCell member={s} canEdit={canEdit} />
+          </span>
+        );
+      case 'account':
+        return (
+          <span className="block" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
+            <AccountCell member={s} canEdit={canEdit} />
           </span>
         );
       case 'lastSession':

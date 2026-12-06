@@ -227,10 +227,11 @@ describe('appointments API', () => {
     expect(JSON.stringify(rows[0].metadata)).not.toMatch(/alpha/i);
   });
 
-  it('denies staff', async () => {
+  it('shows unlinked staff no sessions, and refuses them syncing', async () => {
     const h = await signIn(t, STAFF.email, STAFF.password);
-    expect((await query(h)).statusCode).toBe(403);
-    expect((await t.app.inject({ method: 'GET', url: '/api/clockify/sync-status', headers: h })).statusCode).toBe(403);
+    const res = await query(h);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ appointments: [], own: { linkedStaff: 0 } });
     expect((await t.app.inject({ method: 'POST', url: '/api/clockify/sync', headers: h })).statusCode).toBe(403);
   });
 
@@ -333,9 +334,11 @@ describe('location and room', () => {
     expect(await locationOf('l7')).toBe('Main Street');
   });
 
-  it('denies staff', async () => {
+  it('gives unlinked staff no location or room values', async () => {
     const h = await signIn(t, STAFF.email, STAFF.password);
-    expect((await t.app.inject({ method: 'GET', url: '/api/appointments/filter-options', headers: h })).statusCode).toBe(403);
+    const res = await t.app.inject({ method: 'GET', url: '/api/appointments/filter-options', headers: h });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().location.values).toEqual([]);
   });
 });
 

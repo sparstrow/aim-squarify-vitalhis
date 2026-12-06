@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  APPOINTMENT_READ_PERMISSIONS,
   appointmentsFacetsQuerySchema,
   appointmentsQuerySchema,
   countFilterConditions,
@@ -19,6 +20,7 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { clockifyConfigured, type Jobs } from '../jobs/index.ts';
@@ -105,11 +107,22 @@ export async function appointmentRoutes(
   app: FastifyInstance,
   { config, db, jobs }: { config: Config; db: Db; jobs: Pick<Jobs, 'requestClockifySync'> | null },
 ) {
-  app.post('/api/appointments/query', { preHandler: requirePermission(db, 'appointments.read') }, async (req) => {
+  const linkedStaffCount = async (userId: string) => {
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM staff WHERE user_id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [userId, config.clockify.workspaceIds],
+    );
+    return rows[0]!.n;
+  };
+
+  app.post('/api/appointments/query', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const q = appointmentsQuerySchema.parse(req.body);
     const search = q.search ? likePattern(q.search) : null;
+    // Staff accounts see only their linked staff's sessions, and no amounts.
+    const ownUserId = ownSessionsUserId(req);
+    const own = ownUserId !== null;
     // location / room: undefined = all, null = not set, a name = that one.
-    const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null];
+    const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
     const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone), baseParams.length + 1);
     const filterParams = [...baseParams, ...compiled.params];
 
@@ -121,6 +134,7 @@ export async function appointmentRoutes(
         AND (NOT $6::boolean OR location IS NULL)
         AND ($7::text IS NULL OR lower(room) = lower($7))
         AND (NOT $8::boolean OR room IS NULL)
+        AND ${ownSessionsSql(9)}
         AND ($4::text IS NULL OR project_name ILIKE $4 OR task_name ILIKE $4 OR user_name ILIKE $4)${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
 
     const tabClause = q.tab === 'billable' ? '\n        AND billable' : q.tab === 'non_billable' ? '\n        AND NOT billable' : '';
@@ -197,6 +211,7 @@ export async function appointmentRoutes(
         hasSearch: !!q.search,
         tab: q.tab,
         groupBy: q.groupBy,
+        scope: own ? 'own' : 'all',
         filterFields: filterFieldNames(q.filter),
         conditionCount: countFilterConditions(q.filter),
       },
@@ -213,7 +228,7 @@ export async function appointmentRoutes(
         serviceName: r.task_name,
         staffName: r.user_name,
         billable: r.billable,
-        amountCents: r.amount_cents === null ? null : Number(r.amount_cents),
+        amountCents: own || r.amount_cents === null ? null : Number(r.amount_cents),
         currency: r.currency,
         location: r.location,
         room: r.room,
@@ -221,17 +236,19 @@ export async function appointmentRoutes(
       })),
       page: q.page,
       pageSize: q.pageSize,
-      summary: { count: t.count, totalSeconds: Number(t.total_seconds), billableAmountCents: Number(t.billable_cents), currency: t.currency },
+      summary: { count: t.count, totalSeconds: Number(t.total_seconds), billableAmountCents: own ? 0 : Number(t.billable_cents), currency: t.currency },
       tabCounts,
       ...(groups ? { groups } : {}),
+      ...(own ? { own: { linkedStaff: await linkedStaffCount(ownUserId) } } : {}),
     };
     return body;
   });
 
   // Value lists with counts for the Filter dropdown over the selected date range.
   // Lists client names, so it is a PHI read and audited.
-  app.post('/api/appointments/facets', { preHandler: requirePermission(db, 'appointments.read') }, async (req) => {
+  app.post('/api/appointments/facets', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const q = appointmentsFacetsQuerySchema.parse(req.body);
+    const ownUserId = ownSessionsUserId(req);
     const facet = async (column: 'project_name' | 'task_name' | 'user_name' | 'location' | 'room'): Promise<FacetBucket[]> => {
       const { rows } = await db.query<{ value: string | null; count: number }>(
         `SELECT mode() WITHIN GROUP (ORDER BY NULLIF(${column}, '')) AS value,
@@ -240,9 +257,10 @@ export async function appointmentRoutes(
           WHERE deleted_in_source_at IS NULL
             AND workspace_id = ANY($3::text[])
             AND start_at >= $1 AND start_at < $2
+            AND ${ownSessionsSql(4)}
           GROUP BY lower(NULLIF(${column}, ''))
           ORDER BY (lower(NULLIF(${column}, '')) IS NULL), count(*) DESC, 1`,
-        [q.from, q.to, config.clockify.workspaceIds],
+        [q.from, q.to, config.clockify.workspaceIds, ownUserId],
       );
       return rows.map((r) => ({ value: r.value, count: r.count }));
     };
@@ -260,7 +278,7 @@ export async function appointmentRoutes(
       action: 'appointments.facets_viewed',
       outcome: 'success',
       entityType: 'clockify_time_entries',
-      metadata: { from: q.from, to: q.to },
+      metadata: { from: q.from, to: q.to, scope: ownUserId ? 'own' : 'all' },
     });
 
     const body: AppointmentsFacetsResponse = { client, service, staff, location, room };
@@ -269,16 +287,17 @@ export async function appointmentRoutes(
 
   // Location and room names with counts only (no client data), for the filters. Spellings that
   // differ only in case are one value; the most used spelling is shown.
-  app.get('/api/appointments/filter-options', { preHandler: requirePermission(db, 'appointments.read') }, async () => {
+  app.get('/api/appointments/filter-options', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
+    const ownUserId = ownSessionsUserId(req);
     const options = async (column: 'location' | 'room', fieldId: string | null): Promise<FilterOption> => {
       if (!fieldId) return { enabled: false, values: [], notSetCount: 0 };
       const { rows } = await db.query<{ name: string | null; count: number }>(
         `SELECT mode() WITHIN GROUP (ORDER BY ${column}) AS name, count(*)::int AS count
            FROM clockify_time_entries
-          WHERE deleted_in_source_at IS NULL AND workspace_id = ANY($1::text[])
+          WHERE deleted_in_source_at IS NULL AND workspace_id = ANY($1::text[]) AND ${ownSessionsSql(2)}
           GROUP BY lower(${column})
           ORDER BY count(*) DESC, 1`,
-        [config.clockify.workspaceIds],
+        [config.clockify.workspaceIds, ownUserId],
       );
       return {
         enabled: true,
@@ -293,7 +312,7 @@ export async function appointmentRoutes(
     return body;
   });
 
-  app.get('/api/clockify/sync-status', { preHandler: requirePermission(db, 'appointments.read') }, async () => {
+  app.get('/api/clockify/sync-status', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async () => {
     const ids = config.clockify.workspaceIds;
     const { rows } = await db.query<{
       id: string;

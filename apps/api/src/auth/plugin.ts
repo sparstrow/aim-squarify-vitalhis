@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
-import { can, type Permission } from '@vitalhis/shared';
+import { can, canAny, type Permission } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -66,11 +66,12 @@ export async function requireAuth(req: FastifyRequest) {
   if (!req.auth) throw unauthorized();
 }
 
-/** Route guard: must be signed in and hold the permission. Denials are audited. */
-export function requirePermission(db: Db, permission: Permission) {
+/** Route guard: must be signed in and hold the permission (or one of a list). Denials are audited. */
+export function requirePermission(db: Db, permission: Permission | readonly Permission[]) {
+  const allowed = (role: Parameters<typeof can>[0]) => (typeof permission === 'string' ? can(role, permission) : canAny(role, permission));
   return async (req: FastifyRequest) => {
     if (!req.auth) throw unauthorized();
-    if (!can(req.auth.user.role, permission)) {
+    if (!allowed(req.auth.user.role)) {
       await writeAudit(db, {
         ...auditContext(req),
         action: 'access.denied',

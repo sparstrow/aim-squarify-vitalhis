@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { CalendarClock, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
-import { can, type Permission } from '@vitalhis/shared';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
   CommandEmpty,
@@ -20,12 +20,12 @@ interface PageEntry {
   to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
   label: string;
   icon: LucideIcon;
-  permission?: Permission;
+  permission?: Permission | readonly Permission[];
 }
 
 const PAGES: PageEntry[] = [
   { to: '/', label: 'Home', icon: House },
-  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
+  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
@@ -58,7 +58,7 @@ export function CommandPalette({ onSignOut }: { onSignOut: () => void }) {
     };
   }, []);
 
-  const accessiblePages = PAGES.filter((p) => !p.permission || (data && can(data.user.role, p.permission)));
+  const accessiblePages = PAGES.filter((p) => !p.permission || (data && allowedTo(data.user.role, p.permission)));
 
   const run = (fn: () => void) => {
     setOpen(false);

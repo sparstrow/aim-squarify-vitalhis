@@ -25,10 +25,12 @@ import {
   UserRound,
   Users,
   X,
+  Link2Off,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   APPOINTMENT_GROUP_BY,
+  APPOINTMENT_READ_PERMISSIONS,
   APPOINTMENT_TABS,
   countFilterConditions,
   emptyFilterTree,
@@ -86,7 +88,7 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { api } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
 import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
-import { useCan } from '@/lib/session';
+import { useCan, useCanAny } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -463,7 +465,9 @@ function Pagination(props: {
 // ─── Page ───
 
 export function AppointmentsPage() {
-  const allowed = useCan('appointments.read');
+  const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
+  // Staff accounts see only their own sessions (linked on the Staff page), without amounts.
+  const seesAll = useCan('appointments.read');
   const canSync = useCan('clockify.sync');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
@@ -548,9 +552,9 @@ export function AppointmentsPage() {
       { key: 'billable', label: 'Billable', width: 116 },
       { key: 'tags', label: 'Tags', width: 168 },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
-      { key: 'amount', label: 'Amount', width: 112, align: 'end', sortKey: 'amount' },
+      ...(seesAll ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
-    [locationsOn, roomsOn],
+    [locationsOn, roomsOn, seesAll],
   );
 
   const groupByOptions = useMemo<GroupByOption<AppointmentGroupBy>[]>(
@@ -1024,7 +1028,7 @@ export function AppointmentsPage() {
     <>
       <PageHeader
         title="Appointments"
-        description="Sessions logged in Clockify, synced automatically."
+        description={seesAll ? 'Sessions logged in Clockify, synced automatically.' : 'Your sessions logged in Clockify, synced automatically.'}
         actions={status.data?.configured && <SyncIndicator status={status.data} />}
       />
 
@@ -1264,6 +1268,10 @@ export function AppointmentsPage() {
             </p>
           ) : query.isError ? (
             <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+          ) : query.data?.own?.linkedStaff === 0 ? (
+            <EmptyState icon={<Link2Off />} title="Your account isn’t linked to Clockify yet">
+              Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
+            </EmptyState>
           ) : !query.isPending && total === 0 ? (
             neverSynced && !hasAnyFilter ? (
               <EmptyState icon={<RefreshCw />} title="Waiting for the first sync">
@@ -1429,7 +1437,11 @@ export function AppointmentsPage() {
                     page={page}
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}
-                    summaryText={`${formatHours(summary.totalSeconds)} · ${formatMoney(summary.billableAmountCents, summary.currency)} billable`}
+                    summaryText={
+                      seesAll
+                        ? `${formatHours(summary.totalSeconds)} · ${formatMoney(summary.billableAmountCents, summary.currency)} billable`
+                        : formatHours(summary.totalSeconds)
+                    }
                     onPage={setPage}
                     onPageSize={(pageSize) => updateRange({ pageSize })}
                   />

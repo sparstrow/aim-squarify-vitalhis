@@ -170,3 +170,82 @@ describe('staff API', () => {
     expect(res.statusCode).toBe(201);
   });
 });
+
+describe('linking staff to app accounts', () => {
+  const range = () => ({ from: new Date(Date.now() - 20 * DAY).toISOString(), to: new Date(Date.now() + 20 * DAY).toISOString() });
+  const query = (headers: Record<string, string>) =>
+    t.app.inject({ method: 'POST', url: '/api/appointments/query', headers, payload: { ...range(), page: 1, pageSize: 100 } });
+  const link = (staffId: string, userId: string | null, headers = owner) =>
+    t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/user`, headers, payload: { userId } });
+  const staffUserId = async () =>
+    (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [STAFF.email])).rows[0]!.id;
+
+  it('shows an unlinked staff account no sessions, and says it is not linked', async () => {
+    const res = await query(staff);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().appointments).toEqual([]);
+    expect(res.json().own).toEqual({ linkedStaff: 0 });
+    // Owners see everything and get no `own`.
+    const all = (await query(owner)).json();
+    expect(all.appointments.length).toBeGreaterThan(0);
+    expect(all.own).toBeUndefined();
+  });
+
+  it('lists linkable accounts for owners only', async () => {
+    const res = await t.app.inject({ method: 'GET', url: '/api/staff/linkable-users', headers: owner });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().users.map((u: { email: string }) => u.email).sort()).toEqual([OWNER.email, STAFF.email]);
+    expect((await t.app.inject({ method: 'GET', url: '/api/staff/linkable-users', headers: staff })).statusCode).toBe(403);
+  });
+
+  it('links a staff member, audits it, and the account then sees only those sessions without amounts', async () => {
+    const ana = await byUser('u-ana');
+    const userId = await staffUserId();
+    const res = await link(ana.id, userId);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user).toEqual({ id: userId, name: STAFF.name });
+
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [ana.id]);
+    expect(rows[0].metadata).toEqual({ changed: ['user'], userId, previousUserId: null });
+
+    const body = (await query(staff)).json();
+    expect(body.own).toEqual({ linkedStaff: 1 });
+    expect(body.appointments.length).toBeGreaterThan(0);
+    expect(new Set(body.appointments.map((a: { staffName: string }) => a.staffName))).toEqual(new Set([ana.name]));
+    expect(body.appointments.every((a: { amountCents: number | null }) => a.amountCents === null)).toBe(true);
+    expect(body.summary.billableAmountCents).toBe(0);
+
+    const facets = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: staff, payload: range() })).json();
+    expect(facets.staff.map((f: { value: string }) => f.value)).toEqual([ana.name]);
+
+    // One of Ana's sessions opens; Ben's reads as not found.
+    const own = (await t.db.query<{ id: string }>(`SELECT id FROM clockify_time_entries WHERE clockify_user_id = 'u-ana' LIMIT 1`)).rows[0]!.id;
+    const other = (await t.db.query<{ id: string }>(`SELECT id FROM clockify_time_entries WHERE clockify_user_id = 'u-ben' LIMIT 1`)).rows[0]!.id;
+    const detail = await t.app.inject({ method: 'GET', url: `/api/appointments/${own}`, headers: staff });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().amountCents).toBeNull();
+    expect((await t.app.inject({ method: 'GET', url: `/api/appointments/${other}`, headers: staff })).statusCode).toBe(404);
+
+    // Still can't edit, see clients or the staff list.
+    expect((await t.app.inject({ method: 'PATCH', url: `/api/appointments/${own}`, headers: staff, payload: {} })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/query', headers: staff, payload: {} })).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/staff', headers: staff })).statusCode).toBe(403);
+  });
+
+  it('unlinks, and the account sees nothing again; relinking the same value is a no-op', async () => {
+    const ana = await byUser('u-ana');
+    const before = (await t.db.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'staff.updated'`)).rows[0].n;
+    expect((await link(ana.id, await staffUserId())).statusCode).toBe(200);
+    expect((await t.db.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'staff.updated'`)).rows[0].n).toBe(before);
+
+    expect((await link(ana.id, null)).json().user).toBeNull();
+    expect((await query(staff)).json()).toMatchObject({ appointments: [], own: { linkedStaff: 0 } });
+  });
+
+  it('refuses the staff role, unknown accounts and bad input', async () => {
+    const ana = await byUser('u-ana');
+    expect((await link(ana.id, await staffUserId(), staff)).statusCode).toBe(403);
+    expect((await link(ana.id, '00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'PUT', url: `/api/staff/${ana.id}/user`, headers: owner, payload: { userId: 'x' } })).statusCode).toBe(400);
+  });
+});

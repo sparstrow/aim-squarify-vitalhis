@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  APPOINTMENT_READ_PERMISSIONS,
   appointmentBulkDeleteSchema,
   appointmentBulkUpdateSchema,
   appointmentUpdateSchema,
@@ -15,6 +16,7 @@ import type { Db } from '../db/pool.ts';
 import { withTransaction } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
@@ -125,11 +127,12 @@ export async function appointmentEditRoutes(
   const tasks = (ws: string, projectId: string, fresh = false) =>
     cached(`t:${ws}:${projectId}`, () => needClockify().listTasks(ws, projectId), fresh).catch(safeClockifyError);
 
-  async function loadRow(id: string): Promise<EntryRow> {
+  /** ownUserId: only if it is one of this account's linked staff's sessions (see auth/scope.ts). */
+  async function loadRow(id: string, ownUserId: string | null = null): Promise<EntryRow> {
     const { rows } = await db.query<EntryRow>(
       `SELECT ${ROW_COLUMNS} FROM clockify_time_entries
-        WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[])`,
-      [id, config.clockify.workspaceIds],
+        WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[]) AND ${ownSessionsSql(3)}`,
+      [id, config.clockify.workspaceIds, ownUserId],
     );
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
     return rows[0];
@@ -159,11 +162,21 @@ export async function appointmentEditRoutes(
     };
   };
 
-  app.get('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.read') }, async (req) => {
+  app.get('/api/appointments/:id', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const row = await loadRow(id);
-    await writeAudit(db, { ...auditContext(req), action: 'appointment.viewed', outcome: 'success', entityType: 'clockify_time_entries', entityId: id });
-    return toDetail(row);
+    const ownUserId = ownSessionsUserId(req);
+    // Someone else's session reads as not found, so ids can't be probed.
+    const row = await loadRow(id, ownUserId);
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'appointment.viewed',
+      outcome: 'success',
+      entityType: 'clockify_time_entries',
+      entityId: id,
+      ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
+    });
+    const detail = toDetail(row);
+    return ownUserId ? { ...detail, amountCents: null } : detail;
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.

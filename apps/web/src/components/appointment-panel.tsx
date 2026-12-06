@@ -569,7 +569,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
                   <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
                     Billable
                   </Badge>
-                  <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>
+                  {a.amountCents !== null && <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>}
                 </span>
               ) : (
                 <Badge variant="outline" className="font-normal text-muted-foreground">

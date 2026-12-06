@@ -274,12 +274,14 @@ describe('appointments facets API', () => {
     ]);
 
     const { rows } = await t.db.query(`SELECT actor_email, metadata FROM audit_log WHERE action = 'appointments.facets_viewed' ORDER BY id DESC LIMIT 1`);
-    expect(rows[0]).toEqual({ actor_email: OWNER_A.email, metadata: RANGE });
+    expect(rows[0]).toEqual({ actor_email: OWNER_A.email, metadata: { ...RANGE, scope: 'all' } });
     expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alice|Bob|Brampton/i);
   });
 
-  it('denies staff and rejects inverted ranges', async () => {
-    expect((await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersStaff, payload: RANGE })).statusCode).toBe(403);
+  it('gives unlinked staff empty facets and rejects inverted ranges', async () => {
+    const staffFacets = await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersStaff, payload: RANGE });
+    expect(staffFacets.statusCode).toBe(200);
+    expect(staffFacets.json().client).toEqual([]);
     expect(
       (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: { from: RANGE.to, to: RANGE.from } })).statusCode,
     ).toBe(400);

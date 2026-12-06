@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
-import { can, ROLE_LABELS, type Permission } from '@vitalhis/shared';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -29,13 +29,13 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
-  permission?: Permission;
+  permission?: Permission | readonly Permission[];
 }
 
 // Add a module here when it's built; keep the list short.
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
-  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: 'appointments.read' },
+  { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
@@ -48,7 +48,7 @@ const fade = (collapsed: boolean) =>
 
 function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: boolean; onNavigate: () => void }) {
   const { data } = useSession();
-  if (item.permission && !(data && can(data.user.role, item.permission))) return null;
+  if (item.permission && !(data && allowedTo(data.user.role, item.permission))) return null;
   const Icon = item.icon;
   return (
     <Link
