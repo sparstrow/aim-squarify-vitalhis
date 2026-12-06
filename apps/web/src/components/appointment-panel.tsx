@@ -290,6 +290,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     onSuccess: (saved) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       toast.success('Saved to Clockify.');
       onDone(saved);
     },

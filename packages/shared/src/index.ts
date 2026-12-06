@@ -7,5 +7,6 @@ export * from './clients.ts';
 export * from './staff.ts';
 export * from './notifications.ts';
 export * from './services.ts';
+export * from './calendar.ts';
 export * from './table-filter.ts';
 export * from './table-views.ts';

@@ -41,6 +41,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'discipline.created': 'Added a discipline',
   'discipline.updated': 'Renamed a discipline',
   'discipline.deleted': 'Deleted a discipline',
+  'calendar.viewed': 'Viewed the calendar',
   'clockify.sync.requested': 'Requested Clockify sync',
   'clockify.sync.succeeded': 'Clockify sync completed',
   'clockify.sync.failed': 'Clockify sync failed',

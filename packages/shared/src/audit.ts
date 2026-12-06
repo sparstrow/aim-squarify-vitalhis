@@ -37,6 +37,7 @@ export const AUDIT_ACTIONS = [
   'discipline.created',
   'discipline.updated',
   'discipline.deleted',
+  'calendar.viewed',
   'staff.sessions_viewed',
   'staff.updated',
   'staff.bulk_updated',

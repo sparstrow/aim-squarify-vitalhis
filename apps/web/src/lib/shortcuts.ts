@@ -30,6 +30,20 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
+    scope: 'Calendar',
+    routes: ['/calendar'],
+    items: [
+      { keys: ['T'], desc: 'Go to today' },
+      { keys: ['←'], alt: ['→'], desc: 'Previous or next day, week or month' },
+      { keys: ['/'], desc: 'Focus the search box' },
+      { keys: ['D'], desc: 'Day view', note: 'Schedule and Staff view' },
+      { keys: ['W'], desc: 'Week view', note: 'Schedule and Staff view' },
+      { keys: ['M'], desc: 'Month view', note: 'Schedule' },
+      { keys: ['A'], desc: 'Agenda view', note: 'Schedule' },
+      { keys: ['Esc'], desc: 'Close the appointment details' },
+    ],
+  },
+  {
     scope: 'Tables',
     routes: ['/appointments', '/clients', '/services', '/staff'],
     items: [

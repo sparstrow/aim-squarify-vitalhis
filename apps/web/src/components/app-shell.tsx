@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarDays, House, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,7 +26,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
+  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -36,6 +36,7 @@ interface NavItem {
 // Add a module here when it's built; keep the list short.
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },

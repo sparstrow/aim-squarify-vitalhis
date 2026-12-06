@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarClock, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, UserCog, Users, Bell, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarDays, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, UserCog, Users, Bell, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -17,7 +17,7 @@ import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/l
 import { useTheme } from '@/lib/theme';
 
 interface PageEntry {
-  to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/notifications' | '/audit-log';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/clients' | '/services' | '/staff' | '/notifications' | '/audit-log';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -25,6 +25,9 @@ interface PageEntry {
 
 const PAGES: PageEntry[] = [
   { to: '/', label: 'Home', icon: House },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
+  { to: '/calendar/staff', label: 'Calendar: Staff view', icon: UserCog, permission: APPOINTMENT_READ_PERMISSIONS },
+  { to: '/calendar/clients', label: 'Calendar: Client view', icon: Users, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },

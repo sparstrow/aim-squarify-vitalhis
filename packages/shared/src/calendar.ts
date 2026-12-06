@@ -1,0 +1,79 @@
+import { z } from 'zod';
+import { CARE_STATUSES } from './clients.ts';
+
+/**
+ * Calendar: synced sessions laid out in time. Three screens read one endpoint:
+ * - schedule: Day / Week / Month / Agenda,
+ * - staff:    a week matrix (rows = staff, columns = days) and a day view (columns = staff),
+ * - clients:  the same week matrix with rows = clients.
+ * Read-only: sessions are created in Clockify. Clicking one opens the appointment details pane.
+ *
+ * The query is a POST body like the appointments list. Only dates and the screen go in it, never
+ * a client or staff id; filtering by person happens in the browser over the returned range.
+ */
+
+export const CALENDAR_VIEWS = ['schedule', 'staff', 'clients'] as const;
+export type CalendarView = (typeof CALENDAR_VIEWS)[number];
+
+/** Six weeks plus a day: enough for a month grid. */
+export const CALENDAR_MAX_DAYS = 43;
+/** More sessions than this in one range and the response is cut (`truncated`). */
+export const CALENDAR_SESSION_LIMIT = 5000;
+
+export const calendarQuerySchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }),
+    to: z.iso.datetime({ offset: true }),
+    /** Which screen is asking: recorded in the audit event only. */
+    view: z.enum(CALENDAR_VIEWS),
+  })
+  .refine((q) => new Date(q.from) < new Date(q.to), { message: 'from must be before to', path: ['to'] })
+  .refine((q) => new Date(q.to).getTime() - new Date(q.from).getTime() <= CALENDAR_MAX_DAYS * 86_400_000, {
+    message: `range is limited to ${CALENDAR_MAX_DAYS} days`,
+    path: ['to'],
+  });
+export type CalendarQuery = z.input<typeof calendarQuerySchema>;
+
+export const calendarSessionSchema = z.object({
+  id: z.string().uuid(),
+  startAt: z.string(),
+  /** Null while a Clockify timer is still running. */
+  endAt: z.string().nullable(),
+  /** Our client record (the Clockify project), when there is one. */
+  clientId: z.string().uuid().nullable(),
+  clientName: z.string().nullable(),
+  serviceName: z.string().nullable(),
+  /** The service's discipline (ABA, Speech, OT, ...): colours the session. */
+  disciplineId: z.string().uuid().nullable(),
+  /** Our staff record (the Clockify user), when there is one. */
+  staffId: z.string().uuid().nullable(),
+  staffName: z.string().nullable(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+  billable: z.boolean(),
+});
+export type CalendarSession = z.infer<typeof calendarSessionSchema>;
+
+/** Row for the staff view: active staff, plus anyone with a session in the range. */
+export const calendarStaffSchema = z.object({ id: z.string().uuid(), name: z.string(), active: z.boolean() });
+export type CalendarStaff = z.infer<typeof calendarStaffSchema>;
+
+/** Row for the client view: clients in care (active or on hold), plus anyone with a session in the range. */
+export const calendarClientSchema = z.object({ id: z.string().uuid(), name: z.string(), careStatus: z.enum(CARE_STATUSES) });
+export type CalendarClient = z.infer<typeof calendarClientSchema>;
+
+export const calendarResponseSchema = z.object({
+  /** By start time. */
+  sessions: z.array(calendarSessionSchema),
+  /** By name. Staff-role accounts get only the staff they are linked to. */
+  staff: z.array(calendarStaffSchema),
+  /** By name. Staff-role accounts get only clients in their own sessions in the range. */
+  clients: z.array(calendarClientSchema),
+  /** By name, for colours and the legend. */
+  disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  /** More than CALENDAR_SESSION_LIMIT sessions: the rest were left out. */
+  truncated: z.boolean(),
+  /** Present when the account sees only its own sessions: how many Clockify staff it is linked to. */
+  own: z.object({ linkedStaff: z.number().int() }).optional(),
+});
+export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
