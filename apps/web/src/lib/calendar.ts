@@ -24,13 +24,13 @@ export const dayKey = (d: Date | string) => format(typeof d === 'string' ? new D
  * Sessions between two local days: `from` (inclusive) to `to` (exclusive), both at midnight.
  * The range may be at most CALENDAR_MAX_DAYS long (a 6-week month grid fits).
  */
-export function useCalendar(view: CalendarView, from: Date, to: Date, enabled = true) {
+export function useCalendar(view: CalendarView, from: Date, to: Date, enabled = true, staffId?: string) {
   const fromIso = startOfDay(from).toISOString();
   const toIso = startOfDay(to).toISOString();
   return useQuery({
-    // Dates only in the key: never a person.
-    queryKey: ['calendar', view, fromIso, toIso],
-    queryFn: () => api<CalendarResponse>('/calendar/query', { method: 'POST', body: { from: fromIso, to: toIso, view } }),
+    // Dates, and at most a staff id (staff profile): never a client.
+    queryKey: ['calendar', view, fromIso, toIso, staffId ?? null],
+    queryFn: () => api<CalendarResponse>('/calendar/query', { method: 'POST', body: { from: fromIso, to: toIso, view, ...(staffId ? { staffId } : {}) } }),
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 60_000,

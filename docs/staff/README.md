@@ -7,6 +7,8 @@ Screen: **Staff** (`/staff`), on the shared [table toolkit](../table-toolkit/REA
 
 **Details pane:** click a row (or Enter on it) to open a pane beside the table, as on Clients: status, app account, services offered (multi-select with **Reset** / **Save services**), last and next session, hours in the last 30 days, the next 5 upcoming sessions and the 10 most recent (date, time, client, service). Esc or the close button shuts it. Users without `staff.edit` see it read-only.
 
+**Profile:** double-click a row, or press **View profile** in the pane, to open the full staff profile (`/staff/:id`) with Overview, Schedule, Availability, Services, Time off and Access tabs. See [staff-profile](../staff-profile/README.md).
+
 ## Where staff come from
 - **Every Clockify sync** (scheduled, manual, CLI) upserts staff from the entries it fetched, inside the same transaction as the sessions. New staff start **active**.
 - **Renames:** a staff member is keyed on their **Clockify user id**, which never changes. Clockify reports carry the user's *current* name on every entry, so after a rename the next sync that fetches any of their entries updates the name. A name is only replaced by one read from a newer-or-equal session (`name_seen_at`), so a backfill of old history never overwrites a newer name. Someone renamed in Clockify who hasn't logged a session in the sync window keeps their old name until they do (or until `staff:discover` is run over a range that includes their sessions).

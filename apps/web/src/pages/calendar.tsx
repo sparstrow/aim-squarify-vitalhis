@@ -130,6 +130,19 @@ function ScheduleSkeleton() {
 
 /** Schedule: sessions by day, week, month or agenda. Read-only; a click opens the appointment details. */
 export function SchedulePage() {
+  return (
+    <>
+      <CalendarHeader description="Sessions from Clockify by day, week or month. Click a session for details." />
+      <ScheduleCalendar />
+    </>
+  );
+}
+
+/**
+ * The Schedule body: toolbar, summary and the chosen view. With `staffId` (the Schedule tab of a
+ * staff profile) it shows only that person's sessions, and the Day view is a single column.
+ */
+export function ScheduleCalendar({ staffId }: { staffId?: string }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
   const [date, setDate] = useState(() => startOfDay(new Date()));
@@ -150,7 +163,7 @@ export function SchedulePage() {
   }, []);
 
   const { from, to } = rangeFor(view, date);
-  const query = useCalendar('schedule', from, to, allowed);
+  const query = useCalendar(staffId ? 'profile' : 'schedule', from, to, allowed, staffId);
   const data = query.data;
 
   const step = (dir: 1 | -1) => {
@@ -190,19 +203,21 @@ export function SchedulePage() {
 
   if (!allowed) return <NoAccess />;
 
-  const columns: TimeColumn[] = view === 'day' ? staffColumns(date, byDay.get(dayKey(date)) ?? []) : weekDays(date).map((d) => ({
+  const dayColumn = (d: Date): TimeColumn => ({
     key: dayKey(d),
     label: format(d, 'EEEE, MMM d'),
-    header:
+    header: (
       <span className="flex flex-col items-center leading-tight">
         <span className="text-[11px] text-muted-foreground">{format(d, 'EEE')}</span>
         <span className={cn('text-sm font-medium', isToday(d) && 'text-primary')}>{format(d, 'MMM d')}</span>
-      </span>,
+      </span>
+    ),
     sessions: byDay.get(dayKey(d)) ?? [],
     highlight: isToday(d),
     day: d,
-  }));
-
+  });
+  const columns: TimeColumn[] =
+    view !== 'day' ? weekDays(date).map(dayColumn) : staffId ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
   const agendaGroups = [...byDay].map(([k, list]) => ({ day: new Date(`${k}T00:00:00`), sessions: list }));
 
   let body;
@@ -231,9 +246,10 @@ export function SchedulePage() {
         columns={columns}
         disciplines={disciplines}
         fields={view === 'day' ? ['time', 'client', 'service', 'room'] : ['time', 'client', 'service']}
+        // One column for a staff profile's Day view: give it room.
+        minColumnWidth={view === 'day' ? (staffId ? 320 : 150) : 120}
         onOpen={setOpenId}
         selectedId={openId}
-        minColumnWidth={view === 'day' ? 150 : 120}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
         // Week: a day with more than 3 sessions at once shows hourly counts; a click opens the day there.
         maxLanes={view === 'week' ? 3 : undefined}
@@ -246,7 +262,6 @@ export function SchedulePage() {
 
   return (
     <>
-      <CalendarHeader description="Sessions from Clockify by day, week or month. Click a session for details." />
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <CalendarToolbar
           heading={headingFor(view, date)}

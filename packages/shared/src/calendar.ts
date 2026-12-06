@@ -8,11 +8,11 @@ import { CARE_STATUSES } from './clients.ts';
  * - clients:  the same week matrix with rows = clients.
  * Read-only: sessions are created in Clockify. Clicking one opens the appointment details pane.
  *
- * The query is a POST body like the appointments list. Only dates and the screen go in it, never
- * a client or staff id; filtering by person happens in the browser over the returned range.
+ * The query is a POST body like the appointments list. Dates, the screen and optionally a staff id
+ * (staff profile) go in it, never a client id; filtering by client happens in the browser.
  */
 
-export const CALENDAR_VIEWS = ['schedule', 'staff', 'clients'] as const;
+export const CALENDAR_VIEWS = ['schedule', 'staff', 'clients', 'profile'] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 
 /** Six weeks plus a day: enough for a month grid. */
@@ -26,6 +26,8 @@ export const calendarQuerySchema = z
     to: z.iso.datetime({ offset: true }),
     /** Which screen is asking: recorded in the audit event only. */
     view: z.enum(CALENDAR_VIEWS),
+    /** Only this staff member's sessions (the Schedule tab of a staff profile). A staff id isn't PHI. */
+    staffId: z.string().uuid().optional(),
   })
   .refine((q) => new Date(q.from) < new Date(q.to), { message: 'from must be before to', path: ['to'] })
   .refine((q) => new Date(q.to).getTime() - new Date(q.from).getTime() <= CALENDAR_MAX_DAYS * 86_400_000, {

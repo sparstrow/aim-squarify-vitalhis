@@ -43,6 +43,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
     const granted = req.auth!.user.permissions;
+    const staffId = q.staffId ?? null;
 
     const { rows } = await db.query<SessionRow>(
       `SELECT e.id, e.start_at, e.end_at,
@@ -58,9 +59,10 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
           AND e.workspace_id = ANY($3::text[])
           AND e.start_at >= $1 AND e.start_at < $2
           AND ${ownSessionsSql(4, 'e')}
+          AND ($5::uuid IS NULL OR st.id = $5::uuid)
         ORDER BY e.start_at, e.id
         LIMIT ${CALENDAR_SESSION_LIMIT + 1}`,
-      [q.from, q.to, ws, ownUserId],
+      [q.from, q.to, ws, ownUserId, staffId],
     );
     const truncated = rows.length > CALENDAR_SESSION_LIMIT;
     const sessions = truncated ? rows.slice(0, CALENDAR_SESSION_LIMIT) : rows;
@@ -69,15 +71,17 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const seenClients = [...new Set(sessions.map((s) => s.client_id).filter((id): id is string => !!id))];
 
     // Staff rows: own accounts see only who they are linked to; others the active roster (when
-    // they may read staff) plus anyone in the range.
+    // they may read staff) plus anyone in the range. When staffId is given, narrow to that row.
     const { rows: staff } = await db.query<CalendarStaff>(
       `SELECT s.id, s.name, s.active
          FROM staff s
         WHERE s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
+          AND ($5::uuid IS NULL OR s.id = $5::uuid)
           AND CASE WHEN $2::uuid IS NOT NULL THEN s.user_id = $2::uuid
+                   WHEN $5::uuid IS NOT NULL THEN ($3::boolean OR s.id = ANY($4::uuid[]))
                    ELSE (($3::boolean AND s.active) OR s.id = ANY($4::uuid[])) END
         ORDER BY lower(s.name), s.id`,
-      [ws, ownUserId, can(granted, 'staff.read'), seenStaff],
+      [ws, ownUserId, can(granted, 'staff.read'), seenStaff, staffId],
     );
 
     // Client rows: clients in care (when the account may read clients) plus anyone in the range.
@@ -111,6 +115,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         staff: staff.length,
         truncated,
         scope: own ? 'own' : 'all',
+        ...(staffId ? { staffId } : {}),
       },
     });
 

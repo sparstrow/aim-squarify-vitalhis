@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, Check, ChevronsUpDown, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog } from 'lucide-react';
+import { CalendarClock, CalendarDays, Check, ChevronsUpDown, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ROLE_LABELS,
@@ -35,11 +35,16 @@ export const STATUS_LABEL = (active: boolean) => (active ? 'Active' : 'Inactive'
 
 export const staffQuery = { queryKey: ['staff'], queryFn: () => api<StaffListResponse>('/staff') };
 
-/** Put a saved member back into the list, so the table and the pane both show it. */
-function useReplaceMember() {
+/** One staff member, for the profile page. */
+export const staffMemberQuery = (id: string) => ({ queryKey: ['staff', 'member', id], queryFn: () => api<StaffMember>(`/staff/${id}`) });
+
+/** Put a saved member back into the list and the profile, so the table, pane and profile all show it. */
+export function useReplaceMember() {
   const queryClient = useQueryClient();
-  return (updated: StaffMember) =>
+  return (updated: StaffMember) => {
     queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) => d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) });
+    queryClient.setQueryData(staffMemberQuery(updated.id).queryKey, updated);
+  };
 }
 
 export function StatusBadge({ active }: { active: boolean }) {
@@ -61,13 +66,11 @@ export function SessionCell({ iso, empty }: { iso: string | null; empty: string 
 }
 
 export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
+  const replaceMember = useReplaceMember();
   const save = useMutation({
     mutationFn: (active: boolean) => api<StaffMember>(`/staff/${member.id}`, { method: 'PATCH', body: { active } }),
     onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
+      replaceMember(updated);
       toast.success(`Marked ${member.name} ${updated.active ? 'active' : 'inactive'}`);
     },
     onError: (err) => toast.error(err.message),
@@ -92,16 +95,14 @@ export function ServiceChips({ services }: { services: StaffMember['services'] }
 
 /** Services this staff member offers. Picks are saved when the list closes. */
 export function ServicesCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
+  const replaceMember = useReplaceMember();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const services = useQuery({ ...servicesQuery, enabled: canEdit && open });
   const save = useMutation({
     mutationFn: (serviceIds: string[]) => api<StaffMember>(`/staff/${member.id}/services`, { method: 'PUT', body: { serviceIds } }),
     onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
+      replaceMember(updated);
       toast.success(`Saved services for ${member.name}`);
     },
     onError: (err) => toast.error(err.message),
@@ -182,14 +183,12 @@ const linkableUsersQuery = {
 
 /** The app account that sees this staff member's sessions. Owners and admins pick it here. */
 export function AccountCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const queryClient = useQueryClient();
+  const replaceMember = useReplaceMember();
   const users = useQuery({ ...linkableUsersQuery, enabled: canEdit });
   const save = useMutation({
     mutationFn: (userId: string | null) => api<StaffMember>(`/staff/${member.id}/user`, { method: 'PUT', body: { userId } }),
     onSuccess: (updated) => {
-      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
-        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
-      );
+      replaceMember(updated);
       toast.success(updated.user ? `Linked ${member.name} to ${updated.user.name}` : `Unlinked ${member.name}`);
     },
     onError: (err) => toast.error(err.message),
@@ -248,13 +247,10 @@ function SessionList({ sessions, empty }: { sessions: StaffSession[]; empty: str
   );
 }
 
-/** Beside the Staff table: status, services offered, app account, and the member's sessions. */
-export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMember; canEdit: boolean; onClose: () => void }) {
+/** Picks for a member's services, saved together; also the per-service review (keep / remove). */
+export function useServicesEditor(member: StaffMember, canEdit: boolean) {
   const replaceMember = useReplaceMember();
-  const sessions = useQuery({
-    queryKey: ['staff', 'sessions', member.id],
-    queryFn: () => api<StaffSessionsResponse>(`/staff/${member.id}/sessions`),
-  });
+  const queryClient = useQueryClient();
   const services = useQuery({ ...servicesQuery, enabled: canEdit });
 
   const saved = member.services.map((s) => s.id);
@@ -278,8 +274,6 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
     },
     onError: (err) => toast.error(err.message),
   });
-
-  const queryClient = useQueryClient();
   const review = useMutation({
     mutationFn: ({ serviceId, action }: { serviceId: string; action: ServiceReviewAction['action'] }) =>
       api<StaffMember>(`/staff/${member.id}/services/${serviceId}/review`, { method: 'POST', body: { action } }),
@@ -290,7 +284,77 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
     },
     onError: (err) => toast.error(err.message),
   });
+  return {
+    member,
+    canEdit,
+    services,
+    options,
+    picked,
+    setPicked,
+    dirty,
+    reset: () => setPicked(saved),
+    save: () => save.mutate(picked),
+    saving: save.isPending,
+    review,
+  };
+}
+export type ServicesEditor = ReturnType<typeof useServicesEditor>;
+
+/** Services offered: a picker (or the list, read-only), services to review, and the legend. */
+export function ServicesEditorBody({ editor, id }: { editor: ServicesEditor; id: string }) {
+  const { member, canEdit, services, options, picked, setPicked, saving, review } = editor;
   const linked = (sid: string) => member.services.find((s) => s.id === sid);
+  return (
+    <>
+      {canEdit ? (
+        services.isError ? (
+          <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
+        ) : (
+          <TagPicker
+            id={id}
+            value={picked}
+            options={options}
+            onChange={setPicked}
+            tagDecor={(sid) => {
+              const l = linked(sid);
+              return l
+                ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
+                : undefined;
+            }}
+            placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
+            searchPlaceholder="Search services…"
+            unknownLabel="Unknown service"
+            disabled={services.isPending || saving}
+          />
+        )
+      ) : member.services.length ? (
+        <div className="flex flex-wrap gap-1">
+          {member.services.map((s) => (
+            <ServiceBadge key={s.id} service={s} className="max-w-full" />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">None picked yet.</p>
+      )}
+      <ServiceReviewList
+        services={member.services}
+        canEdit={canEdit}
+        pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
+        onReview={(serviceId, action) => review.mutate({ serviceId, action })}
+      />
+      <ServiceLegend />
+      <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed.</p>
+    </>
+  );
+}
+
+/** Beside the Staff table: status, services offered, app account, and the member's sessions. */
+export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { member: StaffMember; canEdit: boolean; onClose: () => void; onOpenProfile: () => void }) {
+  const sessions = useQuery({
+    queryKey: ['staff', 'sessions', member.id],
+    queryFn: () => api<StaffSessionsResponse>(`/staff/${member.id}/sessions`),
+  });
+  const editor = useServicesEditor(member, canEdit);
 
   return (
     <SidePane
@@ -302,11 +366,11 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
       footer={
         canEdit ? (
           <>
-            <Button variant="outline" onClick={() => setPicked(saved)} disabled={!dirty || save.isPending}>
+            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
               Reset
             </Button>
-            <Button onClick={() => save.mutate(picked)} disabled={!dirty || save.isPending}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save services
             </Button>
           </>
@@ -318,6 +382,10 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
       }
     >
       <div className="space-y-5">
+        <Button variant="outline" size="sm" className="w-full" onClick={onOpenProfile}>
+          <UserRound aria-hidden="true" />
+          View profile
+        </Button>
         <div>
           <DetailRow icon={<ToggleRight />} label="Status">
             <StatusCell member={member} canEdit={canEdit} />
@@ -334,44 +402,7 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
             <Stethoscope className="size-4 text-primary" aria-hidden="true" />
             Services offered
           </Label>
-          {canEdit ? (
-            services.isError ? (
-              <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
-            ) : (
-              <TagPicker
-                id="staff-pane-services"
-                value={picked}
-                options={options}
-                onChange={setPicked}
-                tagDecor={(sid) => {
-                  const l = linked(sid);
-                  return l
-                    ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
-                    : undefined;
-                }}
-                placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
-                searchPlaceholder="Search services…"
-                unknownLabel="Unknown service"
-                disabled={services.isPending || save.isPending}
-              />
-            )
-          ) : member.services.length ? (
-            <div className="flex flex-wrap gap-1">
-              {member.services.map((s) => (
-                <ServiceBadge key={s.id} service={s} className="max-w-full" />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">None picked yet.</p>
-          )}
-          <ServiceReviewList
-            services={member.services}
-            canEdit={canEdit}
-            pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
-            onReview={(serviceId, action) => review.mutate({ serviceId, action })}
-          />
-          <ServiceLegend />
-          <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed.</p>
+          <ServicesEditorBody editor={editor} id="staff-pane-services" />
         </section>
 
         <div>

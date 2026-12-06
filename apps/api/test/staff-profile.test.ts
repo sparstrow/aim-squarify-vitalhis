@@ -1,0 +1,468 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ClockifyClient, ProjectForSync } from '../src/clockify/client.ts';
+import { runClockifySync } from '../src/clockify/sync.ts';
+import { createUser } from '../src/users/create.ts';
+import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
+
+const WS = 'ws-profile';
+const OTHER_WS = 'ws-other';
+const LOC = 'cf-location';
+const DAY = 86_400_000;
+const MISSING_ID = '00000000-0000-4000-8000-000000000000';
+
+const OWNER = { email: 'owner@example.test', name: 'Owner One', role: 'owner' as const, password: 'owner-password-123' };
+const SCHEDULER = { email: 'sched@example.test', name: 'Sched One', role: 'scheduler' as const, password: 'sched-password-123' };
+const STAFF = { email: 'staff@example.test', name: 'Staff One', role: 'staff' as const, password: 'staff-password-123' };
+
+const projects: ProjectForSync[] = [
+  { id: 'p-alpha', name: 'Alpha Client (AC)', archived: false, tasks: [{ name: 'Speech Therapy', active: true, rateCents: null, currency: null }] },
+  { id: 'p-beta', name: 'Beta Client (BC)', archived: false, tasks: [{ name: 'ABA Direct', active: true, rateCents: null, currency: null }] },
+];
+
+let entries: Record<string, unknown>[] = [];
+class FakeClockify implements ClockifyClient {
+  async listWorkspaces() {
+    return [{ id: WS, name: 'Clinic' }];
+  }
+  async listCustomFields() {
+    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE' }];
+  }
+  async detailedReport() {
+    return entries;
+  }
+  async listProjectsForSync() {
+    return projects;
+  }
+  getEntry = (): never => {
+    throw new Error('not used');
+  };
+  updateEntry = async () => {};
+  deleteEntry = async () => {};
+  listProjects = async () => [];
+  listTasks = async () => [];
+  listTags = async () => [];
+}
+
+function entry(id: string, user: [string, string], projectId: string, taskName: string, startMs: number, location?: string) {
+  return {
+    _id: id,
+    description: '',
+    userId: user[0],
+    userName: user[1],
+    projectId,
+    projectName: projectId,
+    taskId: taskName,
+    taskName,
+    billable: true,
+    timeInterval: { start: new Date(startMs).toISOString(), end: new Date(startMs + 3600_000).toISOString(), duration: 3600 },
+    rate: 0,
+    amount: 0,
+    tags: [],
+    ...(location !== undefined ? { customFields: [{ customFieldId: LOC, value: location }] } : {}),
+  };
+}
+
+const ANA: [string, string] = ['u-ana', 'Ana (SLP)'];
+const BEN: [string, string] = ['u-ben', 'Ben (BT)'];
+
+let t: TestCtx;
+const fake = new FakeClockify();
+let owner: Record<string, string>;
+let scheduler: Record<string, string>;
+let staff: Record<string, string>;
+let anaId: string;
+let benId: string;
+
+const now = Date.now();
+const req = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, headers = owner, payload?: unknown) =>
+  t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
+
+beforeAll(async () => {
+  t = await setup(
+    { CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_SYNC_LOOKBACK_DAYS: '30', CLOCKIFY_LOCATION_FIELD_ID: LOC },
+    null,
+    fake,
+  );
+  for (const u of [OWNER, SCHEDULER, STAFF]) await createUser(t.db, u, { userId: null, via: 'cli' });
+  owner = await signIn(t, OWNER.email, OWNER.password);
+  scheduler = await signIn(t, SCHEDULER.email, SCHEDULER.password);
+  staff = await signIn(t, STAFF.email, STAFF.password);
+
+  entries = [
+    entry('e1', ANA, 'p-alpha', 'Speech Therapy', now - 2 * DAY, 'Vaughan'),
+    entry('e2', ANA, 'p-alpha', 'Speech Therapy', now - DAY, 'brampton'),
+    entry('e3', BEN, 'p-beta', 'ABA Direct', now - DAY, 'Oakville'),
+  ];
+  await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+
+  // Seed entries that must NOT appear in knownLocations: >365 days old, deleted in source, blank, and another workspace.
+  await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Other Clinic')`, [OTHER_WS]);
+  await t.db.query(
+    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, start_at, raw, source_hash, location, deleted_in_source_at)
+     VALUES
+       ($1, 'e-old',     now() - interval '400 days', '{}'::jsonb, 'h1', 'Ancient Site', NULL),
+       ($1, 'e-deleted', now() - interval '5 days',   '{}'::jsonb, 'h2', 'Deleted Site', now()),
+       ($1, 'e-blank',   now() - interval '5 days',   '{}'::jsonb, 'h3', '   ',          NULL),
+       ($2, 'e-other',   now() - interval '5 days',   '{}'::jsonb, 'h4', 'Other WS Site', NULL)`,
+    [WS, OTHER_WS],
+  );
+
+  anaId = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-ana'`)).rows[0]!.id;
+  benId = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-ben'`)).rows[0]!.id;
+});
+afterAll(async () => t?.close());
+
+describe('GET /api/staff/:id', () => {
+  it('returns one staff member matching the list shape', async () => {
+    const listRes = await req('GET', '/api/staff');
+    const fromList = listRes.json().staff.find((s: { id: string }) => s.id === anaId);
+
+    const res = await req('GET', `/api/staff/${anaId}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(fromList);
+  });
+
+  it('returns 404 for unknown, deleted, or out-of-workspace staff', async () => {
+    expect((await req('GET', `/api/staff/${MISSING_ID}`)).statusCode).toBe(404);
+    const otherStaff = (
+      await t.db.query<{ id: string }>(
+        `INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, 'u-other', 'Other', now()) RETURNING id`,
+        [OTHER_WS],
+      )
+    ).rows[0]!.id;
+    expect((await req('GET', `/api/staff/${otherStaff}`)).statusCode).toBe(404);
+  });
+});
+
+describe('staff availability', () => {
+  it('returns empty availability with case-insensitively sorted knownLocations from the last 365 days', async () => {
+    const res = await req('GET', `/api/staff/${anaId}/availability`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      blocks: [],
+      primaryLocation: null,
+      knownLocations: ['brampton', 'Oakville', 'Vaughan'],
+    });
+  });
+
+  it('round-trips blocks including 24:00, null location, primaryLocation, and custom block locations in knownLocations', async () => {
+    const payload = {
+      blocks: [
+        { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
+        { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
+        { location: null, weekday: 5, start: '08:30', end: '12:00' },
+        { location: 'Mississauga', weekday: 1, start: '09:00', end: '12:15' },
+      ],
+      primaryLocation: 'Vaughan',
+    };
+    const put = await req('PUT', `/api/staff/${anaId}/availability`, owner, payload);
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toEqual({
+      blocks: [
+        { location: null, weekday: 5, start: '08:30', end: '12:00' },
+        { location: 'Mississauga', weekday: 1, start: '09:00', end: '12:15' },
+        { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
+        { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
+      ],
+      primaryLocation: 'Vaughan',
+      knownLocations: ['brampton', 'Mississauga', 'Oakville', 'Vaughan'],
+    });
+
+    const get = await req('GET', `/api/staff/${anaId}/availability`);
+    expect(get.statusCode).toBe(200);
+    expect(get.json()).toEqual(put.json());
+
+    // Audit metadata records counts and minutesPerWeek only: 480 + 360 + 210 + 195 = 1245 min, 2 named locations.
+    const { rows } = await t.db.query(
+      `SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'staff.availability_updated' ORDER BY id DESC LIMIT 1`,
+    );
+    expect(rows[0]).toEqual({
+      entity_type: 'staff',
+      entity_id: anaId,
+      metadata: { blocks: 4, locations: 2, minutesPerWeek: 1245 },
+    });
+
+    // Replace-all: a subsequent PUT replaces the previous blocks and clears primaryLocation.
+    const cleared = await req('PUT', `/api/staff/${anaId}/availability`, owner, { blocks: [], primaryLocation: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toEqual({
+      blocks: [],
+      primaryLocation: null,
+      knownLocations: ['brampton', 'Oakville', 'Vaughan'],
+    });
+  });
+
+  it('rejects overlapping blocks (same or different locations), primaryLocation without hours, and bad times with 400', async () => {
+    // Overlap on Monday across different locations.
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+          blocks: [
+            { location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' },
+            { location: 'Oakville', weekday: 1, start: '11:30', end: '14:00' },
+          ],
+          primaryLocation: 'Vaughan',
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    // Primary location not in blocks.
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+          blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' }],
+          primaryLocation: 'Oakville',
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    // Start after or equal to end, and non-15-minute step.
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+          blocks: [{ location: null, weekday: 2, start: '12:00', end: '12:00' }],
+          primaryLocation: null,
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+          blocks: [{ location: null, weekday: 2, start: '09:10', end: '10:00' }],
+          primaryLocation: null,
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('returns 404 for unknown staff', async () => {
+    expect((await req('GET', `/api/staff/${MISSING_ID}/availability`)).statusCode).toBe(404);
+    expect((await req('PUT', `/api/staff/${MISSING_ID}/availability`, owner, { blocks: [], primaryLocation: null })).statusCode).toBe(404);
+  });
+});
+
+describe('staff time off', () => {
+  let firstId: string;
+  let secondId: string;
+
+  it('creates, lists newest-start-first, updates, soft-deletes, and audits without note text', async () => {
+    const secretNote = 'SENSITIVE-NOTE-NEVER-IN-AUDIT';
+    const c1 = await req('POST', `/api/staff/${anaId}/time-off`, owner, {
+      kind: 'vacation',
+      startsOn: '2026-07-01',
+      endsOn: '2026-07-05',
+      note: secretNote,
+    });
+    expect(c1.statusCode).toBe(201);
+    const body1 = c1.json();
+    expect(body1).toMatchObject({
+      kind: 'vacation',
+      startsOn: '2026-07-01',
+      endsOn: '2026-07-05',
+      days: 5,
+      note: secretNote,
+      createdBy: OWNER.name,
+    });
+    firstId = body1.id;
+
+    const createAudit = (
+      await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'staff.time_off_created' ORDER BY id DESC LIMIT 1`)
+    ).rows[0];
+    expect(createAudit).toEqual({
+      entity_type: 'staff',
+      entity_id: anaId,
+      metadata: { timeOffId: firstId, kind: 'vacation', days: 5 },
+    });
+    expect(JSON.stringify(createAudit.metadata)).not.toContain(secretNote);
+
+    const c2 = await req('POST', `/api/staff/${anaId}/time-off`, owner, {
+      kind: 'training',
+      startsOn: '2026-09-10',
+      endsOn: '2026-09-10',
+    });
+    expect(c2.statusCode).toBe(201);
+    expect(c2.json()).toMatchObject({ kind: 'training', days: 1, note: null });
+    secondId = c2.json().id;
+
+    // GET lists newest start first.
+    const listRes = await req('GET', `/api/staff/${anaId}/time-off`);
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().timeOff.map((x: { id: string }) => x.id)).toEqual([secondId, firstId]);
+
+    // PUT updates fields, recalculates days, and audits changed field names only (never note text).
+    const updatedNote = 'UPDATED-SECRET-NOTE';
+    const u1 = await req('PUT', `/api/staff/${anaId}/time-off/${firstId}`, owner, {
+      kind: 'personal',
+      startsOn: '2026-07-01',
+      endsOn: '2026-07-03',
+      note: updatedNote,
+    });
+    expect(u1.statusCode).toBe(200);
+    expect(u1.json()).toMatchObject({ id: firstId, kind: 'personal', startsOn: '2026-07-01', endsOn: '2026-07-03', days: 3, note: updatedNote });
+
+    const updateAudit = (
+      await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'staff.time_off_updated' ORDER BY id DESC LIMIT 1`)
+    ).rows[0];
+    expect(updateAudit).toEqual({
+      entity_type: 'staff',
+      entity_id: anaId,
+      metadata: { timeOffId: firstId, changed: ['kind', 'endsOn', 'note'] },
+    });
+    expect(JSON.stringify(updateAudit.metadata)).not.toContain(updatedNote);
+
+    // Wrong staff member cannot update or delete Ana's time off.
+    expect(
+      (
+        await req('PUT', `/api/staff/${benId}/time-off/${firstId}`, owner, {
+          kind: 'other',
+          startsOn: '2026-07-01',
+          endsOn: '2026-07-01',
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect((await req('DELETE', `/api/staff/${benId}/time-off/${firstId}`)).statusCode).toBe(404);
+
+    // DELETE soft-deletes, returns 204, audits, and hides from list.
+    const del = await req('DELETE', `/api/staff/${anaId}/time-off/${firstId}`);
+    expect(del.statusCode).toBe(204);
+    const dbRow = (await t.db.query(`SELECT deleted_at FROM staff_time_off WHERE id = $1`, [firstId])).rows[0];
+    expect(dbRow.deleted_at).not.toBeNull();
+
+    const delAudit = (
+      await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'staff.time_off_deleted' ORDER BY id DESC LIMIT 1`)
+    ).rows[0];
+    expect(delAudit).toEqual({
+      entity_type: 'staff',
+      entity_id: anaId,
+      metadata: { timeOffId: firstId },
+    });
+
+    // Already-deleted entry returns 404 on PUT and DELETE, and is omitted from GET.
+    expect((await req('DELETE', `/api/staff/${anaId}/time-off/${firstId}`)).statusCode).toBe(404);
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/time-off/${firstId}`, owner, {
+          kind: 'vacation',
+          startsOn: '2026-07-01',
+          endsOn: '2026-07-02',
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect((await req('GET', `/api/staff/${anaId}/time-off`)).json().timeOff.map((x: { id: string }) => x.id)).toEqual([secondId]);
+  });
+
+  it('rejects end-before-start with 400 and unknown staff or time-off ids with 404', async () => {
+    expect(
+      (
+        await req('POST', `/api/staff/${anaId}/time-off`, owner, {
+          kind: 'sick',
+          startsOn: '2026-08-10',
+          endsOn: '2026-08-05',
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/time-off/${secondId}`, owner, {
+          kind: 'sick',
+          startsOn: '2026-08-10',
+          endsOn: '2026-08-05',
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    expect((await req('GET', `/api/staff/${MISSING_ID}/time-off`)).statusCode).toBe(404);
+    expect(
+      (
+        await req('POST', `/api/staff/${MISSING_ID}/time-off`, owner, {
+          kind: 'sick',
+          startsOn: '2026-08-01',
+          endsOn: '2026-08-01',
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await req('PUT', `/api/staff/${anaId}/time-off/${MISSING_ID}`, owner, {
+          kind: 'sick',
+          startsOn: '2026-08-01',
+          endsOn: '2026-08-01',
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect((await req('DELETE', `/api/staff/${anaId}/time-off/${MISSING_ID}`)).statusCode).toBe(404);
+  });
+});
+
+describe('permissions and auth', () => {
+  it('blocks roles without staff.read and lets scheduler read but not write', async () => {
+    const created = (
+      await req('POST', `/api/staff/${anaId}/time-off`, owner, {
+        kind: 'other',
+        startsOn: '2026-10-01',
+        endsOn: '2026-10-01',
+      })
+    ).json();
+
+    // Anonymous -> 401
+    expect((await req('GET', `/api/staff/${anaId}`, CSRF)).statusCode).toBe(401);
+
+    // Staff role (no staff.read) -> 403 on all reads and writes
+    expect((await req('GET', `/api/staff/${anaId}`, staff)).statusCode).toBe(403);
+    expect((await req('GET', `/api/staff/${anaId}/availability`, staff)).statusCode).toBe(403);
+    expect((await req('PUT', `/api/staff/${anaId}/availability`, staff, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+    expect((await req('GET', `/api/staff/${anaId}/time-off`, staff)).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/time-off`, staff, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
+    expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, staff, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
+    expect((await req('DELETE', `/api/staff/${anaId}/time-off/${created.id}`, staff)).statusCode).toBe(403);
+
+    // Scheduler (staff.read, no staff.edit) -> 200 on reads, 403 on writes
+    expect((await req('GET', `/api/staff/${anaId}`, scheduler)).statusCode).toBe(200);
+    expect((await req('GET', `/api/staff/${anaId}/availability`, scheduler)).statusCode).toBe(200);
+    expect((await req('GET', `/api/staff/${anaId}/time-off`, scheduler)).statusCode).toBe(200);
+    expect((await req('PUT', `/api/staff/${anaId}/availability`, scheduler, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/time-off`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
+    expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
+    expect((await req('DELETE', `/api/staff/${anaId}/time-off/${created.id}`, scheduler)).statusCode).toBe(403);
+
+    // Missing CSRF header -> 403
+    const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
+    expect((await req('PUT', `/api/staff/${anaId}/availability`, noCsrf, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+  });
+});
+
+describe('calendar staffId filter', () => {
+  const from = new Date(now - 7 * DAY).toISOString();
+  const to = new Date(now + DAY).toISOString();
+
+  it('returns only that staff member and their sessions, and records staffId in audit metadata', async () => {
+    const res = await req('POST', '/api/calendar/query', owner, { from, to, view: 'profile', staffId: anaId });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.sessions).toHaveLength(2);
+    expect(body.sessions.every((s: { staffId: string }) => s.staffId === anaId)).toBe(true);
+    expect(body.staff.map((s: { id: string }) => s.id)).toEqual([anaId]);
+
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'calendar.viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toMatchObject({ view: 'profile', staffId: anaId, sessions: 2, staff: 1, scope: 'all' });
+  });
+
+  it('intersects staffId with appointments.read_own for Staff-role accounts', async () => {
+    const staffUserId = (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [STAFF.email])).rows[0]!.id;
+    expect((await req('PUT', `/api/staff/${anaId}/user`, owner, { userId: staffUserId })).statusCode).toBe(200);
+
+    // Asking for own linked staff returns their sessions.
+    const ownRes = await req('POST', '/api/calendar/query', staff, { from, to, view: 'profile', staffId: anaId });
+    expect(ownRes.statusCode).toBe(200);
+    expect(ownRes.json().sessions).toHaveLength(2);
+    expect(ownRes.json().staff.map((s: { id: string }) => s.id)).toEqual([anaId]);
+
+    // Asking for someone else's staffId returns empty intersection.
+    const otherRes = await req('POST', '/api/calendar/query', staff, { from, to, view: 'profile', staffId: benId });
+    expect(otherRes.statusCode).toBe(200);
+    expect(otherRes.json().sessions).toEqual([]);
+    expect(otherRes.json().staff).toEqual([]);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'calendar.viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toMatchObject({ view: 'profile', staffId: benId, sessions: 0, staff: 0, scope: 'own' });
+  });
+});

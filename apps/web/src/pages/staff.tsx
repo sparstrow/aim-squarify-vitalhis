@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Activity,
   ArrowDown,
@@ -100,6 +100,8 @@ export function StaffPage() {
   const canManageAccess = useCan('users.manage');
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const openProfile = (id: string) => void navigate({ to: '/staff/$staffId', params: { staffId: id } });
 
   // `/staff?services=review` (from notifications) opens on staff with services to review.
   const linkedServices = (useSearch({ strict: false }) as { services?: string }).services;
@@ -534,6 +536,7 @@ export function StaffPage() {
           if (idx >= 0) setFocusIndex(idx);
           setOpenId(s.id);
         }}
+        onDoubleClick={() => openProfile(s.id)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -903,7 +906,7 @@ export function StaffPage() {
                 {rows.length.toLocaleString()} of {data.staff.length.toLocaleString()} staff. Sessions and hours count the last {STAFF_RECENT_DAYS} days of synced sessions.
               </p>
             </Card>
-            {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} />}
+            {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openMember.id)} />}
           </div>
         </section>
       )}

@@ -86,6 +86,9 @@ const toMember = (r: Row): StaffMember => ({
   services: r.services,
 });
 
+export { SELECT as STAFF_SELECT, toMember as toStaffMember, notFound as staffNotFound };
+export type { Row as StaffRow };
+
 export async function staffRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
 
