@@ -8,6 +8,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Appointments: Clockify sync, table, edit, bulk edit and bulk delete | Built | [appointments](appointments/README.md) |
 | Clients: synced from Clockify projects, services taken (multi-select), status (active / on hold / stopped service), bulk edit | Built | [clients](clients/README.md) |
 | Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
+| Disciplines: ABA, Speech, OT and others as categories for services; group, filter and bulk-set on the Services page | Built | [disciplines](disciplines/README.md) |
 | Staff: found from Clockify sessions (limited members included), renames followed by user id, active list import, bulk active/inactive, linking app accounts so Staff-role users see their own sessions, services offered (filled from the report with clients' services taken) | Built | [staff](staff/README.md) |
 | Notifications and service reviews: where each service came from, sync adds services from sessions, "needs review" when no session uses one, bell, notifications page with history | Built | [notifications](notifications/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |

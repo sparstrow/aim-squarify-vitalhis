@@ -19,12 +19,12 @@ The **Services** page (`/services`) has two parts.
 
 **Services table** (powered by the shared [table toolkit](../table-toolkit/README.md), evaluated client-side over `/api/services/catalog`)
 - **Status tabs:** **All** (default, active services), **Client services** (active client services), **Internal** (active internal services), and **Inactive** (`active=false`), each with live counts across the filtered set.
-- **Toolbar:** Search (`/`), **Filter** (`F`: Type and Status with counts), **Advanced** (`Shift+F`: full filter tree over service name, type, status, each template's hourly rate in dollars, sessions last week, and clients taking, with instant "Show N services" preview), active removable filter chips + Clear all, **Group by** (`G`: Type or Status, with Collapse all / Expand all), **Display** (row density, column visibility, drag + Up/Down reordering, left/right freezing, Reset columns), **Views** (`V`: server-side saved views under `table_key = 'services'`), and the `⌘?` keyboard shortcuts button.
-- Columns: service, status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked. Every column is sortable from its header.
+- **Toolbar:** Search (`/`), **Filter** (`F`: Type and Status with counts), **Advanced** (`Shift+F`: full filter tree over service name, type, status, each template's hourly rate in dollars, sessions last week, and clients taking, with instant "Show N services" preview), active removable filter chips + Clear all, **Group by** (`G`: Discipline, Type or Status, with Collapse all / Expand all), **Display** (row density, column visibility, drag + Up/Down reordering, left/right freezing, Reset columns), **Views** (`V`: server-side saved views under `table_key = 'services'`), and the `⌘?` keyboard shortcuts button.
+- Columns: service, **discipline** (see [disciplines](../disciplines/README.md)), status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked. Every column is sortable from its header.
 - **Status:** a service is Inactive when no active task on a non-archived Clockify project has that name any more. Today that is only the three `_TEST…` tasks from testing.
 - **Type** is **Client service** or **Internal**. Internal means staff time that isn't charged to clients but is paid to the therapist, such as Admin Hours, IT Assistance and Lead IT Hours. With `services.edit` the type is a select that saves on change.
 - Internal services aren't offered in a client's services multi-select.
-- **Bulk edit:** with `services.edit`, a checkbox column (header checkbox selects every row shown, group header checkboxes select the group, and `X` / `Shift+X` toggle selection from the keyboard). **Edit services** opens a dialog to set the type of all selected services at once.
+- **Bulk edit:** with `services.edit`, a checkbox column (header checkbox selects every row shown, group header checkboxes select the group, and `X` / `Shift+X` toggle selection from the keyboard). **Edit services** opens a dialog to set the discipline and/or type of all selected services at once.
 - Only the table rows scroll; the price group cards and toolbar stay put.
 
 States: loading, no services yet, error with retry, no matches, and no access.
@@ -70,9 +70,9 @@ Rates with no amount, such as the template's Floater Session, are skipped.
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, services: [{ id, name, active, kind, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
-| PATCH | `/api/services/:id` | `services.edit` | Body `{ kind: 'client' \| 'internal' }`. Returns `{ id, kind }`. |
-| POST | `/api/services/bulk-update` | `services.edit` | Body `{ ids: uuid[] (1–200), kind }`. Returns `{ updated, unchanged }`. 404 if any id is unknown (nothing changes). |
+| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, disciplines: [{ id, name, serviceCount }], services: [{ id, name, active, kind, disciplineId, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
+| PATCH | `/api/services/:id` | `services.edit` | Body `{ kind?: 'client' \| 'internal', disciplineId?: uuid \| null }` (at least one). Returns `{ id, kind, disciplineId }`. |
+| POST | `/api/services/bulk-update` | `services.edit` | Body `{ ids: uuid[] (1–200), kind?, disciplineId? }` (at least one change). Returns `{ updated, unchanged }`. 404 if any id is unknown (nothing changes). |
 | GET | `/api/services` | `clients.read` | The catalogue for the clients multi-select: `{ id, name, active, kind }`. |
 
 The client endpoints for price groups (`/api/price-groups`, `PUT /api/clients/:id/price-group`, `POST /api/clients/price-groups/assign-suggested`) are in [clients](../clients/README.md#api).

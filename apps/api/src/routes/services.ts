@@ -1,15 +1,39 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { serviceBulkUpdateSchema, serviceUpdateSchema, type PriceGroupSummary, type ServiceBulkResult, type ServicesCatalog } from '@vitalhis/shared';
+import {
+  disciplineInputSchema,
+  serviceBulkUpdateSchema,
+  serviceUpdateSchema,
+  type Discipline,
+  type DisciplineDeleteResult,
+  type PriceGroupSummary,
+  type ServiceBulkResult,
+  type ServicesCatalog,
+  type ServiceUpdateResult,
+} from '@vitalhis/shared';
 import type { Config } from '../config.ts';
+import type pg from 'pg';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 
+const idParams = z.object({ id: z.string().uuid() });
+
+/** 400 unless the discipline exists (and isn't deleted). null (no discipline) is always fine. */
+async function checkDiscipline(tx: pg.PoolClient, disciplineId: string | null | undefined) {
+  if (!disciplineId) return;
+  const { rowCount } = await tx.query(`SELECT 1 FROM disciplines WHERE id = $1 AND deleted_at IS NULL`, [disciplineId]);
+  if (!rowCount) throw new HttpError(400, 'invalid_discipline', 'That discipline no longer exists. Reload the page.');
+}
+
+/** Postgres unique violation on the discipline name index. */
+const isDuplicateName = (err: unknown) => (err as { code?: string; constraint?: string }).code === '23505';
+const duplicateName = () => new HttpError(409, 'duplicate_name', 'A discipline with this name already exists.');
+
 /**
- * The services catalogue and price groups. Only names, rates and counts: no client is named, so reads
- * aren't audited. Changing a service's kind is.
+ * The services catalogue, price groups and disciplines. Only names, rates and counts: no client is
+ * named, so reads aren't audited. Changes to a service or a discipline are.
  */
 export async function serviceRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
@@ -25,7 +49,7 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
       [tz],
     );
     const lastWeek = week[0]!;
-    const [groups, services, rates, check] = await Promise.all([
+    const [groups, disciplines, services, rates, check] = await Promise.all([
       db.query<PriceGroupSummary>(
         `SELECT g.id, g.name, g.kind,
                 (SELECT count(*)::int FROM clients c WHERE c.price_group_id = g.id AND c.deleted_at IS NULL AND NOT c.archived) AS "clientCount"
@@ -34,8 +58,24 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
           ORDER BY g.kind = 'custom', lower(g.name)`,
         [ws],
       ),
-      db.query<{ id: string; name: string; active: boolean; kind: 'client' | 'internal'; sessionsLastWeek: number; clientCount: number }>(
-        `SELECT s.id, s.name, s.active, s.kind,
+      db.query<Discipline>(
+        `SELECT d.id, d.name,
+                (SELECT count(*)::int FROM services s WHERE s.discipline_id = d.id AND s.workspace_id = ANY($1::text[])) AS "serviceCount"
+           FROM disciplines d
+          WHERE d.deleted_at IS NULL
+          ORDER BY lower(d.name)`,
+        [ws],
+      ),
+      db.query<{
+        id: string;
+        name: string;
+        active: boolean;
+        kind: 'client' | 'internal';
+        disciplineId: string | null;
+        sessionsLastWeek: number;
+        clientCount: number;
+      }>(
+        `SELECT s.id, s.name, s.active, s.kind, s.discipline_id AS "disciplineId",
                 (SELECT count(*)::int FROM clockify_time_entries e
                   WHERE e.workspace_id = s.workspace_id AND e.task_name = s.name AND e.deleted_in_source_at IS NULL
                     AND e.start_at >= $2 AND e.start_at < $3) AS "sessionsLastWeek",
@@ -83,6 +123,7 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
     const body: ServicesCatalog = {
       lastWeek: { from: lastWeek.from_day, to: lastWeek.to_day },
       priceGroups: groups.rows,
+      disciplines: disciplines.rows,
       services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null })),
       rateCheck: { unassigned, suggested, noSuggestion, mismatched },
     };
@@ -90,46 +131,67 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
   });
 
   app.patch('/api/services/:id', { preHandler: requirePermission(db, 'services.edit') }, async (req) => {
-    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const { kind } = serviceUpdateSchema.parse(req.body);
+    const { id } = idParams.parse(req.params);
+    const change = serviceUpdateSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ kind: string }>(`SELECT kind FROM services WHERE id = $1 AND workspace_id = ANY($2::text[]) FOR UPDATE`, [id, ws]);
-      if (!rows[0]) throw new HttpError(404, 'not_found', 'This service no longer exists. Reload the page.');
-      if (rows[0].kind !== kind) {
-        await tx.query(`UPDATE services SET kind = $2 WHERE id = $1`, [id, kind]);
+      const { rows } = await tx.query<{ kind: 'client' | 'internal'; discipline_id: string | null }>(
+        `SELECT kind, discipline_id FROM services WHERE id = $1 AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw new HttpError(404, 'not_found', 'This service no longer exists. Reload the page.');
+      await checkDiscipline(tx, change.disciplineId);
+      const kind = change.kind ?? cur.kind;
+      const disciplineId = change.disciplineId === undefined ? cur.discipline_id : change.disciplineId;
+      const changed = [...(kind !== cur.kind ? ['kind'] : []), ...(disciplineId !== cur.discipline_id ? ['discipline'] : [])];
+      if (changed.length) {
+        await tx.query(`UPDATE services SET kind = $2, discipline_id = $3 WHERE id = $1`, [id, kind, disciplineId]);
         await writeAudit(tx, {
           ...auditContext(req),
           action: 'service.updated',
           outcome: 'success',
           entityType: 'services',
           entityId: id,
-          metadata: { changed: ['kind'], kind },
+          metadata: { changed, ...(changed.includes('kind') ? { kind } : {}), ...(changed.includes('discipline') ? { disciplineId } : {}) },
         });
       }
-      return { id, kind };
+      const body: ServiceUpdateResult = { id, kind, disciplineId };
+      return body;
     });
   });
 
-  /** Set the type of many services at once. Unknown ids fail the whole request. */
+  /** Set the type and/or discipline of many services at once. Unknown ids fail the whole request. */
   app.post('/api/services/bulk-update', { preHandler: requirePermission(db, 'services.edit') }, async (req) => {
-    const { ids, kind } = serviceBulkUpdateSchema.parse(req.body);
+    const { ids, kind, disciplineId } = serviceBulkUpdateSchema.parse(req.body);
     const unique = [...new Set(ids)];
     return withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ id: string; kind: string }>(
-        `SELECT id, kind FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+      const { rows } = await tx.query<{ id: string; kind: string; discipline_id: string | null }>(
+        `SELECT id, kind, discipline_id FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [unique, ws],
       );
       if (rows.length !== unique.length) throw new HttpError(404, 'not_found', 'Some of these services no longer exist. Reload the page.');
-      const change = rows.filter((r) => r.kind !== kind).map((r) => r.id);
-      if (change.length) await tx.query(`UPDATE services SET kind = $2 WHERE id = ANY($1::uuid[])`, [change, kind]);
-      for (const id of change) {
+      await checkDiscipline(tx, disciplineId);
+      let updated = 0;
+      for (const r of rows) {
+        const changed = [
+          ...(kind !== undefined && kind !== r.kind ? ['kind'] : []),
+          ...(disciplineId !== undefined && disciplineId !== r.discipline_id ? ['discipline'] : []),
+        ];
+        if (!changed.length) continue;
+        updated++;
+        await tx.query(`UPDATE services SET kind = coalesce($2, kind), discipline_id = CASE WHEN $3 THEN $4::uuid ELSE discipline_id END WHERE id = $1`, [
+          r.id,
+          kind ?? null,
+          disciplineId !== undefined,
+          disciplineId ?? null,
+        ]);
         await writeAudit(tx, {
           ...auditContext(req),
           action: 'service.updated',
           outcome: 'success',
           entityType: 'services',
-          entityId: id,
-          metadata: { changed: ['kind'], kind, via: 'bulk' },
+          entityId: r.id,
+          metadata: { changed, ...(changed.includes('kind') ? { kind } : {}), ...(changed.includes('discipline') ? { disciplineId } : {}), via: 'bulk' },
         });
       }
       await writeAudit(tx, {
@@ -137,9 +199,80 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
         action: 'services.bulk_updated',
         outcome: 'success',
         entityType: 'services',
-        metadata: { requested: unique.length, updated: change.length, kind },
+        metadata: { requested: unique.length, updated, ...(kind !== undefined ? { kind } : {}), ...(disciplineId !== undefined ? { disciplineId } : {}) },
       });
-      const body: ServiceBulkResult = { updated: change.length, unchanged: unique.length - change.length };
+      const body: ServiceBulkResult = { updated, unchanged: unique.length - updated };
+      return body;
+    });
+  });
+
+  // ─── Disciplines ───
+
+  app.post('/api/disciplines', { preHandler: requirePermission(db, 'services.edit') }, async (req, reply) => {
+    const { name } = disciplineInputSchema.parse(req.body);
+    try {
+      const body = await withTransaction(db, async (tx) => {
+        const { rows } = await tx.query<{ id: string; name: string }>(
+          `INSERT INTO disciplines (name, created_by) VALUES ($1, $2) RETURNING id, name`,
+          [name, req.auth?.user.id ?? null],
+        );
+        const d = rows[0]!;
+        await writeAudit(tx, { ...auditContext(req), action: 'discipline.created', outcome: 'success', entityType: 'disciplines', entityId: d.id });
+        const out: Discipline = { ...d, serviceCount: 0 };
+        return out;
+      });
+      return reply.code(201).send(body);
+    } catch (err) {
+      throw isDuplicateName(err) ? duplicateName() : err;
+    }
+  });
+
+  app.patch('/api/disciplines/:id', { preHandler: requirePermission(db, 'services.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { name } = disciplineInputSchema.parse(req.body);
+    try {
+      return await withTransaction(db, async (tx) => {
+        const { rows } = await tx.query<{ name: string }>(`SELECT name FROM disciplines WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+        if (!rows[0]) throw new HttpError(404, 'not_found', 'This discipline no longer exists. Reload the page.');
+        if (rows[0].name !== name) {
+          await tx.query(`UPDATE disciplines SET name = $2 WHERE id = $1`, [id, name]);
+          await writeAudit(tx, {
+            ...auditContext(req),
+            action: 'discipline.updated',
+            outcome: 'success',
+            entityType: 'disciplines',
+            entityId: id,
+            metadata: { changed: ['name'] },
+          });
+        }
+        const { rows: count } = await tx.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM services WHERE discipline_id = $1 AND workspace_id = ANY($2::text[])`,
+          [id, ws],
+        );
+        const out: Discipline = { id, name, serviceCount: count[0]!.n };
+        return out;
+      });
+    } catch (err) {
+      throw isDuplicateName(err) ? duplicateName() : err;
+    }
+  });
+
+  /** Soft-deletes the discipline; its services go back to "no discipline". */
+  app.delete('/api/disciplines/:id', { preHandler: requirePermission(db, 'services.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(`UPDATE disciplines SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This discipline no longer exists. Reload the page.');
+      const cleared = await tx.query(`UPDATE services SET discipline_id = NULL WHERE discipline_id = $1`, [id]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'discipline.deleted',
+        outcome: 'success',
+        entityType: 'disciplines',
+        entityId: id,
+        metadata: { servicesCleared: cleared.rowCount ?? 0 },
+      });
+      const body: DisciplineDeleteResult = { id, servicesCleared: cleared.rowCount ?? 0 };
       return body;
     });
   });

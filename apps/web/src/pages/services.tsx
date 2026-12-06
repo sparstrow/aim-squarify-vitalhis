@@ -15,6 +15,7 @@ import {
   Minimize2,
   Pencil,
   Search,
+  Shapes,
   Stethoscope,
   Tag,
   Users,
@@ -28,10 +29,12 @@ import {
   isSimpleFilterTree,
   type AssignSuggestedResult,
   type CatalogService,
+  type Discipline,
   type FilterTree,
   type ServiceBulkResult,
   type ServiceKind,
   type ServicesCatalog,
+  type ServiceUpdateResult,
   type TableView,
   type TableViewConfig,
 } from '@vitalhis/shared';
@@ -68,6 +71,7 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { DisciplinesDialog } from '@/components/disciplines-dialog';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
@@ -78,10 +82,10 @@ import { cn } from '@/lib/utils';
 const SERVICE_TABS = ['all', 'client', 'internal', 'inactive'] as const;
 type ServiceTab = (typeof SERVICE_TABS)[number];
 
-const SERVICE_GROUP_BY = ['none', 'type', 'status'] as const;
+const SERVICE_GROUP_BY = ['none', 'discipline', 'type', 'status'] as const;
 type ServiceGroupBy = (typeof SERVICE_GROUP_BY)[number];
 
-type ServiceFilterField = 'name' | 'type' | 'status' | 'sessionsLastWeek' | 'clientCount' | `rate:${string}`;
+type ServiceFilterField = 'name' | 'discipline' | 'type' | 'status' | 'sessionsLastWeek' | 'clientCount' | `rate:${string}`;
 type ServiceFilterTree = FilterTree<ServiceFilterField>;
 type ServiceSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -94,6 +98,7 @@ const TAB_LABELS: Record<ServiceTab, string> = {
 
 const GROUP_BY_LABELS: Record<ServiceGroupBy, string> = {
   none: 'None',
+  discipline: 'Discipline',
   type: 'Type',
   status: 'Status',
 };
@@ -104,6 +109,9 @@ const GROUP_BY_OPTIONS: GroupByOption<ServiceGroupBy>[] = SERVICE_GROUP_BY.map((
 }));
 
 const KIND_LABELS: Record<ServiceKind, string> = { client: 'Client service', internal: 'Internal' };
+/** Filter/select value for "no discipline" (a real id is a uuid, so this can't clash). */
+const NO_DISCIPLINE = 'none';
+const NO_DISCIPLINE_LABEL = 'No discipline';
 const STATUS_LABEL = (active: boolean) => (active ? 'Active' : 'Inactive');
 
 const shortDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -126,6 +134,8 @@ function matchesTab(s: CatalogService, tab: ServiceTab): boolean {
 
 function groupKeyOfRow(groupBy: ServiceGroupBy, s: CatalogService): string | null {
   switch (groupBy) {
+    case 'discipline':
+      return s.disciplineId;
     case 'type':
       return s.kind;
     case 'status':
@@ -139,20 +149,71 @@ const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`)
 
 // ─── Cells & dialogs ───
 
-function KindCell({ service, canEdit }: { service: CatalogService; canEdit: boolean }) {
+/** Saves a service's type or discipline, and patches the catalogue in place. */
+function useServiceUpdate(service: CatalogService) {
   const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: (kind: ServiceKind) => api<{ id: string; kind: ServiceKind }>(`/services/${service.id}`, { method: 'PATCH', body: { kind } }),
-    onSuccess: ({ kind }) => {
+  return useMutation({
+    mutationFn: (body: { kind?: ServiceKind; disciplineId?: string | null }) =>
+      api<ServiceUpdateResult>(`/services/${service.id}`, { method: 'PATCH', body }),
+    onSuccess: ({ kind, disciplineId }) => {
       queryClient.setQueryData<ServicesCatalog>(catalogQuery.queryKey, (c) =>
-        c && { ...c, services: c.services.map((s) => (s.id === service.id ? { ...s, kind } : s)) },
+        c && { ...c, services: c.services.map((s) => (s.id === service.id ? { ...s, kind, disciplineId } : s)) },
       );
-      // The clients' multi-select lists client services only.
-      void queryClient.invalidateQueries({ queryKey: ['services'], exact: true });
-      toast.success(`${service.name} is now ${kind === 'internal' ? 'internal' : 'a client service'}`);
+      // Discipline counts; and the clients' multi-select lists client services only.
+      void queryClient.invalidateQueries({ queryKey: ['services'] });
     },
     onError: (err) => toast.error(err.message),
   });
+}
+
+function DisciplineCell({ service, disciplines, canEdit }: { service: CatalogService; disciplines: Discipline[]; canEdit: boolean }) {
+  const save = useServiceUpdate(service);
+  const current = disciplines.find((d) => d.id === service.disciplineId);
+  if (!canEdit) {
+    return current ? (
+      <Badge variant="outline" className="font-normal">
+        {current.name}
+      </Badge>
+    ) : (
+      <span className="text-muted-foreground">—</span>
+    );
+  }
+  return (
+    <Select
+      value={service.disciplineId ?? NO_DISCIPLINE}
+      onValueChange={(v) => {
+        const disciplineId = v === NO_DISCIPLINE ? null : v;
+        save.mutate(
+          { disciplineId },
+          {
+            onSuccess: () =>
+              toast.success(
+                disciplineId ? `${service.name} is now in ${disciplines.find((d) => d.id === disciplineId)?.name ?? 'that discipline'}` : `${service.name} has no discipline`,
+              ),
+          },
+        );
+      }}
+      disabled={save.isPending}
+    >
+      <SelectTrigger size="sm" className={cn('h-7 w-32 text-xs', !current && 'text-muted-foreground')} aria-label={`Discipline of ${service.name}`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {disciplines.map((d) => (
+          <SelectItem key={d.id} value={d.id}>
+            {d.name}
+          </SelectItem>
+        ))}
+        <SelectItem value={NO_DISCIPLINE} className="text-muted-foreground">
+          {NO_DISCIPLINE_LABEL}
+        </SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
+function KindCell({ service, canEdit }: { service: CatalogService; canEdit: boolean }) {
+  const save = useServiceUpdate(service);
   if (!canEdit) {
     return (
       <Badge variant="outline" className="font-normal">
@@ -161,7 +222,14 @@ function KindCell({ service, canEdit }: { service: CatalogService; canEdit: bool
     );
   }
   return (
-    <Select value={service.kind} onValueChange={(v) => save.mutate(v as ServiceKind)} disabled={save.isPending}>
+    <Select
+      value={service.kind}
+      onValueChange={(v) => {
+        const kind = v as ServiceKind;
+        save.mutate({ kind }, { onSuccess: () => toast.success(`${service.name} is now ${kind === 'internal' ? 'internal' : 'a client service'}`) });
+      }}
+      disabled={save.isPending}
+    >
       <SelectTrigger size="sm" className="h-7 w-34 text-xs" aria-label={`Type of ${service.name}`}>
         <SelectValue />
       </SelectTrigger>
@@ -277,16 +345,26 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
   );
 }
 
-function BulkTypeDialog({ ids, open, onClose }: { ids: string[]; open: boolean; onClose: (done: boolean) => void }) {
+/** Leave a field as it is in a bulk edit. */
+const KEEP = 'keep';
+
+function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; disciplines: Discipline[]; open: boolean; onClose: (done: boolean) => void }) {
   const queryClient = useQueryClient();
-  const [kind, setKind] = useState<ServiceKind>('internal');
+  const [kind, setKind] = useState<ServiceKind | typeof KEEP>(KEEP);
+  const [discipline, setDiscipline] = useState<string>(KEEP);
+  const body = {
+    ids,
+    ...(kind !== KEEP ? { kind } : {}),
+    ...(discipline !== KEEP ? { disciplineId: discipline === NO_DISCIPLINE ? null : discipline } : {}),
+  };
+  const nothing = kind === KEEP && discipline === KEEP;
   const save = useMutation({
-    mutationFn: () => api<ServiceBulkResult>('/services/bulk-update', { method: 'POST', body: { ids, kind } }),
+    mutationFn: () => api<ServiceBulkResult>('/services/bulk-update', { method: 'POST', body }),
     onSuccess: (r) => {
       void queryClient.invalidateQueries({ queryKey: ['services'] });
       toast.success(
         r.updated
-          ? `${r.updated} ${r.updated === 1 ? 'service' : 'services'} set to ${KIND_LABELS[kind].toLowerCase()}${r.unchanged ? ` (${r.unchanged} already were)` : ''}`
+          ? `${r.updated} ${r.updated === 1 ? 'service' : 'services'} updated${r.unchanged ? ` (${r.unchanged} already were)` : ''}`
           : 'Nothing to change: they already were',
       );
       onClose(true);
@@ -301,26 +379,51 @@ function BulkTypeDialog({ ids, open, onClose }: { ids: string[]; open: boolean; 
             Edit {ids.length} {ids.length === 1 ? 'service' : 'services'}
           </DialogTitle>
           <DialogDescription>
-            Set the type. Internal services are staff time that isn’t charged to clients, and aren’t offered when picking a client’s services.
+            Set the discipline, the type, or both. Internal services are staff time that isn’t charged to clients, and aren’t offered when picking a client’s
+            services.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
-          <Label htmlFor="bulk-kind">Type</Label>
-          <Select value={kind} onValueChange={(v) => setKind(v as ServiceKind)}>
-            <SelectTrigger id="bulk-kind" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="client">{KIND_LABELS.client}</SelectItem>
-              <SelectItem value="internal">{KIND_LABELS.internal}</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="bulk-discipline">Discipline</Label>
+            <Select value={discipline} onValueChange={setDiscipline}>
+              <SelectTrigger id="bulk-discipline" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={KEEP} className="text-muted-foreground">
+                  Leave as is
+                </SelectItem>
+                {disciplines.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+                <SelectItem value={NO_DISCIPLINE}>{NO_DISCIPLINE_LABEL}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="bulk-kind">Type</Label>
+            <Select value={kind} onValueChange={(v) => setKind(v as ServiceKind | typeof KEEP)}>
+              <SelectTrigger id="bulk-kind" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={KEEP} className="text-muted-foreground">
+                  Leave as is
+                </SelectItem>
+                <SelectItem value="client">{KIND_LABELS.client}</SelectItem>
+                <SelectItem value="internal">{KIND_LABELS.internal}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onClose(false)} disabled={save.isPending}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={nothing || save.isPending}>
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             Save
           </Button>
@@ -343,6 +446,7 @@ export function ServicesPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [disciplinesOpen, setDisciplinesOpen] = useState(false);
 
   // Controlled popover/sheet states for keyboard shortcuts
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -360,10 +464,13 @@ export function ServicesPage() {
   const catalog = useQuery({ ...catalogQuery, enabled: allowed });
   const data = catalog.data;
   const templates = useMemo(() => data?.priceGroups.filter((g) => g.kind === 'template') ?? [], [data]);
+  const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
+  const disciplineName = useMemo(() => new Map(disciplines.map((d) => [d.id, d.name])), [disciplines]);
 
   const allColumns = useMemo<TableColumnDef[]>(
     () => [
       { key: 'name', label: 'Service', width: 240, locked: true, sortKey: 'name' },
+      { key: 'discipline', label: 'Discipline', width: 148, sortKey: 'discipline' },
       { key: 'status', label: 'Status', width: 108, sortKey: 'status' },
       { key: 'kind', label: 'Type', width: 164, sortKey: 'kind' },
       ...templates.map<TableColumnDef>((g) => ({
@@ -430,6 +537,7 @@ export function ServicesPage() {
   const evalFieldMap = useMemo<EvalFieldMap<CatalogService, ServiceFilterField>>(() => {
     const map: Record<string, EvalFieldMap<CatalogService, string>[string]> = {
       name: { kind: 'text', getValue: (s) => s.name },
+      discipline: { kind: 'text', getValue: (s) => s.disciplineId ?? NO_DISCIPLINE },
       type: { kind: 'text', getValue: (s) => s.kind },
       status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
       sessionsLastWeek: { kind: 'number', getValue: (s) => s.sessionsLastWeek },
@@ -447,6 +555,7 @@ export function ServicesPage() {
   const fieldLabels = useMemo<Record<string, string>>(() => {
     const labels: Record<string, string> = {
       name: 'Service',
+      discipline: 'Discipline',
       type: 'Type',
       status: 'Status',
       sessionsLastWeek: 'Sessions last week',
@@ -462,7 +571,10 @@ export function ServicesPage() {
     let internalCount = 0;
     let activeCount = 0;
     let inactiveCount = 0;
+    const perDiscipline = new Map<string, number>();
     for (const s of all) {
+      const d = s.disciplineId ?? NO_DISCIPLINE;
+      perDiscipline.set(d, (perDiscipline.get(d) ?? 0) + 1);
       if (s.kind === 'client') clientCount++;
       else internalCount++;
       if (s.active) activeCount++;
@@ -470,6 +582,17 @@ export function ServicesPage() {
     }
     return [
       { key: 'name', label: 'Service', kind: 'text', icon: Stethoscope, quickFilter: false },
+      {
+        key: 'discipline',
+        label: 'Discipline',
+        kind: 'enum',
+        icon: Shapes,
+        ops: ['is', 'is_not'],
+        options: [
+          ...disciplines.map((d) => ({ value: d.id, label: d.name, count: perDiscipline.get(d.id) ?? 0 })),
+          { value: NO_DISCIPLINE, label: NO_DISCIPLINE_LABEL, count: perDiscipline.get(NO_DISCIPLINE) ?? 0 },
+        ],
+      },
       {
         key: 'type',
         label: 'Type',
@@ -503,7 +626,7 @@ export function ServicesPage() {
       { key: 'sessionsLastWeek', label: 'Sessions last week', kind: 'number', icon: Calendar, quickFilter: false },
       { key: 'clientCount', label: 'Clients taking', kind: 'number', icon: Users, quickFilter: false },
     ];
-  }, [data, templates]);
+  }, [data, templates, disciplines]);
 
   // Services filtered by search + filterTree (minus the active tab) — used for tabCounts.
   const baseFiltered = useMemo(() => {
@@ -547,6 +670,8 @@ export function ServicesPage() {
     switch (key) {
       case 'name':
         return s.name;
+      case 'discipline':
+        return s.disciplineId ? (disciplineName.get(s.disciplineId) ?? null) : null;
       case 'status':
         return STATUS_LABEL(s.active);
       case 'kind':
@@ -562,7 +687,7 @@ export function ServicesPage() {
         }
         return null;
     }
-  }, []);
+  }, [disciplineName]);
 
   const rows = useMemo(() => {
     const out = baseFiltered.filter((s) => matchesTab(s, tab));
@@ -585,6 +710,11 @@ export function ServicesPage() {
         const gb = groupKeyOfRow(prefs.groupBy, b) ?? '';
         if (ga !== gb) {
           if (prefs.groupBy === 'type') return ga === 'client' ? -1 : 1;
+          // Disciplines by name; "No discipline" last.
+          if (prefs.groupBy === 'discipline') {
+            if (!ga || !gb) return ga ? -1 : 1;
+            return (disciplineName.get(ga) ?? '').localeCompare(disciplineName.get(gb) ?? '');
+          }
           if (prefs.groupBy === 'status') return ga === 'active' ? -1 : 1;
           return ga.localeCompare(gb);
         }
@@ -592,7 +722,7 @@ export function ServicesPage() {
       return compareSort(a, b);
     });
     return out;
-  }, [baseFiltered, tab, sort, prefs.groupBy, sortValueOf]);
+  }, [baseFiltered, tab, sort, prefs.groupBy, sortValueOf, disciplineName]);
 
   const renderedGroups = useMemo(() => {
     if (prefs.groupBy === 'none') return null;
@@ -753,6 +883,13 @@ export function ServicesPage() {
         </Badge>
       );
     }
+    if (colKey === 'discipline') {
+      return (
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
+          <DisciplineCell service={s} disciplines={disciplines} canEdit={canEdit} />
+        </span>
+      );
+    }
     if (colKey === 'kind') {
       return (
         <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
@@ -843,7 +980,15 @@ export function ServicesPage() {
     <>
       <PageHeader
         title="Services"
-        description="Services are the task names in Clockify; prices come from the Clockify project templates. Mark which are internal hours here."
+        description="Services are the task names in Clockify; prices come from the Clockify project templates. Set each service’s discipline and mark which are internal hours here."
+        actions={
+          canEdit &&
+          data && (
+            <Button variant="outline" size="sm" onClick={() => setDisciplinesOpen(true)}>
+              <Shapes aria-hidden="true" /> Disciplines
+            </Button>
+          )
+        }
       />
       {catalog.isError ? (
         <ErrorState message={catalog.error.message} onRetry={() => void catalog.refetch()} />
@@ -1144,7 +1289,11 @@ export function ServicesPage() {
                         const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
                         const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
                         const groupLabel =
-                          prefs.groupBy === 'type'
+                          prefs.groupBy === 'discipline'
+                            ? g.key === null
+                              ? NO_DISCIPLINE_LABEL
+                              : (disciplineName.get(g.key) ?? NO_DISCIPLINE_LABEL)
+                            : prefs.groupBy === 'type'
                             ? g.key === 'internal'
                               ? KIND_LABELS.internal
                               : KIND_LABELS.client
@@ -1197,15 +1346,19 @@ export function ServicesPage() {
               </Card>
             </div>
           </section>
-          <BulkTypeDialog
+          <BulkEditDialog
             key={bulkOpen ? 'open' : 'closed'}
             ids={picked.map((p) => p.id)}
+            disciplines={disciplines}
             open={bulkOpen}
             onClose={(done) => {
               setBulkOpen(false);
               if (done) setSelected(new Set());
             }}
           />
+          {canEdit && (
+            <DisciplinesDialog key={disciplinesOpen ? 'disciplines-open' : 'disciplines-closed'} disciplines={disciplines} open={disciplinesOpen} onOpenChange={setDisciplinesOpen} />
+          )}
         </div>
       )}
     </>
