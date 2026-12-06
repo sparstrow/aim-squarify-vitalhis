@@ -1,0 +1,76 @@
+# Calendar
+
+## Overview
+Three read-only screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** opens the existing appointment edit sheet, and saving refreshes the calendar.
+
+Sessions can't be created or dragged here, because Clockify owns them. The prototype's create, drag-to-move, floor plan, time-off and recurrence features are left out.
+
+- **Schedule** (`/calendar`): Day / Week / Month / Agenda. The chosen view is kept in the browser (`localStorage`, the view name only).
+  - **Week:** one column per day, with sessions placed by time. If a day needs more than 3 side-by-side lanes, it shows hourly blocks instead ("14 sessions", with a bar coloured by discipline). Clicking a block opens that day, scrolled to that hour. At this clinic's volume (about 80 sessions a day), side-by-side cards would be too thin to read.
+  - **Day:** one column per staff member who has sessions that day, sorted by name, with "Unknown staff" last. A day with no sessions shows a single empty column.
+  - **Month:** a grid of the weeks. Each day shows its first few sessions and "+N more", which opens the day.
+  - **Agenda:** a list grouped by day.
+  - **Filter** popover: staff, discipline and location.
+  - **Search box:** client, staff, service, location or room.
+- **Staff view** (`/calendar/staff`): Week or Day, kept in the browser.
+  - **Week:** a matrix with one row per staff member and one column per day. Each row shows the session count and hours, plus an "Inactive" badge where it applies.
+  - **Day:** one time column per staff member.
+  - **Only staff with sessions** (on by default) hides people with nothing in the range.
+  - The search box searches staff names.
+- **Client view** (`/calendar/clients`): a week matrix with one row per client in care.
+  - Each row shows the session count, the hours, and an "On hold" / "Stopped service" badge where it applies.
+  - A **No client** row collects sessions whose Clockify project isn't a known client.
+  - **Discipline** select.
+  - **Only clients with sessions** is on by default, because there are about 300 clients in care.
+  - The search box searches client names.
+
+**Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A legend sits above each screen.
+
+**Keyboard.** These work on all three screens:
+- **T** jumps to today.
+- **← / →** step back or forward.
+- **/** focuses the search box.
+- **D / W / M / A** switch the view (Schedule), and **D / W** do so in Staff view.
+- **Esc** closes the details pane.
+
+All of them appear under "Calendar" in the shortcuts sheet (`?`).
+
+**States.** Every screen has these:
+- A skeleton on first load. The view dims while the next range loads.
+- An error state with **Retry**.
+- **No access** without an appointments-read permission.
+- "Your account isn't linked to Clockify yet" for a Staff-role account with no linked staff.
+- An empty range, or "No … match" with **Clear search**.
+- A notice when the range has more than 5,000 sessions and some were left out.
+
+## Data model
+No new tables. The screens read `clockify_time_entries` (synced from Clockify), joined to:
+- `clients`, by Clockify project.
+- `staff`, by Clockify user.
+- `services`, by task name, which gives `discipline_id`.
+
+## API
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| POST | `/api/calendar/query` | `appointments.read` or `appointments.read_own` | See the body and response below. |
+
+- **Body:** `{ from, to, view }`.
+  - `from` and `to` are ISO times, and `from` must be before `to`. The range is at most 43 days (a month grid).
+  - `view` is `schedule`, `staff` or `clients`. It is recorded in the audit event only.
+  - It's a POST, so the dates stay out of URLs and logs.
+- **Response:** `{ sessions, staff, clients, disciplines, truncated, own? }`.
+  - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room, billable }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
+  - `staff`: active staff (if the account has `staff.read`), plus anyone with a session in the range.
+  - `clients`: clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
+  - `own: { linkedStaff }`: only present for a Staff-role account.
+
+## Access & audit
+- **Owner and admin** see every session.
+- **Staff-role accounts** (`appointments.read_own`) get only their linked staff's sessions. The staff list is only themselves, and the clients list is only clients from those sessions. These limits are applied on the server.
+- **Audit:** every query writes `calendar.viewed` on `clockify_time_entries` with `{ view, from, to, sessions, clients, staff, truncated, scope: 'all' | 'own' }`. It holds counts and dates only, never names.
+- Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) is kept in `localStorage`.
+
+## Notes
+- Times are shown in the browser's time zone, and weeks start on Monday.
+- Day columns cover 7 AM to 8 PM, widened to fit any session outside that.
+- Tests: `apps/api/test/calendar.test.ts`.

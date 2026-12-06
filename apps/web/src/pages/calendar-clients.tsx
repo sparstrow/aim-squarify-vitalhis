@@ -1,6 +1,214 @@
-import { CalendarHeader } from '@/components/calendar/calendar-chrome';
+import { useMemo, useRef, useState } from 'react';
+import { addDays, addWeeks, format, subWeeks } from 'date-fns';
+import { Link2Off, TriangleAlert, Users } from 'lucide-react';
+import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession } from '@vitalhis/shared';
+import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { DisciplineLegend } from '@/components/calendar/session-chip';
+import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { EmptyState, ErrorState, NoAccess } from '@/components/states';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { formatHours } from '@/lib/format';
+import { useCanAny } from '@/lib/session';
+import { cn } from '@/lib/utils';
 
-/** Client view: placeholder, being built. */
+const ALL = 'all';
+const NONE = 'none';
+const NO_CLIENT_ID = 'no-client';
+
+/** "Dec 7 – 13, 2026", "Nov 30 – Dec 6, 2026" or "Dec 28, 2026 – Jan 3, 2027". */
+function weekHeading(start: Date): string {
+  const end = addDays(start, 6);
+  if (start.getFullYear() !== end.getFullYear()) return `${format(start, 'MMM d, yyyy')} – ${format(end, 'MMM d, yyyy')}`;
+  if (start.getMonth() !== end.getMonth()) return `${format(start, 'MMM d')} – ${format(end, 'MMM d, yyyy')}`;
+  return `${format(start, 'MMM d')} – ${format(end, 'd, yyyy')}`;
+}
+
+/** Total hours of finished sessions; running timers have no end yet and are skipped. */
+function seconds(sessions: CalendarSession[]): number {
+  return sessions.reduce((sum, s) => (s.endAt ? sum + (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000 : sum), 0);
+}
+
+const countLabel = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** Client view: a week of sessions with one row per client. Read-only; click a session for details. */
 export function ClientViewPage() {
-  return <CalendarHeader description="Client view is being built." />;
+  const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
+  const [date, setDate] = useState(() => new Date());
+  const [search, setSearch] = useState('');
+  const [onlyWithSessions, setOnlyWithSessions] = useState(true);
+  const [discipline, setDiscipline] = useState(ALL);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const start = weekStart(date);
+  const days = weekDays(start);
+  const query = useCalendar('clients', start, addDays(start, 7), allowed);
+  const data = query.data;
+  const own = !!data?.own;
+  const linked = !(data?.own?.linkedStaff === 0);
+
+  const step = (d: Date) => {
+    setDate(d);
+    setOpenId(null);
+  };
+  useCalendarKeys(
+    {
+      onToday: () => step(new Date()),
+      onPrev: () => step(subWeeks(date, 1)),
+      onNext: () => step(addWeeks(date, 1)),
+      onFocusSearch: () => searchRef.current?.focus(),
+    },
+    allowed,
+  );
+
+  const rows = useMemo(() => {
+    if (!data) return [] as MatrixRow[];
+    const sessions = data.sessions.filter((s) => discipline === ALL || (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
+    const byClient = new Map<string, CalendarSession[]>();
+    const noClient: CalendarSession[] = [];
+    for (const s of sessions) {
+      if (!s.clientId) noClient.push(s);
+      else byClient.set(s.clientId, [...(byClient.get(s.clientId) ?? []), s]);
+    }
+    const q = search.trim().toLowerCase();
+    const sub = (list: CalendarSession[], status?: 'on_hold' | 'discharged') => (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span className="tabular-nums">
+          {countLabel(list.length, 'session', 'sessions')} · {formatHours(seconds(list))}
+        </span>
+        {status && (
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+            {CARE_STATUS_LABELS[status]}
+          </Badge>
+        )}
+      </span>
+    );
+    const all: MatrixRow[] = data.clients
+      .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .map((c) => {
+        const list = byClient.get(c.id) ?? [];
+        return { id: c.id, label: c.name, sub: sub(list, c.careStatus === 'active' ? undefined : c.careStatus), sessions: list };
+      });
+    if (noClient.length && (!q || 'no client'.includes(q))) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
+    return onlyWithSessions || own ? all.filter((r) => r.sessions.length) : all;
+  }, [data, discipline, search, onlyWithSessions, own]);
+
+  if (!allowed) return <NoAccess />;
+
+  const shownSessions = rows.flatMap((r) => r.sessions);
+  const filtered = search.trim() !== '' || discipline !== ALL;
+  const clearSearch = () => setSearch('');
+
+  const body = () => {
+    if (query.isError) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
+    if (!data) return <Skeleton className="min-h-0 flex-1 rounded-xl" aria-label="Loading sessions" />;
+    if (!linked) {
+      return (
+        <EmptyState icon={<Link2Off />} title="Your account isn’t linked to Clockify yet">
+          Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
+        </EmptyState>
+      );
+    }
+    if (!rows.length) {
+      if (search.trim()) {
+        return (
+          <EmptyState icon={<Users />} title="No clients match" action={<Button variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>}>
+            Nothing in this week matches that name. Try a different spelling.
+          </EmptyState>
+        );
+      }
+      return (
+        <EmptyState
+          icon={<Users />}
+          title="No sessions this week"
+          action={
+            onlyWithSessions && !own && data.clients.length > 0 ? (
+              <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
+                Show all clients in care
+              </Button>
+            ) : undefined
+          }
+        >
+          {discipline !== ALL ? 'No sessions in this discipline for the week shown.' : 'Sessions synced from Clockify for the week shown will appear here.'}
+        </EmptyState>
+      );
+    }
+    return (
+      <div className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')} aria-busy={query.isPlaceholderData}>
+        <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']} onOpen={setOpenId} selectedId={openId} />
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <CalendarHeader description="Each client’s sessions for the week, from Clockify. Click a session for details." />
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <CalendarToolbar
+          heading={weekHeading(start)}
+          date={date}
+          onDateChange={step}
+          onPrev={() => step(subWeeks(date, 1))}
+          onNext={() => step(addWeeks(date, 1))}
+          onToday={() => step(new Date())}
+          stepLabel="week"
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search clients"
+          searchRef={searchRef}
+        >
+          <Select value={discipline} onValueChange={setDiscipline}>
+            <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Discipline">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All disciplines</SelectItem>
+              {data?.disciplines.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {d.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NONE}>No discipline</SelectItem>
+            </SelectContent>
+          </Select>
+          {!own && (
+            <div className="flex items-center gap-2">
+              <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
+              <Label htmlFor="only-with-sessions" className="text-xs font-normal">
+                Only clients with sessions
+              </Label>
+            </div>
+          )}
+        </CalendarToolbar>
+
+        {data?.truncated && (
+          <Alert>
+            <TriangleAlert />
+            <AlertDescription>This week has more sessions than can be shown, so some are left out.</AlertDescription>
+          </Alert>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <DisciplineLegend disciplines={data?.disciplines ?? []} />
+          {data && linked && (
+            <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+              {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
+              {filtered && ' (filtered)'}
+            </p>
+          )}
+        </div>
+
+        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+          {body()}
+        </CalendarWithPane>
+      </div>
+    </>
+  );
 }

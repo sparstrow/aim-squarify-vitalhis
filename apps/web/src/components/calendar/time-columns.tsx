@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
-import { sessionEnd } from '@/lib/calendar';
+import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
 
@@ -101,6 +101,61 @@ function useNow(intervalMs = 30_000) {
 const hourLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
 
 /**
+ * A crowded column summarised by hour: one block per hour that has sessions starting in it, with the
+ * count and a bar split by discipline. Clicking a block calls `onOpen(hour)` (e.g. open that day).
+ */
+function HourBuckets({
+  column,
+  startHour,
+  hourHeight,
+  disciplines,
+  onOpen,
+}: {
+  column: TimeColumn;
+  startHour: number;
+  hourHeight: number;
+  disciplines: CalendarResponse['disciplines'];
+  onOpen?: (hour: number) => void;
+}) {
+  const buckets = new Map<number, CalendarSession[]>();
+  for (const s of column.sessions) {
+    const h = Math.max(startHour, new Date(s.startAt).getHours());
+    buckets.set(h, [...(buckets.get(h) ?? []), s]);
+  }
+  return [...buckets].map(([hour, list]) => {
+    const perTone = new Map<string, { dot: string; n: number }>();
+    for (const s of list) {
+      const key = s.disciplineId ?? 'none';
+      const e = perTone.get(key) ?? { dot: toneFor(disciplines, s.disciplineId).dot, n: 0 };
+      e.n++;
+      perTone.set(key, e);
+    }
+    const label = `${column.label}, ${hourLabel.format(new Date(2000, 0, 1, hour))}: ${list.length} ${list.length === 1 ? 'session' : 'sessions'}`;
+    return (
+      <button
+        key={hour}
+        type="button"
+        onClick={() => onOpen?.(hour)}
+        disabled={!onOpen}
+        title={onOpen ? `${label}. Open the day` : label}
+        aria-label={onOpen ? `${label}. Open the day` : label}
+        className="absolute inset-x-1 z-[1] flex flex-col justify-between gap-1 overflow-hidden rounded-md border bg-background px-2 py-1 text-left text-[11px] shadow-xs transition-[background-color,transform] duration-(--dur-instant) ease-(--ease-standard) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:active:scale-[0.98]"
+        style={{ top: (hour - startHour) * hourHeight + 2, height: hourHeight - 4 }}
+      >
+        <span className="truncate font-medium tabular-nums">
+          {list.length} {list.length === 1 ? 'session' : 'sessions'}
+        </span>
+        <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          {[...perTone.values()].map((t, i) => (
+            <span key={i} className={t.dot} style={{ width: `${(t.n / list.length) * 100}%` }} />
+          ))}
+        </span>
+      </button>
+    );
+  });
+}
+
+/**
  * An hour gutter and side-by-side columns of positioned sessions, with a red "now" line in today's
  * column. Used by Schedule (Day / Week: columns = days) and Staff view (Day: columns = staff).
  * Scrolls inside its own box; the header row stays put. Scrolls to 8:00 (or now) on first show.
@@ -114,6 +169,9 @@ export function TimeColumns({
   hourHeight = 48,
   minColumnWidth = 120,
   emptyColumnHint,
+  maxLanes,
+  onBucketOpen,
+  scrollToHour,
 }: {
   columns: TimeColumn[];
   disciplines: CalendarResponse['disciplines'];
@@ -124,6 +182,15 @@ export function TimeColumns({
   minColumnWidth?: number;
   /** Shown faintly in a column with no sessions (e.g. "No sessions"). */
   emptyColumnHint?: string;
+  /**
+   * A column needing more side-by-side lanes than this is shown as hourly counts instead of
+   * unreadably thin cards. Omit to always show cards.
+   */
+  maxLanes?: number;
+  /** Clicking an hourly count block. */
+  onBucketOpen?: (column: TimeColumn, hour: number) => void;
+  /** Open scrolled to this hour (instead of now / 8:00). */
+  scrollToHour?: number;
 }) {
   const all = useMemo(() => columns.flatMap((c) => c.sessions), [columns]);
   const [startHour, endHour] = useMemo(() => hourSpan(all), [all]);
@@ -137,9 +204,9 @@ export function TimeColumns({
     if (scrolledRef.current || !scrollRef.current) return;
     scrolledRef.current = true;
     const showsToday = columns.some((c) => c.highlight);
-    const targetHour = showsToday ? Math.max(startHour, now.getHours() - 1) : Math.max(startHour, 8);
+    const targetHour = scrollToHour ?? (showsToday ? Math.max(startHour, now.getHours() - 1) : Math.max(startHour, 8));
     scrollRef.current.scrollTop = (targetHour - startHour) * hourHeight;
-  }, [columns, startHour, hourHeight, now]);
+  }, [columns, startHour, hourHeight, now, scrollToHour]);
 
   const gridTemplate = `3.5rem repeat(${columns.length}, minmax(${minColumnWidth}px, 1fr))`;
   const nowTop = ((minutesOfDay(now) - startHour * 60) / 60) * hourHeight;
@@ -171,6 +238,7 @@ export function TimeColumns({
         {/* Columns */}
         {columns.map((c) => {
           const placed = packColumn(c.sessions, startHour, endHour, hourHeight);
+          const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
           const showNow = c.highlight && nowTop >= 0 && nowTop <= bodyHeight;
           return (
             <div key={c.key} role="gridcell" aria-label={`${c.label}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`} className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')} style={{ height: bodyHeight }}>
@@ -180,7 +248,16 @@ export function TimeColumns({
               {!c.sessions.length && emptyColumnHint && (
                 <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>
               )}
-              {placed.map((p) => (
+              {crowded && (
+                <HourBuckets
+                  column={c}
+                  startHour={startHour}
+                  hourHeight={hourHeight}
+                  disciplines={disciplines}
+                  onOpen={onBucketOpen && ((h) => onBucketOpen(c, h))}
+                />
+              )}
+              {!crowded && placed.map((p) => (
                 <SessionChip
                   key={p.s.id}
                   session={p.s}

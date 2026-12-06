@@ -1,6 +1,543 @@
-import { CalendarHeader } from '@/components/calendar/calendar-chrome';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { addDays, startOfDay } from 'date-fns';
+import { AlertTriangle, CalendarX2, Link2Off, SearchX } from 'lucide-react';
+import {
+  APPOINTMENT_READ_PERMISSIONS,
+  CALENDAR_SESSION_LIMIT,
+  type CalendarSession,
+} from '@vitalhis/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
+import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
+import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { EmptyState, ErrorState, NoAccess } from '@/components/states';
+import { dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { formatHours } from '@/lib/format';
+import { useCanAny } from '@/lib/session';
+import { cn } from '@/lib/utils';
 
-/** Staff view: placeholder, being built. */
+type StaffMode = 'week' | 'day';
+
+interface StaffRowData {
+  id: string;
+  name: string;
+  active: boolean;
+  sessions: CalendarSession[];
+}
+
+const MODE_KEY = 'vitalhis.calendar.staffMode';
+const UNKNOWN_STAFF_ID = '__unknown__';
+const UNKNOWN_STAFF_NAME = 'Unknown staff';
+
+const WEEK_FIELDS: ChipField[] = ['time', 'client', 'service'];
+const DAY_FIELDS: ChipField[] = ['time', 'client', 'service', 'room'];
+
+const weekHeadingFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+const dayHeadingFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+
+function readStoredMode(): StaffMode {
+  try {
+    const raw = localStorage.getItem(MODE_KEY);
+    return raw === 'day' || raw === 'week' ? raw : 'week';
+  } catch {
+    return 'week';
+  }
+}
+
+function writeStoredMode(mode: StaffMode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Ignore storage errors in restricted browser contexts.
+  }
+}
+
+/** Total completed duration in seconds for a list of sessions; skips running timers (no endAt). */
+function completedSeconds(sessions: CalendarSession[]): number {
+  let seconds = 0;
+  for (const s of sessions) {
+    if (!s.endAt) continue;
+    const diff = (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000;
+    if (diff > 0) seconds += diff;
+  }
+  return seconds;
+}
+
+function formatSessionSummary(sessions: CalendarSession[]): string {
+  const count = sessions.length;
+  const noun = count === 1 ? 'session' : 'sessions';
+  return `${count.toLocaleString()} ${noun} · ${formatHours(completedSeconds(sessions))}`;
+}
+
+/** Segmented Week / Day mode toggle for the Staff view toolbar. */
+function ModeToggle({ value, onChange }: { value: StaffMode; onChange: (m: StaffMode) => void }) {
+  const options: { id: StaffMode; label: string; keyHint: string }[] = [
+    { id: 'week', label: 'Week', keyHint: 'W' },
+    { id: 'day', label: 'Day', keyHint: 'D' },
+  ];
+  return (
+    <div role="group" aria-label="View mode" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={active}
+            title={`${opt.label} view (${opt.keyHint})`}
+            onClick={() => onChange(opt.id)}
+            className={cn(
+              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard)',
+              'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Loading skeleton mirroring the active Week matrix or Day time columns. */
+function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
+  if (mode === 'day') {
+    const cols = 5;
+    return (
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label="Loading staff schedule"
+        className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card"
+      >
+        <div
+          className="grid"
+          style={{ gridTemplateColumns: `3.5rem repeat(${cols}, minmax(150px, 1fr))` }}
+        >
+          <div className="h-12 border-r border-b bg-muted" />
+          {Array.from({ length: cols }, (_, i) => (
+            <div key={i} className="space-y-1.5 border-b border-l bg-muted px-2.5 py-2">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-2.5 w-16" />
+            </div>
+          ))}
+          <div className="border-r bg-card">
+            {Array.from({ length: 8 }, (_, h) => (
+              <div key={h} className="flex h-12 items-start justify-end pr-2 pt-1">
+                {h > 0 && <Skeleton className="h-2.5 w-7" />}
+              </div>
+            ))}
+          </div>
+          {Array.from({ length: cols }, (_, c) => (
+            <div key={c} className="relative border-l">
+              {Array.from({ length: 8 }, (_, h) => (
+                <div key={h} className="h-12 border-b border-border/60" />
+              ))}
+              <Skeleton
+                className="absolute inset-x-1.5 rounded-md"
+                style={{ top: `${((c * 2) % 5) * 48 + 16}px`, height: '42px' }}
+              />
+              <Skeleton
+                className="absolute inset-x-1.5 rounded-md"
+                style={{ top: `${((c + 3) % 5) * 48 + 120}px`, height: '58px' }}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading staff schedule"
+      className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card"
+    >
+      <div
+        className="grid"
+        style={{ gridTemplateColumns: 'minmax(11rem, 14rem) repeat(7, minmax(8.5rem, 1fr))' }}
+      >
+        <div className="border-r border-b bg-muted px-3 py-3">
+          <Skeleton className="h-3 w-12" />
+        </div>
+        {Array.from({ length: 7 }, (_, d) => (
+          <div key={d} className="space-y-1 border-b border-l bg-muted px-2 py-2">
+            <Skeleton className="h-3 w-8" />
+            <Skeleton className="h-3 w-14" />
+          </div>
+        ))}
+        {Array.from({ length: 6 }, (_, r) => (
+          <div key={r} className="contents">
+            <div className="space-y-1.5 border-r border-b px-3 py-3">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-3 w-20" />
+            </div>
+            {Array.from({ length: 7 }, (_, d) => (
+              <div key={d} className="space-y-1.5 border-b border-l p-1.5">
+                {(r + d) % 3 !== 0 && <Skeleton className="h-11 w-full rounded-md" />}
+                {(r + d) % 4 === 1 && <Skeleton className="h-11 w-full rounded-md" />}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
-  return <CalendarHeader description="Staff view is being built." />;
+  const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
+  const [mode, setMode] = useState<StaffMode>(readStoredMode);
+  const [date, setDate] = useState<Date>(() => new Date());
+  const [search, setSearch] = useState('');
+  const [onlyWithSessions, setOnlyWithSessions] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const onlyWithSessionsId = useId();
+
+  useEffect(() => {
+    writeStoredMode(mode);
+  }, [mode]);
+
+  const days = useMemo(() => weekDays(date), [date]);
+  const [from, to] = useMemo(() => {
+    if (mode === 'week') {
+      const start = weekStart(date);
+      return [start, addDays(start, 7)] as const;
+    }
+    const day = startOfDay(date);
+    return [day, addDays(day, 1)] as const;
+  }, [mode, date]);
+
+  const query = useCalendar('staff', from, to, canRead);
+
+  // A new range closes the details pane: the open session may not be in it.
+  const goTo = useCallback((d: Date) => {
+    setDate(d);
+    setOpenId(null);
+  }, []);
+  const goToday = useCallback(() => goTo(new Date()), [goTo]);
+  const goPrev = useCallback(() => goTo(addDays(date, mode === 'week' ? -7 : -1)), [goTo, date, mode]);
+  const goNext = useCallback(() => goTo(addDays(date, mode === 'week' ? 7 : 1)), [goTo, date, mode]);
+  const focusSearch = useCallback(() => {
+    searchRef.current?.focus();
+    searchRef.current?.select();
+  }, []);
+
+  const keyHandlers = useMemo(
+    () => ({
+      onToday: goToday,
+      onPrev: goPrev,
+      onNext: goNext,
+      onFocusSearch: focusSearch,
+      views: {
+        w: () => setMode('week'),
+        d: () => setMode('day'),
+      },
+    }),
+    [goToday, goPrev, goNext, focusSearch],
+  );
+  useCalendarKeys(keyHandlers, canRead);
+
+  const data = query.data;
+  const isOwn = Boolean(data?.own);
+  const trimmedSearch = search.trim();
+  const searchNeedle = trimmedSearch.toLowerCase();
+  const targetDayKey = dayKey(date);
+
+  // When switching Week → Day while the Day query loads, avoid stacking 7 days of placeholder data into 1 column.
+  const sessionsInView = useMemo(() => {
+    if (!data) return [];
+    if (mode !== 'day' || !query.isPlaceholderData) return data.sessions;
+    const distinctDays = new Set(data.sessions.map((s) => dayKey(s.startAt)));
+    return distinctDays.size > 1 ? data.sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : data.sessions;
+  }, [data, mode, query.isPlaceholderData, targetDayKey]);
+
+  // Group sessions by staff id, plus an "Unknown staff" row when any session has staffId === null.
+  const allStaffRows = useMemo<StaffRowData[]>(() => {
+    if (!data) return [];
+    const byStaff = new Map<string, CalendarSession[]>();
+    const unknown: CalendarSession[] = [];
+    for (const s of sessionsInView) {
+      if (s.staffId === null) {
+        unknown.push(s);
+      } else {
+        const list = byStaff.get(s.staffId);
+        if (list) list.push(s);
+        else byStaff.set(s.staffId, [s]);
+      }
+    }
+
+    const rows: StaffRowData[] = data.staff.map((st) => ({
+      id: st.id,
+      name: st.name,
+      active: st.active,
+      sessions: byStaff.get(st.id) ?? [],
+    }));
+
+    // Defensive fallback if a session references a staffId absent from data.staff.
+    const knownIds = new Set(data.staff.map((st) => st.id));
+    for (const [staffId, sessions] of byStaff) {
+      if (knownIds.has(staffId)) continue;
+      rows.push({
+        id: staffId,
+        name: sessions[0]?.staffName ?? UNKNOWN_STAFF_NAME,
+        active: false,
+        sessions,
+      });
+    }
+
+    if (unknown.length > 0) {
+      rows.push({
+        id: UNKNOWN_STAFF_ID,
+        name: UNKNOWN_STAFF_NAME,
+        active: true,
+        sessions: unknown,
+      });
+    }
+    return rows;
+  }, [data, sessionsInView]);
+
+  const effectiveOnlyWithSessions = !isOwn && onlyWithSessions;
+
+  const visibleStaffRows = useMemo(() => {
+    return allStaffRows.filter((row) => {
+      if (effectiveOnlyWithSessions && row.sessions.length === 0) return false;
+      if (searchNeedle && !row.name.toLowerCase().includes(searchNeedle)) return false;
+      return true;
+    });
+  }, [allStaffRows, effectiveOnlyWithSessions, searchNeedle]);
+
+  const visibleSessions = useMemo(
+    () => visibleStaffRows.flatMap((r) => r.sessions),
+    [visibleStaffRows],
+  );
+
+  const matrixRows = useMemo<MatrixRow[]>(
+    () =>
+      visibleStaffRows.map((row) => ({
+        id: row.id,
+        label: row.name,
+        sessions: row.sessions,
+        sub: (
+          <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
+            <span>{formatSessionSummary(row.sessions)}</span>
+            {!row.active && (
+              <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                Inactive
+              </Badge>
+            )}
+          </span>
+        ),
+      })),
+    [visibleStaffRows],
+  );
+
+  const dayIsToday = isToday(date);
+  const timeColumns = useMemo<TimeColumn[]>(
+    () =>
+      visibleStaffRows.map((row) => ({
+        key: row.id,
+        label: row.name,
+        day: date,
+        highlight: dayIsToday,
+        sessions: row.sessions,
+        header: (
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-semibold" title={row.name}>
+                {row.name}
+              </span>
+              {!row.active && (
+                <Badge variant="outline" className="h-4 shrink-0 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                  Inactive
+                </Badge>
+              )}
+            </div>
+            <span className="block truncate text-[11px] font-normal text-muted-foreground tabular-nums">
+              {formatSessionSummary(row.sessions)}
+            </span>
+          </div>
+        ),
+      })),
+    [visibleStaffRows, date, dayIsToday],
+  );
+
+  if (!canRead) return <NoAccess />;
+
+  const heading = mode === 'week' ? weekHeadingFmt.formatRange(days[0]!, days[6]!) : dayHeadingFmt.format(date);
+  const rangeLabel = mode === 'week' ? 'this week' : 'this day';
+  const unlinkedOwn = data?.own?.linkedStaff === 0;
+  const isEmptyRange = Boolean(data && !query.isPlaceholderData && data.sessions.length === 0);
+  const isRefetching = Boolean(data && (query.isPlaceholderData || query.isFetching));
+
+  return (
+    <>
+      <CalendarHeader
+        description={
+          mode === 'week'
+            ? 'Each therapist’s sessions for the week, from Clockify. Click a session for details.'
+            : 'Each therapist’s sessions for the day, from Clockify. Click a session for details.'
+        }
+      />
+
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <CalendarToolbar
+          heading={heading}
+          date={date}
+          onDateChange={goTo}
+          onPrev={goPrev}
+          onNext={goNext}
+          onToday={goToday}
+          stepLabel={mode === 'week' ? 'week' : 'day'}
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search staff"
+          searchRef={searchRef}
+        >
+          {!isOwn && (
+            <div className="flex items-center gap-2 pr-1">
+              <Switch
+                id={onlyWithSessionsId}
+                size="sm"
+                checked={onlyWithSessions}
+                onCheckedChange={setOnlyWithSessions}
+              />
+              <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
+                Only staff with sessions
+              </Label>
+            </div>
+          )}
+          <ModeToggle value={mode} onChange={setMode} />
+        </CalendarToolbar>
+
+        {!unlinkedOwn && !query.isError && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+            {data ? <DisciplineLegend disciplines={data.disciplines} /> : <Skeleton className="h-3.5 w-56" />}
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+              {data ? (
+                <>
+                  {formatSessionSummary(visibleSessions)} {rangeLabel}
+                  {trimmedSearch ? ' · filtered' : ''}
+                </>
+              ) : (
+                <Skeleton className="inline-block h-3.5 w-36 align-middle" />
+              )}
+            </span>
+          </div>
+        )}
+
+        {data?.truncated && !unlinkedOwn && (
+          <Alert className="py-2.5">
+            <AlertTriangle className="text-warning" aria-hidden="true" />
+            <AlertTitle>Showing the first {CALENDAR_SESSION_LIMIT.toLocaleString()} sessions</AlertTitle>
+            <AlertDescription>
+              {mode === 'week'
+                ? 'More sessions exist in this week and were left out. Switch to Day view to see a smaller range.'
+                : 'More sessions exist on this day and were left out.'}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {query.isError ? (
+          <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+        ) : unlinkedOwn ? (
+          <EmptyState icon={<Link2Off />} title="Your account isn’t linked to Clockify yet">
+            Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
+          </EmptyState>
+        ) : (
+          /* contain:size pins the grid to the remaining viewport height so only the matrix / time grid scrolls. */
+          <div className="flex min-h-80 flex-1 flex-col [contain:size]">
+            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+              {query.isPending ? (
+                <StaffViewSkeleton mode={mode} />
+              ) : visibleStaffRows.length === 0 ? (
+                allStaffRows.length === 0 ? (
+                  <EmptyState icon={<CalendarX2 />} title={`No sessions ${rangeLabel}`}>
+                    No active staff or sessions were found in this range.
+                  </EmptyState>
+                ) : (
+                  <EmptyState
+                    icon={trimmedSearch ? <SearchX /> : <CalendarX2 />}
+                    title={trimmedSearch ? 'No staff match' : `No sessions ${rangeLabel}`}
+                    action={
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {trimmedSearch && (
+                          <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                            Clear search
+                          </Button>
+                        )}
+                        {effectiveOnlyWithSessions && (
+                          <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
+                            Show everyone
+                          </Button>
+                        )}
+                      </div>
+                    }
+                  >
+                    {trimmedSearch && effectiveOnlyWithSessions
+                      ? 'No staff with sessions match your search in this range.'
+                      : trimmedSearch
+                        ? 'No staff match your search.'
+                        : 'No staff match while “Only staff with sessions” is on.'}
+                  </EmptyState>
+                )
+              ) : (
+                <div
+                  aria-busy={isRefetching || undefined}
+                  className={cn(
+                    'flex min-h-0 flex-1 flex-col gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-standard)',
+                    isRefetching && 'opacity-60',
+                  )}
+                >
+                  {isEmptyRange && (
+                    <div
+                      role="status"
+                      className="flex shrink-0 items-center gap-2 rounded-lg border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                    >
+                      <CalendarX2 className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>{mode === 'week' ? 'No sessions this week.' : 'No sessions this day.'}</span>
+                    </div>
+                  )}
+
+                  {mode === 'week' ? (
+                    <WeekMatrix
+                      days={days}
+                      rows={matrixRows}
+                      rowHeaderLabel="Staff"
+                      disciplines={data!.disciplines}
+                      fields={WEEK_FIELDS}
+                      onOpen={setOpenId}
+                      selectedId={openId}
+                    />
+                  ) : (
+                    <TimeColumns
+                      key={dayKey(date)}
+                      columns={timeColumns}
+                      disciplines={data!.disciplines}
+                      fields={DAY_FIELDS}
+                      onOpen={setOpenId}
+                      selectedId={openId}
+                      minColumnWidth={150}
+                      emptyColumnHint="No sessions"
+                    />
+                  )}
+                </div>
+              )}
+            </CalendarWithPane>
+          </div>
+        )}
+      </div>
+    </>
+  );
 }
