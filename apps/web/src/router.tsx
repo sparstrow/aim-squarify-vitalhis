@@ -12,6 +12,7 @@ import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
+import { NotificationsPage } from '@/pages/notifications';
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: () => (
@@ -55,14 +56,24 @@ const clientsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/clients',
   // Only a price group id or 'none' / 'review': never anything identifying a client.
-  validateSearch: z.object({ priceGroup: z.union([z.string().uuid(), z.enum(['none', 'review'])]).optional().catch(undefined) }),
+  validateSearch: z.object({
+    priceGroup: z.union([z.string().uuid(), z.enum(['none', 'review'])]).optional().catch(undefined),
+    services: z.enum(['review']).optional().catch(undefined),
+  }),
   component: ClientsPage,
 });
 const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });
 
-const staffRoute = createRoute({ getParentRoute: () => appRoute, path: '/staff', component: StaffPage });
+const staffRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/staff',
+  // Only 'review' (staff with services to review): never anything identifying a person.
+  validateSearch: z.object({ services: z.enum(['review']).optional().catch(undefined) }),
+  component: StaffPage,
+});
+const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, appRoute.addChildren([homeRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, notificationsRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

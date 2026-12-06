@@ -29,6 +29,7 @@ export const CLIENT_FILTER_FIELDS = [
   'priceGroup',
   'rateMatch',
   'priceCheck',
+  'serviceCheck',
   'lastSession',
   'nextSession',
 ] as const;
@@ -78,6 +79,29 @@ export const serviceSchema = z.object({
   kind: z.enum(['client', 'internal']),
 });
 export type Service = z.infer<typeof serviceSchema>;
+export const SERVICE_SOURCES = ['user', 'sessions'] as const;
+export type ServiceSource = (typeof SERVICE_SOURCES)[number];
+
+/**
+ * A service on a client or staff profile, with where it came from and how many stored sessions use it.
+ * user: added (or kept) by someone here. sessions: added because sessions used it.
+ * needsReview: sessions added it and no session uses it any more (e.g. a session logged under the
+ * wrong service, then corrected in Clockify). Fix with Remove or Keep.
+ */
+export const linkedServiceSchema = serviceSchema.extend({
+  source: z.enum(SERVICE_SOURCES),
+  sessions: z.number().int(),
+  lastSessionAt: z.string().nullable(),
+  needsReview: z.boolean(),
+  /** Who added or kept it (source = user), when known. */
+  addedBy: z.string().nullable(),
+});
+export type LinkedService = z.infer<typeof linkedServiceSchema>;
+
+export const SERVICE_REVIEW_ACTIONS = ['remove', 'keep'] as const;
+export const serviceReviewActionSchema = z.object({ action: z.enum(SERVICE_REVIEW_ACTIONS) });
+export type ServiceReviewAction = z.infer<typeof serviceReviewActionSchema>;
+
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;
 
@@ -98,7 +122,7 @@ export const clientSchema = z.object({
   name: z.string(),
   archived: z.boolean(),
   careStatus: z.enum(CARE_STATUSES),
-  services: z.array(serviceSchema),
+  services: z.array(linkedServiceSchema),
   /** The price group the client is on (set here), or null. */
   priceGroup: priceGroupRefSchema.nullable(),
   /** What the client's Clockify task rates say: see RATE_MATCHES. */
@@ -158,6 +182,7 @@ export const clientsFacetsResponseSchema = z.object({
   priceGroup: z.array(clientFacetOptionSchema),
   rateMatch: z.array(clientFacetOptionSchema),
   priceCheck: z.array(clientFacetOptionSchema),
+  serviceCheck: z.array(clientFacetOptionSchema),
 });
 export type ClientsFacetsResponse = z.infer<typeof clientsFacetsResponseSchema>;
 

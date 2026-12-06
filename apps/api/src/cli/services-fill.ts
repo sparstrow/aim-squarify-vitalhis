@@ -12,6 +12,7 @@ import { createPool } from '../db/pool.ts';
 import { createClockifyClient, reportEntrySchema } from '../clockify/client.ts';
 import { chunks, FETCH_PAD_MS, fetchRange } from '../clockify/sync.ts';
 import { fillServicesFromReport, type ServiceSighting } from '../clockify/services-fill.ts';
+import { refreshServiceState } from '../clockify/service-usage.ts';
 
 const { values } = parseArgs({ options: { from: { type: 'string' }, to: { type: 'string' }, 'dry-run': { type: 'boolean' } } });
 const config = loadConfig();
@@ -49,6 +50,7 @@ if (!from || to === null) {
       try {
         await tx.query('BEGIN');
         const r = await fillServicesFromReport(tx, ws, byId.values());
+        await refreshServiceState(tx, ws);
         await tx.query(dryRun ? 'ROLLBACK' : 'COMMIT');
         console.log(
           `\n${ws}${dryRun ? ' (dry run, nothing saved)' : ''}: ${r.entries} entries, ${r.matched} matched a service, ${r.fees} fees skipped, ` +

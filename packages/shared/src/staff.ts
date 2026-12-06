@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkedServiceSchema } from './clients.ts';
 
 /**
  * Staff = the people on Clockify time entries, found from the detailed report (limited members
@@ -27,7 +28,7 @@ export const staffMemberSchema = z.object({
   /** The app account that sees this staff member's sessions (Staff role: their own only). */
   user: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   /** Services this staff member offers, by name. */
-  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  services: z.array(linkedServiceSchema),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 

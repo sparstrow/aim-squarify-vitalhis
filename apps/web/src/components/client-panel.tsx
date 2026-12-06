@@ -2,15 +2,15 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServicesResponse } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DetailRow, TagPicker } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
+import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
@@ -207,6 +207,19 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
     onError: (err) => toast.error(err.message),
   });
 
+  const review = useMutation({
+    mutationFn: ({ serviceId, action }: { serviceId: string; action: ServiceReviewAction['action'] }) =>
+      api<ClientDetail>(`/clients/${id}/services/${serviceId}/review`, { method: 'POST', body: { action } }),
+    onSuccess: (next, { action }) => {
+      queryClient.setQueryData(['clients', 'detail', id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.success(action === 'remove' ? 'Service removed' : 'Service kept');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const linked = (sid: string) => c?.services.find((s) => s.id === sid);
+
   return (
     <SidePane
       label="Client details"
@@ -259,6 +272,12 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
                   value={picked}
                   options={options}
                   onChange={setPicked}
+                  tagDecor={(sid) => {
+                    const l = linked(sid);
+                    return l
+                      ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
+                      : undefined;
+                  }}
                   placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
                   searchPlaceholder="Search services…"
                   unknownLabel="Unknown service"
@@ -268,14 +287,19 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             ) : c.services.length ? (
               <div className="flex flex-wrap gap-1">
                 {c.services.map((s) => (
-                  <Badge key={s.id} variant="secondary" className="font-normal">
-                    {s.name}
-                  </Badge>
+                  <ServiceBadge key={s.id} service={s} className="max-w-full" />
                 ))}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">None picked yet.</p>
             )}
+            <ServiceReviewList
+              services={c.services}
+              canEdit={canEdit}
+              pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
+              onReview={(serviceId, action) => review.mutate({ serviceId, action })}
+            />
+            <ServiceLegend />
             <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
           </section>
 

@@ -207,6 +207,8 @@ export function TagPicker(props: {
   searchPlaceholder?: string;
   unknownLabel?: string;
   disabled?: boolean;
+  /** Optional symbol and hover text per picked badge (e.g. where a service came from). */
+  tagDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (id: string) => props.onChange(props.value.includes(id) ? props.value.filter((x) => x !== id) : [...props.value, id]);
@@ -239,14 +241,18 @@ export function TagPicker(props: {
       </Popover>
       {props.value.length > 0 && (
         <div className="flex flex-wrap gap-1">
-          {props.value.map((id) => (
-            <Badge key={id} variant="secondary" className="max-w-full gap-1 pr-1 font-normal">
+          {props.value.map((id) => {
+            const decor = props.tagDecor?.(id);
+            return (
+            <Badge key={id} variant="secondary" className={cn('max-w-full gap-1 pr-1 font-normal', decor?.className)} title={decor?.title}>
+              {decor?.icon}
               <span className="truncate">{name(id)}</span>
               <button type="button" onClick={() => toggle(id)} disabled={props.disabled} className="rounded-sm hover:bg-foreground/10 disabled:pointer-events-none" aria-label={`Remove ${name(id)}`}>
                 <X className="size-3" aria-hidden="true" />
               </button>
             </Badge>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

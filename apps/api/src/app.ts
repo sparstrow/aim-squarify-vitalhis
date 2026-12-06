@@ -18,6 +18,7 @@ import { clockifyConfigured, type Jobs } from './jobs/index.ts';
 import { appointmentEditRoutes } from './routes/appointment-edit.ts';
 import { clientRoutes } from './routes/clients.ts';
 import { staffRoutes } from './routes/staff.ts';
+import { notificationRoutes } from './routes/notifications.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
@@ -105,6 +106,7 @@ export async function buildApp({
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
   await app.register(staffRoutes, { config, db });
+  await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
 

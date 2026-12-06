@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { NotificationBell } from '@/components/notification-bell';
 import { CommandPalette } from '@/components/command-palette';
 import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
@@ -238,6 +239,9 @@ export function AppShell() {
             <Menu />
           </Button>
           <Logo />
+          <span className="ml-auto">
+            <NotificationBell variant="icon" />
+          </span>
         </header>
         {/* main scrolls, not the window, so a page can pin its header and scroll only its table. */}
         <main className="min-h-0 flex-1 overflow-y-auto">
@@ -316,7 +320,8 @@ function SidebarPanel(props: {
           <NavLink key={item.to} item={item} collapsed={collapsed} onNavigate={props.onNavigate} />
         ))}
       </nav>
-      <div className="border-t border-sidebar-border p-2">
+      <div className="space-y-0.5 border-t border-sidebar-border p-2">
+        <NotificationBell collapsed={collapsed} onNavigate={props.onNavigate} />
         <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />
       </div>
     </aside>

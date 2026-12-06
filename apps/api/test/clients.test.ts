@@ -282,7 +282,8 @@ describe('clients API', () => {
     expect((await query({ status: 'archived' })).json().clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
     expect((await query({ status: 'all' })).json().total).toBe(3);
     expect((await query({ search: '100%_' })).json().total).toBe(0);
-    expect((await query({ service: 'none' })).json().total).toBe(2);
+    // Alpha has sessions, so the sync added Speech Therapy to it; the other active client has none.
+    expect((await query({ service: 'none' })).json().total).toBe(1);
   });
 
   it('saves services, validates picks and audits counts only', async () => {
@@ -304,9 +305,10 @@ describe('clients API', () => {
     // Remove one, then add it back.
     expect((await putServices(alpha, [speech])).json().services).toHaveLength(1);
     expect((await putServices(alpha, [speech, ot])).json().services).toHaveLength(2);
-    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 AND metadata->'changed' @> '["services"]' ORDER BY id`, [alpha]);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1 AND metadata->'changed' @> '["services"]' AND NOT metadata ? 'via' ORDER BY id`, [alpha]);
+    // Speech Therapy was already there (the sync added it from Alpha's sessions).
     expect(rows.map((r) => r.metadata)).toEqual([
-      { changed: ['services'], added: 2, removed: 0 },
+      { changed: ['services'], added: 1, removed: 0 },
       { changed: ['services'], added: 0, removed: 1 },
       { changed: ['services'], added: 1, removed: 0 },
     ]);

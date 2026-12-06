@@ -25,14 +25,18 @@ import {
   type ClientsResponse,
   type PriceGroupRef,
   type RateMatch,
+  type LinkedService,
   type Service,
   type ServicesResponse,
+  serviceReviewActionSchema,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 
 /**
@@ -46,7 +50,7 @@ interface ClientRow {
   name: string;
   archived: boolean;
   care_status: CareStatus;
-  services: Service[];
+  services: LinkedService[];
   price_group: PriceGroupRef | null;
   rate_match: RateMatch;
   suggested_price_group: PriceGroupRef | null;
@@ -56,10 +60,15 @@ interface ClientRow {
 
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const idParams = z.object({ id: z.string().uuid() });
+const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const PRICE_CHECK_REVIEW_SQL =
   '(c.price_group_id IS NULL OR c.price_group_id IS DISTINCT FROM coalesce(c.suggested_price_group_id, c.price_group_id))';
+
+/** A service on the client that sessions added and no session uses any more. */
+const SERVICE_CHECK_REVIEW_SQL = `EXISTS (SELECT 1 FROM client_services cs
+  WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND cs.source = 'sessions' AND cs.session_count = 0)`;
 
 const RATE_MATCH_LABELS: Record<RateMatch, string> = {
   template: 'Matches template',
@@ -191,6 +200,18 @@ function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
         throw invalidFilter(field);
       },
     },
+    serviceCheck: {
+      kind: 'custom',
+      build(op, values, _bind, field) {
+        if (values.length === 0) return null;
+        for (const v of values) {
+          if (v !== 'needs_review') throw invalidFilter(field);
+        }
+        if (op === 'is') return SERVICE_CHECK_REVIEW_SQL;
+        if (op === 'is_not') return `(NOT ${SERVICE_CHECK_REVIEW_SQL})`;
+        throw invalidFilter(field);
+      },
+    },
     lastSession: { kind: 'date', expr: (bind) => `(sess.last_session_at AT TIME ZONE ${bind(timeZone)})::date` },
     nextSession: { kind: 'date', expr: (bind) => `(sess.next_session_at AT TIME ZONE ${bind(timeZone)})::date` },
   };
@@ -251,11 +272,7 @@ const SESS_LATERAL = `
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
   c.id, c.workspace_id, c.name, c.archived, c.care_status,
-  coalesce((
-    SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'active', s.active, 'kind', s.kind) ORDER BY lower(s.name))
-      FROM client_services cs JOIN services s ON s.id = cs.service_id
-     WHERE cs.client_id = c.id AND cs.deleted_at IS NULL
-  ), '[]'::json) AS services,
+  ${linkedServicesJson('client', 'c.id')} AS services,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
   c.rate_match,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g
@@ -425,12 +442,13 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
             AND c.price_group_id IS NULL`,
         [ws],
       ),
-      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number }>(
+      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number; services_review: number }>(
         `SELECT count(*) FILTER (WHERE c.rate_match = 'template')::int AS template,
                 count(*) FILTER (WHERE c.rate_match = 'custom')::int AS custom,
                 count(*) FILTER (WHERE c.rate_match = 'ambiguous')::int AS ambiguous,
                 count(*) FILTER (WHERE c.rate_match = 'none')::int AS none,
-                count(*) FILTER (WHERE ${PRICE_CHECK_REVIEW_SQL})::int AS needs_review
+                count(*) FILTER (WHERE ${PRICE_CHECK_REVIEW_SQL})::int AS needs_review,
+                count(*) FILTER (WHERE ${SERVICE_CHECK_REVIEW_SQL})::int AS services_review
            FROM clients c
           WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
         [ws],
@@ -465,6 +483,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       count: careCounts.get(k) ?? 0,
     }));
     const priceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.needs_review }];
+    const serviceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.services_review }];
 
     await writeAudit(db, {
       ...auditContext(req),
@@ -474,7 +493,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       metadata: { services: service.length, priceGroups: priceGroup.length },
     });
 
-    const body: ClientsFacetsResponse = { careStatus, service, priceGroup, rateMatch, priceCheck };
+    const body: ClientsFacetsResponse = { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck };
     return body;
   });
 
@@ -585,12 +604,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       }
       if (added.length) {
         await tx.query(
-          `INSERT INTO client_services (client_id, service_id, created_by)
-           SELECT $1, unnest($2::uuid[]), $3
-           ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by`,
+          `INSERT INTO client_services (client_id, service_id, created_by, source)
+           SELECT $1, unnest($2::uuid[]), $3, 'user'
+           ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
           [id, added, req.auth!.user.id],
         );
       }
+      // Counts for what was added; a review whose service was removed here closes as 'removed'.
+      await refreshServiceState(tx, current.workspaceId);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'client.updated',
@@ -599,6 +620,19 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityId: id,
         metadata: { changed: ['services'], added: added.length, removed: removed.length },
       });
+    });
+    return loadDetail(id);
+  });
+
+  /** From a review: remove a service sessions added, or keep it as the user's. */
+  app.post('/api/clients/:id/services/:serviceId/review', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { action } = serviceReviewActionSchema.parse(req.body);
+    const current = await loadDetail(id);
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await reviewServiceLink(tx, req, 'client', id, serviceId, action);
+      await refreshServiceState(tx, current.workspaceId);
     });
     return loadDetail(id);
   });
@@ -710,9 +744,9 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           const missing = serviceIds.filter((s) => !has.has(`${r.id}:${s}`));
           if (missing.length) {
             await tx.query(
-              `INSERT INTO client_services (client_id, service_id, created_by)
-               SELECT $1, unnest($2::uuid[]), $3
-               ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by`,
+              `INSERT INTO client_services (client_id, service_id, created_by, source)
+               SELECT $1, unnest($2::uuid[]), $3, 'user'
+               ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
               [r.id, missing, req.auth!.user.id],
             );
             added = missing.length;
@@ -739,6 +773,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           metadata: { changed, via: 'bulk', ...(added || removed ? { added, removed } : {}) },
         });
       }
+
+      if (changes.services) for (const ws of new Set(rows.map((r) => r.workspace_id))) await refreshServiceState(tx, ws);
 
       const fields = [
         ...(changes.careStatus !== undefined ? ['careStatus'] : []),

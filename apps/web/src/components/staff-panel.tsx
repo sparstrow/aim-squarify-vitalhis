@@ -10,6 +10,7 @@ import {
   type StaffMember,
   type StaffSession,
   type StaffSessionsResponse,
+  type ServiceReviewAction,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DetailRow, TagPicker } from '@/components/appointment-panel';
 import { servicesQuery } from '@/components/client-panel';
 import { SidePane } from '@/components/side-pane';
+import { ServiceBadge, ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
@@ -84,22 +86,7 @@ export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: 
 }
 
 export function ServiceChips({ services }: { services: StaffMember['services'] }) {
-  if (!services.length) return <span className="text-muted-foreground">None yet</span>;
-  const shown = services.slice(0, 2);
-  return (
-    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-      {shown.map((s) => (
-        <Badge key={s.id} variant="secondary" className="max-w-36 font-normal">
-          <span className="truncate">{s.name}</span>
-        </Badge>
-      ))}
-      {services.length > shown.length && (
-        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
-          +{services.length - shown.length}
-        </Badge>
-      )}
-    </span>
-  );
+  return <ServiceBadgeList services={services} max={2} />;
 }
 
 /** Services this staff member offers. Picks are saved when the list closes. */
@@ -291,6 +278,19 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
     onError: (err) => toast.error(err.message),
   });
 
+  const queryClient = useQueryClient();
+  const review = useMutation({
+    mutationFn: ({ serviceId, action }: { serviceId: string; action: ServiceReviewAction['action'] }) =>
+      api<StaffMember>(`/staff/${member.id}/services/${serviceId}/review`, { method: 'POST', body: { action } }),
+    onSuccess: (updated, { action }) => {
+      replaceMember(updated);
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.success(action === 'remove' ? 'Service removed' : 'Service kept');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const linked = (sid: string) => member.services.find((s) => s.id === sid);
+
   return (
     <SidePane
       label="Staff details"
@@ -340,6 +340,12 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
                 value={picked}
                 options={options}
                 onChange={setPicked}
+                tagDecor={(sid) => {
+                  const l = linked(sid);
+                  return l
+                    ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
+                    : undefined;
+                }}
                 placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
                 searchPlaceholder="Search services…"
                 unknownLabel="Unknown service"
@@ -349,14 +355,19 @@ export function StaffDetailsPane({ member, canEdit, onClose }: { member: StaffMe
           ) : member.services.length ? (
             <div className="flex flex-wrap gap-1">
               {member.services.map((s) => (
-                <Badge key={s.id} variant="secondary" className="font-normal">
-                  {s.name}
-                </Badge>
+                <ServiceBadge key={s.id} service={s} className="max-w-full" />
               ))}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">None picked yet.</p>
           )}
+          <ServiceReviewList
+            services={member.services}
+            canEdit={canEdit}
+            pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
+            onReview={(serviceId, action) => review.mutate({ serviceId, action })}
+          />
+          <ServiceLegend />
           <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed.</p>
         </section>
 

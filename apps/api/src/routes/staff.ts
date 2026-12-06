@@ -8,6 +8,8 @@ import {
   staffUpdateSchema,
   staffServicesUpdateSchema,
   staffUserLinkSchema,
+  serviceReviewActionSchema,
+  type LinkedService,
   type StaffBulkResult,
   type StaffLinkableUsersResponse,
   type StaffListResponse,
@@ -20,6 +22,8 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { refreshServiceState } from '../clockify/service-usage.ts';
 
 /**
  * Staff, found from Clockify time entries (see clockify/staff.ts). Names and session counts are
@@ -38,17 +42,16 @@ interface Row {
   recent_seconds: number;
   user_id: string | null;
   user_name: string | null;
-  services: { id: string; name: string }[];
+  services: LinkedService[];
 }
 
 const idParams = z.object({ id: z.string().uuid() });
+const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
 const notFound = () => new HttpError(404, 'not_found', 'This staff member no longer exists. Reload the list.');
 
 const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
-         coalesce((SELECT json_agg(json_build_object('id', sv.id, 'name', sv.name) ORDER BY lower(sv.name))
-                     FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
-                    WHERE ss.staff_id = s.id AND ss.deleted_at IS NULL), '[]'::json) AS services,
+         ${linkedServicesJson('staff', 's.id')} AS services,
          w.first_session_at, w.next_session_at,
          -- Staff found only in older history (staff:discover) have no stored sessions: their newest
          -- sighting (name_seen_at) is still their last session.
@@ -187,12 +190,13 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
       }
       if (added.length) {
         await tx.query(
-          `INSERT INTO staff_services (staff_id, service_id, created_by)
-           SELECT $1, unnest($2::uuid[]), $3
-           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by`,
+          `INSERT INTO staff_services (staff_id, service_id, created_by, source)
+           SELECT $1, unnest($2::uuid[]), $3, 'user'
+           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
           [id, added, req.auth!.user.id],
         );
       }
+      await refreshServiceState(tx, found[0].workspace_id);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.updated',
@@ -201,6 +205,23 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
         entityId: id,
         metadata: { changed: ['services'], added: added.length, removed: removed.length },
       });
+    });
+    const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toMember(rows[0]!);
+  });
+
+  /** From a review: remove a service sessions added, or keep it as the user's. */
+  app.post('/api/staff/:id/services/:serviceId/review', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { action } = serviceReviewActionSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows: found } = await tx.query<{ workspace_id: string }>(
+        `SELECT workspace_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!found[0]) throw notFound();
+      await reviewServiceLink(tx, req, 'staff', id, serviceId, action);
+      await refreshServiceState(tx, found[0].workspace_id);
     });
     const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     return toMember(rows[0]!);

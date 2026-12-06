@@ -24,7 +24,7 @@ export interface ServicesFillResult {
 }
 
 /**
- * Add the services seen in report entries to the clients who took them and the staff who gave them.
+ * Add the services seen in report entries (marked source = 'sessions') to the clients who took them and the staff who gave them.
  * Only adds: a service already there, or one removed on purpose (a soft-deleted row), is left as is.
  * Matches task names to active client-kind services, case-insensitively. Writes one audit event per
  * client and staff member changed (ids and counts only) and one summary. Call inside a transaction.
@@ -33,7 +33,7 @@ export async function fillServicesFromReport(
   tx: DbClient,
   workspaceId: string,
   sightings: Iterable<ServiceSighting>,
-  via: 'cli' | 'test' = 'cli',
+  via: 'cli' | 'sync' | 'test' = 'cli',
 ): Promise<ServicesFillResult> {
   const { rows: services } = await tx.query<{ id: string; name: string }>(
     `SELECT id, name FROM services WHERE workspace_id = $1 AND kind = 'client' AND active`,
@@ -89,8 +89,8 @@ export async function fillServicesFromReport(
       [[], []],
     );
     const { rows } = await tx.query<{ owner: string }>(
-      `INSERT INTO ${table} (${owner}, service_id)
-       SELECT * FROM unnest($1::uuid[], $2::uuid[])
+      `INSERT INTO ${table} (${owner}, service_id, source)
+       SELECT o, s, 'sessions' FROM unnest($1::uuid[], $2::uuid[]) AS x(o, s)
        ON CONFLICT DO NOTHING
        RETURNING ${owner} AS owner`,
       [owners, svc],
@@ -109,7 +109,7 @@ export async function fillServicesFromReport(
       outcome: 'success',
       entityType: 'clients',
       entityId: id,
-      metadata: { changed: ['services'], added, removed: 0, via: 'report' },
+      metadata: { changed: ['services'], added, removed: 0, via: via === 'sync' ? 'sync' : 'report' },
     });
   }
   for (const [id, added] of staffAdds) {
@@ -119,7 +119,7 @@ export async function fillServicesFromReport(
       outcome: 'success',
       entityType: 'staff',
       entityId: id,
-      metadata: { changed: ['services'], added, removed: 0, via: 'report' },
+      metadata: { changed: ['services'], added, removed: 0, via: via === 'sync' ? 'sync' : 'report' },
     });
   }
   const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
@@ -131,6 +131,8 @@ export async function fillServicesFromReport(
     clients: { updated: clientAdds.size, added: sum(clientAdds) },
     staff: { updated: staffAdds.size, added: sum(staffAdds) },
   };
+  // The sync records its counts in its own audit event.
+  if (via === 'sync') return result;
   await writeAudit(tx, {
     actorUserId: null,
     action: 'services.filled_from_report',

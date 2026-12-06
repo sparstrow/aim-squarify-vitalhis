@@ -78,6 +78,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { ServiceBadgeList } from '@/components/service-badge';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -107,6 +108,7 @@ const FIELD_LABELS: Record<ClientFilterField, string> = {
   priceGroup: 'Price group',
   rateMatch: 'Rate match',
   priceCheck: 'Price check',
+  serviceCheck: 'Service check',
   lastSession: 'Last session',
   nextSession: 'Next session',
 };
@@ -143,8 +145,12 @@ function useDebounced<T>(value: T, ms: number): T {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Map `/clients?priceGroup=<id | none | review>` deep links from Services into a filter tree. */
-function filterTreeFromLinkedGroup(linked: string | undefined): ClientFilterTree {
+/**
+ * Map deep links into a filter tree: `/clients?priceGroup=<id | none | review>` from Services, and
+ * `/clients?services=review` from notifications.
+ */
+function filterTreeFromLinkedGroup(linked: string | undefined, services?: string): ClientFilterTree {
+  if (services === 'review') return { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] };
   if (!linked) return emptyFilterTree<ClientFilterField>();
   if (linked === 'review') {
     return { match: 'all', items: [{ field: 'priceCheck', op: 'is', values: ['needs_review'] }] };
@@ -186,22 +192,7 @@ function SessionCell({ iso, empty }: { iso: string | null; empty: string }) {
 }
 
 function ServicesCell({ services }: { services: Client['services'] }) {
-  if (!services.length) return <span className="text-muted-foreground">None yet</span>;
-  const shown = services.slice(0, 3);
-  return (
-    <div className="flex items-center gap-1 overflow-hidden" title={services.map((s) => s.name).join(', ')}>
-      {shown.map((s) => (
-        <Badge key={s.id} variant="secondary" className="max-w-36 font-normal">
-          <span className="truncate">{s.name}</span>
-        </Badge>
-      ))}
-      {services.length > shown.length && (
-        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
-          +{services.length - shown.length}
-        </Badge>
-      )}
-    </div>
-  );
+  return <ServiceBadgeList services={services} />;
 }
 
 /** The client's price group; a warning when their Clockify rates point to another. */
@@ -329,10 +320,12 @@ function Pagination(props: {
 export function ClientsPage() {
   const allowed = useCan('clients.read');
   const canEdit = useCan('clients.edit');
-  const linkedGroup = (useSearch({ strict: false }) as { priceGroup?: string }).priceGroup;
+  const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string };
+  const linkedGroup = linkedSearch.priceGroup;
+  const linkedServices = linkedSearch.services;
 
-  const [tab, setTab] = useState<ClientTab>('active');
-  const [filterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup));
+  const [tab, setTab] = useState<ClientTab>(linkedServices === 'review' ? 'all' : 'active');
+  const [filterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
   const [sort, setSort] = useState<ClientSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
@@ -360,15 +353,16 @@ export function ClientsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Sync URL deep link (?priceGroup=) whenever it changes.
-  const prevLinkedRef = useRef(linkedGroup);
+  const linkKey = `${linkedGroup ?? ''}|${linkedServices ?? ''}`;
+  const prevLinkedRef = useRef(linkKey);
   useEffect(() => {
-    if (prevLinkedRef.current !== linkedGroup) {
-      prevLinkedRef.current = linkedGroup;
-      setFilterTree(filterTreeFromLinkedGroup(linkedGroup));
-      setTab('active');
+    if (prevLinkedRef.current !== linkKey) {
+      prevLinkedRef.current = linkKey;
+      setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices));
+      setTab(linkedServices === 'review' ? 'all' : 'active');
       setActiveViewId(null);
     }
-  }, [linkedGroup]);
+  }, [linkKey, linkedGroup, linkedServices]);
 
   const prefs = useTablePrefs<ClientGroupBy>({
     tableKey: 'clients',
@@ -477,6 +471,17 @@ export function ClientsPage() {
         ops: ['is', 'is_not'],
         options:
           facets.data?.priceCheck.map((o) => ({ value: o.value ?? '', label: o.label, count: o.count })) ?? [
+            { value: 'needs_review', label: 'Needs review' },
+          ],
+      },
+      {
+        key: 'serviceCheck',
+        label: 'Service check',
+        kind: 'enum',
+        icon: Stethoscope,
+        ops: ['is', 'is_not'],
+        options:
+          facets.data?.serviceCheck.map((o) => ({ value: o.value ?? '', label: o.label, count: o.count })) ?? [
             { value: 'needs_review', label: 'Needs review' },
           ],
       },

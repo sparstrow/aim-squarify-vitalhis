@@ -6,6 +6,8 @@ import { writeAudit } from '../audit/audit.ts';
 import { ClockifyError, reportEntrySchema, type ClockifyClient, type ProjectForSync } from './client.ts';
 import type { DbClient } from '../db/pool.ts';
 import { syncStaff } from './staff.ts';
+import { fillServicesFromReport } from './services-fill.ts';
+import { refreshServiceState } from './service-usage.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -31,6 +33,12 @@ export interface WorkspaceSyncResult {
   staff: number;
   staffAdded: number;
   staffRenamed: number;
+  /** Services added to clients and staff from this run's sessions. */
+  clientServicesAdded: number;
+  staffServicesAdded: number;
+  /** Review notifications opened and closed. */
+  reviewsOpened: number;
+  reviewsResolved: number;
   error: string | null;
 }
 
@@ -401,7 +409,7 @@ export async function syncWorkspace(
   opts: SyncOptions,
 ): Promise<WorkspaceSyncResult> {
   const { db } = deps;
-  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, staff: 0, staffAdded: 0, staffRenamed: 0, error: null };
+  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, staff: 0, staffAdded: 0, staffRenamed: 0, clientServicesAdded: 0, staffServicesAdded: 0, reviewsOpened: 0, reviewsResolved: 0, error: null };
 
   // One sync per workspace at a time, across all server instances and the CLI.
   const lockClient = await db.connect();
@@ -483,6 +491,19 @@ export async function syncWorkspace(
           result.staff = staff.seen;
           result.staffAdded = staff.added;
           result.staffRenamed = staff.renamed;
+          // Services the sessions use are added to the client and the staff member (never removed);
+          // then usage is recounted and review notifications opened or closed.
+          const filled = await fillServicesFromReport(
+            client,
+            workspaceId,
+            all.map((r) => ({ project_id: r.clockify_project_id, user_id: r.clockify_user_id, task_name: r.task_name })),
+            'sync',
+          );
+          result.clientServicesAdded = filled.clients.added;
+          result.staffServicesAdded = filled.staff.added;
+          const reviews = await refreshServiceState(client, workspaceId);
+          result.reviewsOpened = reviews.opened;
+          result.reviewsResolved = reviews.resolved;
           await client.query(
             `UPDATE clockify_sync_runs
                 SET status = 'succeeded', finished_at = now(),
@@ -498,7 +519,7 @@ export async function syncWorkspace(
             outcome: 'success',
             entityType: 'clockify_workspace',
             entityId: workspaceId,
-            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients, staff: result.staff, staffAdded: result.staffAdded, staffRenamed: result.staffRenamed },
+            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients, staff: result.staff, staffAdded: result.staffAdded, staffRenamed: result.staffRenamed, clientServicesAdded: result.clientServicesAdded, staffServicesAdded: result.staffServicesAdded, reviewsOpened: result.reviewsOpened, reviewsResolved: result.reviewsResolved },
           });
           await client.query('COMMIT');
         } catch (err) {

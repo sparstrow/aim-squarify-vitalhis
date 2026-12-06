@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarClock, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { CalendarClock, House, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Stethoscope, Sun, UserCog, Users, Bell, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -17,7 +17,7 @@ import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/l
 import { useTheme } from '@/lib/theme';
 
 interface PageEntry {
-  to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/audit-log';
+  to: '/' | '/appointments' | '/clients' | '/services' | '/staff' | '/notifications' | '/audit-log';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -29,6 +29,7 @@ const PAGES: PageEntry[] = [
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
+  { to: '/notifications', label: 'Notifications', icon: Bell, permission: ['clients.read', 'staff.read'] },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
 ];
 

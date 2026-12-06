@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearch } from '@tanstack/react-router';
 import {
   Activity,
   ArrowDown,
@@ -11,6 +12,7 @@ import {
   Maximize2,
   Minimize2,
   Search,
+  Stethoscope,
   UserCog,
   X,
 } from 'lucide-react';
@@ -67,7 +69,7 @@ import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane,
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
 
-type StaffFilterField = 'name' | 'status' | 'lastSession' | 'recentSessions' | 'nextSession';
+type StaffFilterField = 'name' | 'status' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'nextSession';
 type StaffFilterTree = FilterTree<StaffFilterField>;
 type StaffSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -97,8 +99,20 @@ export function StaffPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<StaffTab>('active');
-  const [filterTree, setFilterTree] = useState<StaffFilterTree>(() => emptyFilterTree<StaffFilterField>());
+  // `/staff?services=review` (from notifications) opens on staff with services to review.
+  const linkedServices = (useSearch({ strict: false }) as { services?: string }).services;
+  const reviewTree = (): StaffFilterTree =>
+    linkedServices === 'review' ? { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] } : emptyFilterTree<StaffFilterField>();
+  const [tab, setTab] = useState<StaffTab>(linkedServices === 'review' ? 'all' : 'active');
+  const [filterTree, setFilterTree] = useState<StaffFilterTree>(reviewTree);
+  const prevLinked = useRef(linkedServices);
+  useEffect(() => {
+    if (prevLinked.current === linkedServices) return;
+    prevLinked.current = linkedServices;
+    setFilterTree(reviewTree());
+    if (linkedServices === 'review') setTab('all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedServices]);
   const [sort, setSort] = useState<StaffSort | undefined>({ key: 'name', dir: 'asc' });
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -179,6 +193,7 @@ export function StaffPage() {
     () => ({
       name: { kind: 'text', getValue: (s) => s.name },
       status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
+      serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
       lastSession: { kind: 'date', getValue: (s) => localDay(s.lastSessionAt) },
       recentSessions: { kind: 'number', getValue: (s) => s.recentSessions },
       nextSession: { kind: 'date', getValue: (s) => localDay(s.nextSessionAt) },
@@ -190,6 +205,7 @@ export function StaffPage() {
     () => ({
       name: 'Name',
       status: 'Status',
+      serviceCheck: 'Service check',
       lastSession: 'Last session',
       recentSessions: `Sessions (${STAFF_RECENT_DAYS} d)`,
       nextSession: 'Next session',
@@ -212,6 +228,14 @@ export function StaffPage() {
           { value: 'active', label: 'Active', count: activeCount },
           { value: 'inactive', label: 'Inactive', count: all.length - activeCount },
         ],
+      },
+      {
+        key: 'serviceCheck',
+        label: 'Service check',
+        kind: 'enum',
+        icon: Stethoscope,
+        ops: ['is', 'is_not'],
+        options: [{ value: 'needs_review', label: 'Needs review', count: all.filter((s) => s.services.some((x) => x.needsReview)).length }],
       },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History, quickFilter: false },
       { key: 'recentSessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Calendar, quickFilter: false },

@@ -1,0 +1,203 @@
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { AlertTriangle, BellOff, Check, CheckCircle2, History, Loader2, Stethoscope, Trash2, UserCog, UserRound, X } from 'lucide-react';
+import type { Notification, NotificationStatus } from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { StatusTabs } from '@/components/data-table';
+import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { formatDate, formatRelative, formatTime } from '@/lib/format';
+import {
+  describeNotification,
+  useCanSeeNotifications,
+  useDismissNotification,
+  useNotifications,
+  useNotificationsSummary,
+  useReviewFromNotification,
+} from '@/lib/notifications';
+import { useCan } from '@/lib/session';
+import { cn } from '@/lib/utils';
+
+const when = (iso: string) => `${formatDate(iso)}, ${formatTime(iso)}`;
+
+/** How a closed notification was closed, for the History tab. */
+function closedLine(n: Notification): string {
+  if (n.resolved) {
+    const by = n.resolved.by ? ` by ${n.resolved.by}` : '';
+    switch (n.resolved.resolution) {
+      case 'removed':
+        return `Service removed${by} · ${when(n.resolved.at)}`;
+      case 'kept':
+        return `Service kept${by} · ${when(n.resolved.at)}`;
+      case 'in_use_again':
+        return `Resolved by itself: a session uses the service again · ${when(n.resolved.at)}`;
+      case 'gone':
+        return `Resolved: the profile no longer exists · ${when(n.resolved.at)}`;
+    }
+  }
+  return `Closed by you · ${when(n.dismissedAt!)}. The service still needs review.`;
+}
+
+function NotificationCard({ n, status }: { n: Notification; status: NotificationStatus }) {
+  const canEditClients = useCan('clients.edit');
+  const canEditStaff = useCan('staff.edit');
+  const canEdit = n.subject.type === 'client' ? canEditClients : canEditStaff;
+  const dismiss = useDismissNotification();
+  const review = useReviewFromNotification();
+  const d = describeNotification(n);
+  const busy = dismiss.isPending || review.isPending;
+  const open = status === 'open';
+  // A closed-by-me notification can still be acted on while the service needs review.
+  const actionable = canEdit && !n.resolved && n.link?.source === 'sessions';
+  const SubjectIcon = n.subject.type === 'client' ? UserRound : UserCog;
+
+  return (
+    <li>
+      <Card className={cn('gap-0 py-0', !open && 'bg-muted/40')}>
+        <div className="flex gap-3 p-4">
+          <span
+            className={cn(
+              'flex size-9 shrink-0 items-center justify-center rounded-md',
+              open ? 'bg-warning/15 text-amber-700 dark:text-warning' : 'bg-muted text-muted-foreground',
+            )}
+            aria-hidden="true"
+          >
+            {open ? <AlertTriangle className="size-4" /> : n.resolved ? <CheckCircle2 className="size-4" /> : <BellOff className="size-4" />}
+          </span>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="font-medium">{d.title}</h3>
+              <Badge variant="outline" className="gap-1 font-normal">
+                <SubjectIcon className="size-3" aria-hidden="true" />
+                {n.subject.type === 'client' ? 'Client' : 'Staff'}: {n.subject.name}
+              </Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">{d.problem}</p>
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <div className="flex gap-1">
+                <dt className="flex items-center gap-1">
+                  <Stethoscope className="size-3" aria-hidden="true" />
+                  Service:
+                </dt>
+                <dd className="font-medium text-foreground">{n.service.name}</dd>
+              </div>
+              {n.link && (
+                <div className="flex gap-1">
+                  <dt>Added from sessions:</dt>
+                  <dd>{formatDate(n.link.addedAt)}</dd>
+                </div>
+              )}
+              <div className="flex gap-1">
+                <dt>Sessions using it now:</dt>
+                <dd>{n.link ? n.link.sessions : 'removed from profile'}</dd>
+              </div>
+              <div className="flex gap-1">
+                <dt>Raised:</dt>
+                <dd title={when(n.createdAt)}>{formatRelative(n.createdAt)}</dd>
+              </div>
+            </dl>
+            {!open && (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <History className="size-3" aria-hidden="true" />
+                {closedLine(n)}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {actionable && (
+                <>
+                  <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => review.mutate({ n, action: 'remove' })}>
+                    {review.isPending && review.variables?.action === 'remove' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+                    Remove service
+                  </Button>
+                  <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => review.mutate({ n, action: 'keep' })}>
+                    {review.isPending && review.variables?.action === 'keep' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                    Keep service
+                  </Button>
+                </>
+              )}
+              {!n.resolved && (
+                <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
+                  <Link to={n.subject.type === 'client' ? '/clients' : '/staff'} search={{ services: 'review' }}>
+                    Show {n.subject.type === 'client' ? 'clients' : 'staff'} to review
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </div>
+          {open && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-mt-1 -mr-1 size-8 shrink-0 text-muted-foreground"
+              aria-label={`Close notification: ${d.title}, ${n.subject.name}`}
+              title="Close (moves to History)"
+              disabled={busy}
+              onClick={() => dismiss.mutate(n.id)}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+      </Card>
+    </li>
+  );
+}
+
+export function NotificationsPage() {
+  const allowed = useCanSeeNotifications();
+  const [status, setStatus] = useState<NotificationStatus>('open');
+  const summary = useNotificationsSummary(allowed);
+  const list = useNotifications(status, allowed);
+  if (!allowed) return <NoAccess />;
+
+  const items = list.data?.notifications ?? [];
+  return (
+    <>
+      <PageHeader
+        title="Notifications"
+        description="Services that Clockify sessions added to a client or staff member, and that no session uses any more. Close one with X; closed ones stay in History."
+      />
+      <section className="flex flex-col gap-3">
+        <StatusTabs
+          items={[
+            { id: 'open', label: 'Open', count: summary.data?.open },
+            { id: 'closed', label: 'History' },
+          ]}
+          value={status}
+          onChange={setStatus}
+          className="self-start"
+        />
+        {list.isError ? (
+          <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
+        ) : !list.data ? (
+          <div className="space-y-3">
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="h-36 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : !items.length ? (
+          status === 'open' ? (
+            <EmptyState icon={<CheckCircle2 />} title="You’re all caught up">
+              No services need review. When a session that added a service is corrected in Clockify, it shows up here.
+            </EmptyState>
+          ) : (
+            <EmptyState icon={<History />} title="No history yet">
+              Notifications you close, and ones resolved by Remove, Keep or a new session, are kept here.
+            </EmptyState>
+          )
+        ) : (
+          <>
+            <ul className="space-y-3">
+              {items.map((n) => (
+                <NotificationCard key={n.id} n={n} status={status} />
+              ))}
+            </ul>
+            {list.data.truncated && <p className="text-center text-xs text-muted-foreground">Showing the newest {items.length}.</p>}
+          </>
+        )}
+      </section>
+    </>
+  );
+}

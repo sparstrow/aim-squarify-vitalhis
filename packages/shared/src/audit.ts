@@ -40,6 +40,8 @@ export const AUDIT_ACTIONS = [
   'staff.discovered',
   'staff.status_imported',
   'services.filled_from_report',
+  'notifications.viewed',
+  'notification.dismissed',
   'clockify.sync.requested',
   'clockify.sync.succeeded',
   'clockify.sync.failed',
