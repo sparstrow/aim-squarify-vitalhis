@@ -1,0 +1,505 @@
+import type { FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import { z } from 'zod';
+import {
+  LOCATION_ROOMS_MAX,
+  countConcurrent,
+  locationHoursUpdateSchema,
+  locationInputSchema,
+  locationUsageQuerySchema,
+  roomInputSchema,
+  roomsCapacity,
+  unitInputSchema,
+  type ClockifyValue,
+  type Location,
+  type LocationUsage,
+  type LocationUsageResponse,
+  type LocationsResponse,
+  type Room,
+  type TimedEntry,
+  type Unit,
+  type UsageCounts,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+
+/**
+ * Locations, units and rooms, with opening hours and holidays (see packages/shared/src/locations.ts).
+ * Settings, not PHI: reads of them aren't audited, changes are. Usage counts sessions from synced
+ * entries; it returns counts only, and the read is audited.
+ */
+
+const idParams = z.object({ id: z.uuid() });
+const unitParams = z.object({ id: z.uuid(), unitId: z.uuid() });
+const roomParams = z.object({ id: z.uuid(), roomId: z.uuid() });
+
+const notFound = () => new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
+const unitNotFound = () => new HttpError(404, 'not_found', 'This unit no longer exists. Reload the page.');
+const roomNotFound = () => new HttpError(404, 'not_found', 'This room no longer exists. Reload the page.');
+
+/** Unique violations, by index, as messages that don't echo the input. */
+const DUPLICATES: Record<string, [string, string]> = {
+  locations_name_key: ['duplicate_name', 'Another location already has this name.'],
+  locations_clockify_value_key: ['duplicate_value', 'Another location already uses this Clockify value.'],
+  location_units_name_key: ['duplicate_name', 'This location already has a unit with this name.'],
+  rooms_clockify_value_key: ['duplicate_value', 'Another room at this location already uses this Clockify value.'],
+};
+function rethrowDuplicate(err: unknown): never {
+  const e = err as { code?: string; constraint?: string };
+  const hit = e.code === '23505' && e.constraint ? DUPLICATES[e.constraint] : undefined;
+  if (hit) throw new HttpError(409, hit[0], hit[1]);
+  throw err;
+}
+
+/** How Clockify values are compared: case and spacing don't matter. */
+const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Synced entries that are sessions: not deleted in Clockify, finished, and not an internal (non-client) task. */
+const SESSION_WHERE = `
+      e.workspace_id = ANY($1::text[])
+  AND e.deleted_in_source_at IS NULL
+  AND e.end_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM services s WHERE s.workspace_id = e.workspace_id AND s.name = e.task_name AND s.kind = 'internal')`;
+
+interface RoomRow {
+  id: string;
+  location_id: string;
+  unit_id: string | null;
+  name: string;
+  clockify_value: string;
+  capacity: number;
+  discipline_ids: string[];
+}
+const toRoom = (r: RoomRow): Room => ({
+  id: r.id,
+  locationId: r.location_id,
+  unitId: r.unit_id,
+  name: r.name,
+  clockifyValue: r.clockify_value,
+  capacity: r.capacity,
+  disciplineIds: r.discipline_ids,
+});
+const ROOM_COLUMNS = 'id, location_id, unit_id, name, clockify_value, capacity, discipline_ids';
+
+/** Every location that isn't deleted (or just one), with its units, rooms, hours and holidays. */
+async function loadLocations(db: DbClient, onlyId?: string): Promise<Location[]> {
+  const id = onlyId ?? null;
+  const [locs, units, rooms, hours, holidays] = await Promise.all([
+    db.query<{ id: string; name: string; clockify_value: string; address: string | null }>(
+      `SELECT id, name, clockify_value, address FROM locations
+        WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR id = $1) ORDER BY lower(name), id`,
+      [id],
+    ),
+    db.query<{ id: string; location_id: string; name: string }>(
+      `SELECT id, location_id, name FROM location_units
+        WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR location_id = $1) ORDER BY lower(name), id`,
+      [id],
+    ),
+    db.query<RoomRow & { unit_name: string | null }>(
+      `SELECT r.id, r.location_id, r.unit_id, r.name, r.clockify_value, r.capacity, r.discipline_ids
+         FROM rooms r LEFT JOIN location_units u ON u.id = r.unit_id
+        WHERE r.deleted_at IS NULL AND ($1::uuid IS NULL OR r.location_id = $1)
+        ORDER BY lower(u.name) NULLS FIRST, lower(r.name), r.name, r.id`,
+      [id],
+    ),
+    db.query<{ location_id: string; weekday: number; opens: string; closes: string }>(
+      `SELECT location_id, weekday, left(opens::text, 5) AS opens, left(closes::text, 5) AS closes
+         FROM location_hours WHERE ($1::uuid IS NULL OR location_id = $1) ORDER BY weekday`,
+      [id],
+    ),
+    db.query<{ location_id: string; date: string; name: string; repeats_yearly: boolean }>(
+      `SELECT location_id, to_char(on_date, 'YYYY-MM-DD') AS date, name, repeats_yearly
+         FROM location_holidays WHERE ($1::uuid IS NULL OR location_id = $1) ORDER BY on_date`,
+      [id],
+    ),
+  ]);
+  return locs.rows.map((l) => ({
+    id: l.id,
+    name: l.name,
+    clockifyValue: l.clockify_value,
+    address: l.address,
+    units: units.rows.filter((u) => u.location_id === l.id).map<Unit>((u) => ({ id: u.id, locationId: u.location_id, name: u.name })),
+    rooms: rooms.rows.filter((r) => r.location_id === l.id).map(toRoom),
+    hours: hours.rows.filter((h) => h.location_id === l.id).map(({ weekday, opens, closes }) => ({ weekday, opens, closes })),
+    holidays: holidays.rows
+      .filter((h) => h.location_id === l.id)
+      .map(({ date, name, repeats_yearly }) => ({ date, name, repeatsYearly: repeats_yearly })),
+  }));
+}
+
+async function loadLocation(db: DbClient, id: string): Promise<Location> {
+  const [loc] = await loadLocations(db, id);
+  if (!loc) throw notFound();
+  return loc;
+}
+
+/** Lock a live location row, or 404. */
+async function lockLocation(tx: pg.PoolClient, id: string) {
+  const { rowCount } = await tx.query(`SELECT 1 FROM locations WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+  if (!rowCount) throw notFound();
+}
+
+/** 400 unless the unit belongs to this location and every discipline exists. */
+async function checkRoomRefs(tx: pg.PoolClient, locationId: string, unitId: string | null, disciplineIds: string[]) {
+  if (unitId) {
+    const { rowCount } = await tx.query(`SELECT 1 FROM location_units WHERE id = $1 AND location_id = $2 AND deleted_at IS NULL`, [unitId, locationId]);
+    if (!rowCount) throw new HttpError(400, 'invalid_unit', 'That unit no longer exists. Reload the page.');
+  }
+  if (disciplineIds.length) {
+    const { rows } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM disciplines WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [disciplineIds]);
+    if (rows[0]!.n !== disciplineIds.length) throw new HttpError(400, 'invalid_discipline', 'A discipline no longer exists. Reload the page.');
+  }
+}
+
+export async function locationRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const ws = config.clockify.workspaceIds;
+  const tz = config.timeZone;
+
+  app.get('/api/locations', { preHandler: requirePermission(db, 'locations.read') }, async () => {
+    const [locations, disciplines, values] = await Promise.all([
+      loadLocations(db),
+      db.query<{ id: string; name: string }>(`SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`),
+      // What Clockify's Location and Room no. fields hold, with session counts (no client is named).
+      db.query<{ location: string | null; room: string | null; sessions: number }>(
+        `SELECT NULLIF(btrim(e.location), '') AS location, NULLIF(btrim(e.room), '') AS room, count(*)::int AS sessions
+           FROM clockify_time_entries e
+          WHERE ${SESSION_WHERE} AND e.start_at >= now() - interval '365 days'
+          GROUP BY 1, 2`,
+        [ws],
+      ),
+    ]);
+
+    const locByValue = new Map(locations.map((l) => [norm(l.clockifyValue), l]));
+    const locationValues = new Map<string, ClockifyValue>();
+    const roomValues = new Map<string, ClockifyValue>();
+    let sessionsWithoutLocation = 0;
+    for (const v of values.rows) {
+      if (v.location === null) sessionsWithoutLocation += v.sessions;
+      const loc = v.location !== null ? locByValue.get(norm(v.location)) : undefined;
+      if (v.location !== null) {
+        const key = norm(v.location);
+        const cur = locationValues.get(key) ?? { value: v.location, sessions: 0, location: null, matchId: loc?.id ?? null };
+        cur.sessions += v.sessions;
+        locationValues.set(key, cur);
+      }
+      if (v.room !== null) {
+        const key = `${v.location === null ? '' : norm(v.location)}\u0000${norm(v.room)}`;
+        const room = loc?.rooms.find((r) => norm(r.clockifyValue) === norm(v.room!));
+        const cur = roomValues.get(key) ?? { value: v.room, sessions: 0, location: v.location, matchId: room?.id ?? null };
+        cur.sessions += v.sessions;
+        roomValues.set(key, cur);
+      }
+    }
+    const bySessions = (a: ClockifyValue, b: ClockifyValue) => b.sessions - a.sessions || a.value.localeCompare(b.value);
+    const body: LocationsResponse = {
+      locations,
+      disciplines: disciplines.rows,
+      clockify: {
+        locationValues: [...locationValues.values()].sort(bySessions),
+        roomValues: [...roomValues.values()].sort(bySessions),
+        sessionsWithoutLocation,
+      },
+    };
+    return body;
+  });
+
+  app.post('/api/locations', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const input = locationInputSchema.parse(req.body);
+    const id = await withTransaction(db, async (tx) => {
+      const { rows } = await tx
+        .query<{ id: string }>(
+          `INSERT INTO locations (name, clockify_value, address, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [input.name, input.clockifyValue, input.address, req.auth!.user.id],
+        )
+        .catch(rethrowDuplicate);
+      const newId = rows[0]!.id;
+      await writeAudit(tx, { ...auditContext(req), action: 'location.created', outcome: 'success', entityType: 'location', entityId: newId });
+      return newId;
+    });
+    return reply.code(201).send(await loadLocation(db, id));
+  });
+
+  app.put('/api/locations/:id', { preHandler: requirePermission(db, 'locations.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = locationInputSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ name: string; clockify_value: string; address: string | null }>(
+        `SELECT name, clockify_value, address FROM locations WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+        [id],
+      );
+      const cur = rows[0];
+      if (!cur) throw notFound();
+      const changed = [
+        ...(cur.name !== input.name ? ['name'] : []),
+        ...(cur.clockify_value !== input.clockifyValue ? ['clockifyValue'] : []),
+        ...(cur.address !== input.address ? ['address'] : []),
+      ];
+      if (!changed.length) return;
+      await tx
+        .query(`UPDATE locations SET name = $2, clockify_value = $3, address = $4 WHERE id = $1`, [id, input.name, input.clockifyValue, input.address])
+        .catch(rethrowDuplicate);
+      await writeAudit(tx, { ...auditContext(req), action: 'location.updated', outcome: 'success', entityType: 'location', entityId: id, metadata: { changed } });
+    });
+    return loadLocation(db, id);
+  });
+
+  /** Soft-deletes the location with its units and rooms. Sessions in Clockify keep their values. */
+  app.delete('/api/locations/:id', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      await lockLocation(tx, id);
+      const rooms = await tx.query(`UPDATE rooms SET deleted_at = now() WHERE location_id = $1 AND deleted_at IS NULL`, [id]);
+      const units = await tx.query(`UPDATE location_units SET deleted_at = now() WHERE location_id = $1 AND deleted_at IS NULL`, [id]);
+      await tx.query(`UPDATE locations SET deleted_at = now() WHERE id = $1`, [id]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'location.deleted',
+        outcome: 'success',
+        entityType: 'location',
+        entityId: id,
+        metadata: { rooms: rooms.rowCount ?? 0, units: units.rowCount ?? 0 },
+      });
+    });
+    return reply.code(204).send();
+  });
+
+  app.put('/api/locations/:id/hours', { preHandler: requirePermission(db, 'locations.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { hours, holidays } = locationHoursUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      await lockLocation(tx, id);
+      await tx.query(`DELETE FROM location_hours WHERE location_id = $1`, [id]);
+      await tx.query(`DELETE FROM location_holidays WHERE location_id = $1`, [id]);
+      await tx.query(
+        `INSERT INTO location_hours (location_id, weekday, opens, closes)
+         SELECT $1, u.weekday, u.opens::time, u.closes::time FROM unnest($2::smallint[], $3::text[], $4::text[]) AS u(weekday, opens, closes)`,
+        [id, hours.map((h) => h.weekday), hours.map((h) => `${h.opens}:00`), hours.map((h) => `${h.closes}:00`)],
+      );
+      await tx.query(
+        `INSERT INTO location_holidays (location_id, on_date, name, repeats_yearly)
+         SELECT $1, u.on_date::date, u.name, u.repeats FROM unnest($2::text[], $3::text[], $4::boolean[]) AS u(on_date, name, repeats)`,
+        [id, holidays.map((h) => h.date), holidays.map((h) => h.name), holidays.map((h) => h.repeatsYearly)],
+      );
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'location.hours_updated',
+        outcome: 'success',
+        entityType: 'location',
+        entityId: id,
+        metadata: { openDays: hours.length, holidays: holidays.length },
+      });
+    });
+    return loadLocation(db, id);
+  });
+
+  // ─── Units ───
+
+  app.post('/api/locations/:id/units', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const { name } = unitInputSchema.parse(req.body);
+    const unit = await withTransaction(db, async (tx) => {
+      await lockLocation(tx, id);
+      const { rows } = await tx
+        .query<{ id: string }>(`INSERT INTO location_units (location_id, name, created_by) VALUES ($1, $2, $3) RETURNING id`, [id, name, req.auth!.user.id])
+        .catch(rethrowDuplicate);
+      const unitId = rows[0]!.id;
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'location_unit.created',
+        outcome: 'success',
+        entityType: 'location_unit',
+        entityId: unitId,
+        metadata: { locationId: id },
+      });
+      return { id: unitId, locationId: id, name } satisfies Unit;
+    });
+    return reply.code(201).send(unit);
+  });
+
+  app.put('/api/locations/:id/units/:unitId', { preHandler: requirePermission(db, 'locations.edit') }, async (req) => {
+    const { id, unitId } = unitParams.parse(req.params);
+    const { name } = unitInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ name: string }>(
+        `SELECT name FROM location_units WHERE id = $1 AND location_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+        [unitId, id],
+      );
+      if (!rows[0]) throw unitNotFound();
+      if (rows[0].name !== name) {
+        await tx.query(`UPDATE location_units SET name = $2 WHERE id = $1`, [unitId, name]).catch(rethrowDuplicate);
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'location_unit.updated',
+          outcome: 'success',
+          entityType: 'location_unit',
+          entityId: unitId,
+          metadata: { locationId: id, changed: ['name'] },
+        });
+      }
+      return { id: unitId, locationId: id, name } satisfies Unit;
+    });
+  });
+
+  /** Soft-deletes the unit; its rooms stay, directly under the location. */
+  app.delete('/api/locations/:id/units/:unitId', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const { id, unitId } = unitParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `UPDATE location_units SET deleted_at = now() WHERE id = $1 AND location_id = $2 AND deleted_at IS NULL`,
+        [unitId, id],
+      );
+      if (!rowCount) throw unitNotFound();
+      const moved = await tx.query(`UPDATE rooms SET unit_id = NULL WHERE unit_id = $1 AND deleted_at IS NULL`, [unitId]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'location_unit.deleted',
+        outcome: 'success',
+        entityType: 'location_unit',
+        entityId: unitId,
+        metadata: { locationId: id, roomsMoved: moved.rowCount ?? 0 },
+      });
+    });
+    return reply.code(204).send();
+  });
+
+  // ─── Rooms ───
+
+  app.post('/api/locations/:id/rooms', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = roomInputSchema.parse(req.body);
+    const room = await withTransaction(db, async (tx) => {
+      await lockLocation(tx, id);
+      await checkRoomRefs(tx, id, input.unitId, input.disciplineIds);
+      const { rows: count } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM rooms WHERE location_id = $1 AND deleted_at IS NULL`, [id]);
+      if (count[0]!.n >= LOCATION_ROOMS_MAX) throw new HttpError(400, 'too_many_rooms', `A location can have up to ${LOCATION_ROOMS_MAX} rooms.`);
+      const { rows } = await tx
+        .query<RoomRow>(
+          `INSERT INTO rooms (location_id, unit_id, name, clockify_value, capacity, discipline_ids, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${ROOM_COLUMNS}`,
+          [id, input.unitId, input.name, input.clockifyValue, input.capacity, input.disciplineIds, req.auth!.user.id],
+        )
+        .catch(rethrowDuplicate);
+      const created = rows[0]!;
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'room.created',
+        outcome: 'success',
+        entityType: 'room',
+        entityId: created.id,
+        metadata: { locationId: id, capacity: created.capacity },
+      });
+      return toRoom(created);
+    });
+    return reply.code(201).send(room);
+  });
+
+  app.put('/api/locations/:id/rooms/:roomId', { preHandler: requirePermission(db, 'locations.edit') }, async (req) => {
+    const { id, roomId } = roomParams.parse(req.params);
+    const input = roomInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<RoomRow>(
+        `SELECT ${ROOM_COLUMNS} FROM rooms WHERE id = $1 AND location_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+        [roomId, id],
+      );
+      const cur = rows[0];
+      if (!cur) throw roomNotFound();
+      await checkRoomRefs(tx, id, input.unitId, input.disciplineIds);
+      const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+      const changed = [
+        ...(cur.name !== input.name ? ['name'] : []),
+        ...(cur.unit_id !== input.unitId ? ['unit'] : []),
+        ...(cur.clockify_value !== input.clockifyValue ? ['clockifyValue'] : []),
+        ...(cur.capacity !== input.capacity ? ['capacity'] : []),
+        ...(!sameSet(cur.discipline_ids, input.disciplineIds) ? ['disciplines'] : []),
+      ];
+      if (!changed.length) return toRoom(cur);
+      const { rows: saved } = await tx
+        .query<RoomRow>(
+          `UPDATE rooms SET unit_id = $2, name = $3, clockify_value = $4, capacity = $5, discipline_ids = $6
+            WHERE id = $1 RETURNING ${ROOM_COLUMNS}`,
+          [roomId, input.unitId, input.name, input.clockifyValue, input.capacity, input.disciplineIds],
+        )
+        .catch(rethrowDuplicate);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'room.updated',
+        outcome: 'success',
+        entityType: 'room',
+        entityId: roomId,
+        metadata: { locationId: id, changed, ...(changed.includes('capacity') ? { capacity: input.capacity } : {}) },
+      });
+      return toRoom(saved[0]!);
+    });
+  });
+
+  app.delete('/api/locations/:id/rooms/:roomId', { preHandler: requirePermission(db, 'locations.edit') }, async (req, reply) => {
+    const { id, roomId } = roomParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(`UPDATE rooms SET deleted_at = now() WHERE id = $1 AND location_id = $2 AND deleted_at IS NULL`, [roomId, id]);
+      if (!rowCount) throw roomNotFound();
+      await writeAudit(tx, { ...auditContext(req), action: 'room.deleted', outcome: 'success', entityType: 'room', entityId: roomId, metadata: { locationId: id } });
+    });
+    return reply.code(204).send();
+  });
+
+  // ─── Usage ───
+
+  /** Sessions per location, room and day over a date range (clinic time), and how full each got. */
+  app.get('/api/locations/usage', { preHandler: requirePermission(db, 'locations.read') }, async (req) => {
+    const q = locationUsageQuerySchema.parse(req.query);
+    const [locations, entries] = await Promise.all([
+      loadLocations(db),
+      db.query<{ start_at: Date; end_at: Date; day: string; location: string; room: string | null; staff: string | null; client: string | null }>(
+        `SELECT e.start_at, e.end_at, to_char((e.start_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
+                e.location, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
+           FROM clockify_time_entries e
+          WHERE ${SESSION_WHERE}
+            AND e.location IS NOT NULL
+            AND e.start_at >= ($2::date)::timestamp AT TIME ZONE $4
+            AND e.start_at < ($3::date + 1)::timestamp AT TIME ZONE $4`,
+        [ws, q.from, q.to, tz],
+      ),
+    ]);
+
+    const days: string[] = [];
+    for (let d = new Date(`${q.from}T00:00:00Z`); d <= new Date(`${q.to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+
+    type Row = (typeof entries.rows)[number];
+    const timed = (rows: Row[]): TimedEntry[] => rows.map((e) => ({ start: e.start_at.getTime(), end: e.end_at.getTime(), staff: e.staff, client: e.client }));
+    const counts = (rows: Row[], capacity: number): UsageCounts => {
+      const c = countConcurrent(timed(rows), capacity);
+      return { sessions: c.sessions, peak: c.peak, peakAt: c.peakAt === null ? null : new Date(c.peakAt).toISOString(), overCapacityMinutes: c.overMinutes };
+    };
+
+    let total = 0;
+    const result: LocationUsage[] = locations.map((loc) => {
+      const here = entries.rows.filter((e) => norm(e.location) === norm(loc.clockifyValue));
+      const inRoom = new Map(loc.rooms.map((r) => [r.id, here.filter((e) => e.room !== null && norm(e.room) === norm(r.clockifyValue))]));
+      const roomless = here.filter((e) => !loc.rooms.some((r) => e.room !== null && norm(e.room) === norm(r.clockifyValue)));
+      const all = counts(here, roomsCapacity(loc.rooms));
+      total += all.sessions;
+      return {
+        locationId: loc.id,
+        total: all,
+        withoutRoom: countConcurrent(timed(roomless), Infinity).sessions,
+        rooms: loc.rooms.map((r) => ({ roomId: r.id, ...counts(inRoom.get(r.id)!, r.capacity) })),
+        days: days.map((date) => {
+          const c = countConcurrent(timed(here.filter((e) => e.day === date)), Infinity);
+          return { date, sessions: c.sessions, peak: c.peak };
+        }),
+      };
+    });
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'locations.usage_viewed',
+      outcome: 'success',
+      metadata: { from: q.from, to: q.to, locations: result.length, sessions: total },
+    });
+    const body: LocationUsageResponse = { from: q.from, to: q.to, locations: result };
+    return body;
+  });
+}

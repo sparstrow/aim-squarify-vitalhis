@@ -19,6 +19,7 @@ import { appointmentEditRoutes } from './routes/appointment-edit.ts';
 import { clientRoutes } from './routes/clients.ts';
 import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
+import { locationRoutes } from './routes/locations.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
@@ -115,6 +116,7 @@ export async function buildApp({
   await app.register(clientRoutes, { config, db });
   await app.register(staffRoutes, { config, db });
   await app.register(staffProfileRoutes, { config, db });
+  await app.register(locationRoutes, { config, db });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });

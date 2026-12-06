@@ -57,6 +57,16 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     },
   },
   {
+    key: 'locations',
+    label: 'Locations',
+    ops: {
+      create: { label: 'Add locations, units and rooms', any: ['locations.edit'] },
+      read: { label: 'See locations and rooms', any: ['locations.read'] },
+      update: { label: 'Rooms, capacity, hours and holidays', any: ['locations.edit'] },
+      delete: { label: 'Remove locations, units and rooms', any: ['locations.edit'] },
+    },
+  },
+  {
     key: 'billing',
     label: 'Dollar values',
     ops: {

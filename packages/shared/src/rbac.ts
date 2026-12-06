@@ -41,6 +41,8 @@ export const PERMISSIONS = [
   'services.edit',
   'staff.read',
   'staff.edit',
+  'locations.read',
+  'locations.edit',
   'clockify.sync',
   /** Dollar values: session amounts, service and client rates, price groups. */
   'billing.read',
@@ -56,6 +58,7 @@ export const PERMISSION_GROUPS = [
   { key: 'clients', label: 'Clients' },
   { key: 'services', label: 'Services & disciplines' },
   { key: 'staff', label: 'Staff' },
+  { key: 'locations', label: 'Locations' },
   { key: 'billing', label: 'Dollar values' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -78,6 +81,8 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
+  'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
+  'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and holidays.' },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
   'users.manage': {
@@ -95,6 +100,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'clients.edit': ['clients.read'],
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
+  'locations.edit': ['locations.read'],
   'billing.edit': ['billing.read'],
   // The Access section and invites live on staff profiles.
   'users.manage': ['staff.read'],
@@ -119,6 +125,7 @@ const SCHEDULER: readonly Permission[] = [
   'clients.edit',
   'services.read',
   'staff.read',
+  'locations.read',
   'clockify.sync',
 ];
 

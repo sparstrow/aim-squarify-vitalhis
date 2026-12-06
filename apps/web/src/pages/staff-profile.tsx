@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format, startOfDay } from 'date-fns';
@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
+import { SectionTabs } from '@/components/section-tabs';
 import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, formatMinutes } from '@/components/staff-profile/availability';
@@ -135,7 +136,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
   return (
     <>
       <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />
-      <SectionTabs tabs={tabs} active={tab} onChange={onTab} />
+      <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
@@ -246,48 +247,6 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
 // ─── Tabs ───
 
 /** Underlined section tabs; ←/→ move between them (WAI-ARIA tabs pattern, automatic activation). */
-function SectionTabs({ tabs, active, onChange }: { tabs: { id: ProfileTab; label: string; count?: number }[]; active: ProfileTab; onChange: (t: ProfileTab) => void }) {
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const onKeyDown = (e: KeyboardEvent) => {
-    const i = tabs.findIndex((t) => t.id === active);
-    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
-    if (next === null) return;
-    e.preventDefault();
-    const t = tabs[(next + tabs.length) % tabs.length]!;
-    onChange(t.id);
-    refs.current[t.id]?.focus();
-  };
-  return (
-    <div role="tablist" aria-label="Staff profile sections" className="-mt-1 flex shrink-0 gap-1 overflow-x-auto border-b" onKeyDown={onKeyDown}>
-      {tabs.map((t) => {
-        const on = t.id === active;
-        return (
-          <button
-            key={t.id}
-            ref={(el) => {
-              refs.current[t.id] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`staff-tab-btn-${t.id}`}
-            aria-selected={on}
-            aria-controls={`staff-tab-${t.id}`}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onChange(t.id)}
-            className={cn(
-              '-mb-px flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              on ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {t.label}
-            {t.count !== undefined && <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">{t.count}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 // ─── Overview ───
 
 function Stat({ icon, value, label }: { icon: ReactNode; value: ReactNode; label: string }) {
