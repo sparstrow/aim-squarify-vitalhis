@@ -26,6 +26,8 @@ export const staffMemberSchema = z.object({
   nextSessionAt: z.string().nullable(),
   /** The app account that sees this staff member's sessions (Staff role: their own only). */
   user: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  /** Services this staff member offers, by name. */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 
@@ -34,6 +36,10 @@ export type StaffListResponse = z.infer<typeof staffListResponseSchema>;
 
 export const staffUpdateSchema = z.object({ active: z.boolean() });
 export type StaffUpdate = z.infer<typeof staffUpdateSchema>;
+
+/** Replace the services a staff member offers. */
+export const staffServicesUpdateSchema = z.object({ serviceIds: z.array(z.string().uuid()).max(100) });
+export type StaffServicesUpdate = z.infer<typeof staffServicesUpdateSchema>;
 
 /** Link a staff member to an app account, or unlink with null. */
 export const staffUserLinkSchema = z.object({ userId: z.string().uuid().nullable() });

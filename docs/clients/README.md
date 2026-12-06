@@ -45,7 +45,7 @@ Each Clockify sync run lists all projects with their tasks (`/projects?hydrated=
 
 An empty project list is treated as a bad response, and nothing is marked deleted. The sync run's audit event carries the project count (`clients`).
 
-Clockify gives almost every project the same template of ~21 tasks, so tasks don't say which services a client really takes. That is why the picks are kept here.
+Clockify gives almost every project the same template of ~21 tasks, so tasks don't say which services a client really takes. That is why the picks are kept here. They were first filled from the sessions actually logged: `pnpm --filter @vitalhis/api services:fill --from 2023-01-01` adds every service a client's sessions were logged under (fees and internal time skipped, services removed by hand never re-added). Run on 2026-12-05: 609 services across 282 clients. See [staff](../staff/README.md#services-offered), which the same command fills.
 
 ## API
 | Method | Path | Permission | Notes |

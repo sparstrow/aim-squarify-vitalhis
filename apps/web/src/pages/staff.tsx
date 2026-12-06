@@ -6,6 +6,8 @@ import {
   ArrowUp,
   Calendar,
   CalendarClock,
+  Check,
+  ChevronsUpDown,
   Command as CommandIcon,
   History,
   Maximize2,
@@ -37,6 +39,9 @@ import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { servicesQuery } from '@/components/client-panel';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -141,6 +146,108 @@ function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean
   );
 }
 
+function ServiceChips({ services }: { services: StaffMember['services'] }) {
+  if (!services.length) return <span className="text-muted-foreground">None yet</span>;
+  const shown = services.slice(0, 2);
+  return (
+    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+      {shown.map((s) => (
+        <Badge key={s.id} variant="secondary" className="max-w-36 font-normal">
+          <span className="truncate">{s.name}</span>
+        </Badge>
+      ))}
+      {services.length > shown.length && (
+        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
+          +{services.length - shown.length}
+        </Badge>
+      )}
+    </span>
+  );
+}
+
+/** Services this staff member offers. Picks are saved when the list closes. */
+function ServicesCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string[]>([]);
+  const services = useQuery({ ...servicesQuery, enabled: canEdit && open });
+  const save = useMutation({
+    mutationFn: (serviceIds: string[]) => api<StaffMember>(`/staff/${member.id}/services`, { method: 'PUT', body: { serviceIds } }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<StaffListResponse>(staffQuery.queryKey, (d) =>
+        d && { staff: d.staff.map((s) => (s.id === updated.id ? updated : s)) },
+      );
+      toast.success(`Saved services for ${member.name}`);
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const title = member.services.map((s) => s.name).join(', ') || undefined;
+  if (!canEdit) {
+    return (
+      <span className="block" title={title}>
+        <ServiceChips services={member.services} />
+      </span>
+    );
+  }
+  const current = member.services.map((s) => s.id);
+  // Offered client services, plus any already picked that are no longer offered.
+  const options = [
+    ...(services.data?.services ?? []).filter((s) => s.kind === 'client' && s.active).map((s) => ({ id: s.id, name: s.name })),
+    ...member.services.filter((m) => !services.data?.services.some((s) => s.id === m.id && s.kind === 'client' && s.active)),
+  ];
+  const onOpenChange = (next: boolean) => {
+    if (next) setDraft(current);
+    else {
+      const changed = draft.length !== current.length || draft.some((id) => !current.includes(id));
+      if (changed) save.mutate(draft);
+    }
+    setOpen(next);
+  };
+  const toggle = (id: string) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 w-full justify-between gap-1 px-1.5 font-normal"
+          disabled={save.isPending}
+          title={title}
+          aria-label={`Services offered by ${member.name}`}
+        >
+          <ServiceChips services={member.services} />
+          <ChevronsUpDown className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-0" align="start">
+        <Command>
+          <CommandInput placeholder="Search services…" />
+          <CommandList>
+            {services.isPending ? (
+              <p className="px-3 py-6 text-center text-sm text-muted-foreground">Loading services…</p>
+            ) : services.isError ? (
+              <p className="px-3 py-6 text-center text-sm text-destructive">Couldn’t load services.</p>
+            ) : (
+              <>
+                <CommandEmpty>No match.</CommandEmpty>
+                <CommandGroup>
+                  {options.map((o) => (
+                    <CommandItem key={o.id} value={`${o.name} ${o.id}`} onSelect={() => toggle(o.id)}>
+                      <Check className={cn(draft.includes(o.id) ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+                      {o.name}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
+            )}
+          </CommandList>
+        </Command>
+        <p className="border-t px-3 py-2 text-xs text-muted-foreground">Saved when you close this list.</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 const NOT_LINKED = 'none';
 const linkableUsersQuery = {
   queryKey: ['staff', 'linkable-users'],
@@ -226,6 +333,7 @@ export function StaffPage() {
     () => [
       { key: 'name', label: 'Name', width: 240, locked: true, sortKey: 'name' },
       { key: 'status', label: 'Status', width: 140, sortKey: 'status' },
+      { key: 'services', label: 'Services offered', width: 280 },
       { key: 'account', label: 'App account', width: 200, sortKey: 'account' },
       { key: 'lastSession', label: 'Last session', width: 150, sortKey: 'lastSession' },
       { key: 'nextSession', label: 'Next session', width: 150, sortKey: 'nextSession' },
@@ -550,6 +658,12 @@ export function StaffPage() {
         return (
           <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
             <StatusCell member={s} canEdit={canEdit} />
+          </span>
+        );
+      case 'services':
+        return (
+          <span className="block" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
+            <ServicesCell member={s} canEdit={canEdit} />
           </span>
         );
       case 'account':

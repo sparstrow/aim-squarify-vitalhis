@@ -66,6 +66,7 @@ const list = async (headers = owner) => (await t.app.inject({ method: 'GET', url
   recentSeconds: number;
   lastSessionAt: string | null;
   nextSessionAt: string | null;
+  services: { id: string; name: string }[];
 }[];
 const byUser = async (userId: string) => (await list()).find((s) => s.clockifyUserId === userId)!;
 
@@ -247,5 +248,75 @@ describe('linking staff to app accounts', () => {
     expect((await link(ana.id, await staffUserId(), staff)).statusCode).toBe(403);
     expect((await link(ana.id, '00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'PUT', url: `/api/staff/${ana.id}/user`, headers: owner, payload: { userId: 'x' } })).statusCode).toBe(400);
+  });
+});
+
+describe('services offered and the fill from the report', () => {
+  let slp: string;
+  let ot: string;
+  let fee: string;
+  let internal: string;
+  let clientId: string;
+  const svc = async (name: string, kind = 'client') =>
+    (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, $2, $3) RETURNING id`, [WS, name, kind])).rows[0]!.id;
+  const put = (staffId: string, serviceIds: string[], headers = owner) =>
+    t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/services`, headers, payload: { serviceIds } });
+
+  beforeAll(async () => {
+    slp = await svc('Speech Therapy - Clinic');
+    ot = await svc('Occupational Therapy - Clinic');
+    fee = await svc('Cancellation Fee - SLP');
+    internal = await svc('Admin Hours', 'internal');
+    clientId = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p1', 'Client (C)') RETURNING id`, [WS])).rows[0]!.id;
+  });
+
+  it('sets and clears the services a staff member offers, auditing counts only', async () => {
+    const ben = await byUser('u-ben');
+    const res = await put(ben.id, [slp, ot]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().services.map((s: { name: string }) => s.name)).toEqual(['Occupational Therapy - Clinic', 'Speech Therapy - Clinic']);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [ben.id]);
+    expect(rows[0].metadata).toEqual({ changed: ['services'], added: 2, removed: 0 });
+
+    expect((await put(ben.id, [ot])).json().services.map((s: { id: string }) => s.id)).toEqual([ot]);
+    expect((await byUser('u-ben')).services).toHaveLength(1);
+    expect((await put(ben.id, [])).json().services).toEqual([]);
+  });
+
+  it('refuses internal services, unknown ids and the staff role', async () => {
+    const ben = await byUser('u-ben');
+    expect((await put(ben.id, [internal])).statusCode).toBe(400);
+    expect((await put(ben.id, ['00000000-0000-4000-8000-000000000000'])).statusCode).toBe(400);
+    expect((await put(ben.id, [slp], staff)).statusCode).toBe(403);
+  });
+
+  it('fills clients and staff from report entries, skipping fees, internal time and services removed by hand', async () => {
+    const { fillServicesFromReport } = await import('../src/clockify/services-fill.ts');
+    // Ben had OT and it was removed on purpose (above): the fill must not bring it back.
+    const sightings = [
+      { project_id: 'p1', user_id: 'u-ana', task_name: 'Speech Therapy - Clinic' },
+      { project_id: 'p1', user_id: 'u-ana', task_name: 'speech therapy - clinic ' },
+      { project_id: 'p1', user_id: 'u-ben', task_name: 'Occupational Therapy - Clinic' },
+      { project_id: 'p1', user_id: 'u-ana', task_name: 'Cancellation Fee - SLP' },
+      { project_id: 'p1', user_id: 'u-ana', task_name: 'Admin Hours' },
+      { project_id: 'p-gone', user_id: 'u-nobody', task_name: 'Old Renamed Task' },
+    ];
+    const r = await fillServicesFromReport(t.db, WS, sightings, 'test');
+    expect(r).toEqual({ entries: 6, matched: 3, fees: 1, unmatchedNames: 2, clients: { updated: 1, added: 2 }, staff: { updated: 1, added: 1 } });
+
+    const clientServices = (await t.db.query(`SELECT service_id FROM client_services WHERE client_id = $1 AND deleted_at IS NULL ORDER BY service_id`, [clientId])).rows.map((x) => x.service_id);
+    expect(clientServices.sort()).toEqual([slp, ot].sort());
+    expect(clientServices).not.toContain(fee);
+    expect((await byUser('u-ana')).services.map((s) => s.id)).toEqual([slp]);
+    expect((await byUser('u-ben')).services).toEqual([]);
+
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'services.filled_from_report' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toMatchObject({ via: 'test', clientsUpdated: 1, clientServicesAdded: 2, staffUpdated: 1, staffServicesAdded: 1 });
+    const clientAudit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1`, [clientId])).rows[0].metadata;
+    expect(clientAudit).toEqual({ changed: ['services'], added: 2, removed: 0, via: 'report' });
+
+    // Running it again adds nothing.
+    const again = await fillServicesFromReport(t.db, WS, sightings, 'test');
+    expect(again.clients.added + again.staff.added).toBe(0);
   });
 });

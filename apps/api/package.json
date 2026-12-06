@@ -15,7 +15,8 @@
     "user:update": "tsx --env-file-if-exists=.env src/cli/update-user.ts",
     "clockify:sync": "tsx --env-file-if-exists=.env src/cli/clockify-sync.ts",
     "staff:discover": "tsx --env-file-if-exists=.env src/cli/staff-discover.ts",
-    "staff:import-active": "tsx --env-file-if-exists=.env src/cli/staff-import-active.ts"
+    "staff:import-active": "tsx --env-file-if-exists=.env src/cli/staff-import-active.ts",
+    "services:fill": "tsx --env-file-if-exists=.env src/cli/services-fill.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

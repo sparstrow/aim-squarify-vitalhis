@@ -4,6 +4,7 @@ import {
   STAFF_RECENT_DAYS,
   staffBulkUpdateSchema,
   staffUpdateSchema,
+  staffServicesUpdateSchema,
   staffUserLinkSchema,
   type StaffBulkResult,
   type StaffLinkableUsersResponse,
@@ -33,6 +34,7 @@ interface Row {
   recent_seconds: number;
   user_id: string | null;
   user_name: string | null;
+  services: { id: string; name: string }[];
 }
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -40,6 +42,9 @@ const notFound = () => new HttpError(404, 'not_found', 'This staff member no lon
 
 const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
+         coalesce((SELECT json_agg(json_build_object('id', sv.id, 'name', sv.name) ORDER BY lower(sv.name))
+                     FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
+                    WHERE ss.staff_id = s.id AND ss.deleted_at IS NULL), '[]'::json) AS services,
          w.first_session_at, w.next_session_at,
          -- Staff found only in older history (staff:discover) have no stored sessions: their newest
          -- sighting (name_seen_at) is still their last session.
@@ -70,6 +75,7 @@ const toMember = (r: Row): StaffMember => ({
   recentSessions: r.recent_sessions,
   recentSeconds: r.recent_seconds,
   user: r.user_id ? { id: r.user_id, name: r.user_name! } : null,
+  services: r.services,
 });
 
 export async function staffRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -100,6 +106,54 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
         entityType: 'staff',
         entityId: id,
         metadata: { changed: ['active'], active },
+      });
+    });
+    const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toMember(rows[0]!);
+  });
+
+  /** Replace the services a staff member offers. New picks must be active client services; one already there may stay. */
+  app.put('/api/staff/:id/services', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const wanted = [...new Set(staffServicesUpdateSchema.parse(req.body).serviceIds)];
+    await withTransaction(db, async (tx) => {
+      const { rows: found } = await tx.query<{ workspace_id: string }>(
+        `SELECT workspace_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!found[0]) throw notFound();
+      const { rows: current } = await tx.query<{ service_id: string }>(
+        `SELECT service_id FROM staff_services WHERE staff_id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      const had = new Set(current.map((r) => r.service_id));
+      const { rows: valid } = await tx.query<{ id: string; ok: boolean }>(
+        `SELECT id, (active AND kind = 'client') AS ok FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = $2`,
+        [wanted, found[0].workspace_id],
+      );
+      const byId = new Map(valid.map((s) => [s.id, s.ok]));
+      if (wanted.some((s) => !byId.has(s) || (!byId.get(s) && !had.has(s)))) throw new HttpError(400, 'bad_choice', 'Pick services from the list.');
+      const added = wanted.filter((s) => !had.has(s));
+      const removed = [...had].filter((s) => !wanted.includes(s));
+      if (!added.length && !removed.length) return;
+      if (removed.length) {
+        await tx.query(`UPDATE staff_services SET deleted_at = now() WHERE staff_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [id, removed]);
+      }
+      if (added.length) {
+        await tx.query(
+          `INSERT INTO staff_services (staff_id, service_id, created_by)
+           SELECT $1, unnest($2::uuid[]), $3
+           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by`,
+          [id, added, req.auth!.user.id],
+        );
+      }
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['services'], added: added.length, removed: removed.length },
       });
     });
     const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
