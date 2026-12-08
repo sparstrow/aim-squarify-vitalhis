@@ -62,6 +62,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
+import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
 import {
   AdvancedFilterSheet,
@@ -487,6 +488,7 @@ export function AppointmentsPage() {
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const booking = useNewSession();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
@@ -1031,7 +1033,14 @@ export function AppointmentsPage() {
       <PageHeader
         title="Appointments"
         description={seesAll ? 'Sessions logged in Clockify, synced automatically.' : 'Your sessions logged in Clockify, synced automatically.'}
-        actions={status.data?.configured && <SyncIndicator status={status.data} />}
+        actions={
+          status.data?.configured && (
+            <div className="flex items-center gap-2">
+              <SyncIndicator status={status.data} />
+              {booking.button}
+            </div>
+          )
+        }
       />
 
       {status.data && !status.data.configured ? (
@@ -1472,6 +1481,7 @@ export function AppointmentsPage() {
           if (keep) setSelected(new Set(keep));
         }}
       />
+      {booking.sheet}
       <BulkDeleteDialog
         open={deleteOpen}
         rows={bulkRows}

@@ -722,32 +722,53 @@ export async function appointmentEditRoutes(
     return body;
   });
 
-  // ─── Bulk delete: removes sessions in Clockify (permanent there); our copy is marked removed ───
+  // ─── Delete: removes sessions in Clockify (permanent there); our copy is marked removed ───
+
+  /**
+   * Deletes one session in Clockify, then marks our copy removed, auditing either way. Refuses a
+   * locked session or one changed in Clockify since the last sync. Throws an HttpError (safe message).
+   */
+  async function deleteOne(req: FastifyRequest, row: EntryRow, extra: Record<string, unknown> = {}) {
+    const audit = (outcome: 'success' | 'failure', metadata: Record<string, unknown>) =>
+      ({ ...auditContext(req), action: 'appointment.deleted' as const, outcome, entityType: 'clockify_time_entries', entityId: row.id, metadata: { ...metadata, ...extra } });
+    await readFresh(row, (reason) => writeAudit(db, audit('failure', { reason })), 'deleted');
+    try {
+      await needClockify().deleteEntry(row.workspace_id, row.clockify_id);
+    } catch (err) {
+      await writeAudit(db, audit('failure', { reason: 'delete_failed' }));
+      safeClockifyError(err);
+    }
+    // Gone in Clockify: mark our copy removed (kept for the audit trail, never hard-deleted).
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now(), last_changed_at = now() WHERE id = $1`, [row.id]);
+      await writeAudit(tx, audit('success', {}));
+    });
+  }
+
+  app.delete('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.delete') }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    needClockify();
+    const row = await loadRow(id);
+    try {
+      await deleteOne(req, row);
+    } catch (err) {
+      if (err instanceof HttpError && (err.code === 'changed_in_clockify' || err.code === 'not_found')) await queueSync(req);
+      throw err;
+    }
+    return reply.status(204).send();
+  });
 
   app.post('/api/appointments/bulk-delete', { preHandler: requirePermission(db, 'appointments.delete') }, async (req) => {
     const ids = [...new Set(appointmentBulkDeleteSchema.parse(req.body).ids)];
-    const api = needClockify();
+    needClockify();
     const byId = await loadRows(ids);
 
     const results: AppointmentBulkDeleteResult['results'] = [];
     await inBatches(ids, async (id) => {
       const row = byId.get(id);
       if (!row) return results.push({ id, status: 'failed', code: 'not_found', message: 'This session no longer exists. Reload the list.' });
-      const audit = (outcome: 'success' | 'failure', metadata: Record<string, unknown>) =>
-        ({ ...auditContext(req), action: 'appointment.deleted' as const, outcome, entityType: 'clockify_time_entries', entityId: id, metadata: { ...metadata, bulk: true } });
       try {
-        await readFresh(row, (reason) => writeAudit(db, audit('failure', { reason })), 'deleted');
-        try {
-          await api.deleteEntry(row.workspace_id, row.clockify_id);
-        } catch (err) {
-          await writeAudit(db, audit('failure', { reason: 'delete_failed' }));
-          safeClockifyError(err);
-        }
-        // Gone in Clockify: mark our copy removed (kept for the audit trail, never hard-deleted).
-        await withTransaction(db, async (tx) => {
-          await tx.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now(), last_changed_at = now() WHERE id = $1`, [id]);
-          await writeAudit(tx, audit('success', {}));
-        });
+        await deleteOne(req, row, { bulk: true });
         results.push({ id, status: 'deleted' });
       } catch (err) {
         if (!(err instanceof HttpError)) throw err;

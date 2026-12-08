@@ -672,3 +672,40 @@ describe('booking new sessions', () => {
     expect(res.json()).toEqual({ results: [{ conflict: null, hoursSet: false, booked: 1 }, { conflict: null, hoursSet: false, booked: 0 }] });
   });
 });
+
+describe('deleting one session', () => {
+  const delOne = (id: string, headers = owner) => t.app.inject({ method: 'DELETE', url: `/api/appointments/${id}`, headers });
+
+  it('deletes it in Clockify, marks our copy removed and audits it', async () => {
+    const id = await rowId('e2');
+    expect((await delOne(id)).statusCode).toBe(204);
+    expect(fake.deleted).toEqual(['e2']);
+    const { rows } = await t.db.query(`SELECT deleted_in_source_at FROM clockify_time_entries WHERE id = $1`, [id]);
+    expect(rows[0].deleted_in_source_at).not.toBeNull();
+    const a = (await t.db.query(`SELECT outcome, entity_id, metadata FROM audit_log WHERE action = 'appointment.deleted' ORDER BY id DESC LIMIT 1`)).rows[0];
+    expect(a).toEqual({ outcome: 'success', entity_id: id, metadata: {} });
+    expect((await delOne(id)).statusCode).toBe(404); // already gone
+  });
+
+  it('refuses a locked session or one changed in Clockify, and keeps our copy', async () => {
+    fake.entries.get('e1')!.isLocked = true;
+    const res = await delOne(await rowId('e1'));
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('locked');
+    fake.entries.get('e2')!.start = at(2.25);
+    const changed = await delOne(await rowId('e2'));
+    expect(changed.json().error.code).toBe('changed_in_clockify');
+    expect(syncRequests).toHaveLength(1);
+    expect(fake.deleted).toHaveLength(0);
+  });
+
+  it('needs appointments.delete and the CSRF header', async () => {
+    const id = await rowId('e1');
+    const staff = await signIn(t, STAFF.email, STAFF.password);
+    expect((await delOne(id, staff)).statusCode).toBe(403);
+    const { 'x-vitalhis-csrf': _csrf, ...noCsrf } = owner;
+    expect((await delOne(id, noCsrf)).statusCode).toBe(403);
+    expect((await delOne('nope')).statusCode).toBe(400);
+    expect(fake.deleted).toHaveLength(0);
+  });
+});

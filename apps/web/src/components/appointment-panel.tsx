@@ -12,6 +12,7 @@ import {
   Pencil,
   ReceiptText,
   Tag,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { cn } from '@/lib/utils';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -517,6 +519,8 @@ const detailQuery = (id: string | null) => ({
 /** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
 export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
   const canEdit = useCan('appointments.edit');
+  const canDelete = useCan('appointments.delete');
+  const [deleting, setDeleting] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
 
@@ -529,6 +533,18 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       onClose={onClose}
       footer={
         <>
+          {canDelete && (
+            <Button
+              variant="ghost"
+              className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setDeleting(true)}
+              disabled={!a || a.locked}
+              title={a?.locked ? 'Locked in Clockify, so it can’t be deleted' : undefined}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
@@ -557,7 +573,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             <Alert className="mt-4">
               <Lock aria-hidden="true" />
               <AlertTitle>Locked in Clockify</AlertTitle>
-              <AlertDescription>This session is approved or in a locked period, so it can’t be edited.</AlertDescription>
+              <AlertDescription>This session is approved or in a locked period, so it can’t be edited or deleted.</AlertDescription>
             </Alert>
           )}
           <div className="mt-4">
@@ -602,6 +618,16 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
           </div>
         </div>
+      )}
+      {a && canDelete && (
+        <DeleteSessionDialog
+          a={a}
+          open={deleting}
+          onClose={(deleted) => {
+            setDeleting(false);
+            if (deleted) onClose();
+          }}
+        />
       )}
     </SidePane>
   );
