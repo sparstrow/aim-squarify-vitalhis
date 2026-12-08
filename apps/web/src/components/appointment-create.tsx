@@ -138,7 +138,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const staff = options.data?.staff.find((s) => s.id === form.staffId) ?? null;
-  const workspaceId = staff?.workspaceId ?? null;
+  // Clients, services and tags belong to a workspace: the therapist's, or the only one there is.
+  const onlyWorkspace = options.data?.workspaceIds.length === 1 ? options.data.workspaceIds[0]! : null;
+  const workspaceId = staff?.workspaceId ?? onlyWorkspace;
   const lists = useQuery({
     queryKey: ['appointment-edit-options', workspaceId],
     queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(workspaceId!)}`),

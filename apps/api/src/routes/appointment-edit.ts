@@ -540,7 +540,10 @@ export async function appointmentEditRoutes(
         ORDER BY lower(name), id`,
       [config.clockify.workspaceIds],
     );
-    const body: CreateOptions = { staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id })) };
+    const body: CreateOptions = {
+      staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id })),
+      workspaceIds: config.clockify.workspaceIds,
+    };
     return body;
   });
 
