@@ -608,7 +608,9 @@ function DayDialog({
           return `${WEEKDAY_LABELS[d]} overlaps hours at ${labelOf(b.location)} (${b.start}–${b.end}).`;
     return null;
   })();
-  const toggleDay = (d: Weekday) => setDays((x) => (d === weekday ? x : x.includes(d) ? x.filter((y) => y !== d) : [...x, d]));
+  // The day you opened can be unselected too: the hours then go to the other days only, and it keeps its own.
+  const toggleDay = (d: Weekday) => setDays((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]));
+  const onlyThisDay = days.length === 1 && days[0] === weekday;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -654,12 +656,10 @@ function DayDialog({
                 key={d}
                 type="button"
                 aria-pressed={days.includes(d)}
-                disabled={d === weekday}
                 onClick={() => toggleDay(d)}
                 className={cn(
                   'h-8 min-w-11 rounded-md border px-2 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   days.includes(d) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
-                  d === weekday && 'cursor-default',
                 )}
               >
                 {WEEKDAY_LABELS[d]}
@@ -670,17 +670,21 @@ function DayDialog({
             Weekdays
           </Button>
         </fieldset>
-        {error && (
+        {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
+        ) : days.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Pick at least one day.</p>
+        ) : (
+          !days.includes(weekday) && <p className="text-sm text-muted-foreground">{WEEKDAY_LABELS[weekday]} keeps its current hours.</p>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => onApply(days, sorted)} disabled={!!error}>
-            Apply{days.length > 1 ? ` to ${days.length} days` : ''}
+          <Button onClick={() => onApply(days, sorted)} disabled={!!error || days.length === 0}>
+            {onlyThisDay ? 'Apply' : days.length === 1 ? `Apply to ${WEEKDAY_LABELS[days[0]!]}` : `Apply to ${days.length} days`}
           </Button>
         </DialogFooter>
       </DialogContent>
