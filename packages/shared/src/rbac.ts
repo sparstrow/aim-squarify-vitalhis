@@ -43,6 +43,10 @@ export const PERMISSIONS = [
   'staff.edit',
   'locations.read',
   'locations.edit',
+  /** Ask for one's own time off (the staff member the account is linked to); it waits for approval. */
+  'time_off.request',
+  /** Approve or decline time off requests. */
+  'time_off.approve',
   'clockify.sync',
   /** Dollar values: session amounts, service and client rates, price groups. */
   'billing.read',
@@ -59,6 +63,7 @@ export const PERMISSION_GROUPS = [
   { key: 'services', label: 'Services & disciplines' },
   { key: 'staff', label: 'Staff' },
   { key: 'locations', label: 'Locations' },
+  { key: 'time_off', label: 'Time off' },
   { key: 'billing', label: 'Dollar values' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -83,6 +88,12 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
   'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and holidays.' },
+  'time_off.request': {
+    group: 'time_off',
+    label: 'Request own time off',
+    hint: 'For the staff member their account is linked to. Requests wait for approval.',
+  },
+  'time_off.approve': { group: 'time_off', label: 'Approve time off', hint: 'Approve or decline requests. Sees everyone’s requests.' },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
   'users.manage': {
@@ -102,6 +113,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'staff.edit': ['staff.read'],
   'locations.edit': ['locations.read'],
   'billing.edit': ['billing.read'],
+  'time_off.approve': ['staff.read'],
   // The Access section and invites live on staff profiles.
   'users.manage': ['staff.read'],
 };
@@ -137,9 +149,9 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit'],
-  scheduler: SCHEDULER,
+  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own'],
+  staff: ['appointments.read_own', 'time_off.request'],
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */

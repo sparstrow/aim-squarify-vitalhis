@@ -3,6 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
+import { TIME_OFF_TEXT, dayStatus, useStaffAvailability } from '@/components/calendar/availability';
 
 const MAX_CHIPS = 3;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -20,6 +21,7 @@ export function MonthGrid({
   onOpen,
   onOpenDay,
   selectedId,
+  staffId,
 }: {
   days: Date[];
   /** Any date in the month being shown; days outside it are dimmed. */
@@ -29,7 +31,10 @@ export function MonthGrid({
   onOpen: (id: string) => void;
   onOpenDay: (d: Date) => void;
   selectedId?: string | null;
+  /** One person's month (staff profile): mark their time off and days they don't work. */
+  staffId?: string;
 }) {
+  const av = useStaffAvailability(staffId);
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card">
       <div className="flex h-full min-h-[34rem] min-w-[42rem] flex-col">
@@ -46,8 +51,18 @@ export function MonthGrid({
             const more = list.length - MAX_CHIPS;
             const inMonth = isSameMonth(d, month);
             const label = format(d, 'EEEE, MMM d');
+            const status = dayStatus(av, d);
+            const off = status?.timeOff;
             return (
-              <div key={dayKey(d)} className={cn('flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0', !inMonth && 'bg-muted/30')}>
+              <div
+                key={dayKey(d)}
+                className={cn(
+                  'flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0',
+                  !inMonth && 'bg-muted/30',
+                  (off || status?.dayOff) && 'bg-unavailable',
+                  off?.status === 'approved' && 'bg-destructive/10',
+                )}
+              >
                 <button
                   type="button"
                   onClick={() => onOpenDay(d)}
@@ -61,6 +76,13 @@ export function MonthGrid({
                 >
                   {format(d, 'd')}
                 </button>
+                {off ? (
+                  <span className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : 'border border-dashed border-destructive/60 text-destructive')}>
+                    {TIME_OFF_TEXT[off.status]}
+                  </span>
+                ) : (
+                  status?.dayOff && <span className="px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>
+                )}
                 {list.slice(0, MAX_CHIPS).map((s) => (
                   <SessionChip key={s.id} session={s} disciplines={disciplines} fields={['time', 'client']} compact onOpen={onOpen} selected={s.id === selectedId} />
                 ))}

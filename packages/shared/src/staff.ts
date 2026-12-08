@@ -30,6 +30,12 @@ export const staffMemberSchema = z.object({
   user: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   /** Services this staff member offers, by name. */
   services: z.array(linkedServiceSchema),
+  /** Profile header details (staff-profile.ts): job title, clinic start date, career start. */
+  jobTitle: z.string().nullable(),
+  /** YYYY-MM-DD. */
+  clinicStartOn: z.string().nullable(),
+  /** Month is null when only the year is known. */
+  careerStart: z.object({ year: z.number().int(), month: z.number().int().nullable() }).nullable(),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 

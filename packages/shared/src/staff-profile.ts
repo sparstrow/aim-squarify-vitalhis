@@ -79,9 +79,21 @@ export const TIME_OFF_LABELS: Record<TimeOffKind, string> = {
 
 const isoDate = z.iso.date();
 
+/**
+ * Entered on a profile (staff.edit): approved straight away. Requested by the therapist
+ * (time_off.request): pending until someone with time_off.approve approves or declines it.
+ */
+export const TIME_OFF_STATUSES = ['pending', 'approved', 'declined'] as const;
+export type TimeOffStatus = (typeof TIME_OFF_STATUSES)[number];
+export const TIME_OFF_STATUS_LABELS: Record<TimeOffStatus, string> = { pending: 'Waiting for approval', approved: 'Approved', declined: 'Declined' };
+
 export const timeOffSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(TIME_OFF_KINDS),
+  status: z.enum(TIME_OFF_STATUSES),
+  /** Who approved or declined it, and when (null while pending). */
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
   /** Inclusive local dates, YYYY-MM-DD. */
   startsOn: z.string(),
   endsOn: z.string(),
@@ -109,3 +121,154 @@ export const timeOffInputSchema = z
   })
   .refine((t) => t.startsOn <= t.endsOn, { message: 'The end date can’t be before the start.', path: ['endsOn'] });
 export type TimeOffInput = z.infer<typeof timeOffInputSchema>;
+
+// ─── Time off requests (therapists ask; the scheduling team approves) ───
+
+/** A request as the approvers see it: with whose it is. */
+export const timeOffRequestSchema = timeOffSchema.extend({ staff: z.object({ id: z.string().uuid(), name: z.string() }) });
+export type TimeOffRequest = z.infer<typeof timeOffRequestSchema>;
+
+export const TIME_OFF_DECIDED_DAYS = 60;
+export const timeOffRequestsSchema = z.object({
+  /** Waiting, soonest start first. */
+  pending: z.array(timeOffRequestSchema),
+  /** Approved or declined requests in the last TIME_OFF_DECIDED_DAYS days, newest decision first. */
+  decided: z.array(timeOffRequestSchema),
+});
+export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;
+
+export const timeOffSummarySchema = z.object({ pending: z.number().int() });
+export type TimeOffSummary = z.infer<typeof timeOffSummarySchema>;
+
+export const timeOffDecisionSchema = z.object({ decision: z.enum(['approved', 'declined']) });
+export type TimeOffDecision = z.infer<typeof timeOffDecisionSchema>;
+
+/** One's own time off (the staff members the account is linked to). */
+export const myTimeOffSchema = z.object({
+  /** Linked staff: usually one. Empty means the account isn't linked yet. */
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  timeOff: z.array(timeOffRequestSchema),
+});
+export type MyTimeOff = z.infer<typeof myTimeOffSchema>;
+
+/** A request: the same fields, plus which linked staff member when an account has more than one. */
+export const myTimeOffInputSchema = z
+  .object({
+    staffId: z.string().uuid().optional(),
+    kind: z.enum(TIME_OFF_KINDS),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    note: z.string().trim().max(300).nullable().optional(),
+  })
+  .refine((t) => t.startsOn <= t.endsOn, { message: 'The end date can’t be before the start.', path: ['endsOn'] });
+export type MyTimeOffInput = z.infer<typeof myTimeOffInputSchema>;
+
+// ─── Header details ───
+
+export const CAREER_START_MIN_YEAR = 1940;
+const careerStartSchema = z.object({
+  year: z.number().int().min(CAREER_START_MIN_YEAR).max(2100),
+  month: z.number().int().min(1).max(12).nullable(),
+});
+
+/** Replace the header details. Career start is a year and optional month (the form can also take years of experience). */
+export const staffDetailsUpdateSchema = z.object({
+  jobTitle: z.string().trim().max(80).nullable().transform((v) => (v ? v.replace(/\s+/g, ' ') : null)),
+  clinicStartOn: isoDate.nullable(),
+  careerStart: careerStartSchema.nullable(),
+});
+export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
+
+/**
+ * Whole years since a career start, on `today` (local). A year without a month counts from January.
+ * Never negative.
+ */
+export function yearsOfExperience(start: { year: number; month: number | null }, today: Date): number {
+  const months = (today.getFullYear() - start.year) * 12 + (today.getMonth() + 1 - (start.month ?? 1));
+  return Math.max(0, Math.floor(months / 12));
+}
+
+/** The career start that gives `years` of experience on `today`: that many years back, this month. */
+export function careerStartFromYears(years: number, today: Date): { year: number; month: number } {
+  return { year: today.getFullYear() - years, month: today.getMonth() + 1 };
+}
+
+// ─── Is someone available? (calendars and the session form) ───
+
+/** Only what's needed to place a session: no kind or note. */
+export interface AvailabilityTimeOff {
+  startsOn: string;
+  endsOn: string;
+  status: TimeOffStatus;
+}
+
+/** A session in local clinic time: its day, ISO weekday and minutes from midnight (end up to 1440). */
+export interface LocalSpan {
+  date: string;
+  weekday: number;
+  startMin: number;
+  endMin: number;
+}
+
+export type AvailabilityConflict =
+  | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string }
+  | { kind: 'outside_hours'; hours: { start: string; end: string }[] };
+
+/** A weekday's hours with touching blocks joined (9–12 and 12–5 are 9–5), in minutes. */
+export function dayIntervals(blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[], weekday: number): [number, number][] {
+  const day = blocks
+    .filter((b) => b.weekday === weekday)
+    .map((b): [number, number] => [toMinutes(b.start), toMinutes(b.end)])
+    .sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const [a, b] of day) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/** Time off covering a day (declined requests don't count); approved wins over pending. */
+export function timeOffOn(timeOff: readonly AvailabilityTimeOff[], date: string): AvailabilityTimeOff | null {
+  const hits = timeOff.filter((t) => t.status !== 'declined' && t.startsOn <= date && date <= t.endsOn);
+  return hits.find((t) => t.status === 'approved') ?? hits[0] ?? null;
+}
+
+/**
+ * Why someone can't take a session at this time, or null. Time off first; then their weekly hours,
+ * but only when they have any (no hours set means nothing to check).
+ */
+export function availabilityConflict(
+  blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[],
+  timeOff: readonly AvailabilityTimeOff[],
+  span: LocalSpan,
+): AvailabilityConflict | null {
+  const off = timeOffOn(timeOff, span.date);
+  if (off) return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn: off.startsOn, endsOn: off.endsOn };
+  if (!blocks.length) return null;
+  const day = dayIntervals(blocks, span.weekday);
+  if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) return null;
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return { kind: 'outside_hours', hours: day.map(([a, b]) => ({ start: hhmm(a), end: hhmm(b) })) };
+}
+
+/** The session form's check: is the session's staff member available at the new time? */
+export const availabilityCheckQuerySchema = z
+  .object({ appointmentId: z.string().uuid(), start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }) })
+  .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
+export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
+
+export const availabilityCheckSchema = z.object({
+  /** Our staff record for the session, or null when Clockify's user isn't one of ours. */
+  staffId: z.string().uuid().nullable(),
+  /** Weekly hours are set for them (otherwise only time off is checked). */
+  hoursSet: z.boolean(),
+  conflict: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('time_off'), status: z.enum(['approved', 'pending']), startsOn: z.string(), endsOn: z.string() }),
+      z.object({ kind: z.literal('outside_hours'), hours: z.array(z.object({ start: z.string(), end: z.string() })) }),
+    ])
+    .nullable(),
+});
+export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;

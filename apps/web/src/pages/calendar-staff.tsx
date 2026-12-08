@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
+import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
@@ -327,6 +328,7 @@ export function StaffViewPage() {
     () =>
       visibleStaffRows.map((row) => ({
         id: row.id,
+        staffId: row.id === UNKNOWN_STAFF_ID ? undefined : row.id,
         label: row.name,
         sessions: row.sessions,
         sub: (
@@ -348,6 +350,7 @@ export function StaffViewPage() {
     () =>
       visibleStaffRows.map((row) => ({
         key: row.id,
+        staffId: row.id === UNKNOWN_STAFF_ID ? undefined : row.id,
         label: row.name,
         day: date,
         highlight: dayIsToday,
@@ -423,7 +426,14 @@ export function StaffViewPage() {
 
         {!unlinkedOwn && !query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-            {data ? <DisciplineLegend disciplines={data.disciplines} /> : <Skeleton className="h-3.5 w-56" />}
+            {data ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <DisciplineLegend disciplines={data.disciplines} />
+                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+              </div>
+            ) : (
+              <Skeleton className="h-3.5 w-56" />
+            )}
             <span className="ml-auto text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
               {data ? (
                 <>
@@ -459,6 +469,7 @@ export function StaffViewPage() {
           /* contain:size pins the grid to the remaining viewport height so only the matrix / time grid scrolls. */
           <div className="flex min-h-80 flex-1 flex-col [contain:size]">
             <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+              <AvailabilityProvider data={data}>
               {query.isPending ? (
                 <StaffViewSkeleton mode={mode} />
               ) : visibleStaffRows.length === 0 ? (
@@ -534,6 +545,7 @@ export function StaffViewPage() {
                   )}
                 </div>
               )}
+              </AvailabilityProvider>
             </CalendarWithPane>
           </div>
         )}

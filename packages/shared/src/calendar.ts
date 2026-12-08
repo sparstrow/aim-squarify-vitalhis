@@ -75,6 +75,13 @@ export const calendarResponseSchema = z.object({
   disciplines: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   /** More than CALENDAR_SESSION_LIMIT sessions: the rest were left out. */
   truncated: z.boolean(),
+  /**
+   * Weekly hours of the staff in `staff`, to grey out (red) when they can't work. Staff with no
+   * hours set have none here, and nothing is greyed out for them.
+   */
+  availability: z.array(z.object({ staffId: z.string().uuid(), weekday: z.number().int(), start: z.string(), end: z.string() })),
+  /** Their time off overlapping the range, pending or approved. No kind or note: only that they're away. */
+  timeOff: z.array(z.object({ staffId: z.string().uuid(), startsOn: z.string(), endsOn: z.string(), status: z.enum(['pending', 'approved']) })),
   /** Present when the account sees only its own sessions: how many Clockify staff it is linked to. */
   own: z.object({ linkedStaff: z.number().int() }).optional(),
 });

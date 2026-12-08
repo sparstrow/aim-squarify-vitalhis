@@ -34,7 +34,7 @@ describe('sign in', () => {
   it('signs in, sets a hardened cookie, and audits it', async () => {
     const res = await login(OWNER.email, OWNER.password);
     expect(res.statusCode).toBe(200);
-    expect(res.json().user).toMatchObject({ email: OWNER.email, role: 'owner', permissions: ['audit.read', 'appointments.read', 'appointments.edit', 'appointments.delete', 'clients.read', 'clients.edit', 'services.read', 'services.edit', 'staff.read', 'staff.edit', 'locations.read', 'locations.edit', 'clockify.sync', 'billing.read', 'billing.edit', 'users.manage'] });
+    expect(res.json().user).toMatchObject({ email: OWNER.email, role: 'owner', permissions: ['audit.read', 'appointments.read', 'appointments.edit', 'appointments.delete', 'clients.read', 'clients.edit', 'services.read', 'services.edit', 'staff.read', 'staff.edit', 'locations.read', 'locations.edit', 'time_off.request', 'time_off.approve', 'clockify.sync', 'billing.read', 'billing.edit', 'users.manage'] });
     expect(res.headers['cache-control']).toBe('no-store');
     const cookie = res.cookies.find((c) => c.name === t.config.cookie.name)!;
     expect(cookie.httpOnly).toBe(true);

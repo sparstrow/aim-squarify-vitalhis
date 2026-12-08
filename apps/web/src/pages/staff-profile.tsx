@@ -1,14 +1,15 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format, startOfDay } from 'date-fns';
-import { ArrowLeft, CalendarCheck, CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, MapPin, Stethoscope, UserX } from 'lucide-react';
+import { ArrowLeft, Award, Building2, CalendarCheck, CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, MapPin, Pencil, Stethoscope, UserX } from 'lucide-react';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   availabilityMinutes,
   ROLE_LABELS,
   STAFF_RECENT_DAYS,
   TIME_OFF_LABELS,
+  yearsOfExperience,
   type Availability,
   type CalendarSession,
   type Role,
@@ -25,7 +26,8 @@ import { SectionTabs } from '@/components/section-tabs';
 import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, formatMinutes } from '@/components/staff-profile/availability';
-import { TimeOffTab, timeOffQuery, upcomingTimeOff } from '@/components/staff-profile/time-off';
+import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, upcomingTimeOff } from '@/components/staff-profile/time-off';
+import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/calendar';
@@ -192,6 +194,8 @@ export function LocationList({ availability }: { availability: Availability | un
 }
 
 function ProfileHeader({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const notSet = <span className="text-muted-foreground">Not set</span>;
   return (
     <Card className="py-5">
       <CardContent className="flex flex-wrap items-start gap-4 px-5">
@@ -214,11 +218,30 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 </Badge>
               )}
             </div>
+            {member.jobTitle && <p className="text-sm font-medium text-foreground/80">{member.jobTitle}</p>}
             <p className="text-sm text-muted-foreground">
               {member.recentSessions.toLocaleString()} sessions · {(member.recentSeconds / 3600).toFixed(1)} h in the last {STAFF_RECENT_DAYS} days
             </p>
           </div>
-          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+            <Fact icon={<Building2 />} label="At the clinic">
+              {member.clinicStartOn ? (
+                <>
+                  {yearsText(yearsSince(member.clinicStartOn))} <span className="text-muted-foreground">· since {format(new Date(`${member.clinicStartOn}T00:00:00`), 'MMM yyyy')}</span>
+                </>
+              ) : (
+                notSet
+              )}
+            </Fact>
+            <Fact icon={<Award />} label="Experience">
+              {member.careerStart ? (
+                <>
+                  {yearsText(yearsOfExperience(member.careerStart, new Date()))} <span className="text-muted-foreground">· since {careerStartText(member.careerStart)}</span>
+                </>
+              ) : (
+                notSet
+              )}
+            </Fact>
             <Fact icon={<KeyRound />} label="App account">
               {member.user ? member.user.name : <span className="text-muted-foreground">Not linked</span>}
             </Fact>
@@ -234,11 +257,18 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
           </div>
         </div>
         {canEdit && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">Status</span>
-            <StatusCell member={member} canEdit />
+          <div className="flex items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              <Pencil aria-hidden="true" />
+              Edit details
+            </Button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Status</span>
+              <StatusCell member={member} canEdit />
+            </div>
           </div>
         )}
+        {editing && <DetailsDialog member={member} onClose={() => setEditing(false)} />}
       </CardContent>
     </Card>
   );
@@ -335,7 +365,10 @@ function OverviewTab({
               <ul className="space-y-2">
                 {upcoming.slice(0, 5).map((t) => (
                   <li key={t.id} className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-                    <span className="font-medium">{TIME_OFF_LABELS[t.kind]}</span>
+                    <span className="flex items-center gap-2 font-medium">
+                      {TIME_OFF_LABELS[t.kind]}
+                      <TimeOffStatusBadge status={t.status} />
+                    </span>
                     <span className="block text-xs text-muted-foreground">
                       {formatDay(t.startsOn)}
                       {t.endsOn !== t.startsOn && ` – ${formatDay(t.endsOn)}`} · {t.days} {t.days === 1 ? 'day' : 'days'}

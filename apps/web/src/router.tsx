@@ -9,6 +9,7 @@ import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
+import { TimeOffPage } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
@@ -104,9 +105,10 @@ const locationsRoute = createRoute({
   component: LocationsPage,
 });
 const rolesRoute = createRoute({ getParentRoute: () => appRoute, path: '/roles', component: RolesPage });
+const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

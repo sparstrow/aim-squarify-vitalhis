@@ -1,0 +1,247 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ClockifyClient, ProjectForSync } from '../src/clockify/client.ts';
+import { runClockifySync } from '../src/clockify/sync.ts';
+import { createUser } from '../src/users/create.ts';
+import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
+
+const WS = 'ws-timeoff';
+const OTHER_WS = 'ws-other';
+const LOC = 'cf-location';
+const DAY = 86_400_000;
+const MISSING_ID = '00000000-0000-4000-8000-000000000000';
+
+const OWNER = { email: 'owner@example.test', name: 'Owner One', role: 'owner' as const, password: 'owner-password-123' };
+const SCHEDULER = { email: 'sched@example.test', name: 'Sched One', role: 'scheduler' as const, password: 'sched-password-123' };
+const STAFF = { email: 'staff@example.test', name: 'Staff One', role: 'staff' as const, password: 'staff-password-123' };
+const LONER = { email: 'loner@example.test', name: 'Loner One', role: 'staff' as const, password: 'loner-password-123' };
+const ACCOUNTANT = { email: 'acct@example.test', name: 'Acct One', role: 'accountant' as const, password: 'acct-password-123' };
+
+const projects: ProjectForSync[] = [
+  { id: 'p-alpha', name: 'Alpha Client (AC)', archived: false, tasks: [{ name: 'Speech Therapy', active: true, rateCents: null, currency: null }] },
+  { id: 'p-beta', name: 'Beta Client (BC)', archived: false, tasks: [{ name: 'ABA Direct', active: true, rateCents: null, currency: null }] },
+];
+
+let entries: Record<string, unknown>[] = [];
+class FakeClockify implements ClockifyClient {
+  async listWorkspaces() {
+    return [{ id: WS, name: 'Clinic' }];
+  }
+  async listCustomFields() {
+    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE' }];
+  }
+  async detailedReport() {
+    return entries;
+  }
+  async listProjectsForSync() {
+    return projects;
+  }
+  getEntry = (): never => {
+    throw new Error('not used');
+  };
+  updateEntry = async () => {};
+  deleteEntry = async () => {};
+  listProjects = async () => [];
+  listTasks = async () => [];
+  listTags = async () => [];
+}
+
+function entry(id: string, user: [string, string], projectId: string, taskName: string, startMs: number, location?: string) {
+  return {
+    _id: id,
+    description: '',
+    userId: user[0],
+    userName: user[1],
+    projectId,
+    projectName: projectId,
+    taskId: taskName,
+    taskName,
+    billable: true,
+    timeInterval: { start: new Date(startMs).toISOString(), end: new Date(startMs + 3600_000).toISOString(), duration: 3600 },
+    rate: 0,
+    amount: 0,
+    tags: [],
+    ...(location !== undefined ? { customFields: [{ customFieldId: LOC, value: location }] } : {}),
+  };
+}
+
+const ANA: [string, string] = ['u-ana', 'Ana (SLP)'];
+const BEN: [string, string] = ['u-ben', 'Ben (BT)'];
+
+let t: TestCtx;
+const fake = new FakeClockify();
+let owner: Record<string, string>;
+let scheduler: Record<string, string>;
+let staff: Record<string, string>;
+let loner: Record<string, string>;
+let accountant: Record<string, string>;
+let anaId: string;
+let benId: string;
+let sessionId: string;
+
+const now = Date.now();
+const req = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, headers = owner, payload?: unknown) =>
+  t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
+const lastAudit = async (action: string) =>
+  (await t.db.query(`SELECT entity_id, metadata FROM audit_log WHERE action = $1 ORDER BY id DESC LIMIT 1`, [action])).rows[0];
+
+beforeAll(async () => {
+  t = await setup(
+    { CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_SYNC_LOOKBACK_DAYS: '30', CLOCKIFY_LOCATION_FIELD_ID: LOC, CLINIC_TIME_ZONE: 'America/Toronto' },
+    null,
+    fake,
+  );
+  for (const u of [OWNER, SCHEDULER, STAFF, LONER, ACCOUNTANT]) await createUser(t.db, u, { userId: null, via: 'cli' });
+  owner = await signIn(t, OWNER.email, OWNER.password);
+  scheduler = await signIn(t, SCHEDULER.email, SCHEDULER.password);
+  staff = await signIn(t, STAFF.email, STAFF.password);
+  loner = await signIn(t, LONER.email, LONER.password);
+  accountant = await signIn(t, ACCOUNTANT.email, ACCOUNTANT.password);
+
+  entries = [entry('e1', ANA, 'p-alpha', 'Speech Therapy', now - DAY), entry('e2', BEN, 'p-beta', 'ABA Direct', now - DAY)];
+  await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+  anaId = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-ana'`)).rows[0]!.id;
+  benId = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-ben'`)).rows[0]!.id;
+  sessionId = (await t.db.query<{ id: string }>(`SELECT id FROM clockify_time_entries WHERE clockify_id = 'e1'`)).rows[0]!.id;
+  // The Staff One account is Ana.
+  await t.db.query(`UPDATE staff SET user_id = (SELECT id FROM users WHERE email = $1) WHERE id = $2`, [STAFF.email, anaId]);
+});
+afterAll(async () => t?.close());
+
+describe('PUT /api/staff/:id/details', () => {
+  it('saves job title, clinic start and career start, and audits only what changed', async () => {
+    const res = await req('PUT', `/api/staff/${anaId}/details`, owner, {
+      jobTitle: '  Speech-Language   Pathologist ',
+      clinicStartOn: '2022-03-14',
+      careerStart: { year: 2016, month: 9 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: anaId, jobTitle: 'Speech-Language Pathologist', clinicStartOn: '2022-03-14', careerStart: { year: 2016, month: 9 } });
+    expect(await lastAudit('staff.details_updated')).toEqual({ entity_id: anaId, metadata: { changed: ['jobTitle', 'clinicStartOn', 'careerStart'] } });
+
+    // The list carries them too; a year without a month is fine.
+    const year = await req('PUT', `/api/staff/${anaId}/details`, owner, { jobTitle: 'Speech-Language Pathologist', clinicStartOn: '2022-03-14', careerStart: { year: 2016, month: null } });
+    expect(year.json().careerStart).toEqual({ year: 2016, month: null });
+    expect((await lastAudit('staff.details_updated')).metadata).toEqual({ changed: ['careerStart'] });
+    const list = (await req('GET', '/api/staff')).json().staff.find((s: { id: string }) => s.id === anaId);
+    expect(list).toMatchObject({ jobTitle: 'Speech-Language Pathologist', careerStart: { year: 2016, month: null } });
+  });
+
+  it('needs staff.edit and valid values', async () => {
+    const body = { jobTitle: null, clinicStartOn: null, careerStart: null };
+    expect((await req('PUT', `/api/staff/${anaId}/details`, scheduler, body)).statusCode).toBe(403);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...body, careerStart: { year: 1800, month: null } })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...body, careerStart: { year: 2020, month: 13 } })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...body, clinicStartOn: '2022-02-30' })).statusCode).toBe(400);
+  });
+});
+
+describe('time off requests', () => {
+  let requestId: string;
+
+  it('a therapist requests their own time off; it waits for approval', async () => {
+    const res = await req('POST', '/api/time-off/mine', staff, { kind: 'vacation', startsOn: '2030-01-07', endsOn: '2030-01-09', note: 'PRIVATE-NOTE' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ status: 'pending', days: 3, staff: { id: anaId, name: 'Ana (SLP)' }, createdBy: STAFF.name, decidedBy: null });
+    requestId = res.json().id;
+    const audit = await lastAudit('staff.time_off_requested');
+    expect(audit).toEqual({ entity_id: anaId, metadata: { timeOffId: requestId, kind: 'vacation', days: 3 } });
+
+    const mine = (await req('GET', '/api/time-off/mine', staff)).json();
+    expect(mine.staff).toEqual([{ id: anaId, name: 'Ana (SLP)' }]);
+    expect(mine.timeOff.map((x: { id: string }) => x.id)).toEqual([requestId]);
+  });
+
+  it('an account not linked to staff can’t request', async () => {
+    const res = await req('POST', '/api/time-off/mine', loner, { kind: 'sick', startsOn: '2030-01-07', endsOn: '2030-01-07' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('not_linked');
+    expect((await req('GET', '/api/time-off/mine', loner)).json()).toEqual({ staff: [], timeOff: [] });
+  });
+
+  it('the scheduling team sees and decides requests; others can’t', async () => {
+    expect((await req('GET', '/api/time-off/requests/summary', scheduler)).json()).toEqual({ pending: 1 });
+    const list = (await req('GET', '/api/time-off/requests', scheduler)).json();
+    expect(list.pending.map((x: { id: string }) => x.id)).toEqual([requestId]);
+
+    expect((await req('GET', '/api/time-off/requests', staff)).statusCode).toBe(403);
+    expect((await req('GET', '/api/time-off/requests', accountant)).statusCode).toBe(403);
+    expect((await req('POST', `/api/time-off/${requestId}/decision`, staff, { decision: 'approved' })).statusCode).toBe(403);
+
+    const ok = await req('POST', `/api/time-off/${requestId}/decision`, scheduler, { decision: 'approved' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ status: 'approved', decidedBy: SCHEDULER.name });
+    expect(await lastAudit('staff.time_off_approved')).toEqual({ entity_id: anaId, metadata: { timeOffId: requestId, days: 3 } });
+
+    const again = await req('POST', `/api/time-off/${requestId}/decision`, scheduler, { decision: 'declined' });
+    expect(again.statusCode).toBe(409);
+    const after = (await req('GET', '/api/time-off/requests', scheduler)).json();
+    expect(after.pending).toEqual([]);
+    expect(after.decided.map((x: { id: string }) => x.id)).toEqual([requestId]);
+    // A decided request can't be withdrawn by the therapist.
+    expect((await req('DELETE', `/api/time-off/mine/${requestId}`, staff)).statusCode).toBe(409);
+  });
+
+  it('a pending request can be withdrawn by its owner only', async () => {
+    const res = await req('POST', '/api/time-off/mine', staff, { kind: 'personal', startsOn: '2030-02-01', endsOn: '2030-02-01' });
+    const id = res.json().id;
+    expect((await req('DELETE', `/api/time-off/mine/${id}`, loner)).statusCode).toBe(404);
+    expect((await req('DELETE', `/api/time-off/mine/${id}`, staff)).statusCode).toBe(204);
+    expect(await lastAudit('staff.time_off_withdrawn')).toEqual({ entity_id: anaId, metadata: { timeOffId: id } });
+    expect((await req('GET', '/api/time-off/requests/summary', scheduler)).json()).toEqual({ pending: 0 });
+  });
+
+  it('entries added on a profile are approved as entered and not listed as requests', async () => {
+    const res = await req('POST', `/api/staff/${benId}/time-off`, owner, { kind: 'training', startsOn: '2030-03-02', endsOn: '2030-03-02' });
+    expect(res.json()).toMatchObject({ status: 'approved', decidedBy: OWNER.name });
+    const list = (await req('GET', '/api/time-off/requests', scheduler)).json();
+    expect(list.decided.some((x: { id: string }) => x.id === res.json().id)).toBe(false);
+  });
+});
+
+describe('availability on the calendar and in the session form', () => {
+  beforeAll(async () => {
+    const res = await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+      blocks: [
+        { location: null, weekday: 1, start: '09:00', end: '12:00' },
+        { location: null, weekday: 1, start: '12:00', end: '17:00' },
+      ],
+      primaryLocation: null,
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('the calendar returns weekly hours and time off (no kind or note) for the staff shown', async () => {
+    const res = await req('POST', '/api/calendar/query', scheduler, { from: '2030-01-06T05:00:00.000Z', to: '2030-01-13T05:00:00.000Z', view: 'staff' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.availability.filter((a: { staffId: string }) => a.staffId === anaId)).toEqual([
+      { staffId: anaId, weekday: 1, start: '09:00', end: '12:00' },
+      { staffId: anaId, weekday: 1, start: '12:00', end: '17:00' },
+    ]);
+    expect(body.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-07', endsOn: '2030-01-09', status: 'approved' }]);
+
+    // The therapist's own calendar gets only their own.
+    const own = (await req('POST', '/api/calendar/query', staff, { from: '2030-01-06T05:00:00.000Z', to: '2030-01-13T05:00:00.000Z', view: 'staff' })).json();
+    expect(new Set(own.availability.map((a: { staffId: string }) => a.staffId))).toEqual(new Set([anaId]));
+  });
+
+  it('the session form check finds time off and hours outside the weekly ones', async () => {
+    const check = async (start: string, end: string) => {
+      const res = await req('POST', '/api/staff-availability/check', scheduler, { appointmentId: sessionId, start, end });
+      expect(res.statusCode).toBe(200);
+      return res.json();
+    };
+    // Mon Jan 7 2030 is approved time off.
+    expect((await check('2030-01-07T15:00:00Z', '2030-01-07T16:00:00Z')).conflict).toEqual({ kind: 'time_off', status: 'approved', startsOn: '2030-01-07', endsOn: '2030-01-09' });
+    // Mon Jan 14, 10:00–11:00 Toronto: inside 09:00–17:00 (two touching blocks).
+    expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null });
+    // 11:30–12:30 spans the two blocks: still fine.
+    expect((await check('2030-01-14T16:30:00Z', '2030-01-14T17:30:00Z')).conflict).toBeNull();
+    // 16:30–17:30 runs past 17:00.
+    expect((await check('2030-01-14T21:30:00Z', '2030-01-14T22:30:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [{ start: '09:00', end: '17:00' }] });
+    // Tuesday: no hours at all.
+    expect((await check('2030-01-15T15:00:00Z', '2030-01-15T16:00:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [] });
+
+    expect((await req('POST', '/api/staff-availability/check', staff, { appointmentId: sessionId, start: '2030-01-14T15:00:00Z', end: '2030-01-14T16:00:00Z' })).statusCode).toBe(403);
+  });
+});

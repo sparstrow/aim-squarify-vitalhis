@@ -3,6 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
+import { TIME_OFF_TEXT, dayStatus, useStaffAvailability } from './availability';
 
 export interface MatrixRow {
   id: string;
@@ -12,6 +13,8 @@ export interface MatrixRow {
   sub?: ReactNode;
   /** Sessions for this row in the shown week, any order. */
   sessions: CalendarSession[];
+  /** A staff row: mark the days they're away or not working. */
+  staffId?: string;
 }
 
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -71,25 +74,61 @@ export function WeekMatrix({
                 </span>
                 {r.sub && <div className="mt-0.5 text-xs text-muted-foreground">{r.sub}</div>}
               </div>
-              {days.map((d) => {
-                const k = dayKey(d);
-                const list = (byDay.get(k) ?? []).sort((a, b) => a.startAt.localeCompare(b.startAt));
-                return (
-                  <div key={k} role="gridcell" className={cn('min-w-0 space-y-1 border-b border-l p-1', isToday(d) && 'bg-primary/[0.03]')}>
-                    {list.length ? (
-                      list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
-                    ) : (
-                      <span className="block px-1 py-1 text-xs text-muted-foreground/50" aria-label="No sessions">
-                        —
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+              {days.map((d) => (
+                <MatrixCell key={dayKey(d)} day={d} staffId={r.staffId} sessions={byDay.get(dayKey(d)) ?? []} disciplines={disciplines} fields={fields} onOpen={onOpen} selectedId={selectedId} />
+              ))}
             </div>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function MatrixCell({
+  day,
+  staffId,
+  sessions,
+  disciplines,
+  fields,
+  onOpen,
+  selectedId,
+}: {
+  day: Date;
+  staffId?: string;
+  sessions: CalendarSession[];
+  disciplines: CalendarResponse['disciplines'];
+  fields: ChipField[];
+  onOpen: (id: string) => void;
+  selectedId?: string | null;
+}) {
+  const status = dayStatus(useStaffAvailability(staffId), day);
+  const list = [...sessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const off = status?.timeOff;
+  return (
+    <div
+      role="gridcell"
+      className={cn(
+        'min-w-0 space-y-1 border-b border-l p-1',
+        isToday(day) && 'bg-primary/[0.03]',
+        (off || status?.dayOff) && 'bg-unavailable',
+        off?.status === 'approved' && 'bg-destructive/10',
+      )}
+    >
+      {off && (
+        <span className={cn('block rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : 'border border-dashed border-destructive/60 text-destructive')}>
+          {TIME_OFF_TEXT[off.status]}
+        </span>
+      )}
+      {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>}
+      {list.length
+        ? list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
+        : !off &&
+          !status?.dayOff && (
+            <span className="block px-1 py-1 text-xs text-muted-foreground/50" aria-label="No sessions">
+              —
+            </span>
+          )}
     </div>
   );
 }

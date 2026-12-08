@@ -3,6 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
+import { conflictText, useSessionConflict } from './availability';
 
 export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room';
 
@@ -53,6 +54,9 @@ export function SessionChip({
     room: s.room,
   };
   const parts = fields.map((f) => ({ f, v: text[f] })).filter((p) => p.v);
+  // Booked while the therapist is away or outside their hours: a red outline, and said in the label.
+  const conflict = useSessionConflict(s);
+  const label = conflict ? `${describeSession(s)}. ${conflictText(conflict)}` : describeSession(s);
   return (
     <button
       type="button"
@@ -60,8 +64,8 @@ export function SessionChip({
         e.stopPropagation();
         onOpen(s.id);
       }}
-      title={describeSession(s)}
-      aria-label={describeSession(s)}
+      title={label}
+      aria-label={label}
       aria-pressed={selected}
       style={style}
       className={cn(
@@ -70,6 +74,7 @@ export function SessionChip({
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
         !s.endAt && 'border-dashed',
+        conflict && 'border-destructive ring-1 ring-destructive',
         selected && 'ring-2 ring-primary',
         className,
       )}

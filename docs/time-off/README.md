@@ -1,0 +1,51 @@
+# Time off requests and availability on the calendars
+
+## Overview
+- **Therapists ask for their own time off** on the **Time off** page (`/time-off`), for the staff member their account is linked to. A request starts **Waiting for approval**. They can withdraw it until it's decided.
+- **The scheduling team approves or declines** it, on the same page under **Requests** (or in place on the staff profile's Time off tab). The Time off link in the sidebar shows how many are waiting. Decided requests stay listed for 60 days with who decided.
+- Owners and admins can still **add time off straight onto a profile**. That is approved as it is entered.
+- **Calendars show when someone can't work**, from their weekly hours (Availability tab) and time off:
+  - Hours outside their weekly hours: red diagonal hatching. A day with no hours: hatched and labelled **Not working**.
+  - Approved time off: a red band labelled **Time off**. A request still waiting: a dashed red outline, **Time off requested**. Declined requests don't show.
+  - A session booked while they're away or outside their hours gets a **red outline**, and its tooltip and screen-reader label say why.
+  - Where: Staff view (Week cells and Day columns), Schedule Day view (one column per person), and the Schedule tab of a staff profile (Day, Week, Month). The Schedule Week view mixes everyone, so it only outlines sessions.
+  - Someone with **no hours set** is never hatched; only their time off shows.
+  - A key next to the discipline colours explains the marks when any are on screen.
+- **Session form:** editing a session whose therapist is on time off, or at a time outside their hours, shows a red warning and the button reads **Save anyway**. It doesn't block saving: sessions come from Clockify and record what happened.
+
+States: loading skeletons, an "All caught up" empty state, "No time off yet", "Your account isn't linked to Clockify yet" (with what to do), error with retry, and no-access.
+
+## Data model (`apps/api/migrations/0018_staff_details_time_off_requests.sql`)
+- `staff_time_off.status`: `pending`, `approved` or `declined`. Existing rows and profile entries are `approved`.
+- `staff_time_off.decided_by`, `decided_at`: who approved or declined it, and when. Profile entries are decided by whoever entered them, at the same moment.
+- Withdrawing a request soft-deletes it (`deleted_at`).
+- Grants `time_off.request` to Therapist and `time_off.approve` to Scheduler (Owner and Admin get both).
+
+Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`, `dayIntervals`, `timeOffOn`). Calendar marks: `apps/web/src/components/calendar/availability.tsx`.
+
+## API
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. |
+| POST | `/api/time-off/mine` | `time_off.request` | Body `{ staffId?, kind, startsOn, endsOn, note? }`. 201, status `pending`. 409 `not_linked` without a linked staff member; 400 `staff_required` when linked to several and none is chosen. |
+| DELETE | `/api/time-off/mine/:id` | `time_off.request` | Withdraw. 204. 409 `already_decided` once decided. 404 for someone else's. |
+| GET | `/api/time-off/requests/summary` | `time_off.approve` | `{ pending }`, for the nav badge. |
+| GET | `/api/time-off/requests` | `time_off.approve` | `{ pending, decided }` with the staff member's name. `decided` covers 60 days and only requests (not profile entries). |
+| POST | `/api/time-off/:id/decision` | `time_off.approve` | Body `{ decision: 'approved' \| 'declined' }`. 409 `already_decided`. |
+| POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end }`. `{ staffId, hoursSet, conflict }`, worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
+| POST | `/api/calendar/query` | as before | Now also returns `availability` (weekly hours) and `timeOff` (`{ staffId, startsOn, endsOn, status }`, pending or approved) for the staff in the response. No kind or note. |
+
+## Access & audit
+- Audited, with ids and counts only:
+  - `staff.time_off_requested` `{ timeOffId, kind, days }`.
+  - `staff.time_off_withdrawn` `{ timeOffId }`.
+  - `staff.time_off_approved` and `staff.time_off_declined` `{ timeOffId, days }`.
+- The note is never audited. The calendar gets only that someone is away, not the kind (e.g. sick leave) or the note.
+- A therapist's own calendar only ever has their own hours and time off (same scoping as their sessions).
+- The availability check and the request lists aren't audited: they return workforce data only, no PHI.
+- Tests: `apps/api/test/time-off.test.ts`.
+
+## Notes
+- Approvers aren't emailed; the sidebar count is the signal.
+- A session spanning midnight is checked against its first day.
+- Hours are checked regardless of location (someone with hours only at Brampton is "available" for a session at Vaughan in those hours).

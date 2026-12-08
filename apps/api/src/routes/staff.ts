@@ -44,6 +44,10 @@ interface Row {
   user_id: string | null;
   user_name: string | null;
   services: LinkedService[];
+  job_title: string | null;
+  clinic_start_on: string | null;
+  career_start_year: number | null;
+  career_start_month: number | null;
 }
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -52,6 +56,7 @@ const notFound = () => new HttpError(404, 'not_found', 'This staff member no lon
 
 const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
+         s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          ${linkedServicesJson('staff', 's.id')} AS services,
          w.first_session_at, w.next_session_at,
          -- Staff found only in older history (staff:discover) have no stored sessions: their newest
@@ -84,6 +89,9 @@ const toMember = (r: Row): StaffMember => ({
   recentSeconds: r.recent_seconds,
   user: r.user_id ? { id: r.user_id, name: r.user_name! } : null,
   services: r.services,
+  jobTitle: r.job_title,
+  clinicStartOn: r.clinic_start_on,
+  careerStart: r.career_start_year === null ? null : { year: r.career_start_year, month: r.career_start_month },
 });
 
 export { SELECT as STAFF_SELECT, toMember as toStaffMember, notFound as staffNotFound };

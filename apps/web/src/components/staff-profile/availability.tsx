@@ -77,6 +77,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
       api<Availability>(`/staff/${member.id}/availability`, { method: 'PUT', body }),
     onSuccess: (next) => {
       queryClient.setQueryData(availabilityQuery(member.id).queryKey, next);
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       setDraft(null);
       toast.success('Availability saved');
     },

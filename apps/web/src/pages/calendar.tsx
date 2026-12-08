@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
+import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
@@ -77,6 +78,7 @@ function staffColumns(day: Date, sessions: CalendarSession[]): TimeColumn[] {
   }
   return cols.map(([key, c]) => ({
     key,
+    staffId: key === 'unknown' ? undefined : key,
     label: c.name,
     header: (
       <span className="flex min-w-0 flex-col leading-tight">
@@ -215,6 +217,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
     sessions: byDay.get(dayKey(d)) ?? [],
     highlight: isToday(d),
     day: d,
+    staffId,
   });
   const columns: TimeColumn[] =
     view !== 'day' ? weekDays(date).map(dayColumn) : staffId ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
@@ -237,7 +240,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
     );
   else if (view === 'agenda' && sessions.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
   else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} />;
-  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} />;
+  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} />;
   else
     body = (
       <TimeColumns
@@ -292,13 +295,18 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
               {data.sessions.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
               {narrowed && data.sessions.length > 0 && ' (filtered)'}
             </p>
-            <DisciplineLegend disciplines={disciplines} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <DisciplineLegend disciplines={disciplines} />
+              {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+            </div>
           </div>
         )}
         <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
-          <div aria-busy={query.isPlaceholderData} className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')}>
-            {body}
-          </div>
+          <AvailabilityProvider data={data}>
+            <div aria-busy={query.isPlaceholderData} className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')}>
+              {body}
+            </div>
+          </AvailabilityProvider>
         </CalendarWithPane>
       </div>
     </>

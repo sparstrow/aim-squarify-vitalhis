@@ -22,7 +22,7 @@ Open it from the sidebar, the **Roles & access** button on the Staff page, or **
 - Changes apply on everyone's next request: permissions are read with the session on every request, so nobody has to sign out.
 - Below the grid, **What that means: create, read, update, delete** turns the ticks (unsaved ones included) into a C/R/U/D table per area. It is built from `ACCESS_AREAS` in `packages/shared/src/access.ts`.
 
-The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015):
+The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015, with 0017 and 0018 adding locations and time off):
 
 | Area | Action | Owner | Admin | Accountant | Scheduler | Therapist |
 |---|---|---|---|---|---|---|
@@ -37,7 +37,9 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | | U type and discipline | ✓ | ✓ | – | – | – |
 | | D delete disciplines | ✓ | ✓ | – | – | – |
 | Staff | R see staff | ✓ | ✓ | ✓ | ✓ | – |
-| | U active, services offered, account link | ✓ | ✓ | – | – | – |
+| | U active, details, hours, services, account link | ✓ | ✓ | – | – | – |
+| Time off | C request own time off | ✓ | ✓ | – | – | own only |
+| | U approve or decline requests | ✓ | ✓ | – | ✓ | – |
 | Dollar values | R amounts, rates, price groups | ✓ | ✓ | ✓ | – | – |
 | | U client price groups | ✓ | ✓ | ✓ | – | – |
 | Accounts & access | C invite people | ✓ | ✓ | – | – | – |

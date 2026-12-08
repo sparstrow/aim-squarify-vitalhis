@@ -3,8 +3,13 @@ import { z } from 'zod';
 import {
   STAFF_RECENT_DAYS,
   availabilityMinutes,
+  availabilityCheckQuerySchema,
+  availabilityConflict,
   availabilityUpdateSchema,
+  staffDetailsUpdateSchema,
   timeOffInputSchema,
+  type AvailabilityCheck,
+  type TimeOffStatus,
   type Availability,
   type AvailabilityBlock,
   type TimeOff,
@@ -12,11 +17,12 @@ import {
   type TimeOffList,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
-import { withTransaction, type Db } from '../db/pool.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
+import { localSpan } from '../lib/clinic-time.ts';
 
 /**
  * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
@@ -27,9 +33,12 @@ const idParams = z.object({ id: z.string().uuid() });
 const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
 const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
 
-interface TimeOffRow {
+export interface TimeOffRow {
   id: string;
   kind: TimeOffKind;
+  status: TimeOffStatus;
+  decided_by: string | null;
+  decided_at: Date | null;
   starts_on: string;
   ends_on: string;
   days: number;
@@ -38,9 +47,20 @@ interface TimeOffRow {
   created_by: string | null;
 }
 
-const toTimeOff = (r: TimeOffRow): TimeOff => ({
+/** Columns of staff_time_off t, with who created and decided it (users c and d joined by TIME_OFF_JOINS). */
+export const TIME_OFF_COLUMNS = `t.id, t.kind, t.status,
+       to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
+       to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+       (t.ends_on - t.starts_on + 1)::int AS days,
+       t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
+export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
+
+export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   id: r.id,
   kind: r.kind,
+  status: r.status,
+  decidedBy: r.decided_by,
+  decidedAt: r.decided_at?.toISOString() ?? null,
   startsOn: r.starts_on,
   endsOn: r.ends_on,
   days: r.days,
@@ -48,6 +68,11 @@ const toTimeOff = (r: TimeOffRow): TimeOff => ({
   createdAt: r.created_at.toISOString(),
   createdBy: r.created_by,
 });
+
+export async function loadTimeOff(db: DbClient, id: string): Promise<TimeOffRow> {
+  const { rows } = await db.query<TimeOffRow>(`SELECT ${TIME_OFF_COLUMNS} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
+  return rows[0]!;
+}
 
 async function loadAvailability(db: Db, ws: readonly string[], id: string): Promise<Availability> {
   const { rows: staffRows } = await db.query<{ primary_location: string | null }>(
@@ -98,6 +123,85 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     if (!rows[0]) throw staffNotFound();
     return toStaffMember(rows[0]);
+  });
+
+  /** Header details: job title, clinic start date, career start (years of experience come from it). */
+  app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const d = staffDetailsUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ job_title: string | null; clinic_start_on: string | null; career_start_year: number | null; career_start_month: number | null }>(
+        `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month
+           FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      const year = d.careerStart?.year ?? null;
+      const month = d.careerStart?.month ?? null;
+      const changed = [
+        ...(d.jobTitle !== cur.job_title ? ['jobTitle'] : []),
+        ...(d.clinicStartOn !== cur.clinic_start_on ? ['clinicStartOn'] : []),
+        ...(year !== cur.career_start_year || month !== cur.career_start_month ? ['careerStart'] : []),
+      ];
+      if (!changed.length) return;
+      await tx.query(
+        `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5 WHERE id = $1`,
+        [id, d.jobTitle, d.clinicStartOn, year, month],
+      );
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
+  /**
+   * The session form's warning: is the session's staff member away (time off) or outside their
+   * weekly hours at the new time? Returns no names, notes or client data.
+   */
+  app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+    const q = availabilityCheckQuerySchema.parse(req.body);
+    const { rows } = await db.query<{ staff_id: string | null }>(
+      `SELECT st.id AS staff_id
+         FROM clockify_time_entries e
+         LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE e.id = $1 AND e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($2::text[])`,
+      [q.appointmentId, ws],
+    );
+    if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
+    const staffId = rows[0].staff_id;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null } satisfies AvailabilityCheck;
+
+    const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
+    const [blocks, off] = await Promise.all([
+      db.query<{ weekday: number; start: string; end: string }>(
+        `SELECT weekday, left(start_time::text, 5) AS start, left(end_time::text, 5) AS "end" FROM staff_availability WHERE staff_id = $1`,
+        [staffId],
+      ),
+      db.query<{ starts_on: string; ends_on: string; status: TimeOffStatus }>(
+        `SELECT to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, status
+           FROM staff_time_off
+          WHERE staff_id = $1 AND deleted_at IS NULL AND status <> 'declined' AND starts_on <= $2::date AND ends_on >= $2::date`,
+        [staffId, span.date],
+      ),
+    ]);
+    const body: AvailabilityCheck = {
+      staffId,
+      hoursSet: blocks.rows.length > 0,
+      conflict: availabilityConflict(
+        blocks.rows,
+        off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, status: t.status })),
+        span,
+      ),
+    };
+    return body;
   });
 
   app.get('/api/staff/:id/availability', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
@@ -157,13 +261,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     if (!rowCount) throw staffNotFound();
 
     const { rows } = await db.query<TimeOffRow>(
-      `SELECT t.id, t.kind,
-              to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
-              to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
-              (t.ends_on - t.starts_on + 1)::int AS days,
-              t.note, t.created_at, u.name AS created_by
-         FROM staff_time_off t
-         LEFT JOIN users u ON u.id = t.created_by
+      `SELECT ${TIME_OFF_COLUMNS}
+         FROM staff_time_off t ${TIME_OFF_JOINS}
         WHERE t.staff_id = $1 AND t.deleted_at IS NULL
         ORDER BY t.starts_on DESC, t.ends_on DESC, t.created_at DESC, t.id`,
       [id],
@@ -184,17 +283,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       );
       if (!rowCount) throw staffNotFound();
 
-      const { rows } = await tx.query<Omit<TimeOffRow, 'created_by'>>(
-        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6)
-         RETURNING id, kind,
-                   to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
-                   to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
-                   (ends_on - starts_on + 1)::int AS days,
-                   note, created_at`,
+      // Entered on the profile by someone who may edit staff: approved as entered.
+      const { rows: ins } = await tx.query<{ id: string }>(
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, 'approved', $6, now())
+         RETURNING id`,
         [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id],
       );
-      const created = rows[0]!;
+      const created = await loadTimeOff(tx, ins[0]!.id);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_created',
@@ -203,7 +299,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { timeOffId: created.id, kind: created.kind, days: created.days },
       });
-      return toTimeOff({ ...created, created_by: req.auth!.user.name });
+      return toTimeOff(created);
     });
 
     return reply.code(201).send(item);
@@ -222,13 +318,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!rowCount) throw staffNotFound();
 
       const { rows } = await tx.query<TimeOffRow>(
-        `SELECT t.id, t.kind,
-                to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
-                to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
-                (t.ends_on - t.starts_on + 1)::int AS days,
-                t.note, t.created_at, u.name AS created_by
-           FROM staff_time_off t
-           LEFT JOIN users u ON u.id = t.created_by
+        `SELECT ${TIME_OFF_COLUMNS}
+           FROM staff_time_off t ${TIME_OFF_JOINS}
           WHERE t.id = $1 AND t.staff_id = $2 AND t.deleted_at IS NULL
           FOR UPDATE OF t`,
         [timeOffId, id],
@@ -244,17 +335,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       ];
       if (!changed.length) return toTimeOff(cur);
 
-      const { rows: updated } = await tx.query<Omit<TimeOffRow, 'created_by'>>(
-        `UPDATE staff_time_off
-            SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5
-          WHERE id = $1
-         RETURNING id, kind,
-                   to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
-                   to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
-                   (ends_on - starts_on + 1)::int AS days,
-                   note, created_at`,
-        [timeOffId, input.kind, input.startsOn, input.endsOn, note],
-      );
+      await tx.query(`UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5 WHERE id = $1`, [
+        timeOffId,
+        input.kind,
+        input.startsOn,
+        input.endsOn,
+        note,
+      ]);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_updated',
@@ -263,7 +350,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { timeOffId, changed },
       });
-      return toTimeOff({ ...updated[0]!, created_by: cur.created_by });
+      return toTimeOff(await loadTimeOff(tx, timeOffId));
     });
   });
 

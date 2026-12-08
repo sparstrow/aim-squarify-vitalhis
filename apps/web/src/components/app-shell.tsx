@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, ShieldCheck, Stethoscope, Sun, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarClock, CalendarDays, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,13 +20,14 @@ import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { api } from '@/lib/api';
 import { useIdleLogout } from '@/lib/idle';
-import { useSession } from '@/lib/session';
+import { useCan, useSession } from '@/lib/session';
+import { timeOffSummaryQuery } from '@/pages/time-off';
 import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/locations' | '/roles' | '/audit-log';
+  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/audit-log';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -41,6 +42,7 @@ const NAV: NavItem[] = [
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
+  { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
@@ -60,11 +62,30 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
       onClick={onNavigate}
       activeOptions={{ exact: item.to === '/' }}
       title={collapsed ? item.label : undefined}
-      className="flex h-9 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 outline-none transition-colors duration-(--dur-fast) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+      className="relative flex h-9 items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 outline-none transition-colors duration-(--dur-fast) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
     >
       <Icon className="size-4 shrink-0" aria-hidden="true" />
       <span className={fade(collapsed)}>{item.label}</span>
+      {item.to === '/time-off' && <PendingTimeOff collapsed={collapsed} />}
     </Link>
+  );
+}
+
+/** Requests waiting for the scheduling team, on the Time off link. */
+function PendingTimeOff({ collapsed }: { collapsed: boolean }) {
+  const canApprove = useCan('time_off.approve');
+  const { data } = useQuery({ ...timeOffSummaryQuery, enabled: canApprove });
+  if (!data?.pending) return null;
+  return (
+    <span
+      className={cn(
+        'ml-auto rounded-full bg-primary px-1.5 text-[10.5px] leading-4 font-semibold text-primary-foreground tabular-nums',
+        collapsed && 'absolute top-1 left-6 ml-0 px-1',
+      )}
+      aria-label={`${data.pending} waiting for approval`}
+    >
+      {data.pending}
+    </span>
   );
 }
 

@@ -36,6 +36,7 @@ import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
+import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { cn } from '@/lib/utils';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -269,6 +270,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const [form, setForm] = useState<FormState>(initial);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const dirty = !sameForm(form, initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
@@ -452,6 +454,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           </div>
         </div>
 
+        <AvailabilityWarning appointmentId={a.id} start={start} end={end} onConflict={setUnavailable} />
+
         <PlacePicker
           idPrefix={ids}
           appointmentId={a.id}
@@ -495,7 +499,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         </Button>
         <Button type="submit" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
           <Check aria-hidden="true" />
-          {save.isPending ? 'Saving…' : 'Save changes'}
+          {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
       </SheetFooter>
     </form>

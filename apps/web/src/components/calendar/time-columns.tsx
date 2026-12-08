@@ -3,6 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
+import { UnavailableOverlay } from './availability';
 
 export interface TimeColumn {
   key: string;
@@ -15,6 +16,8 @@ export interface TimeColumn {
   highlight?: boolean;
   /** The day this column shows, for the "now" line. */
   day: Date;
+  /** One person's column: hatch the hours they can't work and mark their time off. */
+  staffId?: string;
 }
 
 interface Placed {
@@ -245,6 +248,7 @@ export function TimeColumns({
               {hours.map((h) => (
                 <div key={h} className="border-b border-border/60" style={{ height: hourHeight }} aria-hidden="true" />
               ))}
+              {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
               {!c.sessions.length && emptyColumnHint && (
                 <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>
               )}

@@ -1,9 +1,20 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2 } from 'lucide-react';
+import { Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { TIME_OFF_KINDS, TIME_OFF_LABELS, timeOffInputSchema, type StaffMember, type TimeOff, type TimeOffInput, type TimeOffKind, type TimeOffList } from '@vitalhis/shared';
+import {
+  TIME_OFF_KINDS,
+  TIME_OFF_LABELS,
+  TIME_OFF_STATUS_LABELS,
+  timeOffInputSchema,
+  type StaffMember,
+  type TimeOff,
+  type TimeOffInput,
+  type TimeOffKind,
+  type TimeOffList,
+  type TimeOffStatus,
+} from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,11 +26,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
+import { useCan } from '@/lib/session';
+import { cn } from '@/lib/utils';
 
 /**
  * Time off tab of a staff profile: vacation, sick leave and so on, by date. Owners and admins
- * (staff.edit) add, change and remove entries; removing keeps the record (soft delete). The note is
- * optional and short; it is never written to the audit log.
+ * (staff.edit) add, change and remove entries, approved as entered; removing keeps the record (soft
+ * delete). Therapists' own requests (Time off page) show here as waiting, and the scheduling team
+ * (time_off.approve) can approve or decline them in place. The note is never written to the audit log.
  */
 
 export const timeOffQuery = (staffId: string) => ({
@@ -27,17 +41,71 @@ export const timeOffQuery = (staffId: string) => ({
   queryFn: () => api<TimeOffList>(`/staff/${staffId}/time-off`),
 });
 
-const todayIso = () => format(new Date(), 'yyyy-MM-dd');
+/** Everything that shows time off: profiles, the Time off page, its nav count, and the calendars. */
+export function invalidateTimeOff(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['staff', 'time-off'] }),
+    queryClient.invalidateQueries({ queryKey: ['time-off'] }),
+    queryClient.invalidateQueries({ queryKey: ['calendar'] }),
+  ]);
+}
 
-/** Entries that haven't ended yet, soonest first. */
+export const todayIso = () => format(new Date(), 'yyyy-MM-dd');
+
+/** Entries that haven't ended yet and weren't declined, soonest first. */
 export const upcomingTimeOff = (list: TimeOff[]) =>
-  list.filter((t) => t.endsOn >= todayIso()).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  list.filter((t) => t.endsOn >= todayIso() && t.status !== 'declined').sort((a, b) => a.startsOn.localeCompare(b.startsOn));
 
 const fmt = (isoDate: string) => format(new Date(`${isoDate}T00:00:00`), 'EEE, MMM d, yyyy');
-const rangeText = (t: TimeOff) => `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
+export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days'>) =>
+  `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
+
+/** Waiting / Declined; approved entries need no badge. */
+export function TimeOffStatusBadge({ status }: { status: TimeOffStatus }) {
+  if (status === 'approved') return null;
+  return (
+    <Badge
+      variant="outline"
+      className={cn('px-1.5 py-0 text-[10px] font-medium', status === 'pending' ? 'border-warning/40 bg-warning/10 text-warning' : 'text-muted-foreground')}
+    >
+      {TIME_OFF_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+/** Approve or decline a request (time_off.approve). */
+export function useDecideTimeOff() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'declined' }) => api<TimeOff>(`/time-off/${id}/decision`, { method: 'POST', body: { decision } }),
+    onSuccess: async (_d, v) => {
+      await invalidateTimeOff(queryClient);
+      toast.success(v.decision === 'approved' ? 'Time off approved' : 'Time off declined');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+}
+
+export function DecisionButtons({ entry, label }: { entry: Pick<TimeOff, 'id'>; label: string }) {
+  const decide = useDecideTimeOff();
+  const busy = decide.isPending;
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => decide.mutate({ id: entry.id, decision: 'declined' })} aria-label={`Decline ${label}`}>
+        {busy && decide.variables?.decision === 'declined' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
+        Decline
+      </Button>
+      <Button size="sm" disabled={busy} onClick={() => decide.mutate({ id: entry.id, decision: 'approved' })} aria-label={`Approve ${label}`}>
+        {busy && decide.variables?.decision === 'approved' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+        Approve
+      </Button>
+    </div>
+  );
+}
 
 export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
   const query = useQuery(timeOffQuery(member.id));
+  const canApprove = useCan('time_off.approve');
   const [editing, setEditing] = useState<TimeOff | 'new' | null>(null);
   const [removing, setRemoving] = useState<TimeOff | null>(null);
 
@@ -53,28 +121,46 @@ export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: 
   }
 
   const today = todayIso();
-  const upcoming = upcomingTimeOff(query.data.timeOff);
-  const past = query.data.timeOff.filter((t) => t.endsOn < today);
+  const all = query.data.timeOff;
+  const waiting = all.filter((t) => t.status === 'pending').sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  const upcoming = upcomingTimeOff(all).filter((t) => t.status === 'approved');
+  const past = all.filter((t) => t.status === 'declined' || (t.status === 'approved' && t.endsOn < today));
   const addButton = canEdit && (
     <Button size="sm" onClick={() => setEditing('new')}>
       <Plus aria-hidden="true" />
       Add time off
     </Button>
   );
+  const sectionProps = { today, canEdit, canApprove, onEdit: setEditing, onRemove: setRemoving };
 
   return (
     <div className="max-w-3xl space-y-4">
-      {query.data.timeOff.length === 0 ? (
+      {all.length === 0 ? (
         <EmptyState icon={<Sun />} title="No time off on file" action={addButton}>
           {canEdit ? 'Add vacation, sick leave and other days away, so everyone knows when they’re out.' : 'Nobody has added time off for this person.'}
         </EmptyState>
       ) : (
         <>
-          <Section title="Now and upcoming" action={addButton} entries={upcoming} empty="Nothing planned." today={today} canEdit={canEdit} onEdit={setEditing} onRemove={setRemoving} />
-          {past.length > 0 && <Section title="Past" entries={past} today={today} canEdit={canEdit} onEdit={setEditing} onRemove={setRemoving} />}
+          {waiting.length > 0 && <Section title="Waiting for approval" entries={waiting} {...sectionProps} />}
+          <Section title="Now and upcoming" action={addButton} entries={upcoming} empty="Nothing planned." {...sectionProps} />
+          {past.length > 0 && <Section title="Past and declined" entries={past} {...sectionProps} />}
         </>
       )}
-      {editing && <TimeOffDialog member={member} entry={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <TimeOffDialog
+          entry={editing === 'new' ? null : editing}
+          title={editing === 'new' ? `Add time off for ${member.name}` : 'Edit time off'}
+          description={editing === 'new' ? 'Days away from work, first and last day included. Approved as you add it.' : 'Days away from work, first and last day included.'}
+          submitLabel={editing === 'new' ? 'Add time off' : 'Save'}
+          save={(body) =>
+            editing === 'new'
+              ? api<TimeOff>(`/staff/${member.id}/time-off`, { method: 'POST', body })
+              : api<TimeOff>(`/staff/${member.id}/time-off/${editing.id}`, { method: 'PUT', body })
+          }
+          savedMessage={editing === 'new' ? 'Time off added' : 'Time off changed'}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {removing && <RemoveDialog member={member} entry={removing} onClose={() => setRemoving(null)} />}
     </div>
   );
@@ -87,6 +173,7 @@ function Section({
   empty,
   today,
   canEdit,
+  canApprove,
   onEdit,
   onRemove,
 }: {
@@ -96,6 +183,7 @@ function Section({
   empty?: string;
   today: string;
   canEdit: boolean;
+  canApprove: boolean;
   onEdit: (t: TimeOff) => void;
   onRemove: (t: TimeOff) => void;
 }) {
@@ -114,12 +202,14 @@ function Section({
         ) : (
           <ul className="divide-y">
             {entries.map((t) => {
-              const now = t.startsOn <= today && t.endsOn >= today;
+              const now = t.status === 'approved' && t.startsOn <= today && t.endsOn >= today;
+              const label = `${TIME_OFF_LABELS[t.kind]} ${fmt(t.startsOn)}`;
               return (
-                <li key={t.id} className="flex items-center gap-3 py-2.5">
+                <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 text-sm font-medium">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {TIME_OFF_LABELS[t.kind]}
+                      <TimeOffStatusBadge status={t.status} />
                       {now && (
                         <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
                           Away now
@@ -127,12 +217,19 @@ function Section({
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground tabular-nums">{rangeText(t)}</p>
-                    {t.note && <p className="mt-0.5 truncate text-xs text-muted-foreground" title={t.note}>{t.note}</p>}
+                    {t.note && (
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={t.note}>
+                        {t.note}
+                      </p>
+                    )}
+                    {t.status === 'pending' && t.createdBy && <p className="mt-0.5 text-xs text-muted-foreground">Requested by {t.createdBy}</p>}
+                    {t.status === 'declined' && t.decidedBy && <p className="mt-0.5 text-xs text-muted-foreground">Declined by {t.decidedBy}</p>}
                   </div>
+                  {t.status === 'pending' && canApprove && <DecisionButtons entry={t} label={label} />}
                   {canEdit && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${TIME_OFF_LABELS[t.kind]} ${fmt(t.startsOn)}`}>
+                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${label}`}>
                           <MoreHorizontal aria-hidden="true" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -158,7 +255,27 @@ function Section({
   );
 }
 
-function TimeOffDialog({ member, entry, onClose }: { member: StaffMember; entry: TimeOff | null; onClose: () => void }) {
+/** Add or change one entry: type, first and last day, short note. `save` does the request. */
+export function TimeOffDialog({
+  entry,
+  title,
+  description,
+  submitLabel,
+  save: saveFn,
+  savedMessage,
+  onClose,
+  children,
+}: {
+  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'note'> | null;
+  title: string;
+  description: string;
+  submitLabel: string;
+  save: (body: TimeOffInput) => Promise<unknown>;
+  savedMessage: string;
+  onClose: () => void;
+  /** Extra fields above the type (e.g. which staff member). */
+  children?: ReactNode;
+}) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<TimeOffKind>(entry?.kind ?? 'vacation');
   const [startsOn, setStartsOn] = useState(entry?.startsOn ?? todayIso());
@@ -168,13 +285,10 @@ function TimeOffDialog({ member, entry, onClose }: { member: StaffMember; entry:
   const body: TimeOffInput = { kind, startsOn, endsOn, note: note.trim() || null };
   const check = timeOffInputSchema.safeParse(body);
   const save = useMutation({
-    mutationFn: () =>
-      entry
-        ? api<TimeOff>(`/staff/${member.id}/time-off/${entry.id}`, { method: 'PUT', body })
-        : api<TimeOff>(`/staff/${member.id}/time-off`, { method: 'POST', body }),
+    mutationFn: () => saveFn(body),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: timeOffQuery(member.id).queryKey });
-      toast.success(entry ? 'Time off changed' : 'Time off added');
+      await invalidateTimeOff(queryClient);
+      toast.success(savedMessage);
       onClose();
     },
   });
@@ -187,10 +301,11 @@ function TimeOffDialog({ member, entry, onClose }: { member: StaffMember; entry:
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{entry ? 'Edit time off' : `Add time off for ${member.name}`}</DialogTitle>
-          <DialogDescription>Days away from work, first and last day included.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          {children}
           <div className="space-y-2">
             <Label htmlFor="timeoff-kind">Type</Label>
             <Select value={kind} onValueChange={(v) => setKind(v as TimeOffKind)}>
@@ -242,7 +357,7 @@ function TimeOffDialog({ member, entry, onClose }: { member: StaffMember; entry:
             </Button>
             <Button type="submit" disabled={!check.success || save.isPending}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              {entry ? 'Save' : 'Add time off'}
+              {submitLabel}
             </Button>
           </DialogFooter>
         </form>
@@ -256,7 +371,7 @@ function RemoveDialog({ member, entry, onClose }: { member: StaffMember; entry: 
   const remove = useMutation({
     mutationFn: () => api<void>(`/staff/${member.id}/time-off/${entry.id}`, { method: 'DELETE' }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: timeOffQuery(member.id).queryKey });
+      await invalidateTimeOff(queryClient);
       toast.success('Time off removed');
       onClose();
     },
