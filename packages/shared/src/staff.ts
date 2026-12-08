@@ -36,6 +36,8 @@ export const staffMemberSchema = z.object({
   clinicStartOn: z.string().nullable(),
   /** Month is null when only the year is known. */
   careerStart: z.object({ year: z.number().int(), month: z.number().int().nullable() }).nullable(),
+  /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
+  hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 

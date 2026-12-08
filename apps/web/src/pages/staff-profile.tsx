@@ -25,7 +25,8 @@ import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
 import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
-import { AvailabilityTab, availabilityQuery, formatMinutes } from '@/components/staff-profile/availability';
+import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
+import { HoursBadge } from '@/components/staff-profile/hours-badge';
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -174,8 +175,9 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: string; child
 /** Locations with hours, primary first and tagged. */
 export function LocationList({ availability }: { availability: Availability | undefined }) {
   if (!availability) return <Skeleton className="h-4 w-32" />;
-  const names = [...new Set(availability.blocks.map((b) => b.location).filter((l): l is string => !!l))];
-  if (!names.length) return <span className="text-muted-foreground">{availability.blocks.length ? 'Any location' : 'None set'}</span>;
+  const blocks = availability.schedules.flatMap((s) => s.blocks);
+  const names = [...new Set(blocks.map((b) => b.location).filter((l): l is string => !!l))];
+  if (!names.length) return <span className="text-muted-foreground">{blocks.length ? 'Any location' : 'None set'}</span>;
   names.sort((a, b) => (a === availability.primaryLocation ? -1 : b === availability.primaryLocation ? 1 : a.localeCompare(b)));
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-normal">
@@ -212,6 +214,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{member.name}</h1>
               <StatusBadge active={member.active} />
+              <HoursBadge member={member} className="py-0.5 text-xs" />
               {role && (
                 <Badge variant="outline" className="font-normal">
                   {ROLE_LABELS[role]}
@@ -321,7 +324,7 @@ function OverviewTab({
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : loading} label="Sessions today" />}
         {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : loading} label="Sessions this week" />}
         <Stat icon={<Stethoscope />} value={member.services.length} label="Services offered" />
-        <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(availability.blocks)) : loading} label="Available per week" />
+        <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" />
       </div>
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         {seesSessions && (

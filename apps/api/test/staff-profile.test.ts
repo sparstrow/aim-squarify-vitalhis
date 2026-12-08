@@ -112,6 +112,8 @@ beforeAll(async () => {
 });
 afterAll(async () => t?.close());
 
+const EMPTY_SCHEDULE = { label: null, startsOn: null, endsOn: null, blocks: [], primaryLocation: null };
+
 describe('GET /api/staff/:id', () => {
   it('returns one staff member matching the list shape', async () => {
     const listRes = await req('GET', '/api/staff');
@@ -135,18 +137,24 @@ describe('GET /api/staff/:id', () => {
 });
 
 describe('staff availability', () => {
-  it('returns empty availability with case-insensitively sorted knownLocations from the last 365 days', async () => {
-    const res = await req('GET', `/api/staff/${anaId}/availability`);
+  const base = () => `/api/staff/${anaId}/availability`;
+  const schedules = (body: { schedules: { id: string; startsOn: string | null }[] }) => body.schedules;
+
+  it('returns no schedules with case-insensitively sorted knownLocations from the last 365 days', async () => {
+    const res = await req('GET', base());
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
-      blocks: [],
+      schedules: [],
       primaryLocation: null,
       knownLocations: ['brampton', 'Oakville', 'Vaughan'],
     });
   });
 
-  it('round-trips blocks including 24:00, null location, primaryLocation, and custom block locations in knownLocations', async () => {
+  it('adds a schedule with blocks including 24:00, null location and primaryLocation; edits and deletes it', async () => {
     const payload = {
+      label: ' Fall 2026 ',
+      startsOn: null,
+      endsOn: '2026-12-31',
       blocks: [
         { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
         { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
@@ -155,89 +163,89 @@ describe('staff availability', () => {
       ],
       primaryLocation: 'Vaughan',
     };
-    const put = await req('PUT', `/api/staff/${anaId}/availability`, owner, payload);
-    expect(put.statusCode).toBe(200);
-    expect(put.json()).toEqual({
-      blocks: [
-        { location: null, weekday: 5, start: '08:30', end: '12:00' },
-        { location: 'Mississauga', weekday: 1, start: '09:00', end: '12:15' },
-        { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
-        { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
+    const post = await req('POST', `${base()}/schedules`, owner, payload);
+    expect(post.statusCode).toBe(200);
+    const [fall] = schedules(post.json());
+    expect(post.json()).toEqual({
+      schedules: [
+        {
+          id: fall!.id,
+          label: 'Fall 2026',
+          startsOn: null,
+          endsOn: '2026-12-31',
+          blocks: [
+            { location: null, weekday: 5, start: '08:30', end: '12:00' },
+            { location: 'Mississauga', weekday: 1, start: '09:00', end: '12:15' },
+            { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
+            { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
+          ],
+        },
       ],
       primaryLocation: 'Vaughan',
       knownLocations: ['brampton', 'Mississauga', 'Oakville', 'Vaughan'],
     });
+    expect((await req('GET', base())).json()).toEqual(post.json());
 
-    const get = await req('GET', `/api/staff/${anaId}/availability`);
-    expect(get.statusCode).toBe(200);
-    expect(get.json()).toEqual(put.json());
-
-    // Audit metadata records counts and minutesPerWeek only: 480 + 360 + 210 + 195 = 1245 min, 2 named locations.
-    const { rows } = await t.db.query(
-      `SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'staff.availability_updated' ORDER BY id DESC LIMIT 1`,
-    );
-    expect(rows[0]).toEqual({
+    // Audit metadata records the schedule id and counts only: 480 + 360 + 210 + 195 = 1245 min, 2 named locations.
+    const audit = async (action: string) =>
+      (await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = $1 ORDER BY id DESC LIMIT 1`, [action])).rows[0];
+    expect(await audit('staff.availability_schedule_added')).toEqual({
       entity_type: 'staff',
       entity_id: anaId,
-      metadata: { blocks: 4, locations: 2, minutesPerWeek: 1245 },
+      metadata: { scheduleId: fall!.id, blocks: 4, locations: 2, minutesPerWeek: 1245 },
     });
 
-    // Replace-all: a subsequent PUT replaces the previous blocks and clears primaryLocation.
-    const cleared = await req('PUT', `/api/staff/${anaId}/availability`, owner, { blocks: [], primaryLocation: null });
-    expect(cleared.statusCode).toBe(200);
-    expect(cleared.json()).toEqual({
-      blocks: [],
-      primaryLocation: null,
-      knownLocations: ['brampton', 'Oakville', 'Vaughan'],
-    });
+    // A second schedule from Jan 1; dates may not overlap the first.
+    const winter = { label: null, startsOn: '2027-01-01', endsOn: null, blocks: [{ location: null, weekday: 2, start: '10:00', end: '18:00' }], primaryLocation: 'Vaughan' };
+    expect((await req('POST', `${base()}/schedules`, owner, { ...winter, startsOn: '2026-12-31' })).statusCode).toBe(409);
+    const two = await req('POST', `${base()}/schedules`, owner, winter);
+    expect(two.statusCode).toBe(200);
+    expect(schedules(two.json()).map((x: { startsOn: string | null }) => x.startsOn)).toEqual([null, '2027-01-01']);
+    const winterId = schedules(two.json())[1]!.id;
+
+    // Editing replaces that schedule's hours only; moving its end into the next one is refused.
+    const put = await req('PUT', `${base()}/schedules/${fall!.id}`, owner, { ...payload, blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '10:00' }] });
+    expect(put.statusCode).toBe(200);
+    expect(schedules(put.json())[0]).toMatchObject({ blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '10:00' }] });
+    expect(schedules(put.json())[1]).toMatchObject({ blocks: winter.blocks });
+    expect((await req('PUT', `${base()}/schedules/${fall!.id}`, owner, { ...payload, endsOn: '2027-01-05' })).statusCode).toBe(409);
+    expect((await audit('staff.availability_updated'))?.metadata).toEqual({ scheduleId: fall!.id, blocks: 1, locations: 1, minutesPerWeek: 60 });
+
+    // Deleting the schedule with the primary location's hours clears it.
+    const del = await req('DELETE', `${base()}/schedules/${fall!.id}`, owner);
+    expect(del.statusCode).toBe(200);
+    expect(del.json()).toMatchObject({ schedules: [{ id: winterId }], primaryLocation: null });
+    expect((await audit('staff.availability_schedule_deleted'))?.metadata).toEqual({ scheduleId: fall!.id, blocks: 1 });
+    expect((await req('DELETE', `${base()}/schedules/${fall!.id}`, owner)).statusCode).toBe(404);
+    expect((await req('PUT', `${base()}/schedules/${fall!.id}`, owner, winter)).statusCode).toBe(404);
+    expect((await req('DELETE', `${base()}/schedules/${winterId}`, owner)).json()).toMatchObject({ schedules: [] });
   });
 
-  it('rejects overlapping blocks (same or different locations), primaryLocation without hours, and bad times with 400', async () => {
+  it('rejects overlapping blocks, primaryLocation without hours, bad times and reversed dates with 400', async () => {
+    const add = async (body: Record<string, unknown>) =>
+      (await req('POST', `${base()}/schedules`, owner, { label: null, startsOn: null, endsOn: null, primaryLocation: null, ...body })).statusCode;
     // Overlap on Monday across different locations.
     expect(
-      (
-        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
-          blocks: [
-            { location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' },
-            { location: 'Oakville', weekday: 1, start: '11:30', end: '14:00' },
-          ],
-          primaryLocation: 'Vaughan',
-        })
-      ).statusCode,
+      await add({
+        blocks: [
+          { location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' },
+          { location: 'Oakville', weekday: 1, start: '11:30', end: '14:00' },
+        ],
+      }),
     ).toBe(400);
-
-    // Primary location not in blocks.
-    expect(
-      (
-        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
-          blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' }],
-          primaryLocation: 'Oakville',
-        })
-      ).statusCode,
-    ).toBe(400);
-
+    // Primary location with no hours.
+    expect(await add({ blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '12:00' }], primaryLocation: 'Oakville' })).toBe(400);
     // Start after or equal to end, and non-15-minute step.
-    expect(
-      (
-        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
-          blocks: [{ location: null, weekday: 2, start: '12:00', end: '12:00' }],
-          primaryLocation: null,
-        })
-      ).statusCode,
-    ).toBe(400);
-    expect(
-      (
-        await req('PUT', `/api/staff/${anaId}/availability`, owner, {
-          blocks: [{ location: null, weekday: 2, start: '09:10', end: '10:00' }],
-          primaryLocation: null,
-        })
-      ).statusCode,
-    ).toBe(400);
+    expect(await add({ blocks: [{ location: null, weekday: 2, start: '12:00', end: '12:00' }] })).toBe(400);
+    expect(await add({ blocks: [{ location: null, weekday: 2, start: '09:10', end: '10:00' }] })).toBe(400);
+    // Ends before it starts.
+    expect(await add({ blocks: [], startsOn: '2027-02-01', endsOn: '2027-01-01' })).toBe(400);
+    expect((await req('GET', base())).json().schedules).toEqual([]);
   });
 
   it('returns 404 for unknown staff', async () => {
     expect((await req('GET', `/api/staff/${MISSING_ID}/availability`)).statusCode).toBe(404);
-    expect((await req('PUT', `/api/staff/${MISSING_ID}/availability`, owner, { blocks: [], primaryLocation: null })).statusCode).toBe(404);
+    expect((await req('POST', `/api/staff/${MISSING_ID}/availability/schedules`, owner, EMPTY_SCHEDULE)).statusCode).toBe(404);
   });
 });
 
@@ -410,7 +418,7 @@ describe('permissions and auth', () => {
     // Staff role (no staff.read) -> 403 on all reads and writes
     expect((await req('GET', `/api/staff/${anaId}`, staff)).statusCode).toBe(403);
     expect((await req('GET', `/api/staff/${anaId}/availability`, staff)).statusCode).toBe(403);
-    expect((await req('PUT', `/api/staff/${anaId}/availability`, staff, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/availability/schedules`, staff, EMPTY_SCHEDULE)).statusCode).toBe(403);
     expect((await req('GET', `/api/staff/${anaId}/time-off`, staff)).statusCode).toBe(403);
     expect((await req('POST', `/api/staff/${anaId}/time-off`, staff, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
     expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, staff, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
@@ -420,14 +428,14 @@ describe('permissions and auth', () => {
     expect((await req('GET', `/api/staff/${anaId}`, scheduler)).statusCode).toBe(200);
     expect((await req('GET', `/api/staff/${anaId}/availability`, scheduler)).statusCode).toBe(200);
     expect((await req('GET', `/api/staff/${anaId}/time-off`, scheduler)).statusCode).toBe(200);
-    expect((await req('PUT', `/api/staff/${anaId}/availability`, scheduler, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/availability/schedules`, scheduler, EMPTY_SCHEDULE)).statusCode).toBe(403);
     expect((await req('POST', `/api/staff/${anaId}/time-off`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
     expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
     expect((await req('DELETE', `/api/staff/${anaId}/time-off/${created.id}`, scheduler)).statusCode).toBe(403);
 
     // Missing CSRF header -> 403
     const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
-    expect((await req('PUT', `/api/staff/${anaId}/availability`, noCsrf, { blocks: [], primaryLocation: null })).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/availability/schedules`, noCsrf, EMPTY_SCHEDULE)).statusCode).toBe(403);
   });
 });
 

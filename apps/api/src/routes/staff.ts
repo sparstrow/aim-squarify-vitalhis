@@ -48,6 +48,7 @@ interface Row {
   clinic_start_on: string | null;
   career_start_year: number | null;
   career_start_month: number | null;
+  hours_schedules: { startsOn: string | null; endsOn: string | null }[];
 }
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -58,6 +59,10 @@ const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
          s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          ${linkedServicesJson('staff', 's.id')} AS services,
+         coalesce((SELECT json_agg(json_build_object('startsOn', to_char(h.starts_on, 'YYYY-MM-DD'), 'endsOn', to_char(h.ends_on, 'YYYY-MM-DD'))
+                                   ORDER BY h.starts_on NULLS FIRST)
+                     FROM staff_availability_schedules h
+                    WHERE h.staff_id = s.id AND EXISTS (SELECT 1 FROM staff_availability a WHERE a.schedule_id = h.id)), '[]') AS hours_schedules,
          w.first_session_at, w.next_session_at,
          -- Staff found only in older history (staff:discover) have no stored sessions: their newest
          -- sighting (name_seen_at) is still their last session.
@@ -92,6 +97,7 @@ const toMember = (r: Row): StaffMember => ({
   jobTitle: r.job_title,
   clinicStartOn: r.clinic_start_on,
   careerStart: r.career_start_year === null ? null : { year: r.career_start_year, month: r.career_start_month },
+  hoursSchedules: r.hours_schedules,
 });
 
 export { SELECT as STAFF_SELECT, toMember as toStaffMember, notFound as staffNotFound };

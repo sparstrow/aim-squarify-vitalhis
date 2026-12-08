@@ -200,7 +200,11 @@ describe('time off requests', () => {
 
 describe('availability on the calendar and in the session form', () => {
   beforeAll(async () => {
-    const res = await req('PUT', `/api/staff/${anaId}/availability`, owner, {
+    // Mondays 9–5 until Jan 20, 2030; from Jan 21, Tuesdays 10–2.
+    const res = await req('POST', `/api/staff/${anaId}/availability/schedules`, owner, {
+      label: null,
+      startsOn: null,
+      endsOn: '2030-01-20',
       blocks: [
         { location: null, weekday: 1, start: '09:00', end: '12:00' },
         { location: null, weekday: 1, start: '12:00', end: '17:00' },
@@ -208,6 +212,14 @@ describe('availability on the calendar and in the session form', () => {
       primaryLocation: null,
     });
     expect(res.statusCode).toBe(200);
+    const next = await req('POST', `/api/staff/${anaId}/availability/schedules`, owner, {
+      label: 'Winter',
+      startsOn: '2030-01-21',
+      endsOn: null,
+      blocks: [{ location: null, weekday: 2, start: '10:00', end: '14:00' }],
+      primaryLocation: null,
+    });
+    expect(next.statusCode).toBe(200);
   });
 
   it('the calendar returns weekly hours and time off (no kind or note) for the staff shown', async () => {
@@ -215,8 +227,16 @@ describe('availability on the calendar and in the session form', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.availability.filter((a: { staffId: string }) => a.staffId === anaId)).toEqual([
-      { staffId: anaId, weekday: 1, start: '09:00', end: '12:00' },
-      { staffId: anaId, weekday: 1, start: '12:00', end: '17:00' },
+      {
+        staffId: anaId,
+        startsOn: null,
+        endsOn: '2030-01-20',
+        blocks: [
+          { weekday: 1, start: '09:00', end: '12:00' },
+          { weekday: 1, start: '12:00', end: '17:00' },
+        ],
+      },
+      { staffId: anaId, startsOn: '2030-01-21', endsOn: null, blocks: [{ weekday: 2, start: '10:00', end: '14:00' }] },
     ]);
     expect(body.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-07', endsOn: '2030-01-09', status: 'approved' }]);
 
@@ -241,6 +261,9 @@ describe('availability on the calendar and in the session form', () => {
     expect((await check('2030-01-14T21:30:00Z', '2030-01-14T22:30:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [{ start: '09:00', end: '17:00' }] });
     // Tuesday: no hours at all.
     expect((await check('2030-01-15T15:00:00Z', '2030-01-15T16:00:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [] });
+    // From Jan 21 the winter schedule applies: Monday is off, Tuesday 10–2 is open.
+    expect((await check('2030-01-28T15:00:00Z', '2030-01-28T16:00:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [] });
+    expect((await check('2030-01-29T15:00:00Z', '2030-01-29T16:00:00Z')).conflict).toBeNull();
 
     expect((await req('POST', '/api/staff-availability/check', staff, { appointmentId: sessionId, start: '2030-01-14T15:00:00Z', end: '2030-01-14T16:00:00Z' })).statusCode).toBe(403);
   });

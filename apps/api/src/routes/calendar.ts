@@ -14,6 +14,7 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
+import { loadScheduleHours } from './staff-profile.ts';
 
 interface SessionRow {
   id: string;
@@ -96,16 +97,11 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       [ws, rosterClients, seenClients],
     );
 
-    // Weekly hours and time off of the people shown, to mark when they can't work. Only that they're
+    // Weekly hours (per dated schedule) and time off of the people shown, to mark when they can't work. Only that they're
     // away and whether it's approved: no kind or note.
     const staffIds = [...new Set([...staff.map((s) => s.id), ...seenStaff])];
     const [availability, timeOff] = await Promise.all([
-      db.query<CalendarResponse['availability'][number]>(
-        `SELECT staff_id AS "staffId", weekday, left(start_time::text, 5) AS start, left(end_time::text, 5) AS "end"
-           FROM staff_availability WHERE staff_id = ANY($1::uuid[])
-          ORDER BY staff_id, weekday, start_time`,
-        [staffIds],
-      ),
+      loadScheduleHours(db, staffIds),
       db.query<CalendarResponse['timeOff'][number]>(
         `SELECT staff_id AS "staffId", to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(ends_on, 'YYYY-MM-DD') AS "endsOn", status
            FROM staff_time_off
@@ -167,7 +163,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status })),
       disciplines,
       truncated,
-      availability: availability.rows,
+      availability,
       timeOff: timeOff.rows,
       ...(own ? { own: { linkedStaff } } : {}),
     };

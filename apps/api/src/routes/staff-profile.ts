@@ -1,17 +1,20 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  AVAILABILITY_MAX_SCHEDULES,
   STAFF_RECENT_DAYS,
   availabilityMinutes,
   availabilityCheckQuerySchema,
   availabilityConflict,
-  availabilityUpdateSchema,
+  availabilityScheduleInputSchema,
+  rangesOverlap,
   staffDetailsUpdateSchema,
   timeOffInputSchema,
   type AvailabilityCheck,
   type TimeOffStatus,
   type Availability,
   type AvailabilityBlock,
+  type AvailabilitySchedule,
   type TimeOff,
   type TimeOffKind,
   type TimeOffList,
@@ -30,6 +33,8 @@ import { localSpan } from '../lib/clinic-time.ts';
  */
 
 const idParams = z.object({ id: z.string().uuid() });
+const scheduleParams = z.object({ id: z.string().uuid(), scheduleId: z.string().uuid() });
+const scheduleNotFound = () => new HttpError(404, 'not_found', 'This schedule no longer exists. Reload the page.');
 const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
 const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
 
@@ -81,9 +86,17 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string): Prom
   );
   if (!staffRows[0]) throw staffNotFound();
 
-  const [blockRes, knownRes] = await Promise.all([
-    db.query<AvailabilityBlock>(
-      `SELECT location,
+  const [scheduleRes, blockRes, knownRes] = await Promise.all([
+    db.query<{ id: string; label: string | null; starts_on: string | null; ends_on: string | null }>(
+      `SELECT id, label, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+         FROM staff_availability_schedules
+        WHERE staff_id = $1
+        ORDER BY starts_on NULLS FIRST, created_at`,
+      [id],
+    ),
+    db.query<AvailabilityBlock & { schedule_id: string }>(
+      `SELECT schedule_id,
+              location,
               weekday,
               left(start_time::text, 5) AS start,
               left(end_time::text, 5) AS "end"
@@ -108,11 +121,36 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string): Prom
   for (const b of blockRes.rows) if (b.location !== null) known.add(b.location);
   const knownLocations = [...known].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
 
-  return {
-    blocks: blockRes.rows,
-    primaryLocation: staffRows[0].primary_location,
-    knownLocations,
-  };
+  const schedules: AvailabilitySchedule[] = scheduleRes.rows.map((r) => ({
+    id: r.id,
+    label: r.label,
+    startsOn: r.starts_on,
+    endsOn: r.ends_on,
+    blocks: blockRes.rows.filter((b) => b.schedule_id === r.id).map(({ location, weekday, start, end }) => ({ location, weekday, start, end })),
+  }));
+  return { schedules, primaryLocation: staffRows[0].primary_location, knownLocations };
+}
+
+/**
+ * Every schedule of these staff with its weekly hours, for the calendars and the session check.
+ * Dates as YYYY-MM-DD; a schedule with no hours is left out (nothing to mark).
+ */
+export async function loadScheduleHours(db: DbClient, staffIds: readonly string[]): Promise<{ staffId: string; startsOn: string | null; endsOn: string | null; blocks: { weekday: number; start: string; end: string }[] }[]> {
+  if (!staffIds.length) return [];
+  const { rows } = await db.query<{ staff_id: string; starts_on: string | null; ends_on: string | null; blocks: { weekday: number; start: string; end: string }[] }>(
+    `SELECT s.staff_id,
+            to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
+            json_agg(json_build_object('weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5))
+                     ORDER BY a.weekday, a.start_time) AS blocks
+       FROM staff_availability_schedules s
+       JOIN staff_availability a ON a.schedule_id = s.id
+      WHERE s.staff_id = ANY($1::uuid[])
+      GROUP BY s.id
+      ORDER BY s.staff_id, s.starts_on NULLS FIRST`,
+    [staffIds],
+  );
+  return rows.map((r) => ({ staffId: r.staff_id, startsOn: r.starts_on, endsOn: r.ends_on, blocks: r.blocks }));
 }
 
 export async function staffProfileRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -180,11 +218,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     if (!staffId) return { staffId: null, hoursSet: false, conflict: null } satisfies AvailabilityCheck;
 
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
-    const [blocks, off] = await Promise.all([
-      db.query<{ weekday: number; start: string; end: string }>(
-        `SELECT weekday, left(start_time::text, 5) AS start, left(end_time::text, 5) AS "end" FROM staff_availability WHERE staff_id = $1`,
-        [staffId],
-      ),
+    const [schedules, off] = await Promise.all([
+      loadScheduleHours(db, [staffId]),
       db.query<{ starts_on: string; ends_on: string; status: TimeOffStatus }>(
         `SELECT to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, status
            FROM staff_time_off
@@ -194,9 +229,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     ]);
     const body: AvailabilityCheck = {
       staffId,
-      hoursSet: blocks.rows.length > 0,
+      hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
-        blocks.rows,
+        schedules,
         off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, status: t.status })),
         span,
       ),
@@ -209,22 +244,51 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return loadAvailability(db, ws, id);
   });
 
-  /** Replace all availability blocks and primary location for one staff member. */
-  app.put('/api/staff/:id/availability', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
-    const { id } = idParams.parse(req.params);
-    const { blocks, primaryLocation } = availabilityUpdateSchema.parse(req.body);
+  /**
+   * Save one schedule (its dates, label and hours) and the primary location. Locks the staff row so
+   * two saves can't create overlapping dates. `scheduleId` null adds a new schedule.
+   */
+  async function saveSchedule(req: FastifyRequest, id: string, scheduleId: string | null) {
+    const input = availabilityScheduleInputSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
       const { rowCount } = await tx.query(
         `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
       if (!rowCount) throw staffNotFound();
+      const { rows: others } = await tx.query<{ id: string; starts_on: string | null; ends_on: string | null }>(
+        `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+           FROM staff_availability_schedules WHERE staff_id = $1`,
+        [id],
+      );
+      if (scheduleId && !others.some((o) => o.id === scheduleId)) throw scheduleNotFound();
+      if (!scheduleId && others.length >= AVAILABILITY_MAX_SCHEDULES) {
+        throw new HttpError(400, 'too_many_schedules', `Up to ${AVAILABILITY_MAX_SCHEDULES} schedules per person. Delete an old one first.`);
+      }
+      const clash = others.some((o) => o.id !== scheduleId && rangesOverlap({ startsOn: o.starts_on, endsOn: o.ends_on }, input));
+      if (clash) throw new HttpError(409, 'schedule_overlap', 'These dates overlap another schedule. Change the dates of one of them first.');
 
-      await tx.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [id]);
+      let sid = scheduleId;
+      if (sid) {
+        await tx.query(`UPDATE staff_availability_schedules SET label = $2, starts_on = $3::date, ends_on = $4::date WHERE id = $1`, [
+          sid,
+          input.label,
+          input.startsOn,
+          input.endsOn,
+        ]);
+        await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [sid]);
+      } else {
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, created_by) VALUES ($1, $2, $3::date, $4::date, $5) RETURNING id`,
+          [id, input.label, input.startsOn, input.endsOn, req.auth!.user.id],
+        );
+        sid = rows[0]!.id;
+      }
+      const { blocks } = input;
       if (blocks.length > 0) {
         await tx.query(
-          `INSERT INTO staff_availability (staff_id, location, weekday, start_time, end_time, created_by)
-           SELECT $1, u.location, u.weekday, u.start_time::time, u.end_time::time, $6
+          `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
+           SELECT $1, $7, u.location, u.weekday, u.start_time::time, u.end_time::time, $6
              FROM unnest($2::text[], $3::smallint[], $4::text[], $5::text[])
                AS u(location, weekday, start_time, end_time)`,
           [
@@ -234,19 +298,66 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
             blocks.map((b) => `${b.start}:00`),
             blocks.map((b) => `${b.end}:00`),
             req.auth!.user.id,
+            sid,
           ],
         );
       }
-      await tx.query(`UPDATE staff SET primary_location = $2 WHERE id = $1`, [id, primaryLocation]);
+      if (input.primaryLocation !== null) {
+        const { rowCount: has } = await tx.query(`SELECT 1 FROM staff_availability WHERE staff_id = $1 AND location = $2 LIMIT 1`, [id, input.primaryLocation]);
+        if (!has) throw new HttpError(400, 'validation_error', 'The primary location needs hours in a schedule.');
+      }
+      await tx.query(`UPDATE staff SET primary_location = $2 WHERE id = $1`, [id, input.primaryLocation]);
 
       const locations = new Set(blocks.map((b) => b.location).filter((l): l is string => l !== null)).size;
       await writeAudit(tx, {
         ...auditContext(req),
-        action: 'staff.availability_updated',
+        action: scheduleId ? 'staff.availability_updated' : 'staff.availability_schedule_added',
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks) },
+        metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks) },
+      });
+    });
+    return loadAvailability(db, ws, id);
+  }
+
+  app.post('/api/staff/:id/availability/schedules', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    return saveSchedule(req, id, null);
+  });
+
+  app.put('/api/staff/:id/availability/schedules/:scheduleId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, scheduleId } = scheduleParams.parse(req.params);
+    return saveSchedule(req, id, scheduleId);
+  });
+
+  /** Delete a schedule and its hours. Clears the primary location if no hours there remain. */
+  app.delete('/api/staff/:id/availability/schedules/:scheduleId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, scheduleId } = scheduleParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!rowCount) throw staffNotFound();
+      const { rows } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM staff_availability WHERE schedule_id = $1 AND staff_id = $2`, [scheduleId, id]);
+      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff_availability_schedules WHERE id = $1 AND staff_id = $2`, [scheduleId, id]);
+      if (!found) throw scheduleNotFound();
+      await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [scheduleId]);
+      await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [scheduleId]);
+      await tx.query(
+        `UPDATE staff SET primary_location = NULL
+          WHERE id = $1 AND primary_location IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM staff_availability a WHERE a.staff_id = $1 AND a.location = staff.primary_location)`,
+        [id],
+      );
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.availability_schedule_deleted',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { scheduleId, blocks: rows[0]!.n },
       });
     });
     return loadAvailability(db, ws, id);

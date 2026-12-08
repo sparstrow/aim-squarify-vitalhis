@@ -2,24 +2,28 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import {
   availabilityConflict,
   dayIntervals,
+  scheduleOn,
   timeOffOn,
   type AvailabilityConflict,
   type AvailabilityTimeOff,
   type CalendarResponse,
   type CalendarSession,
   type LocalSpan,
+  type ScheduleHours,
 } from '@vitalhis/shared';
 import { dayKey, sessionEnd } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 
 /**
- * When staff can't work, on the calendars: their weekly hours (Availability tab) and time off come
+ * When staff can't work, on the calendars: their weekly hours (Availability tab, the schedule in
+ * effect that day) and time off come
  * with the calendar data. Hours outside the weekly ones are hatched red, time off is a red band,
  * and a session booked into either gets a red outline. Someone with no hours set is never marked.
  */
 
 export interface StaffAvailability {
-  blocks: { weekday: number; start: string; end: string }[];
+  /** Dated schedules of weekly hours; the one covering a day applies. */
+  schedules: ScheduleHours[];
   timeOff: AvailabilityTimeOff[];
 }
 type ByStaff = Map<string, StaffAvailability>;
@@ -31,10 +35,10 @@ export function AvailabilityProvider({ data, children }: { data: CalendarRespons
     const m: ByStaff = new Map();
     const get = (id: string) => {
       let e = m.get(id);
-      if (!e) m.set(id, (e = { blocks: [], timeOff: [] }));
+      if (!e) m.set(id, (e = { schedules: [], timeOff: [] }));
       return e;
     };
-    for (const a of data?.availability ?? []) get(a.staffId).blocks.push(a);
+    for (const a of data?.availability ?? []) get(a.staffId).schedules.push(a);
     for (const t of data?.timeOff ?? []) get(t.staffId).timeOff.push(t);
     return m;
   }, [data]);
@@ -58,7 +62,7 @@ export function spanOf(s: CalendarSession): LocalSpan {
 
 export function useSessionConflict(s: CalendarSession): AvailabilityConflict | null {
   const av = useStaffAvailability(s.staffId);
-  return av ? availabilityConflict(av.blocks, av.timeOff, spanOf(s)) : null;
+  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s)) : null;
 }
 
 export interface DayStatus {
@@ -71,9 +75,11 @@ export interface DayStatus {
 
 export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStatus | null {
   if (!av) return null;
-  const timeOff = timeOffOn(av.timeOff, dayKey(day));
-  if (!av.blocks.length) return timeOff ? { timeOff, unavailable: [], dayOff: false } : null;
-  const open = dayIntervals(av.blocks, isoWeekday(day));
+  const date = dayKey(day);
+  const timeOff = timeOffOn(av.timeOff, date);
+  const blocks = scheduleOn(av.schedules, date)?.blocks ?? [];
+  if (!blocks.length) return timeOff ? { timeOff, unavailable: [], dayOff: false } : null;
+  const open = dayIntervals(blocks, isoWeekday(day));
   const unavailable: [number, number][] = [];
   let at = 0;
   for (const [a, b] of open) {

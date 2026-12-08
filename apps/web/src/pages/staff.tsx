@@ -65,6 +65,7 @@ import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+import { HoursBadge } from '@/components/staff-profile/hours-badge';
 import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane, staffQuery, StatusBadge, StatusCell } from '@/components/staff-panel';
 
 const STAFF_GROUP_BY = ['none', 'status'] as const;
@@ -474,8 +475,11 @@ export function StaffPage() {
     switch (colKey) {
       case 'name':
         return (
-          <span className="block truncate font-medium" title={s.name}>
-            {s.name}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium" title={s.name}>
+              {s.name}
+            </span>
+            <HoursBadge member={s} />
           </span>
         );
       case 'status':

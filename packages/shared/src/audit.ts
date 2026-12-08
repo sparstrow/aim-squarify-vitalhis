@@ -50,6 +50,8 @@ export const AUDIT_ACTIONS = [
   'staff.updated',
   'staff.bulk_updated',
   'staff.availability_updated',
+  'staff.availability_schedule_added',
+  'staff.availability_schedule_deleted',
   'staff.time_off_created',
   'staff.time_off_updated',
   'staff.time_off_deleted',

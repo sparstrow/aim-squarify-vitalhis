@@ -39,6 +39,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'staff.updated': 'Changed a staff member',
   'staff.bulk_updated': 'Bulk-edited staff',
   'staff.availability_updated': 'Changed a staff member’s availability',
+  'staff.availability_schedule_added': 'Added an availability schedule',
+  'staff.availability_schedule_deleted': 'Deleted an availability schedule',
   'staff.time_off_created': 'Added time off',
   'staff.time_off_updated': 'Changed time off',
   'staff.time_off_deleted': 'Removed time off',

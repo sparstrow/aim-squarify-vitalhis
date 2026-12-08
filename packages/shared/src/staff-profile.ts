@@ -27,10 +27,28 @@ export type AvailabilityBlock = z.infer<typeof availabilityBlockSchema>;
 
 export const AVAILABILITY_MAX_BLOCKS = 200;
 
-export const availabilitySchema = z.object({
+/**
+ * Weekly hours grouped into dated schedules: one for this term, another for the next. A null start
+ * means "from the start", a null end "ongoing". One person's schedules never overlap in dates.
+ */
+export const availabilityScheduleSchema = z.object({
+  id: z.string().uuid(),
+  /** e.g. "Fall 2026". */
+  label: z.string().nullable(),
+  /** YYYY-MM-DD, inclusive. */
+  startsOn: z.string().nullable(),
+  endsOn: z.string().nullable(),
   /** By location (nulls first), weekday, start. */
   blocks: z.array(availabilityBlockSchema),
-  /** Shown as PRIMARY on the profile; one of the block locations, or null. */
+});
+export type AvailabilitySchedule = z.infer<typeof availabilityScheduleSchema>;
+
+export const AVAILABILITY_MAX_SCHEDULES = 20;
+
+export const availabilitySchema = z.object({
+  /** Earliest first (a schedule with no start comes first). */
+  schedules: z.array(availabilityScheduleSchema),
+  /** Shown as PRIMARY on the profile; a location with hours in some schedule, or null. */
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
@@ -38,15 +56,27 @@ export const availabilitySchema = z.object({
 export type Availability = z.infer<typeof availabilitySchema>;
 
 /**
- * Replace all of a staff member's availability. Blocks on the same weekday may not overlap, even
- * at different locations (one person, one place). primaryLocation must be one of the blocks' locations.
+ * Create or replace one schedule: its dates and all its hours. Hours on the same weekday may not
+ * overlap, even at different locations (one person, one place). The server also checks the dates
+ * don't overlap another schedule, and that the primary location has hours somewhere.
  */
-export const availabilityUpdateSchema = z
+export const availabilityScheduleInputSchema = z
   .object({
+    label: z
+      .string()
+      .trim()
+      .max(60)
+      .nullable()
+      .transform((v) => v || null),
+    startsOn: z.iso.date().nullable(),
+    endsOn: z.iso.date().nullable(),
     blocks: z.array(availabilityBlockSchema).max(AVAILABILITY_MAX_BLOCKS),
     primaryLocation: z.string().trim().min(1).max(120).nullable(),
   })
   .superRefine((u, ctx) => {
+    if (u.startsOn && u.endsOn && u.startsOn > u.endsOn) {
+      ctx.addIssue({ code: 'custom', message: 'The end date can’t be before the start.', path: ['endsOn'] });
+    }
     for (const d of WEEKDAYS) {
       const day = u.blocks.filter((b) => b.weekday === d).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
       for (let i = 1; i < day.length; i++) {
@@ -56,11 +86,58 @@ export const availabilityUpdateSchema = z
         }
       }
     }
-    if (u.primaryLocation !== null && !u.blocks.some((b) => b.location === u.primaryLocation)) {
-      ctx.addIssue({ code: 'custom', message: 'The primary location needs hours.', path: ['primaryLocation'] });
-    }
   });
-export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
+export type AvailabilityScheduleInput = z.input<typeof availabilityScheduleInputSchema>;
+
+// ─── Which schedule applies when ───
+
+type DateRange = { startsOn: string | null; endsOn: string | null };
+
+/** Two schedules' dates overlap (open ends reach forever). */
+export const rangesOverlap = (a: DateRange, b: DateRange) =>
+  (a.startsOn === null || b.endsOn === null || a.startsOn <= b.endsOn) && (b.startsOn === null || a.endsOn === null || b.startsOn <= a.endsOn);
+
+/** The schedule in effect on a day (YYYY-MM-DD), or undefined. */
+export const scheduleOn = <T extends DateRange>(schedules: readonly T[], date: string): T | undefined =>
+  schedules.find((s) => (s.startsOn === null || s.startsOn <= date) && (s.endsOn === null || date <= s.endsOn));
+
+/** The day after a YYYY-MM-DD date. */
+export function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * How far someone's hours reach from today, for the Staff page badge:
+ * - none: no schedule at all;
+ * - ongoing: schedules run on with no end;
+ * - ends: covered without a gap until lastDay, then nothing (e.g. Fall ends Dec 31, no Winter yet);
+ * - ended: nothing covers today; the last one ended on lastDay (or never started: nextStart).
+ */
+export type HoursCoverage =
+  | { state: 'none' }
+  | { state: 'ongoing' }
+  | { state: 'ends'; lastDay: string }
+  | { state: 'gap'; lastDay: string | null; nextStart: string | null };
+
+export function hoursCoverage(schedules: readonly DateRange[], today: string): HoursCoverage {
+  if (!schedules.length) return { state: 'none' };
+  let cur: DateRange | undefined = scheduleOn(schedules, today);
+  if (!cur) {
+    const ended = schedules.filter((s) => s.endsOn !== null && s.endsOn < today).map((s) => s.endsOn!);
+    const upcoming = schedules.filter((s) => s.startsOn !== null && s.startsOn > today).map((s) => s.startsOn!);
+    return { state: 'gap', lastDay: ended.sort().at(-1) ?? null, nextStart: upcoming.sort()[0] ?? null };
+  }
+  // Follow schedules that start the day after the previous one ends.
+  for (let i = 0; i <= schedules.length; i++) {
+    if (cur.endsOn === null) return { state: 'ongoing' };
+    const next: DateRange | undefined = scheduleOn(schedules, nextDay(cur.endsOn));
+    if (!next) return { state: 'ends', lastDay: cur.endsOn };
+    cur = next;
+  }
+  return { state: 'ongoing' };
+}
 
 /** Minutes of availability in a week. */
 export const availabilityMinutes = (blocks: readonly AvailabilityBlock[]) => blocks.reduce((n, b) => n + toMinutes(b.end) - toMinutes(b.start), 0);
@@ -235,17 +312,25 @@ export function timeOffOn(timeOff: readonly AvailabilityTimeOff[], date: string)
   return hits.find((t) => t.status === 'approved') ?? hits[0] ?? null;
 }
 
+/** A schedule as the checks need it: its dates and weekly hours. */
+export interface ScheduleHours {
+  startsOn: string | null;
+  endsOn: string | null;
+  blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[];
+}
+
 /**
- * Why someone can't take a session at this time, or null. Time off first; then their weekly hours,
- * but only when they have any (no hours set means nothing to check).
+ * Why someone can't take a session at this time, or null. Time off first; then the weekly hours of
+ * the schedule in effect that day, but only when there is one with hours (else nothing to check).
  */
 export function availabilityConflict(
-  blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[],
+  schedules: readonly ScheduleHours[],
   timeOff: readonly AvailabilityTimeOff[],
   span: LocalSpan,
 ): AvailabilityConflict | null {
   const off = timeOffOn(timeOff, span.date);
   if (off) return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn: off.startsOn, endsOn: off.endsOn };
+  const blocks = scheduleOn(schedules, span.date)?.blocks ?? [];
   if (!blocks.length) return null;
   const day = dayIntervals(blocks, span.weekday);
   if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) return null;

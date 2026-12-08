@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Clock, Loader2, MapPin, Plus, Star, Trash2, X } from 'lucide-react';
+import { CalendarClock, CalendarRange, Clock, Loader2, MapPin, Plus, Star, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
 import {
   availabilityMinutes,
-  availabilityUpdateSchema,
+  availabilityScheduleInputSchema,
+  nextDay,
+  rangesOverlap,
+  scheduleOn,
   toMinutes,
   WEEKDAY_LABELS,
   WEEKDAYS,
   type Availability,
   type AvailabilityBlock,
+  type AvailabilitySchedule,
+  type AvailabilityScheduleInput,
   type StaffMember,
   type Weekday,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -24,11 +31,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { todayIso } from './time-off';
 
 /**
  * Availability tab of a staff profile: the weekly hours someone can work, one card per location
- * (or "Any location"). Not their sessions: those are on the Schedule tab. Editing is a draft:
- * click a day to change its hours, then Save. Changing it needs staff.edit.
+ * (or "Any location"), grouped into dated schedules (this term, next term). Not their sessions:
+ * those are on the Schedule tab. Editing a schedule's hours is a draft: click a day to change its
+ * hours, then Save. Changing it needs staff.edit.
  */
 
 export const availabilityQuery = (staffId: string) => ({
@@ -54,16 +63,38 @@ interface Draft {
 const sortBlocks = (b: AvailabilityBlock[]) =>
   [...b].sort((x, y) => (x.location ?? '').localeCompare(y.location ?? '') || x.weekday - y.weekday || toMinutes(x.start) - toMinutes(y.start));
 
+const fmtDay = (iso: string, year = true) => format(new Date(`${iso}T00:00:00`), year ? 'MMM d, yyyy' : 'MMM d');
+
+/** "Sep 9 – Dec 31, 2026", "From Jan 1, 2027", "Until Dec 31, 2026", "Ongoing". */
+export function scheduleRangeText(s: { startsOn: string | null; endsOn: string | null }): string {
+  if (s.startsOn && s.endsOn) return `${fmtDay(s.startsOn, s.startsOn.slice(0, 4) !== s.endsOn.slice(0, 4))} – ${fmtDay(s.endsOn)}`;
+  if (s.startsOn) return `From ${fmtDay(s.startsOn)}`;
+  if (s.endsOn) return `Until ${fmtDay(s.endsOn)}`;
+  return 'Ongoing';
+}
+
+/** The schedule in effect today, if any. */
+export const currentSchedule = (av: Availability | undefined) => (av ? scheduleOn(av.schedules, todayIso()) : undefined);
+
 export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
   const queryClient = useQueryClient();
   const query = useQuery(availabilityQuery(member.id));
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<{ location: string | null; weekday: Weekday } | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The dates dialog: a new schedule, or the dates of the selected one. */
+  const [datesFor, setDatesFor] = useState<'new' | 'selected' | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const saved = query.data;
-  const current: Draft | null = draft ?? (saved ? { blocks: saved.blocks, primaryLocation: saved.primaryLocation, extra: [] } : null);
-  const dirty = !!draft && !!saved && (JSON.stringify(sortBlocks(draft.blocks)) !== JSON.stringify(sortBlocks(saved.blocks)) || draft.primaryLocation !== saved.primaryLocation);
+  const today = todayIso();
+  const selected: AvailabilitySchedule | undefined = saved
+    ? (saved.schedules.find((s) => s.id === selectedId) ?? scheduleOn(saved.schedules, today) ?? saved.schedules.find((s) => (s.startsOn ?? '') > today) ?? saved.schedules.at(-1))
+    : undefined;
+  const current: Draft | null = draft ?? (saved ? { blocks: selected?.blocks ?? [], primaryLocation: saved.primaryLocation, extra: [] } : null);
+  const dirty =
+    !!draft && !!saved && (JSON.stringify(sortBlocks(draft.blocks)) !== JSON.stringify(sortBlocks(selected?.blocks ?? [])) || draft.primaryLocation !== saved.primaryLocation);
 
   useEffect(() => {
     if (!dirty) return;
@@ -72,14 +103,31 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [dirty]);
 
+  const onSaved = (next: Availability, message: string, select?: string | null) => {
+    queryClient.setQueryData(availabilityQuery(member.id).queryKey, next);
+    void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    void queryClient.invalidateQueries({ queryKey: ['staff'], exact: true });
+    void queryClient.invalidateQueries({ queryKey: ['staff', 'member', member.id] });
+    if (select !== undefined) setSelectedId(select);
+    setDraft(null);
+    toast.success(message);
+  };
+
+  /** Create (no id) or replace one schedule. */
+  const saveSchedule = (id: string | null, body: AvailabilityScheduleInput) =>
+    api<Availability>(id ? `/staff/${member.id}/availability/schedules/${id}` : `/staff/${member.id}/availability/schedules`, { method: id ? 'PUT' : 'POST', body });
+
   const save = useMutation({
-    mutationFn: (body: { blocks: AvailabilityBlock[]; primaryLocation: string | null }) =>
-      api<Availability>(`/staff/${member.id}/availability`, { method: 'PUT', body }),
+    mutationFn: (body: AvailabilityScheduleInput) => saveSchedule(selected?.id ?? null, body),
+    onSuccess: (next) => onSaved(next, 'Availability saved', selected?.id ?? next.schedules[0]?.id ?? null),
+    onError: (err) => toast.error(err.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api<Availability>(`/staff/${member.id}/availability/schedules/${id}`, { method: 'DELETE' }),
     onSuccess: (next) => {
-      queryClient.setQueryData(availabilityQuery(member.id).queryKey, next);
-      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
-      setDraft(null);
-      toast.success('Availability saved');
+      setDeleting(false);
+      onSaved(next, 'Schedule deleted', null);
     },
     onError: (err) => toast.error(err.message),
   });
@@ -100,10 +148,18 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
     .sort((a, b) => (a === current.primaryLocation ? -1 : b === current.primaryLocation ? 1 : a === null ? -1 : b === null ? 1 : a.localeCompare(b)));
   const named = locations.filter((l): l is string => l !== null);
   const total = availabilityMinutes(current.blocks);
+  /** Locations with hours in the other schedules (the primary may stay one of those). */
+  const elsewhere = new Set(saved.schedules.filter((s) => s.id !== selected?.id).flatMap((s) => s.blocks.map((b) => b.location)));
 
   const onSave = () => {
-    const body = { blocks: sortBlocks(current.blocks), primaryLocation: current.primaryLocation };
-    const check = availabilityUpdateSchema.safeParse(body);
+    const body: AvailabilityScheduleInput = {
+      label: selected?.label ?? null,
+      startsOn: selected?.startsOn ?? null,
+      endsOn: selected?.endsOn ?? null,
+      blocks: sortBlocks(current.blocks),
+      primaryLocation: current.primaryLocation,
+    };
+    const check = availabilityScheduleInputSchema.safeParse(body);
     if (!check.success) {
       toast.error(check.error.issues[0]?.message ?? 'Check the hours.');
       return;
@@ -114,18 +170,63 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
   const removeLocation = (loc: string | null) =>
     update((d) => ({
       blocks: d.blocks.filter((b) => b.location !== loc),
-      primaryLocation: d.primaryLocation === loc ? null : d.primaryLocation,
+      primaryLocation: d.primaryLocation === loc && !elsewhere.has(loc) ? null : d.primaryLocation,
       extra: d.extra.filter((x) => x !== loc),
     }));
 
   return (
     <div className="space-y-4">
+      {saved.schedules.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Schedules">
+          {saved.schedules.map((s) => {
+            const on = s.id === selected?.id;
+            const isCurrent = scheduleOn([s], today) !== undefined;
+            const past = s.endsOn !== null && s.endsOn < today;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                aria-pressed={on}
+                disabled={dirty && !on}
+                title={dirty && !on ? 'Save or discard your changes first' : undefined}
+                onClick={() => {
+                  setSelectedId(s.id);
+                  setDraft(null);
+                }}
+                className={cn(
+                  'flex items-center gap-2 rounded-full border px-3 py-1 text-left text-xs transition-colors duration-(--dur-fast) disabled:opacity-50',
+                  on ? 'border-primary bg-primary/10 text-foreground' : 'bg-background hover:bg-accent',
+                  past && !on && 'text-muted-foreground',
+                )}
+              >
+                {s.label && <span className="font-semibold">{s.label}</span>}
+                <span className={cn(s.label && 'text-muted-foreground')}>{scheduleRangeText(s)}</span>
+                {isCurrent && (
+                  <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[9px] font-bold tracking-wide text-primary">
+                    CURRENT
+                  </Badge>
+                )}
+                {past && <span className="text-[10.5px] text-muted-foreground">Ended</span>}
+              </button>
+            );
+          })}
+          {canEdit && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setDatesFor('new')} disabled={dirty}>
+              <Plus aria-hidden="true" />
+              New schedule
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock className="size-4" aria-hidden="true" />
           <span>
             <strong className="text-foreground">{formatMinutes(total)}</strong> a week
-            {named.length > 1 && ` across ${named.length} locations`}. When {member.name} can work; their sessions are on the Schedule tab.
+            {named.length > 1 && ` across ${named.length} locations`}
+            {selected && saved.schedules.length > 1 && ` · ${selected.label ?? scheduleRangeText(selected)}`}. When {member.name} can work; their sessions are on the
+            Schedule tab.
           </span>
         </p>
         {canEdit && (
@@ -141,12 +242,26 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                 </Button>
               </>
             ) : (
-              locations.length > 0 && (
-                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-                  <Plus aria-hidden="true" />
-                  Add location
-                </Button>
-              )
+              <>
+                {selected && (
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => setDatesFor('selected')}>
+                      <CalendarRange aria-hidden="true" />
+                      Edit dates
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDeleting(true)}>
+                      <Trash2 aria-hidden="true" />
+                      Delete schedule
+                    </Button>
+                  </>
+                )}
+                {locations.length > 0 && (
+                  <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                    <Plus aria-hidden="true" />
+                    Add location
+                  </Button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -155,7 +270,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
       {locations.length === 0 ? (
         <EmptyState
           icon={<CalendarClock />}
-          title="No availability set"
+          title={selected ? 'No hours in this schedule' : 'No availability set'}
           action={
             canEdit && (
               <Button size="sm" onClick={() => setAdding(true)}>
@@ -165,7 +280,11 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
             )
           }
         >
-          {canEdit ? 'Add the weekly hours this person can work, for each location they work at.' : 'Nobody has added the hours this person can work yet.'}
+          {canEdit
+            ? 'Add the weekly hours this person can work, for each location they work at.'
+            : selected
+              ? 'No hours were added for these dates.'
+              : 'Nobody has added the hours this person can work yet.'}
         </EmptyState>
       ) : (
         locations.map((loc) => {
@@ -239,7 +358,146 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
           }}
         />
       )}
+      {datesFor && (
+        <ScheduleDialog
+          schedule={datesFor === 'selected' ? selected : undefined}
+          others={saved.schedules.filter((s) => datesFor === 'new' || s.id !== selected?.id)}
+          copyFrom={datesFor === 'new' ? selected : undefined}
+          onClose={() => setDatesFor(null)}
+          save={async (d, copy) => {
+            const base = datesFor === 'selected' ? selected : copy ? selected : undefined;
+            const next = await saveSchedule(datesFor === 'selected' ? selected!.id : null, {
+              ...d,
+              blocks: base?.blocks ?? [],
+              primaryLocation: saved.primaryLocation,
+            });
+            const made = datesFor === 'new' ? next.schedules.find((s) => !saved.schedules.some((o) => o.id === s.id)) : selected;
+            onSaved(next, datesFor === 'new' ? 'Schedule added' : 'Dates saved', made?.id ?? null);
+            setDatesFor(null);
+          }}
+        />
+      )}
+      {deleting && selected && (
+        <Dialog open onOpenChange={(o) => !o && !remove.isPending && setDeleting(false)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete this schedule?</DialogTitle>
+              <DialogDescription>
+                {selected.label ? `${selected.label}, ` : ''}
+                {scheduleRangeText(selected)}: its {formatMinutes(availabilityMinutes(selected.blocks))} a week of hours go too. Days it covered won’t be marked on the calendars.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleting(false)} disabled={remove.isPending}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={() => remove.mutate(selected.id)} disabled={remove.isPending}>
+                {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                Delete schedule
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
+  );
+}
+
+// ─── A schedule's label and dates ───
+
+function ScheduleDialog({
+  schedule,
+  others,
+  copyFrom,
+  onClose,
+  save,
+}: {
+  /** Editing this one's dates; undefined adds a new schedule. */
+  schedule: AvailabilitySchedule | undefined;
+  /** The person's other schedules, to warn about overlapping dates. */
+  others: AvailabilitySchedule[];
+  /** Offered as "Copy hours from …" for a new schedule. */
+  copyFrom: AvailabilitySchedule | undefined;
+  onClose: () => void;
+  save: (d: { label: string | null; startsOn: string | null; endsOn: string | null }, copy: boolean) => Promise<void>;
+}) {
+  const latestEnd = others.map((o) => o.endsOn).filter((d): d is string => !!d).sort().at(-1);
+  const [label, setLabel] = useState(schedule?.label ?? '');
+  const [startsOn, setStartsOn] = useState(schedule ? (schedule.startsOn ?? '') : latestEnd ? nextDay(latestEnd) : '');
+  const [endsOn, setEndsOn] = useState(schedule?.endsOn ?? '');
+  const [copy, setCopy] = useState(!!copyFrom?.blocks.length);
+  const [pending, setPending] = useState(false);
+  const range = { startsOn: startsOn || null, endsOn: endsOn || null };
+  const reversed = !!startsOn && !!endsOn && endsOn < startsOn;
+  const clash = others.find((o) => rangesOverlap(o, range));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (reversed || clash) return;
+    setPending(true);
+    try {
+      await save({ label: label.trim() || null, ...range }, copy);
+    } catch (err) {
+      toast.error((err as Error).message);
+      setPending(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pending && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{schedule ? 'Schedule dates' : 'New schedule'}</DialogTitle>
+            <DialogDescription>
+              {schedule
+                ? 'The days these hours apply to. Leave a date empty for no limit.'
+                : 'Hours for another stretch of time, like the next term. Leave a date empty for no limit.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="schedule-label">Name (optional)</Label>
+            <Input id="schedule-label" maxLength={60} placeholder="e.g. Winter 2027" value={label} onChange={(e) => setLabel(e.target.value)} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="schedule-from">Starts on</Label>
+              <Input id="schedule-from" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="schedule-to">Ends on</Label>
+              <Input id="schedule-to" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={reversed} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {reversed ? (
+              <span className="text-destructive">The end date can’t be before the start.</span>
+            ) : clash ? (
+              <span className="text-destructive">
+                Overlaps {clash.label ?? 'another schedule'} ({scheduleRangeText(clash)}). Change one of them so the dates don’t overlap.
+              </span>
+            ) : (
+              scheduleRangeText(range)
+            )}
+          </p>
+          {copyFrom && copyFrom.blocks.length > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={copy} onCheckedChange={(v) => setCopy(v === true)} />
+              Start with the hours of {copyFrom.label ?? scheduleRangeText(copyFrom)}
+            </label>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending || reversed || !!clash}>
+              {pending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {schedule ? 'Save dates' : 'Add schedule'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
