@@ -51,6 +51,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 - **Overlaps:** hours can't overlap on the same day, even at different locations, because one person can't be in two places. The dialog says which hours clash, and the server checks again.
 - **Saving:** changes are a draft. **Save availability** stores the selected schedule's hours at once (replace-all for that schedule) and **Discard** drops it. Closing the tab with unsaved changes asks first.
 - **Add location:** choose from the locations seen on Clockify sessions in the last year (the session location field), or "Any location". It then opens Monday's hours.
+- **Location is checked:** a session at a location their hours that day don't name (when the hours name one) is flagged "Works at Brampton then" in the booking list, the session form and the calendars' red outline. "Any location" hours match everywhere. Booking fills Location from where their hours put them, else the primary location.
 - **Primary location:** one per person, across schedules. The first named location given hours becomes primary. The primary must have hours in some schedule; deleting the last hours there clears it.
 - **States:**
   - Empty: "No availability set", with **Add hours** for editors. Saving then creates an ongoing schedule.

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarX2 } from 'lucide-react';
+import { CalendarX2, TriangleAlert } from 'lucide-react';
 import type { AvailabilityCheck, AvailabilityCheckQuery } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
@@ -8,11 +8,25 @@ import { conflictText } from './availability';
 
 /**
  * In the session form: a red warning when the session's therapist is on time off, or the new time
- * is outside their weekly hours. Saving is still allowed (Clockify is the record of what happened);
- * `onConflict` tells the form so the button can say "Save anyway".
+ * is outside their weekly hours or at another location; an amber one when they have another session
+ * then. Saving is still allowed (Clockify is the record of what happened); `onConflict` tells the
+ * form so the button can say "Save anyway".
  */
-export function AvailabilityWarning({ appointmentId, start, end, onConflict }: { appointmentId: string; start: Date | null; end: Date | null; onConflict: (c: boolean) => void }) {
-  const body: AvailabilityCheckQuery | null = start && end && start < end ? { appointmentId, start: start.toISOString(), end: end.toISOString() } : null;
+export function AvailabilityWarning({
+  appointmentId,
+  start,
+  end,
+  location,
+  onConflict,
+}: {
+  appointmentId: string;
+  start: Date | null;
+  end: Date | null;
+  location: string;
+  onConflict: (c: boolean) => void;
+}) {
+  const body: AvailabilityCheckQuery | null =
+    start && end && start < end ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null } : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
     queryFn: () => api<AvailabilityCheck>('/staff-availability/check', { method: 'POST', body }),
@@ -21,17 +35,39 @@ export function AvailabilityWarning({ appointmentId, start, end, onConflict }: {
     staleTime: 30_000,
   });
   const conflict = body ? (check.data?.conflict ?? null) : null;
-  useEffect(() => onConflict(!!conflict), [conflict, onConflict]);
-  if (!conflict) return null;
+  const booked = body ? (check.data?.booked ?? 0) : 0;
+  useEffect(() => onConflict(!!conflict || booked > 0), [conflict, booked, onConflict]);
+  if (!conflict && !booked) return null;
   return (
-    <Alert variant="destructive" role="status">
-      <CalendarX2 aria-hidden="true" />
-      <AlertTitle>{conflict.kind === 'time_off' ? (conflict.status === 'approved' ? 'Therapist is on time off' : 'Therapist asked for this day off') : 'Therapist isn’t available then'}</AlertTitle>
-      <AlertDescription>
-        {conflict.kind === 'time_off'
-          ? `${conflictText(conflict)}${conflict.startsOn !== conflict.endsOn ? ` (${conflict.startsOn} to ${conflict.endsOn})` : ''}. You can still save if the session really happened.`
-          : `${conflictText(conflict)}. You can still save if the session really happened.`}
-      </AlertDescription>
-    </Alert>
+    <div className="space-y-2">
+      {conflict && (
+        <Alert variant="destructive" role="status">
+          <CalendarX2 aria-hidden="true" />
+          <AlertTitle>
+            {conflict.kind === 'time_off'
+              ? conflict.status === 'approved'
+                ? 'Therapist is on time off'
+                : 'Therapist asked for this day off'
+              : conflict.kind === 'wrong_location'
+                ? 'Therapist works elsewhere then'
+                : 'Therapist isn’t available then'}
+          </AlertTitle>
+          <AlertDescription>
+            {conflict.kind === 'time_off'
+              ? `${conflictText(conflict)}${conflict.startsOn !== conflict.endsOn ? ` (${conflict.startsOn} to ${conflict.endsOn})` : ''}. You can still save if the session really happened.`
+              : `${conflictText(conflict)}. You can still save if the session really happened.`}
+          </AlertDescription>
+        </Alert>
+      )}
+      {booked > 0 && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>Already has a session then</AlertTitle>
+          <AlertDescription>
+            {booked === 1 ? 'The therapist has another session at this time.' : `The therapist has ${booked} other sessions at this time.`} Check before saving.
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }

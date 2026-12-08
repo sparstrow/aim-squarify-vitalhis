@@ -126,6 +126,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   /** Sessions of the series the user took out (e.g. a holiday), by start time. */
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
+  /** Location picked by hand; until then it follows the therapist's hours. */
+  const [placeTouched, setPlaceTouched] = useState(false);
   const [result, setResult] = useState<AppointmentCreateResult | null>(null);
   const dirty = !result && JSON.stringify(form) !== JSON.stringify(initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -158,15 +160,26 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const first = all[0] ?? null;
   const firstEnd = first ? new Date(first.getTime() + form.durationMinutes * 60_000) : null;
 
+  const location = form.location.trim() || null;
   const check = useQuery({
-    queryKey: ['staff-availability', 'check-many', form.staffId, sessions],
-    queryFn: () => api<AvailabilityCheckMany>('/staff-availability/check-many', { method: 'POST', body: { staffId: form.staffId, sessions } }),
+    queryKey: ['staff-availability', 'check-many', form.staffId, location, sessions],
+    queryFn: () => api<AvailabilityCheckMany>('/staff-availability/check-many', { method: 'POST', body: { staffId: form.staffId, location, sessions } }),
     enabled: !!form.staffId && sessions.length > 0 && !result,
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
   const checks = new Map(check.data && check.data.results.length === sessions.length ? sessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
   const warnings = [...checks.values()].filter((c) => c.conflict || c.booked).length;
+
+  // Location follows where their hours put them at the first session (else their primary location),
+  // until it's picked by hand.
+  const workLocation = check.data?.results[0]?.workLocation ?? null;
+  useEffect(() => {
+    if (placeTouched || result || !form.staffId || !check.data) return;
+    const next = workLocation ?? '';
+    if (next !== form.location) set({ location: next, room: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workLocation, placeTouched, form.staffId, check.data]);
 
   const body: AppointmentCreate | null =
     form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
@@ -487,7 +500,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             end={firstEnd}
             projectId={form.clientId || null}
             service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
-            onChange={set}
+            onChange={(patch) => {
+              if (patch.location !== undefined) setPlaceTouched(true);
+              set(patch);
+            }}
             onBlocked={setRoomBlocked}
             suggestions={filterOptions}
           />
@@ -563,7 +579,11 @@ function SessionList(p: {
   /** false: one session, shown only for its warning. */
   showAll: boolean;
 }) {
-  const rows = p.showAll ? p.starts : p.starts.filter((d) => p.outcome.has(d.toISOString()) || p.checks.get(d.toISOString())?.conflict || p.checks.get(d.toISOString())?.booked);
+  const shown = (d: Date) => {
+    const c = p.checks.get(d.toISOString());
+    return p.outcome.has(d.toISOString()) || !!c?.conflict || !!c?.booked || c?.hoursSet === false;
+  };
+  const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
   const included = p.starts.length - p.starts.filter((d) => p.skipped.has(key(d))).length;
   return (
@@ -595,6 +615,8 @@ function SessionList(p: {
                   ? 'Already has a session then'
                   : `Already has ${c.booked} sessions then`
                 : null;
+          // Not a warning: there's just nothing to check this day against.
+          const noHours = !r && !note && c && !c.hoursSet;
           return (
             <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', off && 'text-muted-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
@@ -615,7 +637,8 @@ function SessionList(p: {
                   {rowDate.format(d)} · {timeFmt.format(d)}–{timeFmt.format(end)}
                 </span>
                 {r?.status === 'created' && <span className="block text-xs text-success">Booked</span>}
-                {note && !off && <span className={cn('block text-xs', r?.status === 'skipped' ? 'text-muted-foreground' : 'text-destructive')}>{note}</span>}
+                {note && !off && <span className={cn('block text-xs', r?.status === 'skipped' ? 'text-muted-foreground' : !r && !c?.conflict ? 'text-warning' : 'text-destructive')}>{note}</span>}
+                {noHours && !off && <span className="block text-xs text-muted-foreground">No hours set for this day</span>}
                 {off && <span className="block text-xs">Won’t be booked</span>}
               </span>
               {p.onToggle && (

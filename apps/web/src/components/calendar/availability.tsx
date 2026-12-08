@@ -64,7 +64,7 @@ export function spanOf(s: CalendarSession): LocalSpan {
 
 export function useSessionConflict(s: CalendarSession): AvailabilityConflict | null {
   const av = useStaffAvailability(s.staffId);
-  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s)) : null;
+  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location) : null;
 }
 
 export interface DayStatus {
@@ -110,13 +110,14 @@ const fmtTime = (hhmm: string) => {
 /** "Off 2:00 PM – end of day" (part-day time off), "Off requested 9:00 AM – 12:00 PM". */
 export const partOffText = (t: AvailabilityTimeOff) => `${t.status === 'approved' ? 'Off' : 'Off requested'} ${timeOffHoursText(t) ?? ''}`.trim();
 
-/** "On time off", "On time off 2:00 PM – end of day", "Outside their hours (9 AM–5 PM)", "Not working this day". */
+/** "On time off", "On time off 2:00 PM – end of day", "Outside their hours (9 AM–5 PM)", "Not working this day", "Works at Brampton then". */
 export function conflictText(c: AvailabilityConflict): string {
   if (c.kind === 'time_off') {
     const hours = timeOffHoursText(c);
     if (hours) return c.status === 'approved' ? `On time off ${hours}` : `Time off requested ${hours}`;
     return c.status === 'approved' ? 'On time off' : 'Time off requested for this day';
   }
+  if (c.kind === 'wrong_location') return `Works at ${c.locations.join(' or ')} then`;
   if (!c.hours.length) return 'Not working this day';
   return `Outside their hours (${c.hours.map((h) => `${fmtTime(h.start)}–${fmtTime(h.end)}`).join(', ')})`;
 }

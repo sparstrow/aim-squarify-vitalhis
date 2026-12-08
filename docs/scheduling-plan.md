@@ -15,7 +15,10 @@ Already built:
 - Whole-day time off with requests and approval.
 - Red marks on the calendars.
 - A warning in the session form.
-- Booking sessions from the app (one or a weekly series, saved to Clockify), added between steps 2 and 3 — see [appointments](appointments/README.md#booking-new-sessions). Later steps' warnings (last day, settings, caps, travel, clients to avoid) show in its session list too.
+- Booking sessions from the app (one or a weekly series, saved to Clockify), added between steps 2 and 3 — see [appointments](appointments/README.md#booking-new-sessions). The clinic's Clockify workspace requires a service on every session, and the sync reads 400 days ahead so booked sessions stay in step.
+- Steps 1–2 in booking: per session, the list warns about time off, hours outside their schedule, hours at **another location** ("Works at Brampton then") and sessions already booked then, and notes "No hours set for this day". Location fills from their hours. The edit form also warns about double-booking. Time off shows **"N sessions booked then"** on the requests list and the profile, so they can be moved before approving.
+
+**Booking rule for every later step:** each new rule is checked in three places, all served by `POST /api/staff-availability/check-many` (booking, per session) and `/api/staff-availability/check` (edit form) so the forms need no new endpoints: the booking list, the edit form, and the red outline on the calendars.
 
 This plan adds the rest one feature at a time. Each step ships on its own, gets tried in the browser, and is committed before the next one starts. The last step, "Who can take this slot?", uses everything before it.
 
@@ -111,6 +114,11 @@ Rules for every step (CLAUDE.md):
 - **Calendars:** days after the last day are hatched "Left".
 - **Session form:** warns when the date is after the last day.
 
+**Booking:**
+- Sessions before the start date or after the last day are warned per session; a series running past Dec 17 shows its last sessions in red.
+- *Not bookable* staff are left out of the therapist picker (shown under "Not bookable" only when searched by name).
+- *No new clients* warns when booking a client they haven't had a session with.
+
 **Done when:** Lauren's calendar is hatched from Dec 18, and Sara doesn't appear as bookable.
 
 **Technical notes:**
@@ -160,6 +168,8 @@ Rules for every step (CLAUDE.md):
 - `staff.work_settings` (text[]), plus a `staff_locations` link table to `locations`.
 - The session's setting comes from its service name (Clinic / In home / Online) and tags (Community).
 
+**Booking:** warns when the service's setting (Clinic / In home / Online) or the location isn't one they work in; the therapist picker sorts people who fit to the top.
+
 ## Step 6: Workload (hours and caseload)
 **Purpose:**
 - See who has room, who is full, and who is under their minimum.
@@ -185,6 +195,8 @@ Rules for every step (CLAUDE.md):
 - `staff.min_hours_week`, `max_hours_week`, `max_clients`, `caseload_status`.
 - Booked hours and clients come from synced sessions per week.
 
+**Booking:** shows "This week 18.5 / 20–30 h · 5 of 6 clients" for the therapist; a series that would go over the weekly maximum or the client cap is warned on the weeks that break it.
+
 ## Step 7: Getting around (travel)
 **Purpose:**
 - Avoid impossible back-to-back sessions.
@@ -209,6 +221,8 @@ Rules for every step (CLAUDE.md):
 - `staff.transport`, `staff.travel_buffer_min`, `staff.batch_days`.
 - The check uses each session's location and setting.
 
+**Booking:** each session is checked against the therapist's sessions before and after it for the buffer ("Only 10 min after an in-home session; Prabh needs 35").
+
 ## Step 8: Clients to avoid
 **Purpose:** never book a therapist with a client they can't work with.
 
@@ -228,6 +242,8 @@ Rules for every step (CLAUDE.md):
 - New `staff_client_exclusions` table (staff, client, reason, created_by, soft delete).
 - PHI (it links a client), so every read and change is audited.
 - Client ids stay out of URLs.
+
+**Booking:** booking a therapist with an excluded client is **refused by the server** (409 `client_excluded`), not just warned. The reason is never shown, only "Can't be booked with this client".
 
 ## Step 4b: Load the email file (round 2)
 Same approach as step 4, for the fields from steps 5–8:
@@ -260,6 +276,8 @@ Same approach as step 4, for the fields from steps 5–8:
 - Reuses the request/approve pattern from `apps/api/src/routes/time-off.ts`.
 - Schedules get a `status` (`pending` / `approved`).
 
+**Booking:** a time-off request inside the notice window also shows its "sessions booked then" count; a new schedule waiting for approval shows how many booked sessions fall outside its hours.
+
 ## Step 10: "Who can take this slot?"
 **Purpose:** answer "who's free Tuesday 4:30–6:30 for in-home ABA in Brampton?" in one screen, instead of an email thread.
 
@@ -281,6 +299,8 @@ People who almost fit are listed too, with the reason they don't ("Not after 5 P
 **Real example:** Ahmed was asked about a 6–7 PM in-home OT slot and has no evening availability. Allaine stops at 5 PM, and Siya is at her cap. The finder would show all three greyed out with those reasons, and list Lara as *Full*.
 
 **Where it shows:** a new **Find a therapist** page (Calendar section), with a "Find someone" link from an empty slot in the Staff day view.
+
+**Booking:** each result has **Book**, which opens the booking form filled in (therapist, client, service, time, and the series, e.g. "every Tuesday from Jan 5"). The finder ranks with the same checks as `check-many`.
 
 ---
 

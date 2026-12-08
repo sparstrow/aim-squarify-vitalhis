@@ -181,6 +181,8 @@ export const timeOffSchema = z.object({
   days: z.number().int(),
   /** Time blocks on a single day ("HH:MM", end up to "24:00"), earliest first; empty = the whole day(s). */
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
+  /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
+  bookedSessions: z.number().int(),
   note: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().nullable(),
@@ -314,7 +316,12 @@ export interface LocalSpan {
 
 export type AvailabilityConflict =
   | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; hours: { start: string; end: string }[] }
-  | { kind: 'outside_hours'; hours: { start: string; end: string }[] };
+  | { kind: 'outside_hours'; hours: { start: string; end: string }[] }
+  /** Inside their hours, but those hours are at another location. */
+  | { kind: 'wrong_location'; locations: string[] };
+
+/** Location names compare trimmed, inner spaces collapsed, ignoring case (as Clockify's free-text field varies). */
+export const normLocation = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** A weekday's hours with touching blocks joined (9–12 and 12–5 are 9–5), in minutes. */
 export function dayIntervals(blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[], weekday: number): [number, number][] {
@@ -345,21 +352,35 @@ export function timeOffOn(timeOff: readonly AvailabilityTimeOff[], date: string,
   return [...hits].sort((x, y) => rank(x) - rank(y))[0] ?? null;
 }
 
-/** A schedule as the checks need it: its dates and weekly hours. */
+/** A schedule as the checks need it: its dates and weekly hours (with their location; null = any). */
 export interface ScheduleHours {
   startsOn: string | null;
   endsOn: string | null;
-  blocks: readonly Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'>[];
+  blocks: readonly (Pick<AvailabilityBlock, 'weekday' | 'start' | 'end'> & { location?: string | null })[];
+}
+
+/** The hours blocks of the schedule in effect that day that overlap the session. */
+function blocksAt(schedules: readonly ScheduleHours[], span: LocalSpan) {
+  return (scheduleOn(schedules, span.date)?.blocks ?? []).filter(
+    (b) => b.weekday === span.weekday && toMinutes(b.start) < Math.max(span.endMin, span.startMin + 1) && span.startMin < toMinutes(b.end),
+  );
+}
+
+/** Where they work at this time by their hours (the first located block), or null. */
+export function workLocationAt(schedules: readonly ScheduleHours[], span: LocalSpan): string | null {
+  return blocksAt(schedules, span).find((b) => b.location)?.location ?? null;
 }
 
 /**
  * Why someone can't take a session at this time, or null. Time off first; then the weekly hours of
- * the schedule in effect that day, but only when there is one with hours (else nothing to check).
+ * the schedule in effect that day, but only when there is one with hours (else nothing to check);
+ * then, when the session's `location` is known, whether those hours are at that location.
  */
 export function availabilityConflict(
   schedules: readonly ScheduleHours[],
   timeOff: readonly AvailabilityTimeOff[],
   span: LocalSpan,
+  location?: string | null,
 ): AvailabilityConflict | null {
   // A session of no length still counts if it starts inside the time off.
   const off = timeOffOn(timeOff, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
@@ -370,14 +391,25 @@ export function availabilityConflict(
   const blocks = scheduleOn(schedules, span.date)?.blocks ?? [];
   if (!blocks.length) return null;
   const day = dayIntervals(blocks, span.weekday);
-  if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) return null;
+  if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) {
+    if (!location?.trim()) return null;
+    const here = blocksAt(schedules, span);
+    if (here.some((b) => !b.location || normLocation(b.location) === normLocation(location))) return null;
+    return { kind: 'wrong_location', locations: [...new Set(here.map((b) => b.location!))] };
+  }
   const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   return { kind: 'outside_hours', hours: day.map(([a, b]) => ({ start: hhmm(a), end: hhmm(b) })) };
 }
 
 /** The session form's check: is the session's staff member available at the new time? */
 export const availabilityCheckQuerySchema = z
-  .object({ appointmentId: z.string().uuid(), start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }) })
+  .object({
+    appointmentId: z.string().uuid(),
+    start: z.iso.datetime({ offset: true }),
+    end: z.iso.datetime({ offset: true }),
+    /** The form's location, to check it against where their hours are. */
+    location: z.string().trim().max(120).nullish(),
+  })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
 
@@ -396,14 +428,19 @@ export const availabilityCheckSchema = z.object({
         hours: z.array(z.object({ start: z.string(), end: z.string() })),
       }),
       z.object({ kind: z.literal('outside_hours'), hours: z.array(z.object({ start: z.string(), end: z.string() })) }),
+      z.object({ kind: z.literal('wrong_location'), locations: z.array(z.string()) }),
     ])
     .nullable(),
+  /** Their other sessions overlapping the new time (count only). */
+  booked: z.number().int(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
 
 /** Booking form: is this therapist free at each of these times? (One, or every session of a series.) */
 export const availabilityCheckManyQuerySchema = z.object({
   staffId: z.string().uuid(),
+  /** The form's location, to check it against where their hours are. */
+  location: z.string().trim().max(120).nullish(),
   sessions: z
     .array(
       z
@@ -424,6 +461,8 @@ export const availabilityCheckManySchema = z.object({
       hoursSet: z.boolean(),
       /** Sessions they already have that overlap this time (count only). */
       booked: z.number().int(),
+      /** Where their hours put them at this time, else their primary location (fills the form's Location). */
+      workLocation: z.string().nullable(),
     }),
   ),
 });

@@ -85,7 +85,8 @@ export const calendarResponseSchema = z.object({
       /** The schedule's dates (null = open). A day no schedule covers isn't marked. */
       startsOn: z.string().nullable(),
       endsOn: z.string().nullable(),
-      blocks: z.array(z.object({ weekday: z.number().int(), start: z.string(), end: z.string() })),
+      /** location: where those hours are (null = any location). */
+      blocks: z.array(z.object({ weekday: z.number().int(), start: z.string(), end: z.string(), location: z.string().nullable() })),
     }),
   ),
   /** Their time off overlapping the range, pending or approved. No kind or note: only that they're away. */

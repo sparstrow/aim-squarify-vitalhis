@@ -456,7 +456,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           </div>
         </div>
 
-        <AvailabilityWarning appointmentId={a.id} start={start} end={end} onConflict={setUnavailable} />
+        <AvailabilityWarning appointmentId={a.id} start={start} end={end} location={form.location} onConflict={setUnavailable} />
 
         <PlacePicker
           idPrefix={ids}

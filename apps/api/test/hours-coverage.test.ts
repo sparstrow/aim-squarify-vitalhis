@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityConflict, hoursCoverage, rangesOverlap, scheduleOn } from '@vitalhis/shared';
+import { availabilityConflict, hoursCoverage, rangesOverlap, scheduleOn, workLocationAt } from '@vitalhis/shared';
 
 const fall = { startsOn: '2026-09-09', endsOn: '2026-12-31' };
 const winter = { startsOn: '2027-01-01', endsOn: '2027-04-30' };
@@ -45,5 +45,33 @@ describe('dated availability schedules', () => {
     });
     // No schedule covers the day: nothing to check.
     expect(availabilityConflict(schedules, [], { date: '2027-05-06', weekday: 4, startMin: 0, endMin: 60 })).toBeNull();
+  });
+
+  it('checks the location of the hours, when the session has one', () => {
+    // Komal: Brampton mornings, Mississauga afternoons on Mondays; any location on Tuesdays.
+    const schedules = [
+      {
+        ...ongoing,
+        blocks: [
+          { weekday: 1, start: '09:00', end: '12:00', location: 'Brampton' },
+          { weekday: 1, start: '12:00', end: '17:00', location: 'Mississauga' },
+          { weekday: 2, start: '09:00', end: '17:00', location: null },
+        ],
+      },
+    ];
+    const mon = (a: number, b: number) => ({ date: '2026-12-07', weekday: 1, startMin: a * 60, endMin: b * 60 });
+    expect(availabilityConflict(schedules, [], mon(10, 11), 'brampton ')).toBeNull();
+    expect(availabilityConflict(schedules, [], mon(10, 11), 'Mississauga')).toEqual({ kind: 'wrong_location', locations: ['Brampton'] });
+    // Across both blocks: either location is fine.
+    expect(availabilityConflict(schedules, [], mon(11, 13), 'Mississauga')).toBeNull();
+    // No location given, or a day with "any location" hours: nothing to check.
+    expect(availabilityConflict(schedules, [], mon(10, 11), null)).toBeNull();
+    expect(availabilityConflict(schedules, [], { date: '2026-12-08', weekday: 2, startMin: 600, endMin: 660 }, 'Oakville')).toBeNull();
+    // Outside the hours still wins.
+    expect(availabilityConflict(schedules, [], mon(18, 19), 'Brampton')).toMatchObject({ kind: 'outside_hours' });
+
+    expect(workLocationAt(schedules, mon(10, 11))).toBe('Brampton');
+    expect(workLocationAt(schedules, mon(13, 14))).toBe('Mississauga');
+    expect(workLocationAt(schedules, mon(18, 19))).toBeNull();
   });
 });

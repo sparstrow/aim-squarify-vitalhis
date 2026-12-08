@@ -5,16 +5,17 @@
 - **The scheduling team approves or declines** it, on the same page under **Requests** (or in place on the staff profile's Time off tab). The Time off link in the sidebar shows how many are waiting. Decided requests stay listed for 60 days with who decided.
 - Owners and admins can still **add time off straight onto a profile**. That is approved as it is entered.
 - **Part of a day:** when the first and last day are the same, **Part of the day** offers one or more time blocks (From / To on 15-minute steps, **End of day** as the last To), up to 8. **Add another time** adds a block at the first free hour from 9 AM; blocks can't overlap. E.g. "off 9–10 AM and after 2 PM" is one entry with two blocks. Lists read "Wed, Dec 9, 2026 · 9:00 AM – 10:00 AM, 2:00 PM – end of day" instead of "1 day".
+- **Sessions booked then:** an amber **"3 sessions booked then"** badge on a request (Requests list, the therapist's own list) and on the profile's Time off row counts the staff member's sessions during it — inside its time blocks for part of a day — so they can be moved before it's approved. A count only, no session details; none on declined entries, and 0 once the time off is over.
 - **Away now** shows on approved time off covering today, and for part of a day only while the current time is inside one of its blocks.
 - **Calendars show when someone can't work**, from their weekly hours (Availability tab: the schedule whose dates cover that day) and time off:
   - Hours outside their weekly hours: red diagonal hatching. A day with no hours: hatched and labelled **Not working**.
   - Approved time off: a red band labelled **Time off**. A request still waiting: a dashed red outline, **Time off requested**. Declined requests don't show.
   - Part-day time off covers only its blocks, each labelled like **Off 2:00 PM – end of day** (**Off requested …** while waiting). In Week cells and Month it's a small red label; the rest of the day stays as usual. Whole-day time off wins over part-day.
-  - A session booked while they're away or outside their hours gets a **red outline**, and its tooltip and screen-reader label say why.
+  - A session booked while they're away, outside their hours, or at a location their hours aren't at then (when the session has a location and the hours name one) gets a **red outline**, and its tooltip and screen-reader label say why ("Works at Brampton then").
   - Where: Staff view (Week cells and Day columns), Schedule Day view (one column per person), and the Schedule tab of a staff profile (Day, Week, Month). The Schedule Week view mixes everyone, so it only outlines sessions.
   - Someone with **no hours set** is never hatched; only their time off shows. The same goes for a day no schedule covers.
   - A key next to the discipline colours explains the marks when any are on screen.
-- **Session form:** editing a session whose therapist is on time off, or at a time outside their hours, shows a red warning and the button reads **Save anyway**. For part-day time off it names the hours ("On time off 2:00 PM – end of day"), and only sessions that overlap those hours are flagged. It doesn't block saving: sessions come from Clockify and record what happened.
+- **Session form:** editing a session whose therapist is on time off, at a time outside their hours, or at a location their hours aren't at then shows a red warning; another of their sessions at that time shows an amber **Already has a session then**. Either way the button reads **Save anyway**. For part-day time off it names the hours ("On time off 2:00 PM – end of day"), and only sessions that overlap those hours are flagged. It doesn't block saving: sessions come from Clockify and record what happened.
 
 States: loading skeletons, an "All caught up" empty state, "No time off yet", "Your account isn't linked to Clockify yet" (with what to do), error with retry, and no-access.
 
@@ -30,14 +31,14 @@ Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`,
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. |
+| GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. Every time-off entry returned anywhere carries `bookedSessions` (count). |
 | POST | `/api/time-off/mine` | `time_off.request` | Body `{ staffId?, kind, startsOn, endsOn, hours?: [{ start, end }], note? }` (times `HH:MM`, single day only, no overlaps; 400 otherwise). 201, status `pending`. 409 `not_linked` without a linked staff member; 400 `staff_required` when linked to several and none is chosen. |
 | DELETE | `/api/time-off/mine/:id` | `time_off.request` | Withdraw. 204. 409 `already_decided` once decided. 404 for someone else's. |
 | GET | `/api/time-off/requests/summary` | `time_off.approve` | `{ pending }`, for the nav badge. |
 | GET | `/api/time-off/requests` | `time_off.approve` | `{ pending, decided }` with the staff member's name. `decided` covers 60 days and only requests (not profile entries). |
 | POST | `/api/time-off/:id/decision` | `time_off.approve` | Body `{ decision: 'approved' \| 'declined' }`. 409 `already_decided`. |
-| POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end }`. `{ staffId, hoursSet, conflict }` (a time-off conflict carries its `hours`), worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
-| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, hours, status }`, pending or approved) for the staff in the response. No kind or note. |
+| POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end, location? }`. `{ staffId, hoursSet, conflict, booked }` (a time-off conflict carries its `hours`; `wrong_location` with the hours' `locations` when `location` is given and their hours then are elsewhere; `booked` = their other sessions overlapping the new time, a count), worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
+| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end, location }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, hours, status }`, pending or approved) for the staff in the response. No kind or note. |
 
 ## Access & audit
 - Audited, with ids and counts only:

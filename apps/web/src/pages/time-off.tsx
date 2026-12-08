@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
+import { BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 
@@ -139,6 +139,7 @@ function RequestRow({ r, action }: { r: TimeOffRequest; action: ReactNode }) {
           <span className="text-muted-foreground">·</span>
           <span>{TIME_OFF_LABELS[r.kind]}</span>
           {r.status === 'declined' && <TimeOffStatusBadge status="declined" />}
+          <BookedSessionsBadge t={r} />
         </p>
         <p className="text-xs text-muted-foreground tabular-nums">{rangeText(r)}</p>
         {r.note && (
@@ -282,6 +283,7 @@ function MineList({
                   ) : (
                     <TimeOffStatusBadge status={t.status} />
                   )}
+                  <BookedSessionsBadge t={t} />
                 </p>
                 <p className="text-xs text-muted-foreground tabular-nums">{rangeText(t)}</p>
                 {t.status !== 'pending' && t.decidedBy && t.decidedBy !== t.createdBy && (

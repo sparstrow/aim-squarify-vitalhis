@@ -14,7 +14,7 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { TIME_OFF_COLUMNS, TIME_OFF_JOINS, loadTimeOff, saveTimeOffHours, toTimeOff, type TimeOffRow } from './staff-profile.ts';
+import { timeOffColumns, TIME_OFF_JOINS, loadTimeOff, saveTimeOffHours, toTimeOff, type TimeOffRow } from './staff-profile.ts';
 
 /**
  * Time off requests: a therapist asks for their own time off (time_off.request, for the staff
@@ -28,7 +28,7 @@ const notFound = () => new HttpError(404, 'not_found', 'This time off request no
 type RequestRow = TimeOffRow & { staff_id: string; staff_name: string };
 const toRequest = (r: RequestRow): TimeOffRequest => ({ ...toTimeOff(r), staff: { id: r.staff_id, name: r.staff_name } });
 
-const REQUEST_SELECT = `SELECT ${TIME_OFF_COLUMNS}, s.id AS staff_id, s.name AS staff_name
+const requestSelect = (timeZone: string) => `SELECT ${timeOffColumns(timeZone)}, s.id AS staff_id, s.name AS staff_name
   FROM staff_time_off t
   JOIN staff s ON s.id = t.staff_id AND s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
   ${TIME_OFF_JOINS}
@@ -36,6 +36,7 @@ const REQUEST_SELECT = `SELECT ${TIME_OFF_COLUMNS}, s.id AS staff_id, s.name AS 
 
 export async function timeOffRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
+  const REQUEST_SELECT = requestSelect(config.timeZone);
 
   const linkedStaff = async (userId: string) =>
     (
@@ -71,7 +72,7 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
         [target.id, input.kind, input.startsOn, input.endsOn, input.note || null, req.auth!.user.id],
       );
       await saveTimeOffHours(tx, rows[0]!.id, input.hours);
-      const row = await loadTimeOff(tx, rows[0]!.id);
+      const row = await loadTimeOff(tx, rows[0]!.id, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_requested',
@@ -158,7 +159,7 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
       if (!cur) throw notFound();
       if (cur.status !== 'pending') throw new HttpError(409, 'already_decided', 'Someone already decided this request. Reload the page.');
       await tx.query(`UPDATE staff_time_off SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [id, decision, req.auth!.user.id]);
-      const row = await loadTimeOff(tx, id);
+      const row = await loadTimeOff(tx, id, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
         action: decision === 'approved' ? 'staff.time_off_approved' : 'staff.time_off_declined',

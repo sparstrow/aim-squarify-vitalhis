@@ -251,11 +251,11 @@ describe('availability on the calendar and in the session form', () => {
         startsOn: null,
         endsOn: '2030-01-20',
         blocks: [
-          { weekday: 1, start: '09:00', end: '12:00' },
-          { weekday: 1, start: '12:00', end: '17:00' },
+          { weekday: 1, start: '09:00', end: '12:00', location: null },
+          { weekday: 1, start: '12:00', end: '17:00', location: null },
         ],
       },
-      { staffId: anaId, startsOn: '2030-01-21', endsOn: null, blocks: [{ weekday: 2, start: '10:00', end: '14:00' }] },
+      { staffId: anaId, startsOn: '2030-01-21', endsOn: null, blocks: [{ weekday: 2, start: '10:00', end: '14:00', location: null }] },
     ]);
     expect(body.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-07', endsOn: '2030-01-09', hours: [], status: 'approved' }]);
 
@@ -264,6 +264,33 @@ describe('availability on the calendar and in the session form', () => {
     expect(new Set(own.availability.map((a: { staffId: string }) => a.staffId))).toEqual(new Set([anaId]));
   });
 
+
+  it('shows how many sessions are booked during time off (inside its hours), to move them before approving', async () => {
+    // Two of Ana's sessions on Tue Mar 5 2030 (Toronto): 10–11 AM and 3–4 PM.
+    const ins = await t.db.query<{ id: string }>(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, start_at, end_at, duration_seconds, billable, tags, raw, source_hash)
+       VALUES ($1, 'booked-1', 'u-ana', '2030-03-05T15:00:00Z', '2030-03-05T16:00:00Z', 3600, true, '{}', '{}', 'x'),
+              ($1, 'booked-2', 'u-ana', '2030-03-05T20:00:00Z', '2030-03-05T21:00:00Z', 3600, true, '{}', '{}', 'x')
+       RETURNING id`,
+      [WS],
+    );
+    const whole = await req('POST', `/api/staff/${anaId}/time-off`, owner, { kind: 'personal', startsOn: '2030-03-04', endsOn: '2030-03-06' });
+    expect(whole.json()).toMatchObject({ bookedSessions: 2 });
+    // Off after 2 PM: only the 3 PM session.
+    const part = await req('POST', '/api/time-off/mine', staff, { kind: 'personal', startsOn: '2030-03-05', endsOn: '2030-03-05', hours: [{ start: '14:00', end: '24:00' }] });
+    expect(part.statusCode).toBe(201);
+    const pending = (await req('GET', '/api/time-off/requests', scheduler)).json().pending;
+    expect(pending.find((r: { id: string }) => r.id === part.json().id)).toMatchObject({ bookedSessions: 1 });
+    const list = (await req('GET', `/api/staff/${anaId}/time-off`, owner)).json().timeOff;
+    expect(list.find((r: { id: string }) => r.id === whole.json().id)).toMatchObject({ bookedSessions: 2 });
+    // Past time off counts nothing.
+    const past = await req('POST', `/api/staff/${anaId}/time-off`, owner, { kind: 'personal', startsOn: '2020-01-01', endsOn: '2020-01-02' });
+    expect(past.json()).toMatchObject({ bookedSessions: 0 });
+
+    for (const id of [whole.json().id, past.json().id]) await req('DELETE', `/api/staff/${anaId}/time-off/${id}`, owner);
+    await req('DELETE', `/api/time-off/mine/${part.json().id}`, staff);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [ins.rows.map((r) => r.id)]);
+  });
   it('the session form check finds time off and hours outside the weekly ones', async () => {
     const check = async (start: string, end: string) => {
       const res = await req('POST', '/api/staff-availability/check', scheduler, { appointmentId: sessionId, start, end });
@@ -279,7 +306,7 @@ describe('availability on the calendar and in the session form', () => {
       hours: [],
     });
     // Mon Jan 14, 10:00–11:00 Toronto: inside 09:00–17:00 (two touching blocks).
-    expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null });
+    expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null, booked: 0 });
     // 11:30–12:30 spans the two blocks: still fine.
     expect((await check('2030-01-14T16:30:00Z', '2030-01-14T17:30:00Z')).conflict).toBeNull();
     // 16:30–17:30 runs past 17:00.

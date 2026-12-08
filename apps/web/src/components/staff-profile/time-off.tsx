@@ -97,6 +97,20 @@ export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hou
 /** Times on 15-minute steps for the part-of-day pickers: 00:00 … 24:00. */
 const QUARTERS = Array.from({ length: 97 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
+/** "3 sessions booked then": sessions to move before (or because of) this time off. Not for declined ones. */
+export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'status'> }) {
+  if (!t.bookedSessions || t.status === 'declined') return null;
+  return (
+    <Badge
+      variant="outline"
+      className="border-warning/40 bg-warning/10 px-1.5 py-0 text-[10px] font-medium text-warning"
+      title="Sessions in Clockify during this time off. Move or cancel them."
+    >
+      {t.bookedSessions} {t.bookedSessions === 1 ? 'session' : 'sessions'} booked then
+    </Badge>
+  );
+}
+
 /** Waiting / Declined; approved entries need no badge. */
 export function TimeOffStatusBadge({ status }: { status: TimeOffStatus }) {
   if (status === 'approved') return null;
@@ -247,6 +261,7 @@ function Section({
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {TIME_OFF_LABELS[t.kind]}
                       <TimeOffStatusBadge status={t.status} />
+                      <BookedSessionsBadge t={t} />
                       {now && (
                         <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
                           Away now

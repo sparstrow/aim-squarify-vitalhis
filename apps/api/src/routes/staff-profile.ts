@@ -7,6 +7,7 @@ import {
   availabilityCheckManyQuerySchema,
   availabilityCheckQuerySchema,
   availabilityConflict,
+  workLocationAt,
   availabilityScheduleInputSchema,
   rangesOverlap,
   staffDetailsUpdateSchema,
@@ -53,6 +54,7 @@ export interface TimeOffRow {
   note: string | null;
   created_at: Date;
   created_by: string | null;
+  booked_sessions: number;
 }
 
 /** An entry's time blocks as [{ start, end }] ("HH:MM"), earliest first; [] for whole days. */
@@ -74,12 +76,38 @@ export async function saveTimeOffHours(tx: DbClient, timeOffId: string, hours: r
   );
 }
 
+/** A string literal for SQL (only for config values such as the clinic time zone). */
+const sqlLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
+
+/**
+ * Sessions the staff member has during time off `t` (inside its time blocks when it has any), in
+ * clinic time; 0 once it's over. A count only.
+ */
+const timeOffBookedSql = (timeZone: string) => {
+  const tz = sqlLiteral(timeZone);
+  const localStart = `(e.start_at AT TIME ZONE ${tz})`;
+  const localEnd = `(coalesce(e.end_at, e.start_at + interval '1 minute') AT TIME ZONE ${tz})`;
+  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN 0 ELSE (
+      SELECT count(*)::int
+        FROM staff st
+        JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
+       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL
+         AND ${localStart}::date BETWEEN t.starts_on AND t.ends_on
+         AND (NOT EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id)
+              OR EXISTS (SELECT 1 FROM staff_time_off_hours h
+                          WHERE h.time_off_id = t.id
+                            AND ${localStart} < ${localStart}::date + h.end_time
+                            AND ${localEnd} > ${localStart}::date + h.start_time))
+    ) END`;
+};
+
 /** Columns of staff_time_off t, with who created and decided it (users c and d joined by TIME_OFF_JOINS). */
-export const TIME_OFF_COLUMNS = `t.id, t.kind, t.status,
+export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
        to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
        to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
        (t.ends_on - t.starts_on + 1)::int AS days,
        ${timeOffHoursSql('t')} AS hours,
+       ${timeOffBookedSql(timeZone)} AS booked_sessions,
        t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
 export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
 
@@ -93,13 +121,14 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   endsOn: r.ends_on,
   days: r.days,
   hours: r.hours,
+  bookedSessions: r.booked_sessions,
   note: r.note,
   createdAt: r.created_at.toISOString(),
   createdBy: r.created_by,
 });
 
-export async function loadTimeOff(db: DbClient, id: string): Promise<TimeOffRow> {
-  const { rows } = await db.query<TimeOffRow>(`SELECT ${TIME_OFF_COLUMNS} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
+export async function loadTimeOff(db: DbClient, id: string, timeZone: string): Promise<TimeOffRow> {
+  const { rows } = await db.query<TimeOffRow>(`SELECT ${timeOffColumns(timeZone)} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
   return rows[0]!;
 }
 
@@ -159,13 +188,14 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string): Prom
  * Every schedule of these staff with its weekly hours, for the calendars and the session check.
  * Dates as YYYY-MM-DD; a schedule with no hours is left out (nothing to mark).
  */
-export async function loadScheduleHours(db: DbClient, staffIds: readonly string[]): Promise<{ staffId: string; startsOn: string | null; endsOn: string | null; blocks: { weekday: number; start: string; end: string }[] }[]> {
+type HoursBlock = { weekday: number; start: string; end: string; location: string | null };
+export async function loadScheduleHours(db: DbClient, staffIds: readonly string[]): Promise<{ staffId: string; startsOn: string | null; endsOn: string | null; blocks: HoursBlock[] }[]> {
   if (!staffIds.length) return [];
-  const { rows } = await db.query<{ staff_id: string; starts_on: string | null; ends_on: string | null; blocks: { weekday: number; start: string; end: string }[] }>(
+  const { rows } = await db.query<{ staff_id: string; starts_on: string | null; ends_on: string | null; blocks: HoursBlock[] }>(
     `SELECT s.staff_id,
             to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on,
             to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
-            json_agg(json_build_object('weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5))
+            json_agg(json_build_object('weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5), 'location', a.location)
                      ORDER BY a.weekday, a.start_time) AS blocks
        FROM staff_availability_schedules s
        JOIN staff_availability a ON a.schedule_id = s.id
@@ -225,13 +255,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   });
 
   /**
-   * The session form's warning: is the session's staff member away (time off) or outside their
-   * weekly hours at the new time? Returns no names, notes or client data.
+   * The session form's warning: is the session's staff member away (time off), outside their weekly
+   * hours or at another location at the new time, and do they have another session then? Returns no
+   * names, notes or client data (a count only).
    */
   app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const q = availabilityCheckQuerySchema.parse(req.body);
-    const { rows } = await db.query<{ staff_id: string | null }>(
-      `SELECT st.id AS staff_id
+    const { rows } = await db.query<{ staff_id: string | null; workspace_id: string; clockify_user_id: string | null }>(
+      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
         WHERE e.id = $1 AND e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($2::text[])`,
@@ -239,7 +270,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     );
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
     const staffId = rows[0].staff_id;
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null } satisfies AvailabilityCheck;
+    // Their other sessions at the new time (this one left out).
+    const { rows: overlap } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM clockify_time_entries
+        WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL
+          AND start_at < $5 AND coalesce(end_at, start_at) > $4`,
+      [rows[0].workspace_id, rows[0].clockify_user_id, q.appointmentId, q.start, q.end],
+    );
+    const booked = rows[0].clockify_user_id ? overlap[0]!.n : 0;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked } satisfies AvailabilityCheck;
 
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
     const [schedules, off] = await Promise.all([
@@ -259,21 +298,24 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         schedules,
         off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status })),
         span,
+        q.location,
       ),
+      booked,
     };
     return body;
   });
 
   /**
-   * Booking form: for each time of a new session (or series), is the therapist inside their hours and
-   * not away, and how many sessions do they already have then? Counts only; no names or client data.
+   * Booking form: for each time of a new session (or series), is the therapist inside their hours (at
+   * that location) and not away, how many sessions do they already have then, and where do their hours
+   * put them? Counts only; no names or client data.
    */
   app.post('/api/staff-availability/check-many', { preHandler: requirePermission(db, ['appointments.create', 'appointments.edit']) }, async (req) => {
     const q = availabilityCheckManyQuerySchema.parse(req.body);
     const {
       rows: [staff],
-    } = await db.query<{ workspace_id: string; clockify_user_id: string }>(
-      `SELECT workspace_id, clockify_user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+    } = await db.query<{ workspace_id: string; clockify_user_id: string; primary_location: string | null }>(
+      `SELECT workspace_id, clockify_user_id, primary_location FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
       [q.staffId, ws],
     );
     if (!staff) throw new HttpError(404, 'not_found', 'This therapist no longer exists. Reload the list.');
@@ -302,9 +344,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const timeOff = off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
     const body: AvailabilityCheckMany = {
       results: spans.map((span, i) => ({
-        conflict: availabilityConflict(schedules, timeOff, span),
+        conflict: availabilityConflict(schedules, timeOff, span, q.location),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
         booked: booked.rows[i]?.booked ?? 0,
+        workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
       })),
     };
     return body;
@@ -443,7 +486,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     if (!rowCount) throw staffNotFound();
 
     const { rows } = await db.query<TimeOffRow>(
-      `SELECT ${TIME_OFF_COLUMNS}
+      `SELECT ${timeOffColumns(config.timeZone)}
          FROM staff_time_off t ${TIME_OFF_JOINS}
         WHERE t.staff_id = $1 AND t.deleted_at IS NULL
         ORDER BY t.starts_on DESC, t.ends_on DESC, t.created_at DESC, t.id`,
@@ -473,7 +516,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id],
       );
       await saveTimeOffHours(tx, ins[0]!.id, input.hours);
-      const created = await loadTimeOff(tx, ins[0]!.id);
+      const created = await loadTimeOff(tx, ins[0]!.id, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_created',
@@ -501,7 +544,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!rowCount) throw staffNotFound();
 
       const { rows } = await tx.query<TimeOffRow>(
-        `SELECT ${TIME_OFF_COLUMNS}
+        `SELECT ${timeOffColumns(config.timeZone)}
            FROM staff_time_off t ${TIME_OFF_JOINS}
           WHERE t.id = $1 AND t.staff_id = $2 AND t.deleted_at IS NULL
           FOR UPDATE OF t`,
@@ -532,7 +575,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         entityId: id,
         metadata: { timeOffId, changed },
       });
-      return toTimeOff(await loadTimeOff(tx, timeOffId));
+      return toTimeOff(await loadTimeOff(tx, timeOffId, config.timeZone));
     });
   });
 

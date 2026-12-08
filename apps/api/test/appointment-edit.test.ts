@@ -669,7 +669,37 @@ describe('booking new sessions', () => {
       payload: { staffId: await staffId(), sessions: [{ start: at(0.5), end: at(1.5) }, { start: ahead(100), end: ahead(100, 1) }] },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ results: [{ conflict: null, hoursSet: false, booked: 1 }, { conflict: null, hoursSet: false, booked: 0 }] });
+    expect(res.json()).toEqual({
+      results: [
+        { conflict: null, hoursSet: false, booked: 1, workLocation: null },
+        { conflict: null, hoursSet: false, booked: 0, workLocation: null },
+      ],
+    });
+  });
+
+  it('checks the booking’s location against where their hours are, and says where that is', async () => {
+    const id = await staffId();
+    const blocks = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ location: 'Brampton', weekday, start: '00:00', end: '23:45' }));
+    const sched = await t.app.inject({ method: 'POST', url: `/api/staff/${id}/availability/schedules`, headers: owner, payload: { label: null, startsOn: null, endsOn: null, blocks, primaryLocation: 'Brampton' } });
+    expect(sched.statusCode).toBe(200);
+    const one = [{ start: ahead(100), end: ahead(100, 1) }];
+    const many = (location: string | null) =>
+      t.app.inject({ method: 'POST', url: '/api/staff-availability/check-many', headers: owner, payload: { staffId: id, location, sessions: one } }).then((r) => r.json().results[0]);
+    expect(await many('Mississauga')).toEqual({ conflict: { kind: 'wrong_location', locations: ['Brampton'] }, hoursSet: true, booked: 0, workLocation: 'Brampton' });
+    expect(await many('brampton')).toMatchObject({ conflict: null, workLocation: 'Brampton' });
+    expect(await many(null)).toMatchObject({ conflict: null });
+    await t.db.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [id]);
+    await t.db.query(`DELETE FROM staff_availability_schedules WHERE staff_id = $1`, [id]);
+    await t.db.query(`UPDATE staff SET primary_location = NULL WHERE id = $1`, [id]);
+  });
+
+  it('the edit form check counts their other sessions at the new time', async () => {
+    const id = await rowId('e1');
+    const at2 = await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: owner, payload: { appointmentId: id, start: at(2), end: at(3) } });
+    expect(at2.json()).toMatchObject({ booked: 1 }); // e2 is there
+    // Its own time doesn't count itself.
+    const own = await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: owner, payload: { appointmentId: id, start: at(0), end: at(1) } });
+    expect(own.json()).toMatchObject({ booked: 0 });
   });
 });
 
