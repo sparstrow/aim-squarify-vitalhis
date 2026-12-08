@@ -123,7 +123,7 @@ function MatrixCell({
       {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>}
       {status?.partOff.map((t) => (
         <span
-          key={`${t.startTime}-${t.status}`}
+          key={`${t.hours[0]?.start}-${t.status}`}
           className={cn('block truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : 'border border-dashed border-destructive/60 text-destructive')}
         >
           {partOffText(t)}

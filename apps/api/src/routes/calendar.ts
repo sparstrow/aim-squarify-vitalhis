@@ -14,7 +14,7 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
-import { loadScheduleHours } from './staff-profile.ts';
+import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
 
 interface SessionRow {
   id: string;
@@ -103,12 +103,12 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const [availability, timeOff] = await Promise.all([
       loadScheduleHours(db, staffIds),
       db.query<CalendarResponse['timeOff'][number]>(
-        `SELECT staff_id AS "staffId", to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(ends_on, 'YYYY-MM-DD') AS "endsOn",
-                left(start_time::text, 5) AS "startTime", left(end_time::text, 5) AS "endTime", status
-           FROM staff_time_off
-          WHERE staff_id = ANY($1::uuid[]) AND deleted_at IS NULL AND status IN ('pending', 'approved')
-            AND starts_on <= ($3::timestamptz AT TIME ZONE $4)::date AND ends_on >= ($2::timestamptz AT TIME ZONE $4)::date
-          ORDER BY staff_id, starts_on`,
+        `SELECT t.staff_id AS "staffId", to_char(t.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(t.ends_on, 'YYYY-MM-DD') AS "endsOn",
+                ${timeOffHoursSql('t')} AS hours, t.status
+           FROM staff_time_off t
+          WHERE t.staff_id = ANY($1::uuid[]) AND t.deleted_at IS NULL AND t.status IN ('pending', 'approved')
+            AND t.starts_on <= ($3::timestamptz AT TIME ZONE $4)::date AND t.ends_on >= ($2::timestamptz AT TIME ZONE $4)::date
+          ORDER BY t.staff_id, t.starts_on`,
         [staffIds, q.from, q.to, config.timeZone],
       ),
     ]);

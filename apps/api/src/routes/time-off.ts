@@ -14,7 +14,7 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
-import { TIME_OFF_COLUMNS, TIME_OFF_JOINS, loadTimeOff, toTimeOff, type TimeOffRow } from './staff-profile.ts';
+import { TIME_OFF_COLUMNS, TIME_OFF_JOINS, loadTimeOff, saveTimeOffHours, toTimeOff, type TimeOffRow } from './staff-profile.ts';
 
 /**
  * Time off requests: a therapist asks for their own time off (time_off.request, for the staff
@@ -66,10 +66,11 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
 
     const created = await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, start_time, end_time, note, created_by, status)
-         VALUES ($1, $2, $3::date, $4::date, $7::time, $8::time, $5, $6, 'pending') RETURNING id`,
-        [target.id, input.kind, input.startsOn, input.endsOn, input.note || null, req.auth!.user.id, input.startTime ?? null, input.endTime ?? null],
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, 'pending') RETURNING id`,
+        [target.id, input.kind, input.startsOn, input.endsOn, input.note || null, req.auth!.user.id],
       );
+      await saveTimeOffHours(tx, rows[0]!.id, input.hours);
       const row = await loadTimeOff(tx, rows[0]!.id);
       await writeAudit(tx, {
         ...auditContext(req),
@@ -77,7 +78,7 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
         outcome: 'success',
         entityType: 'staff',
         entityId: target.id,
-        metadata: { timeOffId: row.id, kind: row.kind, days: row.days, partDay: row.start_time !== null },
+        metadata: { timeOffId: row.id, kind: row.kind, days: row.days, timeBlocks: row.hours.length },
       });
       return row;
     });

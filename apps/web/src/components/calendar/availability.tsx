@@ -83,10 +83,10 @@ export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStat
   const date = dayKey(day);
   const onDay = av.timeOff.filter((t) => t.status !== 'declined' && t.startsOn <= date && date <= t.endsOn);
   const timeOff = timeOffOn(
-    onDay.filter((t) => !t.startTime),
+    onDay.filter((t) => !t.hours.length),
     date,
   );
-  const partOff = timeOff ? [] : onDay.filter((t) => t.startTime).sort((a, b) => a.startTime!.localeCompare(b.startTime!));
+  const partOff = timeOff ? [] : onDay.filter((t) => t.hours.length).sort((a, b) => a.hours[0]!.start.localeCompare(b.hours[0]!.start));
   const blocks = scheduleOn(av.schedules, date)?.blocks ?? [];
   if (!blocks.length) return timeOff || partOff.length ? { timeOff, partOff, unavailable: [], dayOff: false } : null;
   const open = dayIntervals(blocks, isoWeekday(day));
@@ -155,32 +155,34 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
             )}
           </div>
         ))}
-      {status.partOff.map((t) => {
-        const [from, to] = timeOffMinutes(t);
-        const a = Math.max(from, lo);
-        const b = Math.min(to, hi);
-        if (a >= b) return null;
-        const pending = t.status === 'pending';
-        return (
-          <div
-            key={`${t.startTime}-${t.endTime}-${t.status}`}
-            className={cn(
-              'pointer-events-none absolute inset-x-0 border-y-2 bg-unavailable',
-              pending ? 'border-dashed border-destructive/50' : 'border-destructive/60 bg-destructive/10',
-            )}
-            style={{ top: px(a), height: px(b) - px(a) }}
-          >
-            <span
+      {status.partOff.flatMap((t) =>
+        timeOffMinutes(t).map(([from, to], i) => {
+          const a = Math.max(from, lo);
+          const b = Math.min(to, hi);
+          if (a >= b) return null;
+          const pending = t.status === 'pending';
+          const h = t.hours[i]!;
+          return (
+            <div
+              key={`${h.start}-${h.end}-${t.status}`}
               className={cn(
-                'mx-auto mt-1 block w-fit max-w-[calc(100%-8px)] truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold shadow-sm',
-                pending ? 'border border-dashed border-destructive/60 bg-background/90 text-destructive' : 'bg-destructive text-white',
+                'pointer-events-none absolute inset-x-0 border-y-2 bg-unavailable',
+                pending ? 'border-dashed border-destructive/50' : 'border-destructive/60 bg-destructive/10',
               )}
+              style={{ top: px(a), height: px(b) - px(a) }}
             >
-              {partOffText(t)}
-            </span>
-          </div>
-        );
-      })}
+              <span
+                className={cn(
+                  'mx-auto mt-1 block w-fit max-w-[calc(100%-8px)] truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold shadow-sm',
+                  pending ? 'border border-dashed border-destructive/60 bg-background/90 text-destructive' : 'bg-destructive text-white',
+                )}
+              >
+                {partOffText({ ...t, hours: [h] })}
+              </span>
+            </div>
+          );
+        }),
+      )}
     </>
   );
 }

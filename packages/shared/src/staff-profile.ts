@@ -156,6 +156,9 @@ export const TIME_OFF_LABELS: Record<TimeOffKind, string> = {
 
 const isoDate = z.iso.date();
 
+/** Time blocks one time-off day can have. */
+export const TIME_OFF_MAX_BLOCKS = 8;
+
 /**
  * Entered on a profile (staff.edit): approved straight away. Requested by the therapist
  * (time_off.request): pending until someone with time_off.approve approves or declines it.
@@ -176,9 +179,8 @@ export const timeOffSchema = z.object({
   endsOn: z.string(),
   /** Days in the range, both ends included. */
   days: z.number().int(),
-  /** Part of a single day ("HH:MM", end up to "24:00"); both null = the whole day(s). */
-  startTime: z.string().nullable(),
-  endTime: z.string().nullable(),
+  /** Time blocks on a single day ("HH:MM", end up to "24:00"), earliest first; empty = the whole day(s). */
+  hours: z.array(z.object({ start: z.string(), end: z.string() })),
   note: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().nullable(),
@@ -196,21 +198,26 @@ const timeOffFields = {
   kind: z.enum(TIME_OFF_KINDS),
   startsOn: isoDate,
   endsOn: isoDate,
-  /** Part of the day: both or neither, and only when it's a single day. */
-  startTime: hhmm.nullable().optional(),
-  endTime: hhmm.nullable().optional(),
+  /** Part of the day: one or more time blocks, only when it's a single day. Empty = whole day. */
+  hours: z.array(z.object({ start: hhmm, end: hhmm })).max(TIME_OFF_MAX_BLOCKS).optional(),
   note: z.string().trim().max(300).nullable().optional(),
 };
-type TimeOffFields = { startsOn: string; endsOn: string; startTime?: string | null; endTime?: string | null };
+type TimeOffFields = { startsOn: string; endsOn: string; hours?: { start: string; end: string }[] };
 const checkTimeOff = (t: TimeOffFields, ctx: z.RefinementCtx) => {
   if (t.startsOn > t.endsOn) ctx.addIssue({ code: 'custom', message: 'The end date can’t be before the start.', path: ['endsOn'] });
-  const start = t.startTime ?? null;
-  const end = t.endTime ?? null;
-  if ((start === null) !== (end === null)) ctx.addIssue({ code: 'custom', message: 'Give both times, or none for the whole day.', path: ['endTime'] });
-  else if (start !== null && end !== null) {
-    if (t.startsOn !== t.endsOn) ctx.addIssue({ code: 'custom', message: 'Times only go with a single day.', path: ['startTime'] });
-    if (start === '24:00' || toMinutes(start) >= toMinutes(end)) ctx.addIssue({ code: 'custom', message: 'The start time must be before the end.', path: ['endTime'] });
-  }
+  const hours = [...(t.hours ?? [])].sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
+  if (!hours.length) return;
+  if (t.startsOn !== t.endsOn) ctx.addIssue({ code: 'custom', message: 'Times only go with a single day.', path: ['hours'] });
+  for (const h of hours)
+    if (h.start === '24:00' || toMinutes(h.start) >= toMinutes(h.end)) {
+      ctx.addIssue({ code: 'custom', message: 'Each start time must be before its end.', path: ['hours'] });
+      return;
+    }
+  for (let i = 1; i < hours.length; i++)
+    if (toMinutes(hours[i]!.start) < toMinutes(hours[i - 1]!.end)) {
+      ctx.addIssue({ code: 'custom', message: 'These times overlap.', path: ['hours'] });
+      return;
+    }
 };
 
 /** Create or replace one entry. The note is optional and short: never put health details in it. */
@@ -288,15 +295,14 @@ export function careerStartFromYears(years: number, today: Date): { year: number
 export interface AvailabilityTimeOff {
   startsOn: string;
   endsOn: string;
-  /** Part of a single day; both null = whole day(s). */
-  startTime: string | null;
-  endTime: string | null;
+  /** Time blocks on a single day; empty = whole day(s). */
+  hours: { start: string; end: string }[];
   status: TimeOffStatus;
 }
 
-/** Minutes [from, to) of the day it covers: the whole day unless it has times. */
-export const timeOffMinutes = (t: Pick<AvailabilityTimeOff, 'startTime' | 'endTime'>): [number, number] =>
-  t.startTime && t.endTime ? [toMinutes(t.startTime), toMinutes(t.endTime)] : [0, 24 * 60];
+/** Minutes [from, to) of the day it covers: the whole day unless it has time blocks. */
+export const timeOffMinutes = (t: Pick<AvailabilityTimeOff, 'hours'>): [number, number][] =>
+  t.hours.length ? t.hours.map((h): [number, number] => [toMinutes(h.start), toMinutes(h.end)]) : [[0, 24 * 60]];
 
 /** A session in local clinic time: its day, ISO weekday and minutes from midnight (end up to 1440). */
 export interface LocalSpan {
@@ -307,7 +313,7 @@ export interface LocalSpan {
 }
 
 export type AvailabilityConflict =
-  | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; startTime: string | null; endTime: string | null }
+  | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; hours: { start: string; end: string }[] }
   | { kind: 'outside_hours'; hours: { start: string; end: string }[] };
 
 /** A weekday's hours with touching blocks joined (9–12 and 12–5 are 9–5), in minutes. */
@@ -333,10 +339,9 @@ export function timeOffOn(timeOff: readonly AvailabilityTimeOff[], date: string,
   const hits = timeOff.filter((t) => {
     if (t.status === 'declined' || t.startsOn > date || date > t.endsOn) return false;
     if (!minutes) return true;
-    const [a, b] = timeOffMinutes(t);
-    return a < minutes[1] && minutes[0] < b;
+    return timeOffMinutes(t).some(([a, b]) => a < minutes[1] && minutes[0] < b);
   });
-  const rank = (t: AvailabilityTimeOff) => (t.status === 'approved' ? 0 : 2) + (t.startTime ? 1 : 0);
+  const rank = (t: AvailabilityTimeOff) => (t.status === 'approved' ? 0 : 2) + (t.hours.length ? 1 : 0);
   return [...hits].sort((x, y) => rank(x) - rank(y))[0] ?? null;
 }
 
@@ -359,8 +364,8 @@ export function availabilityConflict(
   // A session of no length still counts if it starts inside the time off.
   const off = timeOffOn(timeOff, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
   if (off) {
-    const { startsOn, endsOn, startTime, endTime } = off;
-    return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, startTime, endTime };
+    const { startsOn, endsOn, hours } = off;
+    return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, hours };
   }
   const blocks = scheduleOn(schedules, span.date)?.blocks ?? [];
   if (!blocks.length) return null;
@@ -388,8 +393,7 @@ export const availabilityCheckSchema = z.object({
         status: z.enum(['approved', 'pending']),
         startsOn: z.string(),
         endsOn: z.string(),
-        startTime: z.string().nullable(),
-        endTime: z.string().nullable(),
+        hours: z.array(z.object({ start: z.string(), end: z.string() })),
       }),
       z.object({ kind: z.literal('outside_hours'), hours: z.array(z.object({ start: z.string(), end: z.string() })) }),
     ])

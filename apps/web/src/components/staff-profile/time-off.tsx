@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import {
   TIME_OFF_KINDS,
   TIME_OFF_LABELS,
+  TIME_OFF_MAX_BLOCKS,
   TIME_OFF_STATUS_LABELS,
   timeOffInputSchema,
   type StaffMember,
@@ -65,12 +66,32 @@ export const clockText = (hhmm: string) => {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, h, m));
 };
 
-/** "2:00 PM – end of day", "9:00 AM – 12:00 PM", or null for whole days. */
-export const timeOffHoursText = (t: { startTime: string | null; endTime: string | null }) =>
-  t.startTime && t.endTime ? `${clockText(t.startTime)} – ${clockText(t.endTime)}` : null;
+/** "9:00 AM – 11:00 AM, 2:00 PM – end of day", or null for whole days. */
+export const timeOffHoursText = (t: { hours: readonly { start: string; end: string }[] }) =>
+  t.hours.length ? t.hours.map((h) => `${clockText(h.start)} – ${clockText(h.end)}`).join(', ') : null;
+
+/** Away right now: today and, for part of a day, inside one of its time blocks (approved only). */
+export function awayNow(t: Pick<TimeOff, 'status' | 'startsOn' | 'endsOn' | 'hours'>, now = new Date()): boolean {
+  const today = format(now, 'yyyy-MM-dd');
+  if (t.status !== 'approved' || t.startsOn > today || t.endsOn < today) return false;
+  if (!t.hours.length) return true;
+  const hhmm = format(now, 'HH:mm');
+  return t.hours.some((h) => h.start <= hhmm && hhmm < h.end);
+}
+
+const plusHour = (hhmm: string) => `${String(Math.min(24, Number(hhmm.slice(0, 2)) + 1)).padStart(2, '0')}:${hhmm.slice(3)}`;
+/** A free hour for "Add another time": the first one from 9 AM that doesn't overlap the others. */
+function nextBlock(blocks: readonly { start: string; end: string }[]) {
+  for (let h = 9; h < 23; h++) {
+    const start = `${String(h).padStart(2, '0')}:00`;
+    const end = plusHour(start);
+    if (!blocks.some((b) => b.start < end && start < b.end)) return { start, end };
+  }
+  return { start: '09:00', end: '10:00' };
+}
 
 /** "Wed, Dec 2, 2026 · 2:00 PM – end of day", "Mon, Dec 21 – Fri, Dec 25, 2026 · 5 days". */
-export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'startTime' | 'endTime'>) =>
+export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hours'>) =>
   `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
 
 /** Times on 15-minute steps for the part-of-day pickers: 00:00 … 24:00. */
@@ -218,7 +239,7 @@ function Section({
         ) : (
           <ul className="divide-y">
             {entries.map((t) => {
-              const now = t.status === 'approved' && t.startsOn <= today && t.endsOn >= today;
+              const now = awayNow(t);
               const label = `${TIME_OFF_LABELS[t.kind]} ${fmt(t.startsOn)}`;
               return (
                 <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5">
@@ -282,7 +303,7 @@ export function TimeOffDialog({
   onClose,
   children,
 }: {
-  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'startTime' | 'endTime' | 'note'> | null;
+  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours' | 'note'> | null;
   title: string;
   description: string;
   submitLabel: string;
@@ -297,10 +318,10 @@ export function TimeOffDialog({
   const [startsOn, setStartsOn] = useState(entry?.startsOn ?? todayIso());
   const [endsOn, setEndsOn] = useState(entry?.endsOn ?? todayIso());
   const [note, setNote] = useState(entry?.note ?? '');
-  /** Part of the day (only for a single day): from / to, e.g. "off after 2 PM" is 14:00 – 24:00. */
-  const [partDay, setPartDay] = useState(!!entry?.startTime);
-  const [startTime, setStartTime] = useState(entry?.startTime ?? '14:00');
-  const [endTime, setEndTime] = useState(entry?.endTime ?? '24:00');
+  /** Part of the day (only for a single day): one or more time blocks, e.g. "off after 2 PM" is 14:00 – 24:00. */
+  const [partDay, setPartDay] = useState(!!entry?.hours.length);
+  const [blocks, setBlocks] = useState<{ start: string; end: string }[]>(entry?.hours.length ? entry.hours : [{ start: '14:00', end: '24:00' }]);
+  const setBlock = (i: number, patch: Partial<{ start: string; end: string }>) => setBlocks((x) => x.map((b, j) => (j === i ? { ...b, ...patch } : b)));
   const oneDay = startsOn === endsOn;
   const withTimes = oneDay && partDay;
 
@@ -308,8 +329,7 @@ export function TimeOffDialog({
     kind,
     startsOn,
     endsOn,
-    startTime: withTimes ? startTime : null,
-    endTime: withTimes ? endTime : null,
+    hours: withTimes ? [...blocks].sort((a, b) => a.start.localeCompare(b.start)) : [],
     note: note.trim() || null,
   };
   const check = timeOffInputSchema.safeParse(body);
@@ -373,42 +393,67 @@ export function TimeOffDialog({
               <label className="flex items-center justify-between gap-3 text-sm">
                 <span>
                   <span className="font-medium">Part of the day</span>
-                  <span className="block text-xs text-muted-foreground">Only some hours, e.g. off after 2 PM.</span>
+                  <span className="block text-xs text-muted-foreground">Only some hours, e.g. off 9–11 AM and after 2 PM.</span>
                 </span>
                 <Switch checked={partDay} onCheckedChange={setPartDay} aria-label="Part of the day" />
               </label>
               {partDay && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="timeoff-start-time">From</Label>
-                    <Select value={startTime} onValueChange={setStartTime}>
-                      <SelectTrigger id="timeoff-start-time" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-64">
-                        {QUARTERS.slice(0, -1).map((t) => (
-                          <SelectItem key={t} value={t}>
-                            {clockText(t)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="timeoff-end-time">To</Label>
-                    <Select value={endTime} onValueChange={setEndTime}>
-                      <SelectTrigger id="timeoff-end-time" className="w-full" aria-invalid={endTime <= startTime}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-64">
-                        {QUARTERS.slice(1).map((t) => (
-                          <SelectItem key={t} value={t}>
-                            {t === '24:00' ? 'End of day' : clockText(t)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="space-y-2">
+                  {blocks.map((b, i) => (
+                    <div key={i} className="flex items-end gap-2">
+                      <div className="flex-1 space-y-1.5">
+                        <Label htmlFor={`timeoff-start-${i}`} className={cn(i > 0 && 'sr-only')}>
+                          From
+                        </Label>
+                        <Select value={b.start} onValueChange={(v) => setBlock(i, { start: v })}>
+                          <SelectTrigger id={`timeoff-start-${i}`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-64">
+                            {QUARTERS.slice(0, -1).map((t) => (
+                              <SelectItem key={t} value={t}>
+                                {clockText(t)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="flex-1 space-y-1.5">
+                        <Label htmlFor={`timeoff-end-${i}`} className={cn(i > 0 && 'sr-only')}>
+                          To
+                        </Label>
+                        <Select value={b.end} onValueChange={(v) => setBlock(i, { end: v })}>
+                          <SelectTrigger id={`timeoff-end-${i}`} className="w-full" aria-invalid={b.end <= b.start}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="max-h-64">
+                            {QUARTERS.slice(1).map((t) => (
+                              <SelectItem key={t} value={t}>
+                                {t === '24:00' ? 'End of day' : clockText(t)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="shrink-0"
+                        disabled={blocks.length === 1}
+                        onClick={() => setBlocks((x) => x.filter((_, j) => j !== i))}
+                        aria-label={`Remove ${clockText(b.start)} – ${clockText(b.end)}`}
+                      >
+                        <X aria-hidden="true" />
+                      </Button>
+                    </div>
+                  ))}
+                  {blocks.length < TIME_OFF_MAX_BLOCKS && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => setBlocks((x) => [...x, nextBlock(x)])}>
+                      <Plus aria-hidden="true" />
+                      Add another time
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
