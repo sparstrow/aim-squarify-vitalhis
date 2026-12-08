@@ -122,7 +122,7 @@ Shapes are in `packages/shared/src/locations.ts`.
 | `PUT /api/locations/:id/hours` | `locations.edit` | Replace weekly hours and holidays. 400 if a weekday or holiday date repeats, or opening isn't before closing |
 | `POST / PUT / DELETE /api/locations/:id/units[/:unitId]` | `locations.edit` | Add, rename, remove a unit. Removing keeps its rooms, without a unit |
 | `POST / PUT / DELETE /api/locations/:id/rooms[/:roomId]` | `locations.edit` | Add, change, remove a room. 400 `invalid_unit` / `invalid_discipline`, 409 `duplicate_value`, up to 100 rooms per location |
-| `POST /api/locations/room-availability` | `appointments.edit` | For a session being edited (`appointmentId`, `start`, `end`, `location`, `projectId`, `service` name): every room at that location with capacity, sessions already in it at once during that time, `joins`, `full`, and whether it fits the service's discipline. The session itself is left out of the counts |
+| `POST /api/locations/room-availability` | `appointments.edit` or `appointments.create` | For a session being edited (`appointmentId`) or booked for a therapist (`staffId`; exactly one of the two), with `start`, `end`, `location`, `projectId`, `service` name: every room at that location with capacity, sessions already in it at once during that time, `joins`, `full`, and whether it fits the service's discipline. The session itself is left out of the counts |
 | `GET /api/locations/usage?from=&to=` | `locations.read` | Per location: total sessions, peak, when it was first reached, and minutes over capacity. The same per room, plus sessions without a room, and sessions and peak per day. Dates in clinic time, up to 31 days |
 
 ## Access & audit
@@ -133,7 +133,7 @@ Shapes are in `packages/shared/src/locations.ts`.
   - `location_unit.created` / `updated` / `deleted` (`roomsMoved`).
   - `room.created` / `updated` (`changed`, `capacity`) / `deleted`.
 - `GET /api/locations/usage` reads session data, so it writes `locations.usage_viewed` with the range and counts only.
-- `POST /api/locations/room-availability` writes `rooms.availability_viewed`, with the session id, location id, and counts of rooms and full rooms.
+- `POST /api/locations/room-availability` writes `rooms.availability_viewed`, with the session id (or staff id when booking), location id, and counts of rooms and full rooms.
 - Nothing returned names a client or staff member.
 
 ## Notes

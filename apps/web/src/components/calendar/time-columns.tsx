@@ -175,6 +175,7 @@ export function TimeColumns({
   maxLanes,
   onBucketOpen,
   scrollToHour,
+  onSlotOpen,
 }: {
   columns: TimeColumn[];
   disciplines: CalendarResponse['disciplines'];
@@ -194,6 +195,8 @@ export function TimeColumns({
   onBucketOpen?: (column: TimeColumn, hour: number) => void;
   /** Open scrolled to this hour (instead of now / 8:00). */
   scrollToHour?: number;
+  /** Clicking empty space in a column: that column, at the quarter hour clicked (minutes after midnight). */
+  onSlotOpen?: (column: TimeColumn, minutes: number) => void;
 }) {
   const all = useMemo(() => columns.flatMap((c) => c.sessions), [columns]);
   const [startHour, endHour] = useMemo(() => hourSpan(all), [all]);
@@ -246,7 +249,14 @@ export function TimeColumns({
           return (
             <div key={c.key} role="gridcell" aria-label={`${c.label}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`} className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')} style={{ height: bodyHeight }}>
               {hours.map((h) => (
-                <div key={h} className="border-b border-border/60" style={{ height: hourHeight }} aria-hidden="true" />
+                <div
+                  key={h}
+                  className={cn('border-b border-border/60', onSlotOpen && 'cursor-pointer transition-colors duration-(--dur-fast) hover:bg-primary/[0.04]')}
+                  style={{ height: hourHeight }}
+                  aria-hidden="true"
+                  title={onSlotOpen ? 'Book a session here' : undefined}
+                  onClick={onSlotOpen && ((e) => onSlotOpen(c, h * 60 + Math.min(45, Math.floor((e.nativeEvent.offsetY / hourHeight) * 4) * 15)))}
+                />
               ))}
               {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
               {!c.sessions.length && emptyColumnHint && (

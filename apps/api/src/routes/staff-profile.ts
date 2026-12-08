@@ -4,6 +4,7 @@ import {
   AVAILABILITY_MAX_SCHEDULES,
   STAFF_RECENT_DAYS,
   availabilityMinutes,
+  availabilityCheckManyQuerySchema,
   availabilityCheckQuerySchema,
   availabilityConflict,
   availabilityScheduleInputSchema,
@@ -11,6 +12,7 @@ import {
   staffDetailsUpdateSchema,
   timeOffInputSchema,
   type AvailabilityCheck,
+  type AvailabilityCheckMany,
   type TimeOffStatus,
   type Availability,
   type AvailabilityBlock,
@@ -258,6 +260,52 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status })),
         span,
       ),
+    };
+    return body;
+  });
+
+  /**
+   * Booking form: for each time of a new session (or series), is the therapist inside their hours and
+   * not away, and how many sessions do they already have then? Counts only; no names or client data.
+   */
+  app.post('/api/staff-availability/check-many', { preHandler: requirePermission(db, ['appointments.create', 'appointments.edit']) }, async (req) => {
+    const q = availabilityCheckManyQuerySchema.parse(req.body);
+    const {
+      rows: [staff],
+    } = await db.query<{ workspace_id: string; clockify_user_id: string }>(
+      `SELECT workspace_id, clockify_user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [q.staffId, ws],
+    );
+    if (!staff) throw new HttpError(404, 'not_found', 'This therapist no longer exists. Reload the list.');
+
+    const spans = q.sessions.map((s) => localSpan(new Date(s.start), new Date(s.end), config.timeZone));
+    const dates = spans.map((s) => s.date).sort();
+    const [schedules, off, booked] = await Promise.all([
+      loadScheduleHours(db, [q.staffId]),
+      db.query<{ starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+        `SELECT to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+                ${timeOffHoursSql('t')} AS hours, t.status
+           FROM staff_time_off t
+          WHERE t.staff_id = $1 AND t.deleted_at IS NULL AND t.status <> 'declined' AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
+        [q.staffId, dates[0], dates[dates.length - 1]],
+      ),
+      db.query<{ booked: number }>(
+        `SELECT count(e.id)::int AS booked
+           FROM unnest($3::timestamptz[], $4::timestamptz[]) WITH ORDINALITY AS s(st, en, i)
+           LEFT JOIN clockify_time_entries e
+             ON e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL
+            AND e.start_at < s.en AND coalesce(e.end_at, e.start_at) > s.st
+          GROUP BY s.i ORDER BY s.i`,
+        [staff.workspace_id, staff.clockify_user_id, q.sessions.map((s) => s.start), q.sessions.map((s) => s.end)],
+      ),
+    ]);
+    const timeOff = off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const body: AvailabilityCheckMany = {
+      results: spans.map((span, i) => ({
+        conflict: availabilityConflict(schedules, timeOff, span),
+        hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
+        booked: booked.rows[i]?.booked ?? 0,
+      })),
     };
     return body;
   });

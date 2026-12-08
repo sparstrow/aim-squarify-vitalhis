@@ -241,7 +241,9 @@ export const roomsCapacity = (rooms: readonly Pick<Room, 'capacity'>[]) => rooms
 export const roomAvailabilityQuerySchema = z
   .object({
     /** The session being edited: left out of the counts, and its staff member counts as "joining". */
-    appointmentId: z.uuid(),
+    appointmentId: z.uuid().optional(),
+    /** Or, for a new session, the therapist it's for (our staff id). */
+    staffId: z.uuid().optional(),
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
     /** The Location value chosen. */
@@ -251,7 +253,8 @@ export const roomAvailabilityQuerySchema = z
     /** Service (Clockify task) name from the form, to find its discipline. */
     service: z.string().max(200).nullable(),
   })
-  .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
+  .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] })
+  .refine((q) => !!q.appointmentId !== !!q.staffId, { message: 'give the session or the staff member', path: ['appointmentId'] });
 export type RoomAvailabilityQuery = z.input<typeof roomAvailabilityQuerySchema>;
 
 export const roomAvailabilitySchema = z.object({

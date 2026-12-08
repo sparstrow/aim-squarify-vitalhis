@@ -97,8 +97,11 @@ export class ClockifyError extends Error {
   constructor(
     message: string,
     public readonly status: number | null,
-    /** Set when Clockify refused because the plan doesn't allow the date range (e.g. future dates). */
-    public readonly code: 'plan_date_range' | null = null,
+    /**
+     * plan_date_range: the plan doesn't allow the date range (e.g. future dates).
+     * unknown_outcome: a create got no answer, so it may or may not have been saved.
+     */
+    public readonly code: 'plan_date_range' | 'unknown_outcome' | null = null,
   ) {
     super(message);
   }
@@ -112,6 +115,12 @@ export interface ClockifyClient {
   detailedReport(workspaceId: string, start: Date, end: Date): Promise<unknown[]>;
   getEntry(workspaceId: string, entryId: string): Promise<ApiEntry>;
   updateEntry(workspaceId: string, entryId: string, update: EntryUpdate): Promise<void>;
+  /**
+   * Adds a time entry for a workspace member (the API key's owner must be a workspace admin).
+   * Never retried after a network error or server failure, so it can't book twice: those throw
+   * ClockifyError with code unknown_outcome.
+   */
+  createEntry(workspaceId: string, userId: string, entry: EntryUpdate): Promise<ApiEntry>;
   /** Active projects (= clients) and tags; active tasks (= services) of one project. */
   listProjects(workspaceId: string): Promise<{ id: string; name: string }[]>;
   listTasks(workspaceId: string, projectId: string): Promise<{ id: string; name: string }[]>;
@@ -128,6 +137,7 @@ const MAX_ATTEMPTS = 5;
 const TIMEOUT_MS = 30_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UNKNOWN_OUTCOME = 'Clockify didn’t confirm this session. Check it after the next sync before booking it again.';
 
 function describeStatus(status: number): string {
   if (status === 401 || status === 403) return 'Clockify rejected the API key. Check CLOCKIFY_API_KEY.';
@@ -147,7 +157,13 @@ export function createClockifyClient(opts: {
 
   async function request(
     url: string,
-    init: { method: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; messages?: Partial<Record<number, string>> },
+    init: {
+      method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+      body?: unknown;
+      messages?: Partial<Record<number, string>>;
+      /** false: only a rate limit (not processed) is retried; no answer or a 5xx is unknown_outcome. */
+      idempotent?: boolean;
+    },
   ): Promise<unknown> {
     for (let attempt = 1; ; attempt++) {
       let res: Response;
@@ -159,6 +175,7 @@ export function createClockifyClient(opts: {
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
       } catch {
+        if (init.idempotent === false) throw new ClockifyError(UNKNOWN_OUTCOME, null, 'unknown_outcome');
         if (attempt < MAX_ATTEMPTS) {
           await sleep(500 * 2 ** attempt);
           continue;
@@ -166,6 +183,7 @@ export function createClockifyClient(opts: {
         throw new ClockifyError(init.method === 'PUT' || init.method === 'DELETE' ? "Couldn't reach Clockify. Nothing was changed; try again." : "Couldn't reach Clockify. The next sync will retry.", null);
       }
       if (res.ok) return res.status === 204 ? null : res.json();
+      if (init.idempotent === false && res.status >= 500) throw new ClockifyError(UNKNOWN_OUTCOME, res.status, 'unknown_outcome');
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < MAX_ATTEMPTS) {
         const retryAfter = Number(res.headers.get('retry-after'));
@@ -211,6 +229,23 @@ export function createClockifyClient(opts: {
       });
       const parsed = apiEntrySchema.safeParse(body);
       if (!parsed.success) throw new ClockifyError('Clockify returned the session in an unexpected format.', null);
+      return parsed.data;
+    },
+
+    async createEntry(workspaceId, userId, entry) {
+      const body = await request(`${ws(workspaceId)}/user/${encodeURIComponent(userId)}/time-entries`, {
+        method: 'POST',
+        body: { ...entry, type: 'REGULAR' },
+        idempotent: false,
+        messages: {
+          400: 'Clockify refused this session. Check the time, client and service, then try again.',
+          403: 'Clockify refused this session: the period may be locked, or the clinic’s API key can’t add time for other people.',
+          404: 'This therapist or client isn’t in Clockify any more.',
+        },
+      });
+      const parsed = apiEntrySchema.safeParse(body);
+      // Saved, but we can't tell which entry it is: the next sync will bring it in.
+      if (!parsed.success) throw new ClockifyError(UNKNOWN_OUTCOME, null, 'unknown_outcome');
       return parsed.data;
     },
 

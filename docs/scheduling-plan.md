@@ -15,6 +15,7 @@ Already built:
 - Whole-day time off with requests and approval.
 - Red marks on the calendars.
 - A warning in the session form.
+- Booking sessions from the app (one or a weekly series, saved to Clockify), added between steps 2 and 3 — see [appointments](appointments/README.md#booking-new-sessions). Later steps' warnings (last day, settings, caps, travel, clients to avoid) show in its session list too.
 
 This plan adds the rest one feature at a time. Each step ships on its own, gets tried in the browser, and is committed before the next one starts. The last step, "Who can take this slot?", uses everything before it.
 

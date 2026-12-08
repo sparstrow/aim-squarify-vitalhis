@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = [
   'appointments.bulk_updated',
   'appointment.deleted',
   'appointments.bulk_deleted',
+  'appointment.created',
+  'appointments.created',
   'appointments.edit_options.viewed',
   'appointments.facets_viewed',
   'table_view.created',

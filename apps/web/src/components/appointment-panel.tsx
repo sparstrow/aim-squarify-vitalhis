@@ -99,21 +99,21 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
 
 const sameForm = (a: FormState, b: FormState) => JSON.stringify({ ...a, tagIds: [...a.tagIds].sort() }) === JSON.stringify({ ...b, tagIds: [...b.tagIds].sort() });
 
-const minutesOf = (hhmm: string) => {
+export const minutesOf = (hhmm: string) => {
   const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
-const hhmmOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const hhmmOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** Duration implied by a new end time; an end at or before the start means the next day. */
-function durationTo(startTime: string, endTime: string): number | null {
+export function durationTo(startTime: string, endTime: string): number | null {
   const s = minutesOf(startTime);
   const e = minutesOf(endTime);
   if (s === null || e === null) return null;
   return (e - s + 1440) % 1440 || 1440;
 }
 
-function durationChoices(current: number): number[] {
+export function durationChoices(current: number): number[] {
   const list = Array.from({ length: 16 }, (_, i) => (i + 1) * 15); // 15 min ... 4 h
   for (const extra of [300, 360, 420, 480]) list.push(extra);
   if (!list.includes(current)) list.push(current);

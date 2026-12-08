@@ -15,6 +15,7 @@ import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type Sche
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
 import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
+import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -154,6 +155,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
+  const booking = useNewSession(staffId ? { staffId } : {});
 
   const setView = useCallback((v: ScheduleView) => {
     setViewState(v);
@@ -258,6 +260,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
         maxLanes={view === 'week' ? 3 : undefined}
         onBucketOpen={(c, hour) => openDay(c.day, hour)}
         scrollToHour={view === 'day' ? focusHour : undefined}
+        onSlotOpen={booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))}
       />
     );
 
@@ -281,7 +284,9 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
         >
           <FilterPopover data={data} filters={filters} onChange={setFilters} />
           <ViewSwitch view={view} onChange={setView} />
+          {booking.button}
         </CalendarToolbar>
+        {booking.sheet}
         {data?.truncated && (
           <Alert>
             <TriangleAlert />

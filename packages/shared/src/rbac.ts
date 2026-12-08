@@ -33,6 +33,8 @@ export const PERMISSIONS = [
   'audit.read',
   'appointments.read',
   'appointments.read_own',
+  /** Book new sessions (one, or a repeating series); saved to Clockify. */
+  'appointments.create',
   'appointments.edit',
   'appointments.delete',
   'clients.read',
@@ -77,6 +79,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'See own sessions only',
     hint: 'Only the sessions of the staff member their account is linked to.',
   },
+  'appointments.create': { group: 'sessions', label: 'Book sessions', hint: 'One or a repeating series, for any therapist. Saved to Clockify.' },
   'appointments.edit': { group: 'sessions', label: 'Edit sessions', hint: 'Changes are saved to Clockify.' },
   'appointments.delete': { group: 'sessions', label: 'Delete sessions', hint: 'Deletes them in Clockify.' },
   'clockify.sync': { group: 'sessions', label: 'Sync from Clockify', hint: 'The Sync now button.' },
@@ -106,6 +109,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
 
 /** A permission is only useful together with these; granting it grants them too. */
 export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission[]>> = {
+  'appointments.create': ['appointments.read'],
   'appointments.edit': ['appointments.read'],
   'appointments.delete': ['appointments.read'],
   'clients.edit': ['clients.read'],
@@ -132,6 +136,7 @@ export function permissionDependents(permission: Permission): Permission[] {
 
 const SCHEDULER: readonly Permission[] = [
   'appointments.read',
+  'appointments.create',
   'appointments.edit',
   'clients.read',
   'clients.edit',

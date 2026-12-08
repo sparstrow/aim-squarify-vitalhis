@@ -17,6 +17,7 @@ import { DisciplineLegend, type ChipField } from '@/components/calendar/session-
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
@@ -204,6 +205,7 @@ export function StaffViewPage() {
   const [onlyWithSessions, setOnlyWithSessions] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const booking = useNewSession();
   const onlyWithSessionsId = useId();
 
   useEffect(() => {
@@ -422,7 +424,9 @@ export function StaffViewPage() {
             </div>
           )}
           <ModeToggle value={mode} onChange={setMode} />
+          {booking.button}
         </CalendarToolbar>
+        {booking.sheet}
 
         {!unlinkedOwn && !query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
@@ -541,6 +545,7 @@ export function StaffViewPage() {
                       selectedId={openId}
                       minColumnWidth={150}
                       emptyColumnHint="No sessions"
+                      onSlotOpen={booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))}
                     />
                   )}
                 </div>

@@ -400,3 +400,31 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
+
+/** Booking form: is this therapist free at each of these times? (One, or every session of a series.) */
+export const availabilityCheckManyQuerySchema = z.object({
+  staffId: z.string().uuid(),
+  sessions: z
+    .array(
+      z
+        .object({ start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }) })
+        .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] }),
+    )
+    .min(1)
+    .max(104),
+});
+export type AvailabilityCheckManyQuery = z.infer<typeof availabilityCheckManyQuerySchema>;
+
+export const availabilityCheckManySchema = z.object({
+  /** In the order sent. */
+  results: z.array(
+    z.object({
+      conflict: availabilityCheckSchema.shape.conflict,
+      /** A schedule covers this date (false: no hours set, so nothing to check against). */
+      hoursSet: z.boolean(),
+      /** Sessions they already have that overlap this time (count only). */
+      booked: z.number().int(),
+    }),
+  ),
+});
+export type AvailabilityCheckMany = z.infer<typeof availabilityCheckManySchema>;

@@ -16,7 +16,7 @@ export interface SyncOptions {
   triggeredBy?: string | null;
   /** Defaults to now minus CLOCKIFY_SYNC_LOOKBACK_DAYS. */
   from?: Date;
-  /** Defaults to tomorrow, so entries logged ahead of time are included. */
+  /** Defaults to now plus CLOCKIFY_SYNC_LOOKAHEAD_DAYS, so sessions booked ahead are included. */
   to?: Date;
 }
 
@@ -58,6 +58,8 @@ const CHUNK_DAYS = 26;
 const UPSERT_BATCH = 500;
 /** Extra time requested on both sides of each report range (see syncWorkspace). */
 export const FETCH_PAD_MS = 2 * DAY_MS;
+/** A session written here this recently isn't marked removed for missing from the report. */
+const RECENT_LOCAL_MINUTES = 10;
 
 /**
  * Fetch [start, end). If the workspace's plan still refuses the range, split it
@@ -479,7 +481,9 @@ export async function syncWorkspace(
               WHERE workspace_id = $1
                 AND start_at >= $2 AND start_at < $3
                 AND deleted_in_source_at IS NULL
-                AND NOT (clockify_id = ANY($4::text[]))`,
+                AND NOT (clockify_id = ANY($4::text[]))
+                -- Just booked or edited here: Clockify's report can take a moment to show it.
+                AND NOT (source_hash = '' AND last_changed_at > now() - interval '${RECENT_LOCAL_MINUTES} minutes')`,
             [workspaceId, window.from, window.to, [...seenIds]],
           );
           result.removed = removed.rowCount ?? 0;
@@ -553,12 +557,12 @@ export async function syncWorkspace(
   }
 }
 
-/** Sync every configured workspace over the lookback window (or the given range). */
+/** Sync every configured workspace from the lookback to the lookahead (or over the given range). */
 export async function runClockifySync(deps: SyncDeps, opts: SyncOptions): Promise<WorkspaceSyncResult[]> {
   const now = Date.now();
   const window = {
     from: opts.from ?? new Date(now - deps.config.clockify.lookbackDays * DAY_MS),
-    to: opts.to ?? new Date(now + DAY_MS),
+    to: opts.to ?? new Date(now + deps.config.clockify.lookaheadDays * DAY_MS),
   };
   await upsertWorkspaces(deps);
   const results: WorkspaceSyncResult[] = [];

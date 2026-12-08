@@ -291,3 +291,69 @@ export const editOptionsSchema = z.object({ clients: z.array(namedOptionSchema),
 export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({ services: z.array(namedOptionSchema) });
 export type ServiceOptions = z.infer<typeof serviceOptionsSchema>;
+
+// ─── Booking: one session, or a repeating series, saved to Clockify ───
+
+/** Most sessions one booking can create (e.g. twice a week for a year). */
+export const APPOINTMENT_CREATE_MAX = 104;
+
+const sessionTime = z
+  .object({ start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }) })
+  .refine((t) => new Date(t.start) < new Date(t.end), { message: 'end must be after start', path: ['end'] })
+  .refine((t) => new Date(t.end).getTime() - new Date(t.start).getTime() <= 24 * 3_600_000, { message: 'a session is at most 24 hours', path: ['end'] });
+
+/**
+ * New sessions for one therapist and client: the same service, place and tags at each time in
+ * `sessions` (one for a single booking, several for a repeating series).
+ */
+export const appointmentCreateSchema = z
+  .object({
+    /** Our staff record; its Clockify user gets the sessions. */
+    staffId: z.string().uuid(),
+    projectId: clockifyId,
+    /** Required: the clinic's Clockify workspace requires a task (service) on every entry, and rates come from it. */
+    taskId: clockifyId,
+    billable: z.boolean(),
+    tagIds: z.array(clockifyId).max(50),
+    location: optionalText,
+    room: optionalText,
+    sessions: z.array(sessionTime).min(1).max(APPOINTMENT_CREATE_MAX),
+  })
+  .superRefine((c, ctx) => {
+    const spans = c.sessions.map((t) => [new Date(t.start).getTime(), new Date(t.end).getTime()] as const).sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < spans.length; i++)
+      if (spans[i]![0] < spans[i - 1]![1]) {
+        ctx.addIssue({ code: 'custom', message: 'Two of these sessions overlap.', path: ['sessions'] });
+        return;
+      }
+  });
+export type AppointmentCreate = z.input<typeof appointmentCreateSchema>;
+
+export const CREATE_RESULT_STATUSES = ['created', 'skipped', 'failed'] as const;
+export const appointmentCreateResultSchema = z.object({
+  /** One per requested session, in the order sent. */
+  results: z.array(
+    z.object({
+      start: z.string(),
+      status: z.enum(CREATE_RESULT_STATUSES),
+      /** The new session (created). */
+      id: z.string().uuid().optional(),
+      /**
+       * Why not: duplicate (the same session is already booked), room_full, locked, clockify_failed,
+       * unconfirmed (Clockify didn't answer; check after the next sync); and a safe message.
+       */
+      code: z.string().optional(),
+      message: z.string().optional(),
+    }),
+  ),
+  created: z.number().int(),
+  skipped: z.number().int(),
+  failed: z.number().int(),
+});
+export type AppointmentCreateResult = z.infer<typeof appointmentCreateResultSchema>;
+
+/** Who sessions can be booked for: active staff with a Clockify user, by name. */
+export const createOptionsSchema = z.object({
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), workspaceId: z.string() })),
+});
+export type CreateOptions = z.infer<typeof createOptionsSchema>;

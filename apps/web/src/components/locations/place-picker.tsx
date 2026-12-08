@@ -22,7 +22,9 @@ const unv = (s: string) => (s === NONE ? '' : s.slice(2));
 
 interface Props {
   idPrefix: string;
-  appointmentId: string;
+  /** The session being edited, or (booking a new one) the therapist it's for. */
+  appointmentId?: string;
+  staffId?: string | null;
   location: string;
   room: string;
   /** The form's current time, client (Clockify project id) and service name. */
@@ -43,8 +45,8 @@ export function PlacePicker(p: Props) {
   const known = locations.data?.locations.find((l) => normValue(l.clockifyValue) === normValue(p.location));
 
   const body: RoomAvailabilityQuery | null =
-    known && p.start && p.end && p.start < p.end
-      ? { appointmentId: p.appointmentId, start: p.start.toISOString(), end: p.end.toISOString(), location: known.clockifyValue, projectId: p.projectId, service: p.service }
+    known && p.start && p.end && p.start < p.end && (p.appointmentId || p.staffId)
+      ? { ...(p.appointmentId ? { appointmentId: p.appointmentId } : { staffId: p.staffId! }), start: p.start.toISOString(), end: p.end.toISOString(), location: known.clockifyValue, projectId: p.projectId, service: p.service }
       : null;
   const availability = useQuery({
     queryKey: ['locations', 'room-availability', body],

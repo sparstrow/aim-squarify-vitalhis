@@ -5,6 +5,7 @@ import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession 
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +47,7 @@ export function ClientViewPage() {
   const [discipline, setDiscipline] = useState(ALL);
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const booking = useNewSession();
 
   const start = weekStart(date);
   const days = weekDays(start);
@@ -188,7 +190,9 @@ export function ClientViewPage() {
               </Label>
             </div>
           )}
+          {booking.button}
         </CalendarToolbar>
+        {booking.sheet}
 
         {data?.truncated && (
           <Alert>

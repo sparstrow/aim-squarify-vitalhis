@@ -4,10 +4,13 @@ import {
   APPOINTMENT_READ_PERMISSIONS,
   appointmentBulkDeleteSchema,
   appointmentBulkUpdateSchema,
+  appointmentCreateSchema,
   appointmentUpdateSchema,
+  type AppointmentCreateResult,
   type AppointmentBulkDeleteResult,
   type AppointmentBulkResult,
   type AppointmentDetail,
+  type CreateOptions,
   type EditOptions,
   type ServiceOptions,
 } from '@vitalhis/shared';
@@ -33,6 +36,10 @@ const OPTIONS_TTL_MS = 5 * 60_000;
 const RESYNC_DELAY_SECONDS = 20;
 /** Sessions written to Clockify at once in a bulk edit (each is a read and a write). */
 const BULK_CONCURRENCY = 4;
+/** The client, service and tag lists serve both the edit form and the booking form. */
+const EDIT_OR_CREATE = ['appointments.edit', 'appointments.create'] as const;
+/** Matches no session: room checks for a session that doesn't exist yet. */
+const NO_SESSION = '00000000-0000-0000-0000-000000000000';
 
 interface EntryRow {
   id: string;
@@ -182,7 +189,7 @@ export async function appointmentEditRoutes(
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.
-  app.get('/api/appointments/edit-options', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+  app.get('/api/appointments/edit-options', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const { workspaceId } = z.object({ workspaceId: z.string().max(64) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
     const [clients, tagList] = await Promise.all([projects(workspaceId), tags(workspaceId)]);
@@ -198,7 +205,7 @@ export async function appointmentEditRoutes(
     return body;
   });
 
-  app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+  app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[a-zA-Z0-9]{1,64}$/) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
     const body: ServiceOptions = { services: await tasks(q.workspaceId, q.clientId) };
@@ -520,6 +527,198 @@ export async function appointmentEditRoutes(
     });
     if (body.updated) await queueSync(req, RESYNC_DELAY_SECONDS);
     else if (results.some((r) => r.code === 'changed_in_clockify')) await queueSync(req);
+    return body;
+  });
+
+  // ─── Booking: new sessions, one or a repeating series, written to Clockify one by one ───
+
+  // Who sessions can be booked for. Staff names aren't PHI; no audit.
+  app.get('/api/appointments/create-options', { preHandler: requirePermission(db, 'appointments.create') }, async () => {
+    const { rows } = await db.query<{ id: string; name: string; workspace_id: string }>(
+      `SELECT id, name, workspace_id FROM staff
+        WHERE deleted_at IS NULL AND active AND workspace_id = ANY($1::text[])
+        ORDER BY lower(name), id`,
+      [config.clockify.workspaceIds],
+    );
+    const body: CreateOptions = { staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id })) };
+    return body;
+  });
+
+  app.post('/api/appointments', { preHandler: requirePermission(db, 'appointments.create') }, async (req) => {
+    const c = appointmentCreateSchema.parse(req.body);
+    const api = needClockify();
+
+    const {
+      rows: [staff],
+    } = await db.query<{ id: string; name: string; workspace_id: string; clockify_user_id: string }>(
+      `SELECT id, name, workspace_id, clockify_user_id FROM staff
+        WHERE id = $1 AND deleted_at IS NULL AND active AND workspace_id = ANY($2::text[])`,
+      [c.staffId, config.clockify.workspaceIds],
+    );
+    if (!staff) throw new HttpError(404, 'not_found', 'This therapist can’t be booked. Reload the list.');
+    const ws = staff.workspace_id;
+
+    // Every choice must be in Clockify's active lists (checked once, so a bad pick fails the whole request).
+    const project = await findIn((f) => projects(ws, f), c.projectId);
+    if (!project) throw new HttpError(400, 'bad_choice', 'Pick a client from the list.');
+    const task = await findIn((f) => tasks(ws, c.projectId, f), c.taskId);
+    if (!task) throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
+    const tagIds = [...new Set(c.tagIds)];
+    const tagList: { id: string; name: string }[] = [];
+    for (const id of tagIds) {
+      const found = await findIn((f) => tags(ws, f), id);
+      if (!found) throw new HttpError(400, 'bad_choice', 'Pick tags from the list.');
+      tagList.push(found);
+    }
+
+    const location = c.location ?? null;
+    const room = c.room ?? null;
+    const customFields: EntryUpdate['customFields'] = [];
+    if (location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: location });
+    if (room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: room });
+
+    const bulk = c.sessions.length > 1;
+    const results: AppointmentCreateResult['results'] = c.sessions.map((s) => ({ start: s.start, status: 'failed' as const }));
+    const fail = async (i: number, status: 'skipped' | 'failed', code: string, message: string) => {
+      results[i] = { start: c.sessions[i]!.start, status, code, message };
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'appointment.created',
+        outcome: 'failure',
+        entityType: 'staff',
+        entityId: staff.id,
+        metadata: { reason: code, ...(bulk ? { bulk: true } : {}) },
+      });
+    };
+
+    await inBatches(
+      c.sessions.map((_, i) => String(i)),
+      async (key) => {
+        const i = Number(key);
+        const start = new Date(c.sessions[i]!.start);
+        const end = new Date(c.sessions[i]!.end);
+
+        // Booking twice (a double click, or a series sent again) would bill twice.
+        const { rowCount } = await db.query(
+          `SELECT 1 FROM clockify_time_entries
+            WHERE workspace_id = $1 AND clockify_user_id = $2 AND clockify_project_id = $3
+              AND start_at = $4 AND end_at = $5 AND deleted_in_source_at IS NULL
+            LIMIT 1`,
+          [ws, staff.clockify_user_id, c.projectId, start, end],
+        );
+        if (rowCount) return fail(i, 'skipped', 'duplicate', 'This session is already booked.');
+
+        // A known room must have space (an assistant, supervisor or dyad joins one already there).
+        if (location && room) {
+          const occ = await roomOccupancy(db, config.clockify.workspaceIds, {
+            excludeId: NO_SESSION,
+            staff: staff.clockify_user_id,
+            client: c.projectId,
+            start,
+            end,
+            location,
+          });
+          if (occ?.rooms.find((r) => norm(r.room.clockifyValue) === norm(room))?.full)
+            return fail(i, 'failed', 'room_full', 'That room is full at this time.');
+        }
+
+        let created: ApiEntry;
+        try {
+          created = await api.createEntry(ws, staff.clockify_user_id, {
+            start: start.toISOString(),
+            end: end.toISOString(),
+            billable: c.billable,
+            description: '',
+            projectId: project.id,
+            taskId: task.id,
+            tagIds,
+            customFields,
+          });
+        } catch (err) {
+          if (!(err instanceof ClockifyError)) throw err;
+          const code =
+            err.code === 'unknown_outcome' ? 'unconfirmed' : err.code === 'plan_date_range' ? 'plan_date_range' : err.status === 403 ? 'locked' : 'clockify_failed';
+          return fail(i, 'failed', code, err.message);
+        }
+
+        // Clockify has it. Mirror its answer here so it shows straight away; source_hash is blank
+        // (matches no real hash) so the next sync rewrites the row from Clockify's report.
+        const cStart = created.timeInterval.start;
+        const cEnd = created.timeInterval.end ?? end.toISOString();
+        const duration = Math.round((new Date(cEnd).getTime() - new Date(cStart).getTime()) / 1000);
+        const fields = created.customFieldValues ?? customFields;
+        const id = await withTransaction(db, async (tx) => {
+          const { rows } = await tx.query<{ id: string }>(
+            `INSERT INTO clockify_time_entries
+                (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name,
+                 clockify_task_id, task_name, start_at, end_at, duration_seconds, billable, tags,
+                 location, room, raw, source_hash, last_changed_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, '', now())
+             ON CONFLICT (workspace_id, clockify_id) DO UPDATE SET last_changed_at = clockify_time_entries.last_changed_at
+             RETURNING id`,
+            [
+              ws,
+              created.id,
+              staff.clockify_user_id,
+              staff.name,
+              project.id,
+              project.name,
+              task.id,
+              task.name,
+              cStart,
+              cEnd,
+              duration,
+              created.billable ?? c.billable,
+              tagList.map((t) => t.name),
+              location,
+              room,
+              // The report's shape, so an edit before the next sync isn't taken for a change in Clockify.
+              JSON.stringify({
+                _id: created.id,
+                description: created.description ?? '',
+                userId: staff.clockify_user_id,
+                userName: staff.name,
+                projectId: project.id,
+                projectName: project.name,
+                taskId: task.id,
+                taskName: task.name,
+                billable: created.billable ?? c.billable,
+                isLocked: created.isLocked ?? false,
+                tags: tagList.map((t) => ({ _id: t.id, name: t.name })),
+                timeInterval: { start: cStart, end: cEnd, duration },
+                customFields: fields.map((f) => ({ customFieldId: f.customFieldId, value: f.value })),
+              }),
+            ],
+          );
+          const newId = rows[0]!.id;
+          await writeAudit(tx, {
+            ...auditContext(req),
+            action: 'appointment.created',
+            outcome: 'success',
+            entityType: 'clockify_time_entries',
+            entityId: newId,
+            ...(bulk ? { metadata: { bulk: true } } : {}),
+          });
+          return newId;
+        });
+        results[i] = { start: c.sessions[i]!.start, status: 'created', id };
+      },
+    );
+
+    const count = (s: (typeof results)[number]['status']) => results.filter((r) => r.status === s).length;
+    const body: AppointmentCreateResult = { results, created: count('created'), skipped: count('skipped'), failed: count('failed') };
+    if (bulk) {
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'appointments.created',
+        outcome: body.created ? 'success' : 'failure',
+        entityType: 'staff',
+        entityId: staff.id,
+        metadata: { requested: c.sessions.length, created: body.created, skipped: body.skipped, failed: body.failed },
+      });
+    }
+    // Unconfirmed ones may exist in Clockify: the sync brings them in either way.
+    if (body.created || results.some((r) => r.code === 'unconfirmed')) await queueSync(req, RESYNC_DELAY_SECONDS);
     return body;
   });
 

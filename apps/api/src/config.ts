@@ -27,6 +27,8 @@ const envSchema = z.object({
   CLOCKIFY_REPORTS_URL: z.string().url().default('https://reports.api.clockify.me/v1'),
   CLOCKIFY_SYNC_CRON: z.string().default('*/15 * * * *'),
   CLOCKIFY_SYNC_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(366).default(60),
+  /** How far ahead each sync reads, so sessions booked ahead stay in step with Clockify. */
+  CLOCKIFY_SYNC_LOOKAHEAD_DAYS: z.coerce.number().int().min(1).max(731).default(400),
   CLOCKIFY_DEFAULT_CURRENCY: z.string().length(3).default('CAD'),
   CLOCKIFY_LOCATION_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_ROOM_FIELD_ID: z.string().max(64).optional(),
@@ -89,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       reportsUrl: e.CLOCKIFY_REPORTS_URL.replace(/\/+$/, ''),
       syncCron: e.CLOCKIFY_SYNC_CRON.trim(),
       lookbackDays: e.CLOCKIFY_SYNC_LOOKBACK_DAYS,
+      lookaheadDays: e.CLOCKIFY_SYNC_LOOKAHEAD_DAYS,
       defaultCurrency: e.CLOCKIFY_DEFAULT_CURRENCY.toUpperCase(),
       locationFieldId: e.CLOCKIFY_LOCATION_FIELD_ID?.trim() || null,
       roomFieldId: e.CLOCKIFY_ROOM_FIELD_ID?.trim() || null,

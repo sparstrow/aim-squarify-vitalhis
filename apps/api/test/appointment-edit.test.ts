@@ -48,6 +48,10 @@ class FakeClockify implements ClockifyClient {
   updates: { id: string; body: EntryUpdate }[] = [];
   failWrite: ClockifyError | null = null;
   deleted: string[] = [];
+  creates: { userId: string; body: EntryUpdate }[] = [];
+  /** Fails the nth create (1-based) of the next request with this error. */
+  failCreate: { nth: number; err: ClockifyError } | null = null;
+  seq = 0;
 
   async listWorkspaces() {
     return [{ id: WS, name: 'Clinic' }];
@@ -95,6 +99,13 @@ class FakeClockify implements ClockifyClient {
     this.updates.push({ id, body });
     const e = this.entries.get(id)!;
     Object.assign(e, { description: body.description, projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+  }
+  async createEntry(_ws: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
+    this.creates.push({ userId, body });
+    if (this.failCreate && this.creates.length === this.failCreate.nth) throw this.failCreate.err;
+    const id = `new${++this.seq}`;
+    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+    return this.getEntry(_ws, id);
   }
   async listProjects() {
     return PROJECTS;
@@ -179,6 +190,9 @@ beforeEach(async () => {
   fake.updates = [];
   fake.deleted = [];
   fake.failWrite = null;
+  fake.creates = [];
+  fake.failCreate = null;
+  fake.seq = 0;
   syncRequests.length = 0;
   await sync();
 });
@@ -507,5 +521,154 @@ describe('bulk deleting', () => {
     expect((await del(['not-a-uuid'])).statusCode).toBe(400);
     expect((await del(Array.from({ length: 501 }, () => a))).statusCode).toBe(400);
     expect(fake.deleted).toHaveLength(0);
+  });
+});
+
+describe('booking new sessions', () => {
+  const staffId = async () => (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id as string;
+  // Days ahead, at the same clock time as the seeded sessions.
+  const ahead = (days: number, h = 0) => new Date(start.getTime() + days * 86_400_000 + h * 3_600_000).toISOString();
+  const book = async (payload: Record<string, unknown>, headers = owner) =>
+    t.app.inject({ method: 'POST', url: '/api/appointments', headers, payload: { staffId: await staffId(), projectId: 'p2', taskId: 't2', billable: true, tagIds: ['g1'], location: 'Brampton', room: null, ...payload } });
+  /** Audit events written in this test only. */
+  let auditFrom = 0;
+  beforeEach(async () => {
+    auditFrom = (await t.db.query(`SELECT coalesce(max(id), 0)::int AS n FROM audit_log`)).rows[0].n;
+    // Sessions booked by earlier tests aren't in the fake any more; drop them so a new one can reuse its clockify id.
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE clockify_id LIKE 'new%'`);
+  });
+  const audits = async (where: string) =>
+    (await t.db.query(`SELECT action, outcome, entity_type, entity_id, metadata FROM audit_log WHERE id > $1 AND ${where} ORDER BY id`, [auditFrom])).rows;
+
+  it('creates one session in Clockify for the therapist, mirrors it here and audits it (ids only)', async () => {
+    const res = await book({ sessions: [{ start: ahead(7), end: ahead(7, 1) }] });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body).toMatchObject({ created: 1, skipped: 0, failed: 0, results: [{ start: ahead(7), status: 'created', id: expect.any(String) }] });
+
+    expect(fake.creates).toHaveLength(1);
+    expect(fake.creates[0]).toEqual({
+      userId: 'u1',
+      body: { start: ahead(7), end: ahead(7, 1), billable: true, description: '', projectId: 'p2', taskId: 't2', tagIds: ['g1'], customFields: [{ customFieldId: LOC, value: 'Brampton' }] },
+    });
+
+    const { rows } = await t.db.query(
+      `SELECT clockify_id, clockify_user_id, user_name, project_name, task_name, location, room, tags, duration_seconds, source_hash FROM clockify_time_entries WHERE id = $1`,
+      [body.results[0].id],
+    );
+    expect(rows[0]).toMatchObject({ clockify_id: 'new1', clockify_user_id: 'u1', user_name: 'Therapist One', project_name: 'Client Beta (CB)', task_name: 'OT - Clinic', location: 'Brampton', room: null, tags: ['in-person'], duration_seconds: 3600, source_hash: '' });
+
+    expect(await audits(`action LIKE 'appointment%created'`)).toEqual([
+      { action: 'appointment.created', outcome: 'success', entity_type: 'clockify_time_entries', entity_id: body.results[0].id, metadata: {} },
+    ]);
+    expect(syncRequests).toEqual([{ userId: expect.any(String), delaySeconds: 20 }]);
+  });
+
+  it('creates a weekly series one by one, with a summary audit', async () => {
+    const sessions = [0, 7, 14, 21].map((d) => ({ start: ahead(10 + d), end: ahead(10 + d, 1.5) }));
+    const body = (await book({ sessions })).json();
+    expect(body).toMatchObject({ created: 4, skipped: 0, failed: 0 });
+    expect(body.results.map((r: { start: string }) => r.start)).toEqual(sessions.map((s) => s.start));
+    expect(fake.creates).toHaveLength(4);
+    expect(new Set(body.results.map((r: { id: string }) => r.id)).size).toBe(4);
+    const rows = await audits(`action LIKE 'appointment%created'`);
+    expect(rows.filter((r) => r.action === 'appointment.created')).toHaveLength(4);
+    expect(rows.at(-1)).toMatchObject({ action: 'appointments.created', metadata: { requested: 4, created: 4, skipped: 0, failed: 0 } });
+  });
+
+  it('skips a session that is already booked, so sending a series twice books nothing twice', async () => {
+    const sessions = [{ start: ahead(20), end: ahead(20, 1) }, { start: ahead(27), end: ahead(27, 1) }];
+    expect((await book({ sessions })).json()).toMatchObject({ created: 2 });
+    const again = (await book({ sessions: [...sessions, { start: ahead(34), end: ahead(34, 1) }] })).json();
+    expect(again).toMatchObject({ created: 1, skipped: 2, failed: 0 });
+    expect(again.results.slice(0, 2).map((r: { code: string }) => r.code)).toEqual(['duplicate', 'duplicate']);
+    expect(fake.creates).toHaveLength(3);
+  });
+
+  it('reports each failure on its own and keeps going; an unanswered create is "unconfirmed", never retried', async () => {
+    fake.failCreate = { nth: 2, err: new ClockifyError('Clockify didn’t confirm this session.', null, 'unknown_outcome') };
+    const sessions = [1, 2, 3].map((d) => ({ start: ahead(40 + d), end: ahead(40 + d, 1) }));
+    const body = (await book({ sessions })).json();
+    expect(body).toMatchObject({ created: 2, failed: 1 });
+    expect(body.results.filter((r: { status: string }) => r.status === 'failed')).toEqual([{ start: expect.any(String), status: 'failed', code: 'unconfirmed', message: expect.any(String) }]);
+    expect(fake.creates).toHaveLength(3);
+    const { rows } = await t.db.query(`SELECT count(*)::int AS n FROM clockify_time_entries WHERE clockify_id LIKE 'new%'`);
+    expect(rows[0].n).toBe(2);
+    expect(await audits(`action = 'appointment.created' AND outcome = 'failure'`)).toEqual([
+      { action: 'appointment.created', outcome: 'failure', entity_type: 'staff', entity_id: await staffId(), metadata: { reason: 'unconfirmed', bulk: true } },
+    ]);
+  });
+
+  it('maps a refusal (locked period) to "locked"', async () => {
+    fake.failCreate = { nth: 1, err: new ClockifyError('Clockify refused this session.', 403) };
+    const body = (await book({ sessions: [{ start: ahead(50), end: ahead(50, 1) }] })).json();
+    expect(body).toMatchObject({ created: 0, failed: 1, results: [{ status: 'failed', code: 'locked' }] });
+    expect(syncRequests).toHaveLength(0);
+  });
+
+  it('a booked session can be edited before the next sync, and the sync then agrees', async () => {
+    const id = (await book({ sessions: [{ start: ahead(60), end: ahead(60, 1) }] })).json().results[0].id;
+    const edit = await patch(id, { ...base, projectId: 'p2', taskId: 't2', start: ahead(60, 0.5), end: ahead(60, 1.5), tagIds: ['g1'] });
+    expect(edit.statusCode).toBe(200);
+    const [r] = await sync();
+    expect(r).toMatchObject({ status: 'succeeded', removed: 0 });
+    const { rows } = await t.db.query(`SELECT id, source_hash, location FROM clockify_time_entries WHERE clockify_id = 'new1'`);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id, location: 'Brampton' });
+    expect(rows[0].source_hash).not.toBe('');
+  });
+
+  it('a sync right after booking keeps the session even if Clockify’s report doesn’t show it yet', async () => {
+    const id = (await book({ sessions: [{ start: ahead(65), end: ahead(65, 1) }] })).json().results[0].id;
+    fake.entries.delete('new1'); // the report lags behind the create
+    const [r] = await sync();
+    expect(r).toMatchObject({ status: 'succeeded', removed: 0 });
+    // Once it's old enough, a session missing from Clockify is marked removed as usual.
+    await t.db.query(`UPDATE clockify_time_entries SET last_changed_at = now() - interval '11 minutes' WHERE id = $1`, [id]);
+    expect((await sync())[0]).toMatchObject({ removed: 1 });
+  });
+
+  it('rejects bad choices, unknown therapists, overlapping times and too many sessions before writing anything', async () => {
+    const one = [{ start: ahead(70), end: ahead(70, 1) }];
+    expect((await book({ projectId: 'nope', sessions: one })).statusCode).toBe(400);
+    expect((await book({ taskId: 't1', sessions: one })).json().error.code).toBe('bad_choice'); // t1 belongs to another client
+    expect((await book({ tagIds: ['zz'], sessions: one })).statusCode).toBe(400);
+    expect((await book({ staffId: '00000000-0000-0000-0000-000000000000', sessions: one })).statusCode).toBe(404);
+    expect((await book({ sessions: [{ start: ahead(70), end: ahead(70, 1) }, { start: ahead(70, 0.5), end: ahead(70, 2) }] })).statusCode).toBe(400);
+    expect((await book({ sessions: [{ start: ahead(70, 1), end: ahead(70) }] })).statusCode).toBe(400);
+    expect((await book({ sessions: Array.from({ length: 105 }, (_, i) => ({ start: ahead(i), end: ahead(i, 0.5) })) })).statusCode).toBe(400);
+    expect((await book({ sessions: [] })).statusCode).toBe(400);
+    expect((await book({ taskId: null, sessions: one })).statusCode).toBe(400); // Clockify requires a service
+    expect(fake.creates).toHaveLength(0);
+  });
+
+  it('needs appointments.create and the CSRF header', async () => {
+    const one = [{ start: ahead(80), end: ahead(80, 1) }];
+    const staff = await signIn(t, STAFF.email, STAFF.password);
+    expect((await book({ sessions: one }, staff)).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: staff })).statusCode).toBe(403);
+    const { 'x-vitalhis-csrf': _csrf, ...noCsrf } = owner;
+    expect((await book({ sessions: one }, noCsrf)).statusCode).toBe(403);
+    expect(fake.creates).toHaveLength(0);
+  });
+
+  it('lists the therapists who can be booked', async () => {
+    const res = await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner });
+    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS }] });
+    await t.db.query(`UPDATE staff SET active = false WHERE clockify_user_id = 'u1'`);
+    expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ staff: [] });
+    expect((await book({ sessions: [{ start: ahead(90), end: ahead(90, 1) }] })).statusCode).toBe(404);
+    await t.db.query(`UPDATE staff SET active = true WHERE clockify_user_id = 'u1'`);
+  });
+
+  it('checks each time of a series against what the therapist already has booked', async () => {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/staff-availability/check-many',
+      headers: owner,
+      payload: { staffId: await staffId(), sessions: [{ start: at(0.5), end: at(1.5) }, { start: ahead(100), end: ahead(100, 1) }] },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ results: [{ conflict: null, hoursSet: false, booked: 1 }, { conflict: null, hoursSet: false, booked: 0 }] });
   });
 });

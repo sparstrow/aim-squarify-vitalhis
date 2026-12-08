@@ -20,6 +20,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     key: 'sessions',
     label: 'Calendar & appointments',
     ops: {
+      create: { label: 'Book sessions (saved to Clockify)', any: ['appointments.create'] },
       read: { label: 'See sessions', any: ['appointments.read'], own: 'appointments.read_own' },
       update: { label: 'Edit sessions (saved to Clockify)', any: ['appointments.edit'] },
       delete: { label: 'Delete sessions in Clockify', any: ['appointments.delete'] },

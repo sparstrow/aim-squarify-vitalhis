@@ -498,18 +498,28 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
 
   // ─── Rooms for a session being edited ───
 
-  app.post('/api/locations/room-availability', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+  // For a session being edited (appointmentId) or a new one being booked for a therapist (staffId).
+  app.post('/api/locations/room-availability', { preHandler: requirePermission(db, ['appointments.edit', 'appointments.create']) }, async (req) => {
     const q = roomAvailabilityQuerySchema.parse(req.body);
-    const { rows } = await db.query<{ workspace_id: string; staff: string | null }>(
-      `SELECT workspace_id, clockify_user_id AS staff FROM clockify_time_entries
-        WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[])`,
-      [q.appointmentId, ws],
-    );
+    const { rows } = q.appointmentId
+      ? await db.query<{ workspace_id: string; staff: string | null }>(
+          `SELECT workspace_id, clockify_user_id AS staff FROM clockify_time_entries
+            WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[])`,
+          [q.appointmentId, ws],
+        )
+      : await db.query<{ workspace_id: string; staff: string | null }>(
+          `SELECT workspace_id, clockify_user_id AS staff FROM staff
+            WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+          [q.staffId, ws],
+        );
     const entry = rows[0];
-    if (!entry) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
+    if (!entry)
+      throw new HttpError(404, 'not_found', q.appointmentId ? 'This session no longer exists. Reload the list.' : 'This therapist no longer exists. Reload the list.');
+    // A new session matches no existing one.
+    const excludeId = q.appointmentId ?? '00000000-0000-0000-0000-000000000000';
 
     const [occ, disc] = await Promise.all([
-      roomOccupancy(db, ws, { excludeId: q.appointmentId, staff: entry.staff, client: q.projectId, start: new Date(q.start), end: new Date(q.end), location: q.location }),
+      roomOccupancy(db, ws, { excludeId, staff: entry.staff, client: q.projectId, start: new Date(q.start), end: new Date(q.end), location: q.location }),
       q.service
         ? db.query<{ id: string; name: string }>(
             `SELECT d.id, d.name FROM services s JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL
@@ -523,8 +533,8 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
       ...auditContext(req),
       action: 'rooms.availability_viewed',
       outcome: 'success',
-      entityType: 'clockify_time_entries',
-      entityId: q.appointmentId,
+      entityType: q.appointmentId ? 'clockify_time_entries' : 'staff',
+      entityId: q.appointmentId ?? q.staffId ?? null,
       metadata: { locationId: occ?.location.id ?? null, rooms: occ?.rooms.length ?? 0, full: occ?.rooms.filter((r) => r.full).length ?? 0 },
     });
     const body: RoomAvailability = {

@@ -24,6 +24,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointments.bulk_updated': 'Bulk-edited appointments',
   'appointment.deleted': 'Deleted an appointment',
   'appointments.bulk_deleted': 'Bulk-deleted appointments',
+  'appointment.created': 'Booked an appointment',
+  'appointments.created': 'Booked a series of appointments',
   'appointments.edit_options.viewed': 'Opened appointment editing',
   'appointments.facets_viewed': 'Loaded appointment filter options',
   'table_view.created': 'Saved a table view',
