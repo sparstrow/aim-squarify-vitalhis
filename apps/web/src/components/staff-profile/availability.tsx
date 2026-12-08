@@ -574,6 +574,12 @@ function WeekTimeline({ blocks, canEdit, onDay }: { blocks: AvailabilityBlock[];
 
 type Range = { start: string; end: string };
 
+/** "09:00" → "9:00 AM", "24:00" → "12:00 AM". */
+const clock = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number) as [number, number];
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, h % 24, m));
+};
+
 function DayDialog({
   location,
   weekday,
@@ -611,15 +617,19 @@ function DayDialog({
   // The day you opened can be unselected too: the hours then go to the other days only, and it keeps its own.
   const toggleDay = (d: Weekday) => setDays((x) => (x.includes(d) ? x.filter((y) => y !== d) : [...x, d]));
   const onlyThisDay = days.length === 1 && days[0] === weekday;
+  /** The picked days in week order: "Sat", "Mon, Thu", "Mon–Fri". */
+  const picked = [...days].sort((a, b) => a - b);
+  const daysText = picked.length === 5 && picked.every((d, i) => d === i + 1) ? 'Mon–Fri' : picked.map((d) => WEEKDAY_LABELS[d]).join(', ');
+  const hoursText = sorted.length ? sorted.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ') : 'Off';
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {WEEKDAY_LABELS[weekday]} · {labelOf(location)}
+            {picked.length ? daysText : WEEKDAY_LABELS[weekday]} · {labelOf(location)}
           </DialogTitle>
-          <DialogDescription>The hours they can work this day. Leave it empty for a day off.</DialogDescription>
+          <DialogDescription>The hours they can work on the days picked below. Leave it empty for a day off.</DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
           {ranges.length === 0 && <p className="text-sm text-muted-foreground">Off this day.</p>}
@@ -677,7 +687,9 @@ function DayDialog({
         ) : days.length === 0 ? (
           <p className="text-sm text-muted-foreground">Pick at least one day.</p>
         ) : (
-          !days.includes(weekday) && <p className="text-sm text-muted-foreground">{WEEKDAY_LABELS[weekday]} keeps its current hours.</p>
+          <p className="text-sm" aria-live="polite">
+            <span className="font-medium">{daysText}:</span> {hoursText}
+          </p>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
