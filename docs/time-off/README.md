@@ -4,14 +4,16 @@
 - **Therapists ask for their own time off** on the **Time off** page (`/time-off`), for the staff member their account is linked to. A request starts **Waiting for approval**. They can withdraw it until it's decided.
 - **The scheduling team approves or declines** it, on the same page under **Requests** (or in place on the staff profile's Time off tab). The Time off link in the sidebar shows how many are waiting. Decided requests stay listed for 60 days with who decided.
 - Owners and admins can still **add time off straight onto a profile**. That is approved as it is entered.
+- **Part of a day:** when the first and last day are the same, **Part of the day** offers a From and To time on 15-minute steps, with **End of day** as the last To (e.g. "off after 2 PM" is 2:00 PM – End of day). Lists then read "Wed, Dec 9, 2026 · 2:00 PM – end of day" instead of "1 day".
 - **Calendars show when someone can't work**, from their weekly hours (Availability tab: the schedule whose dates cover that day) and time off:
   - Hours outside their weekly hours: red diagonal hatching. A day with no hours: hatched and labelled **Not working**.
   - Approved time off: a red band labelled **Time off**. A request still waiting: a dashed red outline, **Time off requested**. Declined requests don't show.
+  - Part-day time off covers only its hours, labelled **Off 2:00 PM – end of day** (**Off requested …** while waiting). In Week cells and Month it's a small red label; the rest of the day stays as usual. Whole-day time off wins over part-day.
   - A session booked while they're away or outside their hours gets a **red outline**, and its tooltip and screen-reader label say why.
   - Where: Staff view (Week cells and Day columns), Schedule Day view (one column per person), and the Schedule tab of a staff profile (Day, Week, Month). The Schedule Week view mixes everyone, so it only outlines sessions.
   - Someone with **no hours set** is never hatched; only their time off shows. The same goes for a day no schedule covers.
   - A key next to the discipline colours explains the marks when any are on screen.
-- **Session form:** editing a session whose therapist is on time off, or at a time outside their hours, shows a red warning and the button reads **Save anyway**. It doesn't block saving: sessions come from Clockify and record what happened.
+- **Session form:** editing a session whose therapist is on time off, or at a time outside their hours, shows a red warning and the button reads **Save anyway**. For part-day time off it names the hours ("On time off 2:00 PM – end of day"), and only sessions that overlap those hours are flagged. It doesn't block saving: sessions come from Clockify and record what happened.
 
 States: loading skeletons, an "All caught up" empty state, "No time off yet", "Your account isn't linked to Clockify yet" (with what to do), error with retry, and no-access.
 
@@ -19,6 +21,7 @@ States: loading skeletons, an "All caught up" empty state, "No time off yet", "Y
 - `staff_time_off.status`: `pending`, `approved` or `declined`. Existing rows and profile entries are `approved`.
 - `staff_time_off.decided_by`, `decided_at`: who approved or declined it, and when. Profile entries are decided by whoever entered them, at the same moment.
 - Withdrawing a request soft-deletes it (`deleted_at`).
+- Migration 0020 adds `staff_time_off.start_time` / `end_time` (time, `24:00` allowed as the end): both or neither, only when `starts_on = ends_on`, start before end.
 - Grants `time_off.request` to Therapist and `time_off.approve` to Scheduler (Owner and Admin get both).
 
 Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`, `dayIntervals`, `timeOffOn`). Calendar marks: `apps/web/src/components/calendar/availability.tsx`.
@@ -27,17 +30,17 @@ Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`,
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. |
-| POST | `/api/time-off/mine` | `time_off.request` | Body `{ staffId?, kind, startsOn, endsOn, note? }`. 201, status `pending`. 409 `not_linked` without a linked staff member; 400 `staff_required` when linked to several and none is chosen. |
+| POST | `/api/time-off/mine` | `time_off.request` | Body `{ staffId?, kind, startsOn, endsOn, startTime?, endTime?, note? }` (times `HH:MM`, single day only; 400 otherwise). 201, status `pending`. 409 `not_linked` without a linked staff member; 400 `staff_required` when linked to several and none is chosen. |
 | DELETE | `/api/time-off/mine/:id` | `time_off.request` | Withdraw. 204. 409 `already_decided` once decided. 404 for someone else's. |
 | GET | `/api/time-off/requests/summary` | `time_off.approve` | `{ pending }`, for the nav badge. |
 | GET | `/api/time-off/requests` | `time_off.approve` | `{ pending, decided }` with the staff member's name. `decided` covers 60 days and only requests (not profile entries). |
 | POST | `/api/time-off/:id/decision` | `time_off.approve` | Body `{ decision: 'approved' \| 'declined' }`. 409 `already_decided`. |
-| POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end }`. `{ staffId, hoursSet, conflict }`, worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
-| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, status }`, pending or approved) for the staff in the response. No kind or note. |
+| POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end }`. `{ staffId, hoursSet, conflict }` (a time-off conflict carries `startTime`/`endTime`), worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
+| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, startTime, endTime, status }`, pending or approved) for the staff in the response. No kind or note. |
 
 ## Access & audit
 - Audited, with ids and counts only:
-  - `staff.time_off_requested` `{ timeOffId, kind, days }`.
+  - `staff.time_off_requested` `{ timeOffId, kind, days, partDay }`.
   - `staff.time_off_withdrawn` `{ timeOffId }`.
   - `staff.time_off_approved` and `staff.time_off_declined` `{ timeOffId, days }`.
 - The note is never audited. The calendar gets only that someone is away, not the kind (e.g. sick leave) or the note.

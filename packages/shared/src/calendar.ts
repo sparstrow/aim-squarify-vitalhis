@@ -89,7 +89,17 @@ export const calendarResponseSchema = z.object({
     }),
   ),
   /** Their time off overlapping the range, pending or approved. No kind or note: only that they're away. */
-  timeOff: z.array(z.object({ staffId: z.string().uuid(), startsOn: z.string(), endsOn: z.string(), status: z.enum(['pending', 'approved']) })),
+  timeOff: z.array(
+    z.object({
+      staffId: z.string().uuid(),
+      startsOn: z.string(),
+      endsOn: z.string(),
+      /** Part of a single day ("HH:MM"); both null = whole day(s). */
+      startTime: z.string().nullable(),
+      endTime: z.string().nullable(),
+      status: z.enum(['pending', 'approved']),
+    }),
+  ),
   /** Present when the account sees only its own sessions: how many Clockify staff it is linked to. */
   own: z.object({ linkedStaff: z.number().int() }).optional(),
 });

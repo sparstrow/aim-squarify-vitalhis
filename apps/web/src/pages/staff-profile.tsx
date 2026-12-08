@@ -27,7 +27,7 @@ import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
 import { HoursBadge } from '@/components/staff-profile/hours-badge';
-import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, upcomingTimeOff } from '@/components/staff-profile/time-off';
+import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
@@ -374,7 +374,7 @@ function OverviewTab({
                     </span>
                     <span className="block text-xs text-muted-foreground">
                       {formatDay(t.startsOn)}
-                      {t.endsOn !== t.startsOn && ` – ${formatDay(t.endsOn)}`} · {t.days} {t.days === 1 ? 'day' : 'days'}
+                      {t.endsOn !== t.startsOn && ` – ${formatDay(t.endsOn)}`} · {timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}
                     </span>
                   </li>
                 ))}

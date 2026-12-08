@@ -3,7 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
-import { TIME_OFF_TEXT, dayStatus, useStaffAvailability } from '@/components/calendar/availability';
+import { TIME_OFF_TEXT, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
 
 const MAX_CHIPS = 3;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -83,6 +83,14 @@ export function MonthGrid({
                 ) : (
                   status?.dayOff && <span className="px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>
                 )}
+                {status?.partOff.map((t) => (
+                  <span
+                    key={`${t.startTime}-${t.status}`}
+                    className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : 'border border-dashed border-destructive/60 text-destructive')}
+                  >
+                    {partOffText(t)}
+                  </span>
+                ))}
                 {list.slice(0, MAX_CHIPS).map((s) => (
                   <SessionChip key={s.id} session={s} disciplines={disciplines} fields={['time', 'client']} compact onOpen={onOpen} selected={s.id === selectedId} />
                 ))}

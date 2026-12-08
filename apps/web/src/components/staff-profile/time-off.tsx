@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
@@ -57,8 +58,23 @@ export const upcomingTimeOff = (list: TimeOff[]) =>
   list.filter((t) => t.endsOn >= todayIso() && t.status !== 'declined').sort((a, b) => a.startsOn.localeCompare(b.startsOn));
 
 const fmt = (isoDate: string) => format(new Date(`${isoDate}T00:00:00`), 'EEE, MMM d, yyyy');
-export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days'>) =>
-  `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
+/** "9:00 AM", "2:30 PM"; "24:00" reads "end of day". */
+export const clockText = (hhmm: string) => {
+  if (hhmm === '24:00') return 'end of day';
+  const [h, m] = hhmm.split(':').map(Number) as [number, number];
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, h, m));
+};
+
+/** "2:00 PM – end of day", "9:00 AM – 12:00 PM", or null for whole days. */
+export const timeOffHoursText = (t: { startTime: string | null; endTime: string | null }) =>
+  t.startTime && t.endTime ? `${clockText(t.startTime)} – ${clockText(t.endTime)}` : null;
+
+/** "Wed, Dec 2, 2026 · 2:00 PM – end of day", "Mon, Dec 21 – Fri, Dec 25, 2026 · 5 days". */
+export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'startTime' | 'endTime'>) =>
+  `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
+
+/** Times on 15-minute steps for the part-of-day pickers: 00:00 … 24:00. */
+const QUARTERS = Array.from({ length: 97 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
 /** Waiting / Declined; approved entries need no badge. */
 export function TimeOffStatusBadge({ status }: { status: TimeOffStatus }) {
@@ -266,7 +282,7 @@ export function TimeOffDialog({
   onClose,
   children,
 }: {
-  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'note'> | null;
+  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'startTime' | 'endTime' | 'note'> | null;
   title: string;
   description: string;
   submitLabel: string;
@@ -281,8 +297,21 @@ export function TimeOffDialog({
   const [startsOn, setStartsOn] = useState(entry?.startsOn ?? todayIso());
   const [endsOn, setEndsOn] = useState(entry?.endsOn ?? todayIso());
   const [note, setNote] = useState(entry?.note ?? '');
+  /** Part of the day (only for a single day): from / to, e.g. "off after 2 PM" is 14:00 – 24:00. */
+  const [partDay, setPartDay] = useState(!!entry?.startTime);
+  const [startTime, setStartTime] = useState(entry?.startTime ?? '14:00');
+  const [endTime, setEndTime] = useState(entry?.endTime ?? '24:00');
+  const oneDay = startsOn === endsOn;
+  const withTimes = oneDay && partDay;
 
-  const body: TimeOffInput = { kind, startsOn, endsOn, note: note.trim() || null };
+  const body: TimeOffInput = {
+    kind,
+    startsOn,
+    endsOn,
+    startTime: withTimes ? startTime : null,
+    endTime: withTimes ? endTime : null,
+    note: note.trim() || null,
+  };
   const check = timeOffInputSchema.safeParse(body);
   const save = useMutation({
     mutationFn: () => saveFn(body),
@@ -339,6 +368,51 @@ export function TimeOffDialog({
               <Input id="timeoff-to" type="date" value={endsOn} min={startsOn} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={!check.success && endsOn < startsOn} />
             </div>
           </div>
+          {oneDay && (
+            <div className="space-y-3 rounded-md border px-3 py-2.5">
+              <label className="flex items-center justify-between gap-3 text-sm">
+                <span>
+                  <span className="font-medium">Part of the day</span>
+                  <span className="block text-xs text-muted-foreground">Only some hours, e.g. off after 2 PM.</span>
+                </span>
+                <Switch checked={partDay} onCheckedChange={setPartDay} aria-label="Part of the day" />
+              </label>
+              {partDay && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="timeoff-start-time">From</Label>
+                    <Select value={startTime} onValueChange={setStartTime}>
+                      <SelectTrigger id="timeoff-start-time" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-64">
+                        {QUARTERS.slice(0, -1).map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {clockText(t)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="timeoff-end-time">To</Label>
+                    <Select value={endTime} onValueChange={setEndTime}>
+                      <SelectTrigger id="timeoff-end-time" className="w-full" aria-invalid={endTime <= startTime}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-64">
+                        {QUARTERS.slice(1).map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t === '24:00' ? 'End of day' : clockText(t)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="timeoff-note">Note (optional)</Label>
             <Input id="timeoff-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="timeoff-note-hint" />

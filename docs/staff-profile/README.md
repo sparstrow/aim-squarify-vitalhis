@@ -60,7 +60,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 
 ### Time off
 - **Types:** Vacation, Sick leave, Personal, Training, Other.
-- **Dates:** first and last day, both included.
+- **Dates:** first and last day, both included. A single day can be **part of the day** (From / To, e.g. off after 2 PM); see [time-off](../time-off/README.md).
 - **Note:** optional, up to 300 characters. The form says not to add health details, and the note is never written to the audit log.
 - **Away now:** shown on an entry that covers today.
 - **Editing:** add, edit and remove from each entry's menu. Remove asks first and is a soft delete. Entries added here are approved as entered.
@@ -89,7 +89,7 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 | PUT | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Same body. Replaces that schedule's dates and hours. 404 if unknown. |
 | DELETE | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Deletes it and its hours; returns the availability. |
 | GET | `/api/staff/:id/time-off` | `staff.read` | `{ timeOff }`, newest start first. |
-| POST | `/api/staff/:id/time-off` | `staff.edit` | Body `{ kind, startsOn, endsOn, note? }`. Returns 201. |
+| POST | `/api/staff/:id/time-off` | `staff.edit` | Body `{ kind, startsOn, endsOn, startTime?, endTime?, note? }` (times only on a single day). Returns 201. |
 | PUT | `/api/staff/:id/time-off/:timeOffId` | `staff.edit` | Same body. |
 | DELETE | `/api/staff/:id/time-off/:timeOffId` | `staff.edit` | 204. Soft delete. |
 | POST | `/api/calendar/query` | as before | New optional `staffId` limits sessions to that person (Schedule tab and Overview), with view `profile`. |
@@ -98,8 +98,8 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 - Audited, with ids and counts only:
   - `staff.availability_schedule_added` and `staff.availability_updated` `{ scheduleId, blocks, locations, minutesPerWeek }`.
   - `staff.availability_schedule_deleted` `{ scheduleId, blocks }`.
-  - `staff.time_off_created` `{ timeOffId, kind, days }`.
-  - `staff.time_off_updated` `{ timeOffId, changed }`.
+  - `staff.time_off_created` `{ timeOffId, kind, days, partDay }`.
+  - `staff.time_off_updated` `{ timeOffId, changed }` (`times` when the part-day hours change).
   - `staff.time_off_deleted` `{ timeOffId }`.
   - `staff.details_updated` `{ changed }` (field names only).
 - Session reads on the profile go through `calendar.viewed`, which records `staffId`, because client names are PHI.

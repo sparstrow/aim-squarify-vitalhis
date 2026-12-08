@@ -60,7 +60,7 @@ Rules for every step (CLAUDE.md):
 - `dayStatus` / `availabilityConflict` (`packages/shared/src/staff-profile.ts`, `apps/web/src/components/calendar/availability.tsx`) pick the schedule by date.
 - `/api/staff-availability/check` does the same.
 
-## Step 2: Time off for part of a day
+## Step 2: Time off for part of a day — built
 **Purpose:** block a few hours instead of a whole day.
 
 **Fields:** optional **from / to time** on a time-off entry or request. It's only offered when the first and last day are the same date. Empty means the whole day.

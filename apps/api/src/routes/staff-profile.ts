@@ -47,6 +47,8 @@ export interface TimeOffRow {
   starts_on: string;
   ends_on: string;
   days: number;
+  start_time: string | null;
+  end_time: string | null;
   note: string | null;
   created_at: Date;
   created_by: string | null;
@@ -57,6 +59,7 @@ export const TIME_OFF_COLUMNS = `t.id, t.kind, t.status,
        to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
        to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
        (t.ends_on - t.starts_on + 1)::int AS days,
+       left(t.start_time::text, 5) AS start_time, left(t.end_time::text, 5) AS end_time,
        t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
 export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
 
@@ -69,6 +72,8 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   startsOn: r.starts_on,
   endsOn: r.ends_on,
   days: r.days,
+  startTime: r.start_time,
+  endTime: r.end_time,
   note: r.note,
   createdAt: r.created_at.toISOString(),
   createdBy: r.created_by,
@@ -220,8 +225,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
     const [schedules, off] = await Promise.all([
       loadScheduleHours(db, [staffId]),
-      db.query<{ starts_on: string; ends_on: string; status: TimeOffStatus }>(
-        `SELECT to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, status
+      db.query<{ starts_on: string; ends_on: string; start_time: string | null; end_time: string | null; status: TimeOffStatus }>(
+        `SELECT to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+                left(start_time::text, 5) AS start_time, left(end_time::text, 5) AS end_time, status
            FROM staff_time_off
           WHERE staff_id = $1 AND deleted_at IS NULL AND status <> 'declined' AND starts_on <= $2::date AND ends_on >= $2::date`,
         [staffId, span.date],
@@ -232,7 +238,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
         schedules,
-        off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, status: t.status })),
+        off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, startTime: t.start_time, endTime: t.end_time, status: t.status })),
         span,
       ),
     };
@@ -396,10 +402,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
 
       // Entered on the profile by someone who may edit staff: approved as entered.
       const { rows: ins } = await tx.query<{ id: string }>(
-        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6, 'approved', $6, now())
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, start_time, end_time, note, created_by, status, decided_by, decided_at)
+         VALUES ($1, $2, $3::date, $4::date, $7::time, $8::time, $5, $6, 'approved', $6, now())
          RETURNING id`,
-        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id],
+        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id, input.startTime ?? null, input.endTime ?? null],
       );
       const created = await loadTimeOff(tx, ins[0]!.id);
       await writeAudit(tx, {
@@ -408,7 +414,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { timeOffId: created.id, kind: created.kind, days: created.days },
+        metadata: { timeOffId: created.id, kind: created.kind, days: created.days, partDay: created.start_time !== null },
       });
       return toTimeOff(created);
     });
@@ -442,17 +448,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         ...(input.kind !== cur.kind ? ['kind'] : []),
         ...(input.startsOn !== cur.starts_on ? ['startsOn'] : []),
         ...(input.endsOn !== cur.ends_on ? ['endsOn'] : []),
+        ...((input.startTime ?? null) !== cur.start_time || (input.endTime ?? null) !== cur.end_time ? ['times'] : []),
         ...(note !== cur.note ? ['note'] : []),
       ];
       if (!changed.length) return toTimeOff(cur);
 
-      await tx.query(`UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5 WHERE id = $1`, [
-        timeOffId,
-        input.kind,
-        input.startsOn,
-        input.endsOn,
-        note,
-      ]);
+      await tx.query(
+        `UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, start_time = $6::time, end_time = $7::time, note = $5 WHERE id = $1`,
+        [timeOffId, input.kind, input.startsOn, input.endsOn, note, input.startTime ?? null, input.endTime ?? null],
+      );
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_updated',

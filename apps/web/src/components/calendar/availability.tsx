@@ -3,6 +3,7 @@ import {
   availabilityConflict,
   dayIntervals,
   scheduleOn,
+  timeOffMinutes,
   timeOffOn,
   type AvailabilityConflict,
   type AvailabilityTimeOff,
@@ -13,6 +14,7 @@ import {
 } from '@vitalhis/shared';
 import { dayKey, sessionEnd } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
+import { timeOffHoursText } from '@/components/staff-profile/time-off';
 
 /**
  * When staff can't work, on the calendars: their weekly hours (Availability tab, the schedule in
@@ -66,7 +68,10 @@ export function useSessionConflict(s: CalendarSession): AvailabilityConflict | n
 }
 
 export interface DayStatus {
+  /** Whole-day time off. */
   timeOff: AvailabilityTimeOff | null;
+  /** Time off for part of the day ("off after 2 PM"), when there's no whole-day time off. */
+  partOff: AvailabilityTimeOff[];
   /** Minutes [from, to) they can't work that day; empty when no hours are set. */
   unavailable: [number, number][];
   /** Hours are set but none fall on this day. */
@@ -76,9 +81,14 @@ export interface DayStatus {
 export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStatus | null {
   if (!av) return null;
   const date = dayKey(day);
-  const timeOff = timeOffOn(av.timeOff, date);
+  const onDay = av.timeOff.filter((t) => t.status !== 'declined' && t.startsOn <= date && date <= t.endsOn);
+  const timeOff = timeOffOn(
+    onDay.filter((t) => !t.startTime),
+    date,
+  );
+  const partOff = timeOff ? [] : onDay.filter((t) => t.startTime).sort((a, b) => a.startTime!.localeCompare(b.startTime!));
   const blocks = scheduleOn(av.schedules, date)?.blocks ?? [];
-  if (!blocks.length) return timeOff ? { timeOff, unavailable: [], dayOff: false } : null;
+  if (!blocks.length) return timeOff || partOff.length ? { timeOff, partOff, unavailable: [], dayOff: false } : null;
   const open = dayIntervals(blocks, isoWeekday(day));
   const unavailable: [number, number][] = [];
   let at = 0;
@@ -87,7 +97,7 @@ export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStat
     at = b;
   }
   if (at < 24 * 60) unavailable.push([at, 24 * 60]);
-  return { timeOff, unavailable, dayOff: open.length === 0 };
+  return { timeOff, partOff, unavailable, dayOff: open.length === 0 };
 }
 
 export const TIME_OFF_TEXT: Record<AvailabilityTimeOff['status'], string> = { approved: 'Time off', pending: 'Time off requested', declined: 'Declined' };
@@ -97,9 +107,16 @@ const fmtTime = (hhmm: string) => {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: m ? '2-digit' : undefined }).format(new Date(2000, 0, 1, h % 24, m));
 };
 
-/** "On time off", "Outside their hours (9 AM–5 PM)", "Not working this day". */
+/** "Off 2:00 PM – end of day" (part-day time off), "Off requested 9:00 AM – 12:00 PM". */
+export const partOffText = (t: AvailabilityTimeOff) => `${t.status === 'approved' ? 'Off' : 'Off requested'} ${timeOffHoursText(t) ?? ''}`.trim();
+
+/** "On time off", "On time off 2:00 PM – end of day", "Outside their hours (9 AM–5 PM)", "Not working this day". */
 export function conflictText(c: AvailabilityConflict): string {
-  if (c.kind === 'time_off') return c.status === 'approved' ? 'On time off' : 'Time off requested for this day';
+  if (c.kind === 'time_off') {
+    const hours = timeOffHoursText(c);
+    if (hours) return c.status === 'approved' ? `On time off ${hours}` : `Time off requested ${hours}`;
+    return c.status === 'approved' ? 'On time off' : 'Time off requested for this day';
+  }
   if (!c.hours.length) return 'Not working this day';
   return `Outside their hours (${c.hours.map((h) => `${fmtTime(h.start)}–${fmtTime(h.end)}`).join(', ')})`;
 }
@@ -138,6 +155,32 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
             )}
           </div>
         ))}
+      {status.partOff.map((t) => {
+        const [from, to] = timeOffMinutes(t);
+        const a = Math.max(from, lo);
+        const b = Math.min(to, hi);
+        if (a >= b) return null;
+        const pending = t.status === 'pending';
+        return (
+          <div
+            key={`${t.startTime}-${t.endTime}-${t.status}`}
+            className={cn(
+              'pointer-events-none absolute inset-x-0 border-y-2 bg-unavailable',
+              pending ? 'border-dashed border-destructive/50' : 'border-destructive/60 bg-destructive/10',
+            )}
+            style={{ top: px(a), height: px(b) - px(a) }}
+          >
+            <span
+              className={cn(
+                'mx-auto mt-1 block w-fit max-w-[calc(100%-8px)] truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold shadow-sm',
+                pending ? 'border border-dashed border-destructive/60 bg-background/90 text-destructive' : 'bg-destructive text-white',
+              )}
+            >
+              {partOffText(t)}
+            </span>
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -146,6 +189,7 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
 export function dayStatusText(status: DayStatus | null): string | null {
   if (!status) return null;
   if (status.timeOff) return TIME_OFF_TEXT[status.timeOff.status];
+  if (status.partOff.length) return status.partOff.map(partOffText).join(', ');
   if (status.dayOff) return 'Not working';
   return null;
 }

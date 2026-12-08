@@ -3,7 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
-import { TIME_OFF_TEXT, dayStatus, useStaffAvailability } from './availability';
+import { TIME_OFF_TEXT, dayStatus, partOffText, useStaffAvailability } from './availability';
 
 export interface MatrixRow {
   id: string;
@@ -121,6 +121,14 @@ function MatrixCell({
         </span>
       )}
       {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>}
+      {status?.partOff.map((t) => (
+        <span
+          key={`${t.startTime}-${t.status}`}
+          className={cn('block truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : 'border border-dashed border-destructive/60 text-destructive')}
+        >
+          {partOffText(t)}
+        </span>
+      ))}
       {list.length
         ? list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
         : !off &&

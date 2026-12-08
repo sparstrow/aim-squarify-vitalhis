@@ -144,11 +144,25 @@ describe('time off requests', () => {
     expect(res.json()).toMatchObject({ status: 'pending', days: 3, staff: { id: anaId, name: 'Ana (SLP)' }, createdBy: STAFF.name, decidedBy: null });
     requestId = res.json().id;
     const audit = await lastAudit('staff.time_off_requested');
-    expect(audit).toEqual({ entity_id: anaId, metadata: { timeOffId: requestId, kind: 'vacation', days: 3 } });
+    expect(audit).toEqual({ entity_id: anaId, metadata: { timeOffId: requestId, kind: 'vacation', days: 3, partDay: false } });
 
     const mine = (await req('GET', '/api/time-off/mine', staff)).json();
     expect(mine.staff).toEqual([{ id: anaId, name: 'Ana (SLP)' }]);
     expect(mine.timeOff.map((x: { id: string }) => x.id)).toEqual([requestId]);
+  });
+
+  it('time off can be part of a single day, with both times', async () => {
+    const ask = (body: Record<string, unknown>) => req('POST', '/api/time-off/mine', staff, { kind: 'personal', startsOn: '2030-02-06', endsOn: '2030-02-06', ...body });
+    const res = await ask({ startTime: '14:00', endTime: '24:00' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ startTime: '14:00', endTime: '24:00', days: 1, status: 'pending' });
+    expect((await lastAudit('staff.time_off_requested'))?.metadata).toEqual({ timeOffId: res.json().id, kind: 'personal', days: 1, partDay: true });
+    // Times only on a single day, both or neither, start before end, on 15-minute steps.
+    expect((await ask({ endsOn: '2030-02-07', startTime: '14:00', endTime: '24:00' })).statusCode).toBe(400);
+    expect((await ask({ startTime: '14:00' })).statusCode).toBe(400);
+    expect((await ask({ startTime: '15:00', endTime: '14:00' })).statusCode).toBe(400);
+    expect((await ask({ startTime: '14:10', endTime: '15:00' })).statusCode).toBe(400);
+    expect((await req('DELETE', `/api/time-off/mine/${res.json().id}`, staff)).statusCode).toBe(204);
   });
 
   it('an account not linked to staff can’t request', async () => {
@@ -238,7 +252,7 @@ describe('availability on the calendar and in the session form', () => {
       },
       { staffId: anaId, startsOn: '2030-01-21', endsOn: null, blocks: [{ weekday: 2, start: '10:00', end: '14:00' }] },
     ]);
-    expect(body.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-07', endsOn: '2030-01-09', status: 'approved' }]);
+    expect(body.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-07', endsOn: '2030-01-09', startTime: null, endTime: null, status: 'approved' }]);
 
     // The therapist's own calendar gets only their own.
     const own = (await req('POST', '/api/calendar/query', staff, { from: '2030-01-06T05:00:00.000Z', to: '2030-01-13T05:00:00.000Z', view: 'staff' })).json();
@@ -252,7 +266,14 @@ describe('availability on the calendar and in the session form', () => {
       return res.json();
     };
     // Mon Jan 7 2030 is approved time off.
-    expect((await check('2030-01-07T15:00:00Z', '2030-01-07T16:00:00Z')).conflict).toEqual({ kind: 'time_off', status: 'approved', startsOn: '2030-01-07', endsOn: '2030-01-09' });
+    expect((await check('2030-01-07T15:00:00Z', '2030-01-07T16:00:00Z')).conflict).toEqual({
+      kind: 'time_off',
+      status: 'approved',
+      startsOn: '2030-01-07',
+      endsOn: '2030-01-09',
+      startTime: null,
+      endTime: null,
+    });
     // Mon Jan 14, 10:00–11:00 Toronto: inside 09:00–17:00 (two touching blocks).
     expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null });
     // 11:30–12:30 spans the two blocks: still fine.
@@ -264,6 +285,23 @@ describe('availability on the calendar and in the session form', () => {
     // From Jan 21 the winter schedule applies: Monday is off, Tuesday 10–2 is open.
     expect((await check('2030-01-28T15:00:00Z', '2030-01-28T16:00:00Z')).conflict).toEqual({ kind: 'outside_hours', hours: [] });
     expect((await check('2030-01-29T15:00:00Z', '2030-01-29T16:00:00Z')).conflict).toBeNull();
+
+    // Off Tue Jan 29 from noon (entered on the profile, so approved): 10–11 stays fine, 1–2 PM is time off.
+    const off = await req('POST', `/api/staff/${anaId}/time-off`, owner, { kind: 'personal', startsOn: '2030-01-29', endsOn: '2030-01-29', startTime: '12:00', endTime: '24:00' });
+    expect(off.statusCode).toBe(201);
+    expect((await check('2030-01-29T15:00:00Z', '2030-01-29T16:00:00Z')).conflict).toBeNull();
+    expect((await check('2030-01-29T18:00:00Z', '2030-01-29T19:00:00Z')).conflict).toEqual({
+      kind: 'time_off',
+      status: 'approved',
+      startsOn: '2030-01-29',
+      endsOn: '2030-01-29',
+      startTime: '12:00',
+      endTime: '24:00',
+    });
+    // 11:30–12:30 runs into it.
+    expect((await check('2030-01-29T16:30:00Z', '2030-01-29T17:30:00Z')).conflict).toMatchObject({ kind: 'time_off', startTime: '12:00' });
+    const cal = (await req('POST', '/api/calendar/query', scheduler, { from: '2030-01-27T05:00:00.000Z', to: '2030-02-03T05:00:00.000Z', view: 'staff' })).json();
+    expect(cal.timeOff).toEqual([{ staffId: anaId, startsOn: '2030-01-29', endsOn: '2030-01-29', startTime: '12:00', endTime: '24:00', status: 'approved' }]);
 
     expect((await req('POST', '/api/staff-availability/check', staff, { appointmentId: sessionId, start: '2030-01-14T15:00:00Z', end: '2030-01-14T16:00:00Z' })).statusCode).toBe(403);
   });

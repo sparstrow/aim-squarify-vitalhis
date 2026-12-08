@@ -103,7 +103,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const [availability, timeOff] = await Promise.all([
       loadScheduleHours(db, staffIds),
       db.query<CalendarResponse['timeOff'][number]>(
-        `SELECT staff_id AS "staffId", to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(ends_on, 'YYYY-MM-DD') AS "endsOn", status
+        `SELECT staff_id AS "staffId", to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(ends_on, 'YYYY-MM-DD') AS "endsOn",
+                left(start_time::text, 5) AS "startTime", left(end_time::text, 5) AS "endTime", status
            FROM staff_time_off
           WHERE staff_id = ANY($1::uuid[]) AND deleted_at IS NULL AND status IN ('pending', 'approved')
             AND starts_on <= ($3::timestamptz AT TIME ZONE $4)::date AND ends_on >= ($2::timestamptz AT TIME ZONE $4)::date
