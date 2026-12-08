@@ -89,6 +89,8 @@ export const calendarResponseSchema = z.object({
       blocks: z.array(z.object({ weekday: z.number().int(), start: z.string(), end: z.string(), location: z.string().nullable() })),
     }),
   ),
+  /** First and last day (YYYY-MM-DD) of the people shown who have either set: days outside are marked. */
+  employment: z.array(z.object({ staffId: z.string().uuid(), startsOn: z.string().nullable(), lastDay: z.string().nullable() })),
   /** Their time off overlapping the range, pending or approved. No kind or note: only that they're away. */
   timeOff: z.array(
     z.object({

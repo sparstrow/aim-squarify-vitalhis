@@ -10,6 +10,15 @@ import { ROLES } from './rbac.ts';
 export const STAFF_TABS = ['active', 'inactive', 'all'] as const;
 export type StaffTab = (typeof STAFF_TABS)[number];
 
+/**
+ * Can they be booked? open; no_new_clients = keeps their current clients only; not_bookable =
+ * doesn't take sessions (supervisors, managers). Left out of the booking form's therapist picker.
+ */
+export const BOOKING_STATUSES = ['open', 'no_new_clients', 'not_bookable'] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = { open: 'Open', no_new_clients: 'No new clients', not_bookable: 'Not bookable' };
+export const STATUS_NOTE_MAX = 200;
+
 /** Window for the "recent work" columns. */
 export const STAFF_RECENT_DAYS = 30;
 
@@ -36,6 +45,11 @@ export const staffMemberSchema = z.object({
   clinicStartOn: z.string().nullable(),
   /** Month is null when only the year is known. */
   careerStart: z.object({ year: z.number().int(), month: z.number().int().nullable() }).nullable(),
+  /** Last day with clients (YYYY-MM-DD); after it calendars show them as left. clinicStartOn is the first. */
+  lastDay: z.string().nullable(),
+  bookingStatus: z.enum(BOOKING_STATUSES),
+  /** Short note for the team ("Leaving, hand over by Dec 17"). Never health details. */
+  statusNote: z.string().nullable(),
   /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
   hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
 });

@@ -100,7 +100,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     // Weekly hours (per dated schedule) and time off of the people shown, to mark when they can't work. Only that they're
     // away and whether it's approved: no kind or note.
     const staffIds = [...new Set([...staff.map((s) => s.id), ...seenStaff])];
-    const [availability, timeOff] = await Promise.all([
+    const [availability, timeOff, employment] = await Promise.all([
       loadScheduleHours(db, staffIds),
       db.query<CalendarResponse['timeOff'][number]>(
         `SELECT t.staff_id AS "staffId", to_char(t.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(t.ends_on, 'YYYY-MM-DD') AS "endsOn",
@@ -110,6 +110,12 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
             AND t.starts_on <= ($3::timestamptz AT TIME ZONE $4)::date AND t.ends_on >= ($2::timestamptz AT TIME ZONE $4)::date
           ORDER BY t.staff_id, t.starts_on`,
         [staffIds, q.from, q.to, config.timeZone],
+      ),
+      // First and last day, to mark the days before they start and after they leave.
+      db.query<CalendarResponse['employment'][number]>(
+        `SELECT id AS "staffId", to_char(clinic_start_on, 'YYYY-MM-DD') AS "startsOn", to_char(last_day, 'YYYY-MM-DD') AS "lastDay"
+           FROM staff WHERE id = ANY($1::uuid[]) AND (clinic_start_on IS NOT NULL OR last_day IS NOT NULL)`,
+        [staffIds],
       ),
     ]);
 
@@ -165,6 +171,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       disciplines,
       truncated,
       availability,
+      employment: employment.rows,
       timeOff: timeOff.rows,
       ...(own ? { own: { linkedStaff } } : {}),
     };

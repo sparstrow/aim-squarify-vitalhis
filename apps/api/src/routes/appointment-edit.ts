@@ -10,6 +10,7 @@ import {
   type AppointmentBulkDeleteResult,
   type AppointmentBulkResult,
   type AppointmentDetail,
+  type BookingStatus,
   type CreateOptions,
   type EditOptions,
   type ServiceOptions,
@@ -534,14 +535,14 @@ export async function appointmentEditRoutes(
 
   // Who sessions can be booked for. Staff names aren't PHI; no audit.
   app.get('/api/appointments/create-options', { preHandler: requirePermission(db, 'appointments.create') }, async () => {
-    const { rows } = await db.query<{ id: string; name: string; workspace_id: string }>(
-      `SELECT id, name, workspace_id FROM staff
+    const { rows } = await db.query<{ id: string; name: string; workspace_id: string; booking_status: BookingStatus }>(
+      `SELECT id, name, workspace_id, booking_status FROM staff
         WHERE deleted_at IS NULL AND active AND workspace_id = ANY($1::text[])
         ORDER BY lower(name), id`,
       [config.clockify.workspaceIds],
     );
     const body: CreateOptions = {
-      staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id })),
+      staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id, bookingStatus: r.booking_status })),
       workspaceIds: config.clockify.workspaceIds,
     };
     return body;

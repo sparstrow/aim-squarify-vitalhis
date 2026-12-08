@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BOOKING_STATUSES, STATUS_NOTE_MAX } from './staff.ts';
 
 /**
  * Staff profile (/staff/:id): availability (when someone can work, per location) and time off.
@@ -269,12 +270,26 @@ const careerStartSchema = z.object({
   month: z.number().int().min(1).max(12).nullable(),
 });
 
-/** Replace the header details. Career start is a year and optional month (the form can also take years of experience). */
-export const staffDetailsUpdateSchema = z.object({
-  jobTitle: z.string().trim().max(80).nullable().transform((v) => (v ? v.replace(/\s+/g, ' ') : null)),
-  clinicStartOn: isoDate.nullable(),
-  careerStart: careerStartSchema.nullable(),
-});
+/**
+ * Replace the header details. Career start is a year and optional month (the form can also take
+ * years of experience). Last day, booking status and status note are left as they are when omitted.
+ */
+export const staffDetailsUpdateSchema = z
+  .object({
+    jobTitle: z.string().trim().max(80).nullable().transform((v) => (v ? v.replace(/\s+/g, ' ') : null)),
+    clinicStartOn: isoDate.nullable(),
+    careerStart: careerStartSchema.nullable(),
+    lastDay: isoDate.nullable().optional(),
+    bookingStatus: z.enum(BOOKING_STATUSES).optional(),
+    statusNote: z
+      .string()
+      .trim()
+      .max(STATUS_NOTE_MAX)
+      .nullable()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v ? v.replace(/\s+/g, ' ') : null)),
+  })
+  .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 
 /**
@@ -314,7 +329,22 @@ export interface LocalSpan {
   endMin: number;
 }
 
+/** When they work with clients at all: clinic start (first day) and last day, YYYY-MM-DD or null. */
+export interface Employment {
+  startsOn: string | null;
+  lastDay: string | null;
+}
+
+/** Before their first day or after their last, or null when the date is inside (or nothing is set). */
+export function employmentOn(e: Employment | null | undefined, date: string): 'before_start' | 'after_last_day' | null {
+  if (e?.startsOn && date < e.startsOn) return 'before_start';
+  if (e?.lastDay && date > e.lastDay) return 'after_last_day';
+  return null;
+}
+
 export type AvailabilityConflict =
+  /** Before their first day (date = first day) or after their last day (date = last day). */
+  | { kind: 'not_employed'; when: 'before_start' | 'after_last_day'; date: string }
   | { kind: 'time_off'; status: 'approved' | 'pending'; startsOn: string; endsOn: string; hours: { start: string; end: string }[] }
   | { kind: 'outside_hours'; hours: { start: string; end: string }[] }
   /** Inside their hours, but those hours are at another location. */
@@ -372,7 +402,8 @@ export function workLocationAt(schedules: readonly ScheduleHours[], span: LocalS
 }
 
 /**
- * Why someone can't take a session at this time, or null. Time off first; then the weekly hours of
+ * Why someone can't take a session at this time, or null. Before their first day or after their
+ * last first; then time off; then the weekly hours of
  * the schedule in effect that day, but only when there is one with hours (else nothing to check);
  * then, when the session's `location` is known, whether those hours are at that location.
  */
@@ -381,7 +412,10 @@ export function availabilityConflict(
   timeOff: readonly AvailabilityTimeOff[],
   span: LocalSpan,
   location?: string | null,
+  employment?: Employment | null,
 ): AvailabilityConflict | null {
+  const away = employmentOn(employment, span.date);
+  if (away) return { kind: 'not_employed', when: away, date: away === 'before_start' ? employment!.startsOn! : employment!.lastDay! };
   // A session of no length still counts if it starts inside the time off.
   const off = timeOffOn(timeOff, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
   if (off) {
@@ -420,6 +454,7 @@ export const availabilityCheckSchema = z.object({
   hoursSet: z.boolean(),
   conflict: z
     .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('not_employed'), when: z.enum(['before_start', 'after_last_day']), date: z.string() }),
       z.object({
         kind: z.literal('time_off'),
         status: z.enum(['approved', 'pending']),
@@ -441,6 +476,8 @@ export const availabilityCheckManyQuerySchema = z.object({
   staffId: z.string().uuid(),
   /** The form's location, to check it against where their hours are. */
   location: z.string().trim().max(120).nullish(),
+  /** The form's client (Clockify project), for "No new clients". */
+  projectId: z.string().trim().min(1).max(64).nullish(),
   sessions: z
     .array(
       z
@@ -465,5 +502,10 @@ export const availabilityCheckManySchema = z.object({
       workLocation: z.string().nullable(),
     }),
   ),
+  /**
+   * About the therapist rather than a time: not_bookable (doesn't take sessions); new_client (takes
+   * no new clients, and has had no session with this client). Null when neither.
+   */
+  bookingNote: z.enum(['not_bookable', 'new_client']).nullable(),
 });
 export type AvailabilityCheckMany = z.infer<typeof availabilityCheckManySchema>;

@@ -44,7 +44,11 @@ export function AvailabilityWarning({
         <Alert variant="destructive" role="status">
           <CalendarX2 aria-hidden="true" />
           <AlertTitle>
-            {conflict.kind === 'time_off'
+            {conflict.kind === 'not_employed'
+              ? conflict.when === 'after_last_day'
+                ? 'After the therapist’s last day'
+                : 'Before the therapist starts'
+              : conflict.kind === 'time_off'
               ? conflict.status === 'approved'
                 ? 'Therapist is on time off'
                 : 'Therapist asked for this day off'

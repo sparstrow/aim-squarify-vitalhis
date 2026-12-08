@@ -38,7 +38,7 @@ Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`,
 | GET | `/api/time-off/requests` | `time_off.approve` | `{ pending, decided }` with the staff member's name. `decided` covers 60 days and only requests (not profile entries). |
 | POST | `/api/time-off/:id/decision` | `time_off.approve` | Body `{ decision: 'approved' \| 'declined' }`. 409 `already_decided`. |
 | POST | `/api/staff-availability/check` | `appointments.edit` | Body `{ appointmentId, start, end, location? }`. `{ staffId, hoursSet, conflict, booked }` (a time-off conflict carries its `hours`; `wrong_location` with the hours' `locations` when `location` is given and their hours then are elsewhere; `booked` = their other sessions overlapping the new time, a count), worked out in the clinic's time zone (`CLINIC_TIME_ZONE`). Returns no names or notes. |
-| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end, location }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, hours, status }`, pending or approved) for the staff in the response. No kind or note. |
+| POST | `/api/calendar/query` | as before | Now also returns `availability` (one entry per dated schedule: `{ staffId, startsOn, endsOn, blocks: [{ weekday, start, end, location }] }`) and `timeOff` (`{ staffId, startsOn, endsOn, hours, status }`, pending or approved) for the staff in the response. No kind or note. Also `employment` (`{ staffId, startsOn, lastDay }` for those with either set): days before the first day are hatched **Not started**, after the last day **Left**. |
 
 ## Access & audit
 - Audited, with ids and counts only:

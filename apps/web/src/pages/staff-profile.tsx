@@ -26,7 +26,7 @@ import { SectionTabs } from '@/components/section-tabs';
 import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
-import { HoursBadge } from '@/components/staff-profile/hours-badge';
+import { HoursBadge, StaffStatusBadges } from '@/components/staff-profile/hours-badge';
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -215,6 +215,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
               <h1 className="text-xl font-semibold tracking-tight">{member.name}</h1>
               <StatusBadge active={member.active} />
               <HoursBadge member={member} className="py-0.5 text-xs" />
+              <StaffStatusBadges member={member} className="py-0.5 text-xs" />
               {role && (
                 <Badge variant="outline" className="font-normal">
                   {ROLE_LABELS[role]}
@@ -222,6 +223,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
               )}
             </div>
             {member.jobTitle && <p className="text-sm font-medium text-foreground/80">{member.jobTitle}</p>}
+            {member.statusNote && <p className="text-sm text-muted-foreground italic">{member.statusNote}</p>}
             <p className="text-sm text-muted-foreground">
               {member.recentSessions.toLocaleString()} sessions · {(member.recentSeconds / 3600).toFixed(1)} h in the last {STAFF_RECENT_DAYS} days
             </p>

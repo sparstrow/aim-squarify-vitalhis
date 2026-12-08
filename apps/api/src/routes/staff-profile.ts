@@ -12,6 +12,7 @@ import {
   rangesOverlap,
   staffDetailsUpdateSchema,
   timeOffInputSchema,
+  type BookingStatus,
   type AvailabilityCheck,
   type AvailabilityCheckMany,
   type TimeOffStatus,
@@ -217,13 +218,25 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return toStaffMember(rows[0]);
   });
 
-  /** Header details: job title, clinic start date, career start (years of experience come from it). */
+  /**
+   * Header details: job title, clinic start date, career start (years of experience come from it),
+   * last day, booking status and status note (the last three kept when left out).
+   */
   app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffDetailsUpdateSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ job_title: string | null; clinic_start_on: string | null; career_start_year: number | null; career_start_month: number | null }>(
-        `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month
+      const { rows } = await tx.query<{
+        job_title: string | null;
+        clinic_start_on: string | null;
+        career_start_year: number | null;
+        career_start_month: number | null;
+        last_day: string | null;
+        booking_status: BookingStatus;
+        status_note: string | null;
+      }>(
+        `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
+                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note
            FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
@@ -231,15 +244,24 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!cur) throw staffNotFound();
       const year = d.careerStart?.year ?? null;
       const month = d.careerStart?.month ?? null;
+      const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
+      const bookingStatus = d.bookingStatus ?? cur.booking_status;
+      const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
+      if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
         ...(d.jobTitle !== cur.job_title ? ['jobTitle'] : []),
         ...(d.clinicStartOn !== cur.clinic_start_on ? ['clinicStartOn'] : []),
         ...(year !== cur.career_start_year || month !== cur.career_start_month ? ['careerStart'] : []),
+        ...(lastDay !== cur.last_day ? ['lastDay'] : []),
+        ...(bookingStatus !== cur.booking_status ? ['bookingStatus'] : []),
+        ...(statusNote !== cur.status_note ? ['statusNote'] : []),
       ];
       if (!changed.length) return;
       await tx.query(
-        `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5 WHERE id = $1`,
-        [id, d.jobTitle, d.clinicStartOn, year, month],
+        `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5,
+                          last_day = $6::date, booking_status = $7, status_note = $8
+          WHERE id = $1`,
+        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote],
       );
       await writeAudit(tx, {
         ...auditContext(req),
@@ -261,8 +283,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    */
   app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const q = availabilityCheckQuerySchema.parse(req.body);
-    const { rows } = await db.query<{ staff_id: string | null; workspace_id: string; clockify_user_id: string | null }>(
-      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id
+    const { rows } = await db.query<{ staff_id: string | null; workspace_id: string; clockify_user_id: string | null; starts_on: string | null; last_day: string | null }>(
+      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id,
+              to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
         WHERE e.id = $1 AND e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($2::text[])`,
@@ -299,6 +322,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status })),
         span,
         q.location,
+        { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
       ),
       booked,
     };
@@ -314,8 +338,17 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const q = availabilityCheckManyQuerySchema.parse(req.body);
     const {
       rows: [staff],
-    } = await db.query<{ workspace_id: string; clockify_user_id: string; primary_location: string | null }>(
-      `SELECT workspace_id, clockify_user_id, primary_location FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+    } = await db.query<{
+      workspace_id: string;
+      clockify_user_id: string;
+      primary_location: string | null;
+      starts_on: string | null;
+      last_day: string | null;
+      booking_status: BookingStatus;
+    }>(
+      `SELECT workspace_id, clockify_user_id, primary_location, booking_status,
+              to_char(clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(last_day, 'YYYY-MM-DD') AS last_day
+         FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
       [q.staffId, ws],
     );
     if (!staff) throw new HttpError(404, 'not_found', 'This therapist no longer exists. Reload the list.');
@@ -342,9 +375,22 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       ),
     ]);
     const timeOff = off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const employment = { startsOn: staff.starts_on, lastDay: staff.last_day };
+    // No new clients: a client counts as theirs once they've had a session with them (any time).
+    let bookingNote: AvailabilityCheckMany['bookingNote'] = null;
+    if (staff.booking_status === 'not_bookable') bookingNote = 'not_bookable';
+    else if (staff.booking_status === 'no_new_clients' && q.projectId) {
+      const { rowCount } = await db.query(
+        `SELECT 1 FROM clockify_time_entries
+          WHERE workspace_id = $1 AND clockify_user_id = $2 AND clockify_project_id = $3 AND deleted_in_source_at IS NULL LIMIT 1`,
+        [staff.workspace_id, staff.clockify_user_id, q.projectId],
+      );
+      if (!rowCount) bookingNote = 'new_client';
+    }
     const body: AvailabilityCheckMany = {
+      bookingNote,
       results: spans.map((span, i) => ({
-        conflict: availabilityConflict(schedules, timeOff, span, q.location),
+        conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
         booked: booked.rows[i]?.booked ?? 0,
         workLocation: workLocationAt(schedules, span) ?? staff.primary_location,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityConflict, hoursCoverage, rangesOverlap, scheduleOn, workLocationAt } from '@vitalhis/shared';
+import { availabilityConflict, employmentOn, hoursCoverage, rangesOverlap, scheduleOn, workLocationAt } from '@vitalhis/shared';
 
 const fall = { startsOn: '2026-09-09', endsOn: '2026-12-31' };
 const winter = { startsOn: '2027-01-01', endsOn: '2027-04-30' };
@@ -73,5 +73,19 @@ describe('dated availability schedules', () => {
     expect(workLocationAt(schedules, mon(10, 11))).toBe('Brampton');
     expect(workLocationAt(schedules, mon(13, 14))).toBe('Mississauga');
     expect(workLocationAt(schedules, mon(18, 19))).toBeNull();
+  });
+
+  it('flags days before their first day and after their last, ahead of everything else', () => {
+    const e = { startsOn: '2026-12-01', lastDay: '2026-12-17' };
+    expect(employmentOn(e, '2026-11-30')).toBe('before_start');
+    expect(employmentOn(e, '2026-12-01')).toBeNull();
+    expect(employmentOn(e, '2026-12-17')).toBeNull();
+    expect(employmentOn(e, '2026-12-18')).toBe('after_last_day');
+    expect(employmentOn(null, '2030-01-01')).toBeNull();
+    const span = { date: '2026-12-18', weekday: 5, startMin: 600, endMin: 660 };
+    const off = [{ startsOn: '2026-12-18', endsOn: '2026-12-18', hours: [], status: 'approved' as const }];
+    expect(availabilityConflict([], off, span, null, e)).toEqual({ kind: 'not_employed', when: 'after_last_day', date: '2026-12-17' });
+    expect(availabilityConflict([], [], { ...span, date: '2026-11-02' }, null, e)).toEqual({ kind: 'not_employed', when: 'before_start', date: '2026-12-01' });
+    expect(availabilityConflict([], [], { ...span, date: '2026-12-10' }, null, e)).toBeNull();
   });
 });

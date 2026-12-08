@@ -3,7 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
-import { TIME_OFF_TEXT, dayStatus, partOffText, useStaffAvailability } from './availability';
+import { TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
 
 export interface MatrixRow {
   id: string;
@@ -120,7 +120,7 @@ function MatrixCell({
           {TIME_OFF_TEXT[off.status]}
         </span>
       )}
-      {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">Not working</span>}
+      {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">{dayOffText(status)}</span>}
       {status?.partOff.map((t) => (
         <span
           key={`${t.hours[0]?.start}-${t.status}`}

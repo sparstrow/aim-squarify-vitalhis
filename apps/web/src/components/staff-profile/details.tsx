@@ -3,7 +3,18 @@ import { useMutation } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CAREER_START_MIN_YEAR, careerStartFromYears, staffDetailsUpdateSchema, yearsOfExperience, type StaffDetailsUpdate, type StaffMember } from '@vitalhis/shared';
+import {
+  BOOKING_STATUSES,
+  BOOKING_STATUS_LABELS,
+  CAREER_START_MIN_YEAR,
+  STATUS_NOTE_MAX,
+  careerStartFromYears,
+  staffDetailsUpdateSchema,
+  yearsOfExperience,
+  type BookingStatus,
+  type StaffDetailsUpdate,
+  type StaffMember,
+} from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -40,6 +51,9 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
   const thisYear = today.getFullYear();
   const [jobTitle, setJobTitle] = useState(member.jobTitle ?? '');
   const [clinicStartOn, setClinicStartOn] = useState(member.clinicStartOn ?? '');
+  const [lastDay, setLastDay] = useState(member.lastDay ?? '');
+  const [bookingStatus, setBookingStatus] = useState<BookingStatus>(member.bookingStatus);
+  const [statusNote, setStatusNote] = useState(member.statusNote ?? '');
   const [mode, setMode] = useState<Mode>('start');
   const [year, setYear] = useState(member.careerStart ? String(member.careerStart.year) : '');
   const [month, setMonth] = useState(member.careerStart?.month ? String(member.careerStart.month) : NO_MONTH);
@@ -62,7 +76,14 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
       (careerStart.year === thisYear && (careerStart.month ?? 1) > today.getMonth() + 1) ||
       (mode === 'years' && (!Number.isInteger(Number(years)) || Number(years) < 0)));
 
-  const body: StaffDetailsUpdate = { jobTitle: jobTitle.trim() || null, clinicStartOn: clinicStartOn || null, careerStart };
+  const body: StaffDetailsUpdate = {
+    jobTitle: jobTitle.trim() || null,
+    clinicStartOn: clinicStartOn || null,
+    careerStart,
+    lastDay: lastDay || null,
+    bookingStatus,
+    statusNote: statusNote.trim() || null,
+  };
   const check = staffDetailsUpdateSchema.safeParse(body);
   const clinicInFuture = !!clinicStartOn && clinicStartOn > format(today, 'yyyy-MM-dd');
   const valid = check.success && !careerInvalid;
@@ -82,7 +103,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit details</DialogTitle>
           <DialogDescription>Shown at the top of {member.name}’s profile.</DialogDescription>
@@ -98,6 +119,42 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
             <Input id="details-clinic" type="date" value={clinicStartOn} onChange={(e) => setClinicStartOn(e.target.value)} className="w-48" />
             {clinicStartOn && !clinicInFuture && <p className="text-xs text-muted-foreground">{yearsText(yearsSince(clinicStartOn))} at the clinic</p>}
             {clinicInFuture && <p className="text-xs text-muted-foreground">Starts in the future.</p>}
+            <p className="text-xs text-muted-foreground">Their first day with clients: sessions before it are flagged.</p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="details-last-day">Last day</Label>
+            <Input id="details-last-day" type="date" value={lastDay} min={clinicStartOn || undefined} onChange={(e) => setLastDay(e.target.value)} className="w-48" />
+            <p className="text-xs text-muted-foreground">Leave empty if they aren’t leaving. After it, calendars show them as left and sessions are flagged.</p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="details-booking">Booking</Label>
+            <Select value={bookingStatus} onValueChange={(v) => setBookingStatus(v as BookingStatus)}>
+              <SelectTrigger id="details-booking" className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BOOKING_STATUSES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {BOOKING_STATUS_LABELS[s]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {bookingStatus === 'no_new_clients'
+                ? 'Keeps their current clients. Booking someone new for them shows a warning.'
+                : bookingStatus === 'not_bookable'
+                  ? 'Doesn’t take sessions (e.g. supervisors). Left out of the booking form unless searched for.'
+                  : 'Can be booked with any client.'}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="details-note">Status note</Label>
+            <Input id="details-note" maxLength={STATUS_NOTE_MAX} value={statusNote} onChange={(e) => setStatusNote(e.target.value)} placeholder="e.g. Leaving, hand over by Dec 17" />
+            <p className="text-xs text-muted-foreground">For the team. Never health details.</p>
           </div>
 
           <fieldset className="space-y-2">

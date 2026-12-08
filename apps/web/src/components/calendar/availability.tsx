@@ -2,12 +2,14 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import {
   availabilityConflict,
   dayIntervals,
+  employmentOn,
   scheduleOn,
   timeOffMinutes,
   timeOffOn,
   type AvailabilityConflict,
   type AvailabilityTimeOff,
   type CalendarResponse,
+  type Employment,
   type CalendarSession,
   type LocalSpan,
   type ScheduleHours,
@@ -27,6 +29,8 @@ export interface StaffAvailability {
   /** Dated schedules of weekly hours; the one covering a day applies. */
   schedules: ScheduleHours[];
   timeOff: AvailabilityTimeOff[];
+  /** First and last day; days outside are hatched "Not started" / "Left". */
+  employment: Employment | null;
 }
 type ByStaff = Map<string, StaffAvailability>;
 
@@ -37,11 +41,12 @@ export function AvailabilityProvider({ data, children }: { data: CalendarRespons
     const m: ByStaff = new Map();
     const get = (id: string) => {
       let e = m.get(id);
-      if (!e) m.set(id, (e = { schedules: [], timeOff: [] }));
+      if (!e) m.set(id, (e = { schedules: [], timeOff: [], employment: null }));
       return e;
     };
     for (const a of data?.availability ?? []) get(a.staffId).schedules.push(a);
     for (const t of data?.timeOff ?? []) get(t.staffId).timeOff.push(t);
+    for (const e of data?.employment ?? []) get(e.staffId).employment = e;
     return m;
   }, [data]);
   return <Ctx.Provider value={map}>{children}</Ctx.Provider>;
@@ -64,7 +69,7 @@ export function spanOf(s: CalendarSession): LocalSpan {
 
 export function useSessionConflict(s: CalendarSession): AvailabilityConflict | null {
   const av = useStaffAvailability(s.staffId);
-  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location) : null;
+  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location, av.employment) : null;
 }
 
 export interface DayStatus {
@@ -74,13 +79,21 @@ export interface DayStatus {
   partOff: AvailabilityTimeOff[];
   /** Minutes [from, to) they can't work that day; empty when no hours are set. */
   unavailable: [number, number][];
-  /** Hours are set but none fall on this day. */
+  /** Hours are set but none fall on this day (or they haven't started / have left). */
   dayOff: boolean;
+  /** Before their first day or after their last: the whole day is marked. */
+  away: 'before_start' | 'after_last_day' | null;
 }
+
+/** "Left", "Not started", "Not working": the label of a day they can't work at all. */
+export const dayOffText = (status: Pick<DayStatus, 'away'>) =>
+  status.away === 'after_last_day' ? 'Left' : status.away === 'before_start' ? 'Not started' : 'Not working';
 
 export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStatus | null {
   if (!av) return null;
   const date = dayKey(day);
+  const away = employmentOn(av.employment, date);
+  if (away) return { timeOff: null, partOff: [], unavailable: [[0, 24 * 60]], dayOff: true, away };
   const onDay = av.timeOff.filter((t) => t.status !== 'declined' && t.startsOn <= date && date <= t.endsOn);
   const timeOff = timeOffOn(
     onDay.filter((t) => !t.hours.length),
@@ -88,7 +101,7 @@ export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStat
   );
   const partOff = timeOff ? [] : onDay.filter((t) => t.hours.length).sort((a, b) => a.hours[0]!.start.localeCompare(b.hours[0]!.start));
   const blocks = scheduleOn(av.schedules, date)?.blocks ?? [];
-  if (!blocks.length) return timeOff || partOff.length ? { timeOff, partOff, unavailable: [], dayOff: false } : null;
+  if (!blocks.length) return timeOff || partOff.length ? { timeOff, partOff, unavailable: [], dayOff: false, away: null } : null;
   const open = dayIntervals(blocks, isoWeekday(day));
   const unavailable: [number, number][] = [];
   let at = 0;
@@ -97,7 +110,7 @@ export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStat
     at = b;
   }
   if (at < 24 * 60) unavailable.push([at, 24 * 60]);
-  return { timeOff, partOff, unavailable, dayOff: open.length === 0 };
+  return { timeOff, partOff, unavailable, dayOff: open.length === 0, away: null };
 }
 
 export const TIME_OFF_TEXT: Record<AvailabilityTimeOff['status'], string> = { approved: 'Time off', pending: 'Time off requested', declined: 'Declined' };
@@ -110,8 +123,12 @@ const fmtTime = (hhmm: string) => {
 /** "Off 2:00 PM – end of day" (part-day time off), "Off requested 9:00 AM – 12:00 PM". */
 export const partOffText = (t: AvailabilityTimeOff) => `${t.status === 'approved' ? 'Off' : 'Off requested'} ${timeOffHoursText(t) ?? ''}`.trim();
 
-/** "On time off", "On time off 2:00 PM – end of day", "Outside their hours (9 AM–5 PM)", "Not working this day", "Works at Brampton then". */
+/** "After their last day (Dec 17)", "On time off", "On time off 2:00 PM – end of day", "Outside their hours (9 AM–5 PM)", "Not working this day", "Works at Brampton then". */
 export function conflictText(c: AvailabilityConflict): string {
+  if (c.kind === 'not_employed') {
+    const d = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(`${c.date}T00:00:00`));
+    return c.when === 'after_last_day' ? `After their last day (${d})` : `Before they start (${d})`;
+  }
   if (c.kind === 'time_off') {
     const hours = timeOffHoursText(c);
     if (hours) return c.status === 'approved' ? `On time off ${hours}` : `Time off requested ${hours}`;
@@ -152,7 +169,9 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
         .map(([a, b]) => (
           <div key={a} className="pointer-events-none absolute inset-x-0 bg-unavailable" style={{ top: px(a), height: px(b) - px(a) }}>
             {status.dayOff && a === Math.max(0, lo) && (
-              <span className="mx-auto mt-8 block w-fit rounded-full border border-destructive/30 bg-background/90 px-2 py-0.5 text-[10.5px] font-medium text-destructive">Not working</span>
+              <span className="mx-auto mt-8 block w-fit rounded-full border border-destructive/30 bg-background/90 px-2 py-0.5 text-[10.5px] font-medium text-destructive">
+                {dayOffText(status)}
+              </span>
             )}
           </div>
         ))}
@@ -193,7 +212,7 @@ export function dayStatusText(status: DayStatus | null): string | null {
   if (!status) return null;
   if (status.timeOff) return TIME_OFF_TEXT[status.timeOff.status];
   if (status.partOff.length) return status.partOff.map(partOffText).join(', ');
-  if (status.dayOff) return 'Not working';
+  if (status.dayOff) return dayOffText(status);
   return null;
 }
 

@@ -6,6 +6,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 **Header** (always visible):
 - Initials and name, with the **job title** under it.
 - Active/Inactive badge, and an hours badge when their availability schedules run out (see Availability).
+- Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**. The status note shows in italics under the job title.
 - Role badge, shown only to owners and admins (`users.manage`).
 - Sessions and hours in the last 30 days.
 - Facts:
@@ -18,6 +19,12 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 - With `staff.edit`, **Edit details** and the Status select.
 
 **Edit details** sets the job title, the date they joined the clinic, and their career start. Career start can be entered either as a year (month optional) or as **years of experience**; the dialog shows the other one as you type (6 years → "Career started around Dec 2020"). Either way a year and month are stored, so experience goes up on its own.
+
+It also sets who is starting, leaving or can be booked (scheduling plan, step 3):
+- **Joined the clinic** doubles as their **first day with clients**: sessions before it are flagged.
+- **Last day** (optional, not before they joined): after it the calendars hatch their days **Left**, sessions are flagged, and the booking list warns per session ("After their last day (Dec 17)").
+- **Booking**: *Open*; *No new clients* (keeps current clients; booking a client they've never had a session with warns); *Not bookable* (supervisors, managers: left out of the booking form's therapist picker, listed under "Not bookable" only when searched by name, and warned if picked).
+- **Status note**, up to 200 characters, for the team ("Leaving, hand over by Dec 17"). The form says never to add health details, and the note is never written to the audit log.
 
 **Tabs.** The tab is in the URL (`?tab=`), so a link opens the same tab. `←`/`→`, `Home` and `End` move between tabs. A tab the account can't use falls back to Overview.
 
@@ -76,6 +83,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 - Migration 0019 adds `staff_availability_schedules`: `staff_id`, `label`, `starts_on`, `ends_on` (dates, inclusive, null = open), `created_by`, timestamps. `staff_availability.schedule_id` (required) links each block to its schedule. Existing hours moved into one ongoing schedule per person. Deleting a schedule deletes its blocks (not PHI, no soft delete).
 - `staff_time_off`: `staff_id`, `kind`, `starts_on`, `ends_on` (dates, inclusive), `note`, `created_by`, timestamps, `deleted_at` (soft delete).
 
+- Migration 0023 adds `staff.last_day` (date), `staff.booking_status` (`open` \| `no_new_clients` \| `not_bookable`, default `open`) and `staff.status_note` (≤ 200 characters).
 - Migration 0018 adds `staff.job_title`, `staff.clinic_start_on` (date), `staff.career_start_year` and `staff.career_start_month` (month optional), and time-off status (see [time-off](../time-off/README.md)).
 
 Shared schemas: `packages/shared/src/staff-profile.ts`.
@@ -84,7 +92,7 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/staff/:id` | `staff.read` | One `StaffMember` (same shape as the list, which now carries `hoursSchedules: [{ startsOn, endsOn }]` for the badge). 404 if unknown. |
-| PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null }`. Returns the `StaffMember`. |
+| PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null, lastDay?, bookingStatus?, statusNote? }` (the last three are kept when left out). 400 when the last day is before they joined. Returns the `StaffMember` (now with `lastDay`, `bookingStatus`, `statusNote`). |
 | GET | `/api/staff/:id/availability` | `staff.read` | `{ schedules: [{ id, label, startsOn, endsOn, blocks }], primaryLocation, knownLocations }`, earliest first. |
 | POST | `/api/staff/:id/availability/schedules` | `staff.edit` | Body `{ label, startsOn, endsOn, blocks, primaryLocation }`. Adds a schedule; returns the availability. 400 on overlapping hours, end before start, or a primary location without hours; 409 when the dates overlap another schedule. Up to 20 per person. |
 | PUT | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Same body. Replaces that schedule's dates and hours. 404 if unknown. |

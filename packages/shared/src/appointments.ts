@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { filterTreeSchema } from './table-filter.ts';
+import { BOOKING_STATUSES } from './staff.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -354,7 +355,8 @@ export type AppointmentCreateResult = z.infer<typeof appointmentCreateResultSche
 
 /** Who sessions can be booked for: active staff with a Clockify user, by name. */
 export const createOptionsSchema = z.object({
-  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), workspaceId: z.string() })),
+  /** bookingStatus: not_bookable staff are only offered when searched for. */
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), workspaceId: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
   /** Workspaces sessions can be booked in. With one, client and service can be picked before the therapist. */
   workspaceIds: z.array(z.string()),
 });

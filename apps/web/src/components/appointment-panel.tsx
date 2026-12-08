@@ -163,11 +163,40 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
 }
 
 /** Searchable single choice (clients can number in the hundreds). */
-export function Combobox(props: { id: string; value: string; options: NamedOption[]; placeholder: string; onChange: (id: string) => void; disabled?: boolean }) {
+export function Combobox(props: {
+  id: string;
+  value: string;
+  options: NamedOption[];
+  /** Options listed (under their heading) only once something is typed in the search. */
+  hidden?: { heading: string; options: NamedOption[] };
+  placeholder: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const selected = props.options.find((o) => o.id === props.value);
+  const [search, setSearch] = useState('');
+  const selected = props.options.find((o) => o.id === props.value) ?? props.hidden?.options.find((o) => o.id === props.value);
+  const item = (o: NamedOption) => (
+    <CommandItem
+      key={o.id}
+      value={`${o.name} ${o.id}`}
+      onSelect={() => {
+        props.onChange(o.id);
+        setOpen(false);
+      }}
+    >
+      <Check className={cn(o.id === props.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+      <span className="truncate">{o.name}</span>
+    </CommandItem>
+  );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setSearch('');
+      }}
+    >
       <PopoverTrigger asChild>
         <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
           <span className={cn('truncate', !selected && 'text-muted-foreground')}>{selected?.name ?? props.placeholder}</span>
@@ -176,24 +205,11 @@ export function Combobox(props: { id: string; value: string; options: NamedOptio
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
         <Command>
-          <CommandInput placeholder="Search…" />
+          <CommandInput placeholder="Search…" value={search} onValueChange={setSearch} />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>
-            <CommandGroup>
-              {props.options.map((o) => (
-                <CommandItem
-                  key={o.id}
-                  value={`${o.name} ${o.id}`}
-                  onSelect={() => {
-                    props.onChange(o.id);
-                    setOpen(false);
-                  }}
-                >
-                  <Check className={cn(o.id === props.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-                  <span className="truncate">{o.name}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            <CommandGroup>{props.options.map(item)}</CommandGroup>
+            {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
           </CommandList>
         </Command>
       </PopoverContent>

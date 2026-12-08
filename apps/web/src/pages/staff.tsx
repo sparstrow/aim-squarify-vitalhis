@@ -22,6 +22,8 @@ import {
   countFilterConditions,
   emptyFilterTree,
   isSimpleFilterTree,
+  BOOKING_STATUSES,
+  BOOKING_STATUS_LABELS,
   STAFF_RECENT_DAYS,
   STAFF_TABS,
   type FilterTree,
@@ -65,13 +67,13 @@ import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { HoursBadge } from '@/components/staff-profile/hours-badge';
+import { HoursBadge, LEAVING_SOON_DAYS, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
 import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane, staffQuery, StatusBadge, StatusCell } from '@/components/staff-panel';
 
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
 
-type StaffFilterField = 'name' | 'status' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'nextSession';
+type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'nextSession';
 type StaffFilterTree = FilterTree<StaffFilterField>;
 type StaffSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -198,6 +200,8 @@ export function StaffPage() {
     () => ({
       name: { kind: 'text', getValue: (s) => s.name },
       status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
+      booking: { kind: 'text', getValue: (s) => s.bookingStatus },
+      leaving: { kind: 'text', getValue: (s) => leavingState(s) ?? 'staying' },
       serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
       lastSession: { kind: 'date', getValue: (s) => localDay(s.lastSessionAt) },
       recentSessions: { kind: 'number', getValue: (s) => s.recentSessions },
@@ -210,6 +214,8 @@ export function StaffPage() {
     () => ({
       name: 'Name',
       status: 'Status',
+      booking: 'Booking',
+      leaving: 'Leaving',
       serviceCheck: 'Service check',
       lastSession: 'Last session',
       recentSessions: `Sessions (${STAFF_RECENT_DAYS} d)`,
@@ -232,6 +238,25 @@ export function StaffPage() {
         options: [
           { value: 'active', label: 'Active', count: activeCount },
           { value: 'inactive', label: 'Inactive', count: all.length - activeCount },
+        ],
+      },
+      {
+        key: 'booking',
+        label: 'Booking',
+        kind: 'enum',
+        icon: CalendarClock,
+        ops: ['is', 'is_not'],
+        options: BOOKING_STATUSES.map((b) => ({ value: b, label: BOOKING_STATUS_LABELS[b], count: all.filter((s) => s.bookingStatus === b).length })),
+      },
+      {
+        key: 'leaving',
+        label: 'Leaving',
+        kind: 'enum',
+        icon: History,
+        ops: ['is', 'is_not'],
+        options: [
+          { value: 'leaving_soon', label: `Leaving soon (${LEAVING_SOON_DAYS} days)`, count: all.filter((s) => leavingState(s) === 'leaving_soon').length },
+          { value: 'left', label: 'Last day passed', count: all.filter((s) => leavingState(s) === 'left').length },
         ],
       },
       {
@@ -480,6 +505,7 @@ export function StaffPage() {
               {s.name}
             </span>
             <HoursBadge member={s} />
+            <StaffStatusBadges member={s} />
           </span>
         );
       case 'status':

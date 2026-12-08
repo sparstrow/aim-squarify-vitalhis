@@ -654,7 +654,7 @@ describe('booking new sessions', () => {
 
   it('lists the therapists who can be booked', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner });
-    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS }], workspaceIds: [WS] });
+    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS, bookingStatus: 'open' }], workspaceIds: [WS] });
     await t.db.query(`UPDATE staff SET active = false WHERE clockify_user_id = 'u1'`);
     expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ staff: [], workspaceIds: [WS] });
     expect((await book({ sessions: [{ start: ahead(90), end: ahead(90, 1) }] })).statusCode).toBe(404);
@@ -670,6 +670,7 @@ describe('booking new sessions', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
+      bookingNote: null,
       results: [
         { conflict: null, hoursSet: false, booked: 1, workLocation: null },
         { conflict: null, hoursSet: false, booked: 0, workLocation: null },
@@ -691,6 +692,48 @@ describe('booking new sessions', () => {
     await t.db.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [id]);
     await t.db.query(`DELETE FROM staff_availability_schedules WHERE staff_id = $1`, [id]);
     await t.db.query(`UPDATE staff SET primary_location = NULL WHERE id = $1`, [id]);
+  });
+
+  it('flags sessions before their first day or after their last, in both checks', async () => {
+    const id = await staffId();
+    const day = (iso: string) => iso.slice(0, 10);
+    // Last day = the day before `ahead(100)` (clinic time can differ from UTC by a day, so leave room).
+    await t.db.query(`UPDATE staff SET clinic_start_on = $2::date, last_day = $3::date WHERE id = $1`, [id, day(ahead(-400)), day(ahead(50))]);
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/staff-availability/check-many',
+      headers: owner,
+      payload: { staffId: id, sessions: [{ start: ahead(10), end: ahead(10, 1) }, { start: ahead(100), end: ahead(100, 1) }] },
+    });
+    const [inside, after] = res.json().results;
+    expect(inside.conflict).toBeNull();
+    expect(after.conflict).toEqual({ kind: 'not_employed', when: 'after_last_day', date: day(ahead(50)) });
+    // The edit form: e1 moved before their first day.
+    await t.db.query(`UPDATE staff SET clinic_start_on = $2::date, last_day = NULL WHERE id = $1`, [id, day(ahead(30))]);
+    const moved = await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: owner, payload: { appointmentId: await rowId('e1'), start: at(0), end: at(1) } });
+    expect(moved.json().conflict).toEqual({ kind: 'not_employed', when: 'before_start', date: day(ahead(30)) });
+    // The calendar sends the dates, to mark the days.
+    const cal = await t.app.inject({ method: 'POST', url: '/api/calendar/query', headers: owner, payload: { view: 'schedule', from: at(-24), to: at(24) } });
+    expect(cal.json().employment).toEqual([{ staffId: id, startsOn: day(ahead(30)), lastDay: null }]);
+    await t.db.query(`UPDATE staff SET clinic_start_on = NULL, last_day = NULL WHERE id = $1`, [id]);
+  });
+
+  it('notes a therapist who isn’t bookable, or takes no new clients and would get one', async () => {
+    const id = await staffId();
+    const note = (projectId: string | null) =>
+      t.app
+        .inject({ method: 'POST', url: '/api/staff-availability/check-many', headers: owner, payload: { staffId: id, projectId, sessions: [{ start: ahead(100), end: ahead(100, 1) }] } })
+        .then((r) => r.json().bookingNote);
+    expect(await note('p1')).toBeNull();
+    await t.db.query(`UPDATE staff SET booking_status = 'no_new_clients' WHERE id = $1`, [id]);
+    expect(await note('p1')).toBeNull(); // they've had sessions with p1
+    expect(await note('p-new')).toBe('new_client');
+    expect(await note(null)).toBeNull();
+    await t.db.query(`UPDATE staff SET booking_status = 'not_bookable' WHERE id = $1`, [id]);
+    expect(await note('p1')).toBe('not_bookable');
+    const opts = await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner });
+    expect(opts.json().staff[0]).toMatchObject({ id, bookingStatus: 'not_bookable' });
+    await t.db.query(`UPDATE staff SET booking_status = 'open' WHERE id = $1`, [id]);
   });
 
   it('the edit form check counts their other sessions at the new time', async () => {

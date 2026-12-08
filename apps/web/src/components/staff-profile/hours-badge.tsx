@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, format } from 'date-fns';
-import { hoursCoverage, type StaffMember } from '@vitalhis/shared';
+import { BOOKING_STATUS_LABELS, hoursCoverage, type StaffMember } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { todayIso } from './time-off';
@@ -45,5 +45,47 @@ export function HoursBadge({ member, className }: { member: Pick<StaffMember, 'a
     >
       {b.text}
     </Badge>
+  );
+}
+
+/** How soon before their last day someone counts as "Leaving soon" (Staff page filter). */
+export const LEAVING_SOON_DAYS = 30;
+
+/** left (last day passed), leaving_soon (within LEAVING_SOON_DAYS), or null. */
+export function leavingState(member: Pick<StaffMember, 'lastDay'>, today = todayIso()): 'left' | 'leaving_soon' | null {
+  if (!member.lastDay) return null;
+  if (member.lastDay < today) return 'left';
+  return differenceInCalendarDays(day(member.lastDay), day(today)) <= LEAVING_SOON_DAYS ? 'leaving_soon' : null;
+}
+
+const pill = 'shrink-0 px-1.5 py-0 text-[10.5px] font-medium';
+const red = 'border-destructive/30 bg-destructive/10 text-destructive';
+const amber = 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400';
+
+/**
+ * "Last day Dec 17" (red), "Left Oct 30", "Starts Dec 1", "No new clients", "Not bookable": from the
+ * profile's Edit details. Nothing when none apply.
+ */
+export function StaffStatusBadges({ member, className }: { member: Pick<StaffMember, 'lastDay' | 'clinicStartOn' | 'bookingStatus' | 'statusNote'>; className?: string }) {
+  const today = todayIso();
+  const title = member.statusNote ?? undefined;
+  return (
+    <>
+      {member.clinicStartOn && member.clinicStartOn > today && (
+        <Badge variant="outline" title={title} className={cn(pill, amber, className)}>
+          Starts {short(member.clinicStartOn)}
+        </Badge>
+      )}
+      {member.lastDay && (
+        <Badge variant="outline" title={title} className={cn(pill, member.lastDay < today ? 'text-muted-foreground' : red, className)}>
+          {member.lastDay < today ? 'Left' : 'Last day'} {short(member.lastDay)}
+        </Badge>
+      )}
+      {member.bookingStatus !== 'open' && (
+        <Badge variant="outline" title={title} className={cn(pill, member.bookingStatus === 'no_new_clients' ? amber : 'text-muted-foreground', className)}>
+          {BOOKING_STATUS_LABELS[member.bookingStatus]}
+        </Badge>
+      )}
+    </>
   );
 }

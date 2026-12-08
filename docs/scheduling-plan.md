@@ -16,6 +16,7 @@ Already built:
 - Red marks on the calendars.
 - A warning in the session form.
 - Booking sessions from the app (one or a weekly series, saved to Clockify), added between steps 2 and 3 — see [appointments](appointments/README.md#booking-new-sessions). The clinic's Clockify workspace requires a service on every session, and the sync reads 400 days ahead so booked sessions stay in step.
+- Step 3: last day, booking status and status note in **Edit details**; the existing "Joined the clinic" date is the start date (no second field). Badges on the profile and Staff list, Booking / Leaving filters, calendars hatched **Not started** / **Left**, warnings in the booking list and edit form, *Not bookable* hidden from the therapist picker unless searched, *No new clients* noted for a new client. See [staff-profile](staff-profile/README.md).
 - Steps 1–2 in booking: per session, the list warns about time off, hours outside their schedule, hours at **another location** ("Works at Brampton then") and sessions already booked then, and notes "No hours set for this day". Location fills from their hours. The edit form also warns about double-booking. Time off shows **"N sessions booked then"** on the requests list and the profile, so they can be moved before approving.
 
 **Booking rule for every later step:** each new rule is checked in three places, all served by `POST /api/staff-availability/check-many` (booking, per session) and `/api/staff-availability/check` (edit form) so the forms need no new endpoints: the booking list, the edit form, and the red outline on the calendars.
@@ -86,7 +87,7 @@ Rules for every step (CLAUDE.md):
 - `timeOffOn` / `availabilityConflict` compare the time range.
 - The calendar response adds the two times.
 
-## Step 3: Start date, last day, and booking status
+## Step 3: Start date, last day, and booking status — built
 **Purpose:**
 - Know who is starting, leaving or shouldn't get new clients.
 - Calendars show them as unavailable after their last day.
@@ -122,7 +123,7 @@ Rules for every step (CLAUDE.md):
 **Done when:** Lauren's calendar is hatched from Dec 18, and Sara doesn't appear as bookable.
 
 **Technical notes:**
-- Migration: `staff.starts_on`, `staff.last_day`, `staff.booking_status`, `staff.status_note` (≤ 200 characters).
+- Migration 0023: `staff.last_day`, `staff.booking_status`, `staff.status_note` (≤ 200 characters). The start date is the existing `staff.clinic_start_on` ("Joined the clinic").
 - Edited in the existing **Edit details** dialog (`apps/web/src/components/staff-profile/details.tsx`, `PUT /api/staff/:id/details`).
 
 ## Step 4: Load the email file (round 1)

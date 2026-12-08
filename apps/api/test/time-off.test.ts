@@ -129,6 +129,27 @@ describe('PUT /api/staff/:id/details', () => {
     expect(list).toMatchObject({ jobTitle: 'Speech-Language Pathologist', careerStart: { year: 2016, month: null } });
   });
 
+  it('saves last day, booking status and status note; leaves them as they are when left out', async () => {
+    const base = { jobTitle: 'Speech-Language Pathologist', clinicStartOn: '2022-03-14', careerStart: { year: 2016, month: null } };
+    const res = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, lastDay: '2030-12-17', bookingStatus: 'no_new_clients', statusNote: '  Leaving,  hand over by Dec 17 ' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ lastDay: '2030-12-17', bookingStatus: 'no_new_clients', statusNote: 'Leaving, hand over by Dec 17' });
+    // The note never goes into the audit log: only which fields changed.
+    expect((await lastAudit('staff.details_updated')).metadata).toEqual({ changed: ['lastDay', 'bookingStatus', 'statusNote'] });
+    // An older client (only the first three fields) doesn't clear them.
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, jobTitle: 'SLP' })).json()).toMatchObject({ jobTitle: 'SLP', lastDay: '2030-12-17', bookingStatus: 'no_new_clients' });
+    const list = (await req('GET', '/api/staff')).json().staff.find((s: { id: string }) => s.id === anaId);
+    expect(list).toMatchObject({ lastDay: '2030-12-17', bookingStatus: 'no_new_clients', statusNote: 'Leaving, hand over by Dec 17' });
+    // A last day before they joined, an unknown status or a long note are refused.
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, lastDay: '2020-01-01' })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, clinicStartOn: null, jobTitle: 'SLP', careerStart: null })).statusCode).toBe(200);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, bookingStatus: 'maybe' })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, statusNote: 'x'.repeat(201) })).statusCode).toBe(400);
+    // Reset.
+    const reset = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, lastDay: null, bookingStatus: 'open', statusNote: null });
+    expect(reset.json()).toMatchObject({ lastDay: null, bookingStatus: 'open', statusNote: null });
+  });
+
   it('needs staff.edit and valid values', async () => {
     const body = { jobTitle: null, clinicStartOn: null, careerStart: null };
     expect((await req('PUT', `/api/staff/${anaId}/details`, scheduler, body)).statusCode).toBe(403);
