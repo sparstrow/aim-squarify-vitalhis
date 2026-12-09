@@ -76,6 +76,16 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     },
   },
   {
+    key: 'scheduling',
+    label: 'Scheduling',
+    ops: {
+      create: { label: 'Add agreed schedules (goals) and drafts', any: ['schedule.plan'] },
+      read: { label: 'See agreed schedules and draft weeks', any: ['schedule.plan'] },
+      update: { label: 'Change them (publishing to Clockify is its own tick)', any: ['schedule.plan'] },
+      delete: { label: 'End or remove them', any: ['schedule.plan'] },
+    },
+  },
+  {
     key: 'billing',
     label: 'Dollar values',
     ops: {

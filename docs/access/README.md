@@ -9,7 +9,7 @@ Each person who signs in has one **role**. Owners and admins give roles from a s
 | **Owner** | Clinic owners | Everything, including giving and taking away Owner access. |
 | **Admin** | Office managers | Everything except changing Owner accounts or making someone an Owner. |
 | **Accountant** | Billing | Everything a Scheduler can do, plus dollar values: session amounts, service and client rates, and price groups. Can set clients' price groups. |
-| **Scheduler** | Front desk | Calendar and appointments (see and edit), clients (care status, services taken), services and staff (see only), Clockify sync. **No dollar values anywhere.** |
+| **Scheduler** | Front desk and scheduling coordinator | Calendar and appointments (see, book and edit), clients (care status, services taken), services and staff (see only), Clockify sync, approving time off, and the scheduling assistant (plan and publish). **No dollar values anywhere.** |
 | **Therapist** (`staff`) | Therapists | Only their own sessions (via the staff member their account is linked to), without amounts. |
 
 ### Roles & access page (`/roles`; owner and admin only)
@@ -22,7 +22,7 @@ Open it from the sidebar, the **Roles & access** button on the Staff page, or **
 - Changes apply on everyone's next request: permissions are read with the session on every request, so nobody has to sign out.
 - Below the grid, **What that means: create, read, update, delete** turns the ticks (unsaved ones included) into a C/R/U/D table per area. It is built from `ACCESS_AREAS` in `packages/shared/src/access.ts`.
 
-The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015, with 0017 and 0018 adding locations and time off):
+The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015, with 0017 and 0018 adding locations and time off, 0022 booking, and 0024 scheduling):
 
 | Area | Action | Owner | Admin | Accountant | Scheduler | Therapist |
 |---|---|---|---|---|---|---|
@@ -40,6 +40,8 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | | U active, details, hours, services, account link | ✓ | ✓ | – | – | – |
 | Time off | C request own time off | ✓ | ✓ | – | – | own only |
 | | U approve or decline requests | ✓ | ✓ | – | ✓ | – |
+| Scheduling | C R U D agreed schedules (goals) and drafts (`schedule.plan`) | ✓ | ✓ | – | ✓ | – |
+| | Publish a week to Clockify (`schedule.publish`, needs `schedule.plan` and booking) | ✓ | ✓ | – | ✓ | – |
 | Dollar values | R amounts, rates, price groups | ✓ | ✓ | ✓ | – | – |
 | | U client price groups | ✓ | ✓ | ✓ | – | – |
 | Accounts & access | C invite people | ✓ | ✓ | – | – | – |

@@ -25,7 +25,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   owner: 'Clinic owners. Always has full access.',
   admin: 'Office managers.',
   accountant: 'Billing.',
-  scheduler: 'Front desk.',
+  scheduler: 'Front desk and scheduling coordinator.',
   staff: 'Therapists.',
 };
 
@@ -50,6 +50,10 @@ export const PERMISSIONS = [
   /** Approve or decline time off requests. */
   'time_off.approve',
   'clockify.sync',
+  /** Scheduling assistant: clients' agreed schedules (goals), standing sessions and weekly drafts. */
+  'schedule.plan',
+  /** Publish a reviewed week of draft sessions to Clockify. */
+  'schedule.publish',
   /** Dollar values: session amounts, service and client rates, price groups. */
   'billing.read',
   /** Change which price group a client is on. */
@@ -66,6 +70,7 @@ export const PERMISSION_GROUPS = [
   { key: 'staff', label: 'Staff' },
   { key: 'locations', label: 'Locations' },
   { key: 'time_off', label: 'Time off' },
+  { key: 'scheduling', label: 'Scheduling' },
   { key: 'billing', label: 'Dollar values' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -97,6 +102,12 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'For the staff member their account is linked to. Requests wait for approval.',
   },
   'time_off.approve': { group: 'time_off', label: 'Approve time off', hint: 'Approve or decline requests. Sees everyone’s requests.' },
+  'schedule.plan': {
+    group: 'scheduling',
+    label: 'Plan schedules',
+    hint: 'Clients’ agreed schedules (weekly goals), standing sessions and weekly drafts. Drafts are never shown to therapists.',
+  },
+  'schedule.publish': { group: 'scheduling', label: 'Publish weeks to Clockify', hint: 'Creates a reviewed week’s draft sessions in Clockify.' },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
   'users.manage': {
@@ -118,6 +129,8 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'locations.edit': ['locations.read'],
   'billing.edit': ['billing.read'],
   'time_off.approve': ['staff.read'],
+  'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
+  'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
   // The Access section and invites live on staff profiles.
   'users.manage': ['staff.read'],
 };
@@ -154,7 +167,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit'],
-  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve']),
+  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request'],
 };

@@ -99,4 +99,15 @@ describe('roles & access', () => {
     expect((await req('PUT', '/api/roles', h.owner!, { grants: { boss: [] } })).statusCode).toBe(400);
     expect((await req('PUT', '/api/roles', h.owner!, { grants: {} })).statusCode).toBe(400);
   });
+
+  it('gives scheduling to Owner, Admin and Scheduler only; publishing brings planning with it', async () => {
+    const body = (await req('GET', '/api/roles', h.admin!)).json();
+    for (const r of ['owner', 'admin', 'scheduler']) expect(roleOf(body, r).permissions).toEqual(expect.arrayContaining(['schedule.plan', 'schedule.publish']));
+    for (const r of ['accountant', 'staff']) expect(roleOf(body, r).permissions).not.toContain('schedule.plan');
+    expect(roleOf(body, 'scheduler').description).toBe('Front desk and scheduling coordinator.');
+
+    const res = await req('PUT', '/api/roles', h.owner!, { grants: { staff: ['appointments.read_own', 'schedule.publish'] } });
+    expect(roleOf(res.json(), 'staff').permissions).toEqual(expect.arrayContaining(['schedule.plan', 'schedule.publish', 'appointments.create', 'clients.read', 'staff.read']));
+    await req('PUT', '/api/roles', h.owner!, { grants: { staff: [...DEFAULT_GRANTS.staff] } });
+  });
 });
