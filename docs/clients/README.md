@@ -17,6 +17,7 @@ Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table
 Clicking a row opens the client's details pane beside the table. The pane holds:
 - **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
 - **Price group:** a select (each template group, Custom rates, Not assigned) that saves on change. Below it, what their Clockify rates say ("match Brampton", "differ from every template", …) with a **Use <group>** shortcut when that differs from the group they're on. For Custom rates clients, their own Clockify rates are listed; for a template client, any rates that differ from the group are listed with the group's rate.
+- **Agreed schedule** (with `schedule.plan`): the client's current weekly goals per service, with **Edit** / **Add goal** opening the agreed schedule panel. See [scheduling-assistant](../scheduling-assistant/README.md).
 - Last and next session.
 - The 10 most recent sessions (date, time, duration, service, staff).
 - Sessions in the last 12 months, shown in the pane's subtitle.

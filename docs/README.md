@@ -18,6 +18,6 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Access: roles (Owner, Admin, Accountant, Scheduler, Therapist), invites by email from a staff profile that link the new account, role changes and turning accounts off, dollar values only with billing access, a **Roles & access** page where owners and admins tick what each role can do (with a live create/read/update/delete summary) | Built | [access](access/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
 | Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built | [table-toolkit](table-toolkit/README.md) |
-| Scheduling assistant: agreed schedules (client goals in hours or sessions), standing weekly sessions, weekly drafts in the Staff and Client week views with goal ticks and checks, publish one week to Clockify | Planned | [scheduling-assistant-plan](scheduling-assistant-plan.md) |
+| Scheduling assistant: Scheduling permissions (plan / publish, for Admin and Scheduler), clients' agreed schedules (weekly goals in hours or sessions, with session length) with ticks under each client in the Client view and a Goals filter. Next: standing weekly sessions, therapist hours, weekly drafts, checks, publish one week to Clockify ([plan](scheduling-assistant-plan.md)) | Building (steps 1–2 built) | [scheduling-assistant](scheduling-assistant/README.md) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

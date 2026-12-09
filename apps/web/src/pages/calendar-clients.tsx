@@ -6,6 +6,8 @@ import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { useNewSession } from '@/components/appointment-create';
+import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
+import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -16,12 +18,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
-import { useCanAny } from '@/lib/session';
+import { useCan, useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 const ALL = 'all';
 const NONE = 'none';
 const NO_CLIENT_ID = 'no-client';
+/** Goal filter (with schedule.plan): every client, those not on their goal, those with no goal. */
+type GoalFilter = 'all' | 'off' | 'none';
 
 /** "Dec 7 – 13, 2026", "Nov 30 – Dec 6, 2026" or "Dec 28, 2026 – Jan 3, 2027". */
 function weekHeading(start: Date): string {
@@ -48,11 +52,19 @@ export function ClientViewPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
+  const canPlan = useCan('schedule.plan');
+  const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
 
   const start = weekStart(date);
   const days = weekDays(start);
+  const from = format(start, 'yyyy-MM-dd');
+  const to = format(addDays(start, 6), 'yyyy-MM-dd');
   const query = useCalendar('clients', start, addDays(start, 7), allowed);
   const data = query.data;
+  const weekGoals = useWeekGoals(from, allowed && canPlan);
+  // Against all the client's sessions that week, whatever the discipline filter shows.
+  const goalsByClient = useGoalProgress(weekGoals.data?.goals, data?.sessions, from, to);
+  const agreed = useAgreedSchedule({ defaultFrom: from });
   const own = !!data?.own;
   const linked = !(data?.own?.linkedStaff === 0);
 
@@ -94,20 +106,39 @@ export function ClientViewPage() {
         )}
       </span>
     );
+    const goalsOn = canPlan && !own;
     const all: MatrixRow[] = data.clients
       .filter((c) => !q || c.name.toLowerCase().includes(q))
+      .filter((c) => {
+        if (!goalsOn || goalFilter === 'all') return true;
+        const items = goalsByClient.get(c.id) ?? [];
+        return goalFilter === 'none' ? items.length === 0 : items.some((i) => i.progress.status !== 'met');
+      })
       .map((c) => {
         const list = byClient.get(c.id) ?? [];
-        return { id: c.id, label: c.name, sub: sub(list, c.careStatus === 'active' ? undefined : c.careStatus), sessions: list };
+        const items = goalsByClient.get(c.id) ?? [];
+        return {
+          id: c.id,
+          label: c.name,
+          sub: (
+            <>
+              {sub(list, c.careStatus === 'active' ? undefined : c.careStatus)}
+              {goalsOn && <GoalLines items={items} onOpen={() => agreed.open({ id: c.id, name: c.name })} />}
+            </>
+          ),
+          sessions: list,
+        };
       });
-    if (noClient.length && (!q || 'no client'.includes(q))) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
-    return onlyWithSessions || own ? all.filter((r) => r.sessions.length) : all;
-  }, [data, discipline, search, onlyWithSessions, own]);
+    if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
+    // A client with a goal this week stays listed with no sessions: that's the one to book.
+    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || (goalsOn && goalsByClient.has(r.id))) : all;
+  }, [data, discipline, search, onlyWithSessions, own, canPlan, goalFilter, goalsByClient, agreed.open]);
 
   if (!allowed) return <NoAccess />;
 
   const shownSessions = rows.flatMap((r) => r.sessions);
-  const filtered = search.trim() !== '' || discipline !== ALL;
+  const filtered = search.trim() !== '' || discipline !== ALL || goalFilter !== 'all';
+  const offGoal = canPlan && !own ? rows.filter((r) => goalsByClient.get(r.id)?.some((i) => i.progress.status !== 'met')).length : 0;
   const clearSearch = () => setSearch('');
 
   const body = () => {
@@ -121,6 +152,13 @@ export function ClientViewPage() {
       );
     }
     if (!rows.length) {
+      if (goalFilter !== 'all' && canPlan) {
+        return (
+          <EmptyState icon={<Users />} title={goalFilter === 'off' ? 'Every goal is met' : 'Every client has a goal'} action={<Button variant="outline" size="sm" onClick={() => setGoalFilter('all')}>Show all clients</Button>}>
+            {goalFilter === 'off' ? 'No client shown is short of or over their weekly goal this week.' : 'Every client shown has a weekly goal this week.'}
+          </EmptyState>
+        );
+      }
       if (search.trim()) {
         return (
           <EmptyState icon={<Users />} title="No clients match" action={<Button variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>}>
@@ -182,6 +220,18 @@ export function ClientViewPage() {
               <SelectItem value={NONE}>No discipline</SelectItem>
             </SelectContent>
           </Select>
+          {canPlan && !own && (
+            <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
+              <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Goals">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All goals</SelectItem>
+                <SelectItem value="off">Goal not met</SelectItem>
+                <SelectItem value="none">No goal</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
           {!own && (
             <div className="flex items-center gap-2">
               <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
@@ -193,6 +243,7 @@ export function ClientViewPage() {
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
+        {agreed.sheet}
 
         {data?.truncated && (
           <Alert>
@@ -206,6 +257,7 @@ export function ClientViewPage() {
           {data && linked && (
             <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
               {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
+              {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
               {filtered && ' (filtered)'}
             </p>
           )}

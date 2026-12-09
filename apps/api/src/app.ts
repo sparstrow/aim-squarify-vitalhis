@@ -21,6 +21,7 @@ import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
 import { locationRoutes } from './routes/locations.ts';
 import { timeOffRoutes } from './routes/time-off.ts';
+import { clientGoalRoutes } from './routes/client-goals.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
@@ -119,6 +120,7 @@ export async function buildApp({
   await app.register(staffProfileRoutes, { config, db });
   await app.register(locationRoutes, { config, db });
   await app.register(timeOffRoutes, { config, db });
+  await app.register(clientGoalRoutes, { config, db });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });

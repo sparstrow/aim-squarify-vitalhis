@@ -22,6 +22,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - A **No client** row collects sessions whose Clockify project isn't a known client.
   - **Discipline** select.
   - **Only clients with sessions** is on by default, because there are about 300 clients in care.
+  - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).

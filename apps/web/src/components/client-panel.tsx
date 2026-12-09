@@ -12,6 +12,7 @@ import { DetailRow, TagPicker } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
+import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -303,6 +304,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             <ServiceLegend />
             <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
           </section>
+
+          <AgreedScheduleSection client={c} />
 
           {seesMoney && <PriceGroupSection c={c} />}
 

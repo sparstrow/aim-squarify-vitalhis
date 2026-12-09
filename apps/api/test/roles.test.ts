@@ -104,7 +104,7 @@ describe('roles & access', () => {
     const body = (await req('GET', '/api/roles', h.admin!)).json();
     for (const r of ['owner', 'admin', 'scheduler']) expect(roleOf(body, r).permissions).toEqual(expect.arrayContaining(['schedule.plan', 'schedule.publish']));
     for (const r of ['accountant', 'staff']) expect(roleOf(body, r).permissions).not.toContain('schedule.plan');
-    expect(roleOf(body, 'scheduler').description).toBe('Front desk and scheduling coordinator.');
+    expect((roleOf(body, 'scheduler') as unknown as { description: string }).description).toBe('Front desk and scheduling coordinator.');
 
     const res = await req('PUT', '/api/roles', h.owner!, { grants: { staff: ['appointments.read_own', 'schedule.publish'] } });
     expect(roleOf(res.json(), 'staff').permissions).toEqual(expect.arrayContaining(['schedule.plan', 'schedule.publish', 'appointments.create', 'clients.read', 'staff.read']));

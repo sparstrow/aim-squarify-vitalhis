@@ -29,7 +29,7 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 
 ---
 
-## Step 1: Permissions
+## Step 1: Permissions — built
 - New permissions in `packages/shared/src/rbac.ts`, in a new **Scheduling** group on the Roles & access page:
   - `schedule.plan`: see and edit drafts, goals and standing sessions (implies `appointments.read`, `clients.read`, `staff.read`).
   - `schedule.publish`: publish a week to Clockify (implies `schedule.plan` and `appointments.create`).
@@ -37,7 +37,7 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 - The existing **Scheduler** role is the scheduling coordinator; its description changes from "Front desk." to "Front desk and scheduling coordinator." No new role.
 - Migration: default grants in `role_permissions`.
 
-## Step 2: Client goals (the agreement)
+## Step 2: Client goals (the agreement) — built
 **Fields, per client and service taken:**
 - **Amount and unit:** hours a week, or sessions a week.
 - **Session length:** for example 2 h. Optional when the unit is hours and the family is flexible.
@@ -57,6 +57,8 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 **Counted:** draft sessions plus sessions already in Clockify that week. A published week keeps counting from Clockify, so a deleted (cancelled) session shows the client short, which is the cue to book a make-up.
 
 **Done when:** a client with "OT 6 h, 2 h sessions" shows "2 of 6 h" in a week with one 2 h session.
+
+**Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Goal lines sit under each client in the Client view, with a Goals filter (All / Goal not met / No goal). Adding a goal for a service with an ongoing one from an earlier date ends the old one the day before (a renewal).
 
 ## Step 3: Standing weekly sessions
 **One row per agreed weekly session:**

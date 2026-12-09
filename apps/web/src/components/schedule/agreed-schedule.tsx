@@ -1,0 +1,425 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { CalendarCheck, Loader2, Pencil, Plus, Target, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  GOAL_NOTE_MAX,
+  GOAL_SESSION_LENGTHS,
+  clientGoalInputSchema,
+  goalText,
+  minutesText,
+  type AgreedSchedule,
+  type ClientGoal,
+  type ClientGoalInput,
+  type GoalUnit,
+} from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/states';
+import { api } from '@/lib/api';
+import { useCan } from '@/lib/session';
+import { cn } from '@/lib/utils';
+
+/**
+ * A client's agreed schedule: the weekly goal per service settled with the family (hours or sessions
+ * a week, and the agreed session length). Kept in VitalHIS only. Needs `schedule.plan`.
+ */
+
+export const agreedScheduleKey = (clientId: string) => ['agreed-schedule', clientId] as const;
+
+const today = () => format(new Date(), 'yyyy-MM-dd');
+const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`));
+export const goalDates = (g: Pick<ClientGoal, 'startsOn' | 'endsOn'>) => (g.endsOn ? `${dateText(g.startsOn)} – ${dateText(g.endsOn)}` : `From ${dateText(g.startsOn)}`);
+const dayBefore = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() - 1);
+  return format(d, 'yyyy-MM-dd');
+};
+
+/** Goals ended before today are "past"; the rest (current or starting later) are shown first. */
+const isPast = (g: ClientGoal, on: string) => g.endsOn !== null && g.endsOn < on;
+
+export function useAgreedScheduleQuery(clientId: string | null) {
+  return useQuery({
+    queryKey: agreedScheduleKey(clientId ?? ''),
+    queryFn: () => api<AgreedSchedule>(`/clients/${clientId}/agreed-schedule`),
+    enabled: !!clientId,
+  });
+}
+
+/** Open the agreed schedule of a client in a side sheet. `sheet` must be rendered by the caller. */
+export function useAgreedSchedule(opts: { defaultFrom?: string } = {}): { open: (client: { id: string; name: string }) => void; sheet: ReactNode } {
+  const [client, setClient] = useState<{ id: string; name: string } | null>(null);
+  return {
+    open: setClient,
+    sheet: <AgreedScheduleSheet client={client} defaultFrom={opts.defaultFrom} onClose={() => setClient(null)} />,
+  };
+}
+
+function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: string; name: string } | null; defaultFrom?: string; onClose: () => void }) {
+  return (
+    <Sheet open={!!client} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
+        <SheetHeader className="flex-row items-center gap-3 pr-12">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+            <Target className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <SheetTitle className="truncate">{client?.name ?? 'Agreed schedule'}</SheetTitle>
+            <SheetDescription>Agreed schedule: the weekly goal per service, as settled with the family.</SheetDescription>
+          </div>
+        </SheetHeader>
+        {client && <AgreedScheduleBody key={client.id} clientId={client.id} defaultFrom={defaultFrom} />}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | null;
+
+function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string; defaultFrom?: string }) {
+  const canPlan = useCan('schedule.plan');
+  const query = useAgreedScheduleQuery(canPlan ? clientId : null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const [showPast, setShowPast] = useState(false);
+  const queryClient = useQueryClient();
+
+  const remove = useMutation({
+    mutationFn: (goal: ClientGoal) => api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'DELETE' }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
+      toast.success('Goal removed');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  if (!canPlan) return <div className="p-4"><EmptyState title="You don’t have access to agreed schedules">Ask an owner or admin if you need it.</EmptyState></div>;
+  if (query.isError) return <div className="p-4"><ErrorState message={query.error.message} onRetry={() => void query.refetch()} /></div>;
+  if (!query.data) {
+    return (
+      <div className="space-y-3 p-4" aria-label="Loading agreed schedule">
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+      </div>
+    );
+  }
+  const data = query.data;
+  if (editing) {
+    return (
+      <GoalForm
+        clientId={clientId}
+        schedule={data}
+        goal={editing.mode === 'edit' ? editing.goal : null}
+        defaultFrom={defaultFrom}
+        onDone={() => setEditing(null)}
+      />
+    );
+  }
+
+  const on = today();
+  const current = data.goals.filter((g) => !isPast(g, on));
+  const past = data.goals.filter((g) => isPast(g, on));
+  const noServices = data.services.length === 0;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {current.length === 0 ? (
+          <EmptyState icon={<CalendarCheck />} title="No goals yet">
+            {noServices
+              ? 'This client has no services taken yet. Add them in the client’s details on the Clients page first.'
+              : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
+          </EmptyState>
+        ) : (
+          <ul className="space-y-2">
+            {current.map((g) => (
+              <GoalCard key={g.id} goal={g} upcoming={g.startsOn > on} onEdit={() => setEditing({ mode: 'edit', goal: g })} onDelete={() => remove.mutate(g)} deleting={remove.isPending && remove.variables?.id === g.id} />
+            ))}
+          </ul>
+        )}
+        {past.length > 0 && (
+          <div className="space-y-2">
+            <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
+              {showPast ? 'Hide' : 'Show'} past goals ({past.length})
+            </Button>
+            {showPast && (
+              <ul className="space-y-2 opacity-75">
+                {past.map((g) => (
+                  <GoalCard key={g.id} goal={g} onEdit={() => setEditing({ mode: 'edit', goal: g })} onDelete={() => remove.mutate(g)} deleting={remove.isPending && remove.variables?.id === g.id} />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>
+      </div>
+      <div className="flex justify-end gap-2 border-t p-4">
+        <Button onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
+          <Plus aria-hidden="true" />
+          Add goal
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function GoalCard({ goal, upcoming, onEdit, onDelete, deleting }: { goal: ClientGoal; upcoming?: boolean; onEdit: () => void; onDelete: () => void; deleting: boolean }) {
+  return (
+    <li className="rounded-lg border p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            {goal.serviceName}
+            {upcoming && (
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                Upcoming
+              </Badge>
+            )}
+          </p>
+          <p className="text-sm">{goalText(goal)}</p>
+          <p className="text-xs text-muted-foreground">{goalDates(goal)}</p>
+          {goal.note && <p className="text-xs text-muted-foreground italic">{goal.note}</p>}
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${goal.serviceName} goal`}>
+            <Pencil aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-destructive"
+            disabled={deleting}
+            onClick={() => window.confirm('Remove this goal? Use an end date instead if the agreement just changed.') && onDelete()}
+            aria-label={`Remove the ${goal.serviceName} goal`}
+          >
+            {deleting ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+const FLEXIBLE = 'flexible';
+
+function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId: string; schedule: AgreedSchedule; goal: ClientGoal | null; defaultFrom?: string; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  // A goal's service may no longer be taken; keep it selectable while editing that goal.
+  const services = goal && !schedule.services.some((s) => s.id === goal.serviceId) ? [...schedule.services, { id: goal.serviceId, name: goal.serviceName }] : schedule.services;
+  const [serviceId, setServiceId] = useState(goal?.serviceId ?? (services.length === 1 ? services[0]!.id : ''));
+  const [unit, setUnit] = useState<GoalUnit>(goal?.unit ?? 'hours');
+  const [amount, setAmount] = useState(goal ? String(goal.amount) : '');
+  const [length, setLength] = useState(goal?.sessionMinutes ? String(goal.sessionMinutes) : FLEXIBLE);
+  const [startsOn, setStartsOn] = useState(goal?.startsOn ?? defaultFrom ?? today());
+  const [endsOn, setEndsOn] = useState(goal?.endsOn ?? '');
+  const [note, setNote] = useState(goal?.note ?? '');
+
+  const body: ClientGoalInput = {
+    serviceId,
+    unit,
+    amount: Number(amount),
+    sessionMinutes: length === FLEXIBLE ? null : Number(length),
+    startsOn,
+    endsOn: endsOn || null,
+    note: note.trim() || null,
+  };
+  const check = clientGoalInputSchema.safeParse(body);
+  const amountBad = amount.trim() !== '' && !check.success && check.error.issues.some((i) => i.path[0] === 'amount');
+  const datesBad = !check.success && check.error.issues.some((i) => i.path[0] === 'endsOn');
+
+  // Adding a goal for a service that has an ongoing one from earlier: that one ends the day before.
+  const replaces =
+    !goal && check.success
+      ? schedule.goals.find((g) => g.serviceId === serviceId && g.startsOn < startsOn && (g.endsOn === null || g.endsOn >= startsOn) && (body.endsOn === null || (g.endsOn !== null && g.endsOn <= body.endsOn)))
+      : undefined;
+
+  const save = useMutation({
+    mutationFn: () =>
+      goal
+        ? api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'PUT', body })
+        : api<AgreedSchedule>(`/clients/${clientId}/goals`, { method: 'POST', body }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
+      toast.success(goal ? 'Goal saved' : 'Goal added');
+      onDone();
+    },
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (check.success && !save.isPending) save.mutate();
+  };
+
+  return (
+    <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <h3 className="text-sm font-medium">{goal ? 'Edit goal' : 'New goal'}</h3>
+        <div className="space-y-2">
+          <Label htmlFor="goal-service">Service</Label>
+          <Select value={serviceId} onValueChange={setServiceId}>
+            <SelectTrigger id="goal-service" className="w-full">
+              <SelectValue placeholder="Pick a service" />
+            </SelectTrigger>
+            <SelectContent>
+              {services.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">One of the services this client takes.</p>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm leading-none font-medium">Weekly goal</legend>
+          <div role="radiogroup" aria-label="Count the goal in" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+            {(
+              [
+                ['hours', 'Hours a week'],
+                ['sessions', 'Sessions a week'],
+              ] as const
+            ).map(([u, label]) => (
+              <button
+                key={u}
+                type="button"
+                role="radio"
+                aria-checked={unit === u}
+                onClick={() => setUnit(u)}
+                className={cn(
+                  'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  unit === u && 'bg-background text-foreground shadow-sm',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              id="goal-amount"
+              type="number"
+              inputMode="decimal"
+              min={unit === 'hours' ? 0.25 : 1}
+              step={unit === 'hours' ? 0.25 : 1}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="w-28"
+              aria-label={unit === 'hours' ? 'Hours a week' : 'Sessions a week'}
+              aria-invalid={amountBad || undefined}
+            />
+            <span className="text-sm text-muted-foreground">{unit === 'hours' ? 'hours a week' : 'sessions a week'}</span>
+          </div>
+          {amountBad && <p className="text-xs text-destructive">{unit === 'hours' ? 'Use quarter hours, up to 80.' : 'Use a whole number, up to 40.'}</p>}
+        </fieldset>
+
+        <div className="space-y-2">
+          <Label htmlFor="goal-length">Session length</Label>
+          <Select value={length} onValueChange={setLength}>
+            <SelectTrigger id="goal-length" className="w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={FLEXIBLE}>Flexible</SelectItem>
+              {[...new Set([...GOAL_SESSION_LENGTHS, ...(goal?.sessionMinutes ? [goal.sessionMinutes] : [])])]
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <SelectItem key={m} value={String(m)}>
+                    {minutesText(m)}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.</p>
+        </div>
+
+        <div className="flex flex-wrap gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="goal-from">From</Label>
+            <Input id="goal-from" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="goal-until">Until (optional)</Label>
+            <Input id="goal-until" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} className="w-44" aria-invalid={datesBad || undefined} />
+          </div>
+        </div>
+        {datesBad && <p className="text-xs text-destructive">The end date is before the start date.</p>}
+        {replaces && (
+          <p className="rounded-md bg-muted px-3 py-2 text-xs">
+            The current {replaces.serviceName} goal ({goalText(replaces)}) will end on {dateText(dayBefore(startsOn))}.
+          </p>
+        )}
+
+        <div className="space-y-2">
+          <Label htmlFor="goal-note">Note</Label>
+          <Input id="goal-note" maxLength={GOAL_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Agreed at intake, renew in June" />
+          <p className="text-xs text-muted-foreground">For the team. Never clinical details.</p>
+        </div>
+
+        {check.success && <p className="text-sm font-medium">{goalText(body)}</p>}
+        {save.isError && (
+          <p className="text-sm text-destructive" role="alert">
+            {save.error.message}
+          </p>
+        )}
+      </div>
+      <div className="flex justify-end gap-2 border-t p-4">
+        <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!check.success || save.isPending}>
+          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {goal ? 'Save goal' : 'Add goal'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
+export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
+  const canPlan = useCan('schedule.plan');
+  const query = useAgreedScheduleQuery(canPlan ? client.id : null);
+  const agreed = useAgreedSchedule();
+  if (!canPlan) return null;
+  const on = today();
+  const current = query.data?.goals.filter((g) => !isPast(g, on)) ?? [];
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-medium">
+          <Target className="size-4 text-primary" aria-hidden="true" />
+          Agreed schedule
+        </h3>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => agreed.open(client)} disabled={!query.data}>
+          {current.length ? 'Edit' : 'Add goal'}
+        </Button>
+      </div>
+      {query.isError ? (
+        <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : !query.data ? (
+        <Skeleton className="h-10 w-full" aria-label="Loading agreed schedule" />
+      ) : current.length ? (
+        <ul className="space-y-1">
+          {current.map((g) => (
+            <li key={g.id} className="text-sm">
+              <span className="font-medium">{g.serviceName}</span>
+              <span className="text-muted-foreground"> · {goalText(g)}</span>
+              {g.startsOn > on && <span className="text-xs text-muted-foreground"> · {goalDates(g)}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No weekly goal yet.</p>
+      )}
+      {agreed.sheet}
+    </section>
+  );
+}
