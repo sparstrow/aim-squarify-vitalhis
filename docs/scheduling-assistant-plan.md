@@ -24,7 +24,7 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
   Sessions are booked to match it. Clients' schedules rarely change; therapists change, through time off and cancellations, and then a make-up session is booked on another day.
 - **Repeats live in our database, not Clockify.** Clockify has no repeating sessions. The weekly-series booking creates many separate entries far ahead. Instead, each client has **standing weekly sessions**, and each week's draft is built from them. Changes are either *just this week* (kept in the draft) or *from now on* (they change the standing sessions).
 - **Publish one week at a time.** Clockify then only holds weeks the team has reviewed. The existing one-off booking and weekly-series booking stay as they are.
-- **Who:** Admin and the scheduling coordinator can manage drafts, goals and standing sessions, and publish. Therapists see their week **only after it is published**; drafts are never shown to them.
+- **Who:** Admin and the **Scheduler** role (the scheduling coordinator) can manage drafts, goals and standing sessions, and publish. Therapists see their week **only after it is published**; drafts are never shown to them.
 - **v1 scope:** standing sessions, goals with ticks, weekly drafts in the week views, checks, filters, review and publish. Suggestions, preferences and client time off come next (see "After v1").
 
 ---
@@ -33,10 +33,9 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 - New permissions in `packages/shared/src/rbac.ts`, in a new **Scheduling** group on the Roles & access page:
   - `schedule.plan`: see and edit drafts, goals and standing sessions (implies `appointments.read`, `clients.read`, `staff.read`).
   - `schedule.publish`: publish a week to Clockify (implies `schedule.plan` and `appointments.create`).
-- Ticked by default for **Admin** and the scheduling coordinator (Owner always has everything). Therapists never get them.
+- Ticked by default for **Admin** and **Scheduler** (Owner always has everything). Therapists never get them.
+- The existing **Scheduler** role is the scheduling coordinator; its description changes from "Front desk." to "Front desk and scheduling coordinator." No new role.
 - Migration: default grants in `role_permissions`.
-
-**Open question:** is the scheduling coordinator the existing **Scheduler** role (described today as "Front desk"), or a new role? A new role means a migration that adds it to `ROLES`, plus a label and description.
 
 ## Step 2: Client goals (the agreement)
 **Fields, per client and service taken:**
@@ -115,7 +114,7 @@ Double-booking covers both other drafts in the week and sessions already in Cloc
 Time off approved after the draft was made shows straight away, for example "Aashiqui off Tue: 3 sessions need cover". Warnings never block. "Mark ready anyway" is allowed.
 
 ## Step 7: Review and publish
-- **Mark ready:** with `schedule.plan`. **Publish week:** with `schedule.publish`. Admin or coordinator publishes.
+- **Mark ready:** with `schedule.plan`. **Publish week:** with `schedule.publish`. Admin or Scheduler publishes.
 - **Publish** creates the week's draft sessions in Clockify (client project, service task, therapist, time, location and room fields, as the booking form does).
 - **Clockify create is not idempotent.** Each draft session stores its Clockify entry id as soon as it is created. A retry after a failure creates only those still missing. Publishing never makes duplicates.
 - **Result:** "42 created, 1 failed: the service isn't on this client's project in Clockify". Failed ones stay in the draft to fix and publish again.
