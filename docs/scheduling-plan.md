@@ -21,6 +21,8 @@ Already built:
 
 **Booking rule for every later step:** each new rule is checked in three places, all served by `POST /api/staff-availability/check-many` (booking, per session) and `/api/staff-availability/check` (edit form) so the forms need no new endpoints: the booking list, the edit form, and the red outline on the calendars.
 
+**Next:** the [scheduling assistant](scheduling-assistant-plan.md) (agreed schedules, weekly drafts, publish to Clockify) is built before the remaining steps here; this plan gets revised once it and client preferences are built.
+
 This plan adds the rest one feature at a time. Each step ships on its own, gets tried in the browser, and is committed before the next one starts. The last step, "Who can take this slot?", uses everything before it.
 
 Rules for every step (CLAUDE.md):
