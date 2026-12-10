@@ -157,6 +157,9 @@ describe('calendar', () => {
     expect((await query({ from, to: long, view: 'schedule' })).statusCode).toBe(400);
     expect((await query({ from: to, to: from, view: 'schedule' })).statusCode).toBe(400);
     expect((await query({ from, to, view: 'floor' })).statusCode).toBe(400);
+    // A client profile asks for the range only (no client id) and is recorded as its own view.
+    expect((await query({ from, to, view: 'client_profile' })).statusCode).toBe(200);
+    expect((await t.db.query(`SELECT metadata->>'view' AS v FROM audit_log WHERE action = 'calendar.viewed' ORDER BY id DESC LIMIT 1`)).rows[0].v).toBe('client_profile');
     expect((await query({ from: 'yesterday', to, view: 'schedule' })).statusCode).toBe(400);
   });
 

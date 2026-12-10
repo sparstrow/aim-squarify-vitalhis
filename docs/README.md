@@ -6,7 +6,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 |---|---|---|
 | Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
 | Appointments: Clockify sync, table, edit, bulk edit, delete (one from the details pane, or in bulk), booking new sessions (one or a weekly series, saved to Clockify) | Built | [appointments](appointments/README.md) |
-| Clients: synced from Clockify projects, services taken (multi-select), status (active / on hold / stopped service), bulk edit | Built | [clients](clients/README.md) |
+| Clients: client profile (`/clients/profile`, tabs Overview, Schedule, Agreed schedule, Services, Billing; no client id in the URL), synced from Clockify projects, services taken (multi-select), status (active / on hold / stopped service), bulk edit | Built | [clients](clients/README.md) |
 | Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
 | Disciplines: ABA, Speech, OT and others as categories for services; group, filter and bulk-set on the Services page | Built | [disciplines](disciplines/README.md) |
 | Calendar: read-only Schedule (day / week / month / agenda), Staff view and Client view of Clockify sessions, coloured by discipline | Built | [calendar](calendar/README.md) |

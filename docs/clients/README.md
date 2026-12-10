@@ -15,6 +15,7 @@ Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table
 - **Bulk select and edit** (`clients.edit`): a checkbox column (click, Shift+click for a range, header box for the page, group header boxes for a group; `X` / `Shift+X` from the keyboard). With rows selected, an action bar shows the count, **Clear** and **Edit clients** (or press `E`). The dialog sets any of: **Status**, **Price group** (or Not assigned), **Services taken** (add or remove services). Fields left on "No change" are untouched; the toast says how many clients changed and how many already matched. Selection covers the rows on the current page only.
 
 Clicking a row opens the client's details pane beside the table. The pane holds:
+- **View profile**, which opens the client profile (below). Double-clicking a row does the same.
 - **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
 - **Price group:** a select (each template group, Custom rates, Not assigned) that saves on change. Below it, what their Clockify rates say ("match Brampton", "differ from every template", …) with a **Use <group>** shortcut when that differs from the group they're on. For Custom rates clients, their own Clockify rates are listed; for a template client, any rates that differ from the group are listed with the group's rate.
 - **Agreed schedule** (with `schedule.plan`): the client's current weekly goals per service, with **Edit** / **Add goal** opening the agreed schedule panel. See [scheduling-assistant](../scheduling-assistant/README.md).
@@ -23,6 +24,20 @@ Clicking a row opens the client's details pane beside the table. The pane holds:
 - Sessions in the last 12 months, shown in the pane's subtitle.
 
 States: loading, no clients yet (they come from Clockify), no results (with Clear filters), error with retry, and no access.
+
+### Client profile (`/clients/profile`)
+A full page per client, like the staff profile. It opens from the Clients page: double-click a row, or **View profile** in the details pane.
+- **Header:** name, status badge, "Archived in Clockify" when it applies, sessions in the last 12 months, services, last and next session, and the price group (with `billing.read`).
+- **Tabs:**
+  - **Overview:** status (editable with `clients.edit`), the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab), and recent sessions with **Open schedule**.
+  - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
+  - **Agreed schedule:** the weekly goals (`schedule.plan`; see [scheduling-assistant](../scheduling-assistant/README.md)).
+  - **Services:** services taken, with **Reset** / **Save services**.
+  - **Billing:** price group and rates (`billing.read`).
+  
+  Tabs the account can't use are left out.
+- **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
+- **States:** loading skeleton, "Pick a client", "This client doesn't exist" (404), error with retry, and no access (`clients.read`).
 
 ## Data model (`apps/api/migrations/0005_clients.sql`)
 - `clients`: one row per Clockify project (`workspace_id`, `clockify_project_id` unique), with `name` and `archived` following Clockify. PHI.

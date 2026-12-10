@@ -16,6 +16,8 @@ import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
 import { StaffProfilePage, STAFF_PROFILE_TABS } from '@/pages/staff-profile';
+import { ClientProfilePage } from '@/pages/client-profile';
+import { CLIENT_PROFILE_TABS } from '@/lib/client-profile';
 import { NotificationsPage } from '@/pages/notifications';
 import { LocationsPage, LOCATION_TABS } from '@/pages/locations';
 import { SchedulePage } from '@/pages/calendar';
@@ -73,6 +75,13 @@ const clientsRoute = createRoute({
   }),
   component: ClientsPage,
 });
+// The client id rides in history state (lib/client-profile.ts), never the URL; only the tab is a search param.
+const clientProfileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/clients/profile',
+  validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined) }),
+  component: ClientProfilePage,
+});
 const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });
 
 const staffRoute = createRoute({
@@ -108,7 +117,7 @@ const rolesRoute = createRoute({ getParentRoute: () => appRoute, path: '/roles',
 const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

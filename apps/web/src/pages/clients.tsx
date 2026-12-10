@@ -57,6 +57,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { CareStatusBadge } from '@/components/care-status';
 import { ClientBulkEditDialog } from '@/components/client-bulk-edit-dialog';
 import { ClientDetailsPane } from '@/components/client-panel';
+import { useOpenClientProfile } from '@/lib/client-profile';
 import {
   AdvancedFilterSheet,
   computeFrozenLayout,
@@ -351,6 +352,7 @@ export function ClientsPage() {
   const [pageSize, setPageSize] = useState<PageSize>(100);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
+  const openProfile = useOpenClientProfile();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -789,6 +791,7 @@ export function ClientsPage() {
           if (idx >= 0) setFocusIndex(idx);
           setOpenId(c.id);
         }}
+        onDoubleClick={() => openProfile(c.id)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

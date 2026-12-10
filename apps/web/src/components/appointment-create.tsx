@@ -49,6 +49,8 @@ const MAX_SPAN_DAYS = 731;
 
 export interface CreateDefaults {
   staffId?: string;
+  /** From a client profile. */
+  clientId?: string;
   /** yyyy-mm-dd and HH:mm, e.g. from an empty slot. */
   date?: string;
   startTime?: string;
@@ -81,7 +83,7 @@ function initialForm(d: CreateDefaults): Form {
   const date = d.date ?? toInputDate(new Date());
   return {
     staffId: d.staffId ?? '',
-    clientId: '',
+    clientId: d.clientId ?? '',
     serviceId: null,
     date,
     startTime: d.startTime ?? nextHour(),

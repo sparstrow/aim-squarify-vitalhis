@@ -16,6 +16,7 @@ import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { useOpenClientProfile } from '@/lib/client-profile';
 
 export const servicesQuery = {
   queryKey: ['services'],
@@ -38,7 +39,7 @@ const MATCH_TEXT = {
 } as const;
 
 /** Which price group the client is on, what their Clockify rates say, and their rates. */
-function PriceGroupSection({ c }: { c: ClientDetail }) {
+export function PriceGroupSection({ c }: { c: ClientDetail }) {
   const canEdit = useCan('billing.edit');
   const queryClient = useQueryClient();
   const groups = useQuery({ ...priceGroupsQuery, enabled: canEdit });
@@ -123,7 +124,7 @@ function PriceGroupSection({ c }: { c: ClientDetail }) {
 }
 
 /** Active, on hold, or discharged. Set here only; Clockify isn't changed. */
-function CareStatusSection({ c }: { c: ClientDetail }) {
+export function CareStatusSection({ c }: { c: ClientDetail }) {
   const canEdit = useCan('clients.edit');
   const queryClient = useQueryClient();
   const save = useMutation({
@@ -167,7 +168,7 @@ function CareStatusSection({ c }: { c: ClientDetail }) {
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
-function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
+export function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
   if (!iso) return <span className="text-muted-foreground">{empty}</span>;
   return (
     <span>
@@ -176,15 +177,18 @@ function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
   );
 }
 
-/** Client details beside the table, with the services they take (editable here). */
-export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => void }) {
+/** One client's details. Each fetch is an audited view, so callers share this cache entry. */
+export const clientDetailQuery = (id: string) => ({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
+
+/**
+ * The services a client takes, editable with clients.edit: `body` is the picker (or read-only badges)
+ * with the review list; `save` / `reset` / `dirty` drive the caller's buttons.
+ */
+export function useClientServicesEditor(id: string, c: ClientDetail | undefined) {
   const canEdit = useCan('clients.edit');
-  const seesMoney = useCan('billing.read');
   const queryClient = useQueryClient();
   const fieldId = useId();
-  const detail = useQuery({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
   const services = useQuery({ ...servicesQuery, enabled: canEdit });
-  const c = detail.data;
 
   const saved = useMemo(() => c?.services.map((s) => s.id) ?? [], [c]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -222,6 +226,96 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
   });
   const linked = (sid: string) => c?.services.find((s) => s.id === sid);
 
+  const body = c ? (
+    <section className="space-y-2">
+      <Label htmlFor={fieldId} className="flex items-center gap-2">
+        <Stethoscope className="size-4 text-primary" aria-hidden="true" />
+        Services taken
+      </Label>
+      {canEdit ? (
+        services.isError ? (
+          <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
+        ) : (
+          <TagPicker
+            id={fieldId}
+            value={picked}
+            options={options}
+            onChange={setPicked}
+            tagDecor={(sid) => {
+              const l = linked(sid);
+              return l
+                ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
+                : undefined;
+            }}
+            placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
+            searchPlaceholder="Search services…"
+            unknownLabel="Unknown service"
+            disabled={services.isPending || save.isPending}
+          />
+        )
+      ) : c.services.length ? (
+        <div className="flex flex-wrap gap-1">
+          {c.services.map((s) => (
+            <ServiceBadge key={s.id} service={s} className="max-w-full" />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">None picked yet.</p>
+      )}
+      <ServiceReviewList
+        services={c.services}
+        canEdit={canEdit}
+        pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
+        onReview={(serviceId, action) => review.mutate({ serviceId, action })}
+      />
+      <ServiceLegend />
+      <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
+    </section>
+  ) : null;
+
+  return { canEdit, body, dirty, saving: save.isPending, save: () => save.mutate(picked), reset: () => setPicked(saved) };
+}
+
+/** The 10 most recent sessions of a client. */
+export function RecentSessions({ c }: { c: ClientDetail }) {
+  return (
+    <section>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+        <CalendarDays className="size-4 text-primary" aria-hidden="true" />
+        Recent sessions
+      </h3>
+      {c.recentSessions.length ? (
+        <ul className="divide-y rounded-md border">
+          {c.recentSessions.map((s) => (
+            <li key={s.id} className="px-3 py-2 text-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{formatDate(s.startAt)}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{formatDuration(s.durationSeconds)}</span>
+              </div>
+              <p className="truncate text-xs text-muted-foreground">
+                {formatTimeRange(s.startAt, s.endAt)}
+                {s.serviceName && ` · ${s.serviceName}`}
+                {s.staffName && ` · ${s.staffName}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No sessions synced for this client.</p>
+      )}
+    </section>
+  );
+}
+
+/** Client details beside the table, with the services they take (editable here). */
+export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => void }) {
+  const canEdit = useCan('clients.edit');
+  const seesMoney = useCan('billing.read');
+  const openProfile = useOpenClientProfile();
+  const detail = useQuery(clientDetailQuery(id));
+  const c = detail.data;
+  const editor = useClientServicesEditor(id, c);
+
   return (
     <SidePane
       label="Client details"
@@ -232,11 +326,11 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
       footer={
         canEdit && c ? (
           <>
-            <Button variant="outline" onClick={() => setPicked(saved)} disabled={!dirty || save.isPending}>
+            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
               Reset
             </Button>
-            <Button onClick={() => save.mutate(picked)} disabled={!dirty || save.isPending}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save services
             </Button>
           </>
@@ -258,52 +352,14 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
         </div>
       ) : (
         <div className="space-y-5">
+          <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(c.id)}>
+            <UserRound aria-hidden="true" />
+            View profile
+          </Button>
+
           <CareStatusSection c={c} />
 
-          <section className="space-y-2">
-            <Label htmlFor={fieldId} className="flex items-center gap-2">
-              <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-              Services taken
-            </Label>
-            {canEdit ? (
-              services.isError ? (
-                <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
-              ) : (
-                <TagPicker
-                  id={fieldId}
-                  value={picked}
-                  options={options}
-                  onChange={setPicked}
-                  tagDecor={(sid) => {
-                    const l = linked(sid);
-                    return l
-                      ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
-                      : undefined;
-                  }}
-                  placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
-                  searchPlaceholder="Search services…"
-                  unknownLabel="Unknown service"
-                  disabled={services.isPending || save.isPending}
-                />
-              )
-            ) : c.services.length ? (
-              <div className="flex flex-wrap gap-1">
-                {c.services.map((s) => (
-                  <ServiceBadge key={s.id} service={s} className="max-w-full" />
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">None picked yet.</p>
-            )}
-            <ServiceReviewList
-              services={c.services}
-              canEdit={canEdit}
-              pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
-              onReview={(serviceId, action) => review.mutate({ serviceId, action })}
-            />
-            <ServiceLegend />
-            <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
-          </section>
+          {editor.body}
 
           <AgreedScheduleSection client={c} />
 
@@ -318,31 +374,7 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             </DetailRow>
           </div>
 
-          <section>
-            <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
-              <CalendarDays className="size-4 text-primary" aria-hidden="true" />
-              Recent sessions
-            </h3>
-            {c.recentSessions.length ? (
-              <ul className="divide-y rounded-md border">
-                {c.recentSessions.map((s) => (
-                  <li key={s.id} className="px-3 py-2 text-sm">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-medium">{formatDate(s.startAt)}</span>
-                      <span className="text-xs text-muted-foreground tabular-nums">{formatDuration(s.durationSeconds)}</span>
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {formatTimeRange(s.startAt, s.endAt)}
-                      {s.serviceName && ` · ${s.serviceName}`}
-                      {s.staffName && ` · ${s.staffName}`}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">No sessions synced for this client.</p>
-            )}
-          </section>
+          <RecentSessions c={c} />
         </div>
       )}
     </SidePane>

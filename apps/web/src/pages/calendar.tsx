@@ -145,7 +145,8 @@ export function SchedulePage() {
  * The Schedule body: toolbar, summary and the chosen view. With `staffId` (the Schedule tab of a
  * staff profile) it shows only that person's sessions, and the Day view is a single column.
  */
-export function ScheduleCalendar({ staffId }: { staffId?: string }) {
+/** The Schedule, or one staff member's (staff profile) or one client's sessions (client profile; filtered in the browser). */
+export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clientId?: string }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
   const [date, setDate] = useState(() => startOfDay(new Date()));
@@ -155,7 +156,8 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
-  const booking = useNewSession(staffId ? { staffId } : {});
+  const booking = useNewSession(staffId ? { staffId } : clientId ? { clientId } : {});
+  const single = !!staffId || !!clientId;
 
   const setView = useCallback((v: ScheduleView) => {
     setViewState(v);
@@ -167,8 +169,10 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
   }, []);
 
   const { from, to } = rangeFor(view, date);
-  const query = useCalendar(staffId ? 'profile' : 'schedule', from, to, allowed, staffId);
+  const query = useCalendar(staffId ? 'profile' : clientId ? 'client_profile' : 'schedule', from, to, allowed, staffId);
   const data = query.data;
+  // A client profile asks for the range and keeps that client's sessions (no client id in the query).
+  const scoped = useMemo(() => (clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? [])), [data, clientId]);
 
   const step = (dir: 1 | -1) => {
     setFocusHour(undefined);
@@ -195,7 +199,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
     allowed,
   );
 
-  const sessions = useMemo(() => (data?.sessions ?? []).filter((s) => matchesFilters(s, filters) && matchesSearch(s, search.trim())), [data, filters, search]);
+  const sessions = useMemo(() => scoped.filter((s) => matchesFilters(s, filters) && matchesSearch(s, search.trim())), [scoped, filters, search]);
   const byDay = useMemo(() => sessionsByDay(sessions), [sessions]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
   const seconds = sessions.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
@@ -222,7 +226,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
     staffId,
   });
   const columns: TimeColumn[] =
-    view !== 'day' ? weekDays(date).map(dayColumn) : staffId ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
+    view !== 'day' ? weekDays(date).map(dayColumn) : single ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
   const agendaGroups = [...byDay].map(([k, list]) => ({ day: new Date(`${k}T00:00:00`), sessions: list }));
 
   let body;
@@ -234,7 +238,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
         Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
       </EmptyState>
     );
-  else if (data.sessions.length > 0 && sessions.length === 0)
+  else if (scoped.length > 0 && sessions.length === 0)
     body = (
       <EmptyState icon={<SearchX />} title="No sessions match" action={<Button variant="outline" size="sm" onClick={clearNarrowing}>Clear search and filters</Button>}>
         Nothing in this range matches the search or filters.
@@ -252,7 +256,7 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
         disciplines={disciplines}
         fields={view === 'day' ? ['time', 'client', 'service', 'room'] : ['time', 'client', 'service']}
         // One column for a staff profile's Day view: give it room.
-        minColumnWidth={view === 'day' ? (staffId ? 320 : 150) : 120}
+        minColumnWidth={view === 'day' ? (single ? 320 : 150) : 120}
         onOpen={setOpenId}
         selectedId={openId}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
@@ -297,8 +301,8 @@ export function ScheduleCalendar({ staffId }: { staffId?: string }) {
         {showSummary && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-xs text-muted-foreground" aria-live="polite">
-              {data.sessions.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
-              {narrowed && data.sessions.length > 0 && ' (filtered)'}
+              {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
+              {narrowed && scoped.length > 0 && ' (filtered)'}
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <DisciplineLegend disciplines={disciplines} />

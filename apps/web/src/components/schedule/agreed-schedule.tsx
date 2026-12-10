@@ -83,7 +83,7 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
 
 type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | null;
 
-function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string; defaultFrom?: string }) {
+export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string; defaultFrom?: string }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? clientId : null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -384,7 +384,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 }
 
 /** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
-export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
+export function AgreedScheduleSection({ client, onEdit }: { client: { id: string; name: string }; /** Instead of the side sheet (e.g. the profile's Agreed schedule tab). */ onEdit?: () => void }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? client.id : null);
   const agreed = useAgreedSchedule();
@@ -398,7 +398,7 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
           <Target className="size-4 text-primary" aria-hidden="true" />
           Agreed schedule
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => agreed.open(client)} disabled={!query.data}>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => (onEdit ? onEdit() : agreed.open(client))} disabled={!query.data}>
           {current.length ? 'Edit' : 'Add goal'}
         </Button>
       </div>

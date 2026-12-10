@@ -12,7 +12,8 @@ import { CARE_STATUSES } from './clients.ts';
  * (staff profile) go in it, never a client id; filtering by client happens in the browser.
  */
 
-export const CALENDAR_VIEWS = ['schedule', 'staff', 'clients', 'profile'] as const;
+/** client_profile: a range filtered to one client in the browser (the client id never goes to the API here). */
+export const CALENDAR_VIEWS = ['schedule', 'staff', 'clients', 'profile', 'client_profile'] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 
 /** Six weeks plus a day: enough for a month grid. */
