@@ -11,6 +11,8 @@ export interface MatrixRow {
   label: string;
   /** Under the name: a badge, a role, a count. */
   sub?: ReactNode;
+  /** Beside the name, e.g. an "open profile" button. */
+  action?: ReactNode;
   /** Sessions for this row in the shown week, any order. */
   sessions: CalendarSession[];
   /** A staff row: mark the days they're away or not working. */
@@ -69,9 +71,12 @@ export function WeekMatrix({
           return (
             <div key={r.id} role="row" className="contents">
               <div role="rowheader" className="sticky left-0 z-10 min-w-0 border-r border-b bg-card px-3 py-2">
-                <span className="block truncate text-sm font-medium" title={r.label}>
-                  {r.label}
-                </span>
+                <div className="flex min-w-0 items-start gap-1">
+                  <span className="block min-w-0 flex-1 truncate text-sm font-medium" title={r.label}>
+                    {r.label}
+                  </span>
+                  {r.action}
+                </div>
                 {r.sub && <div className="mt-0.5 text-xs text-muted-foreground">{r.sub}</div>}
               </div>
               {days.map((d) => (

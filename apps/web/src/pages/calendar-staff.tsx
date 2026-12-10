@@ -21,7 +21,8 @@ import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { formatHours } from '@/lib/format';
-import { useCanAny } from '@/lib/session';
+import { useCan, useCanAny } from '@/lib/session';
+import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -199,6 +200,7 @@ function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
 /** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
+  const canOpenStaff = useCan('staff.read');
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
   const [date, setDate] = useState<Date>(() => new Date());
   const [search, setSearch] = useState('');
@@ -333,6 +335,7 @@ export function StaffViewPage() {
         staffId: row.id === UNKNOWN_STAFF_ID ? undefined : row.id,
         label: row.name,
         sessions: row.sessions,
+        action: canOpenStaff && row.id !== UNKNOWN_STAFF_ID ? <OpenStaffProfile staffId={row.id} name={row.name} /> : undefined,
         sub: (
           <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
             <span>{formatSessionSummary(row.sessions)}</span>
@@ -344,7 +347,7 @@ export function StaffViewPage() {
           </span>
         ),
       })),
-    [visibleStaffRows],
+    [visibleStaffRows, canOpenStaff],
   );
 
   const dayIsToday = isToday(date);
@@ -368,6 +371,7 @@ export function StaffViewPage() {
                   Inactive
                 </Badge>
               )}
+              {canOpenStaff && row.id !== UNKNOWN_STAFF_ID && <OpenStaffProfile staffId={row.id} name={row.name} />}
             </div>
             <span className="block truncate text-[11px] font-normal text-muted-foreground tabular-nums">
               {formatSessionSummary(row.sessions)}
@@ -375,7 +379,7 @@ export function StaffViewPage() {
           </div>
         ),
       })),
-    [visibleStaffRows, date, dayIsToday],
+    [visibleStaffRows, date, dayIsToday, canOpenStaff],
   );
 
   if (!canRead) return <NoAccess />;

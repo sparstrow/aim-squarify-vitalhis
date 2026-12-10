@@ -27,3 +27,43 @@ export function useOpenClientProfile() {
 export function useProfileClientId(): string | undefined {
   return useRouterState({ select: (s) => s.location.state.clientId });
 }
+
+/*
+ * Opening a profile in a new tab. History state doesn't follow a new tab and the id can't go in the
+ * URL, so this tab keeps the id in memory under a random one-time token (kept 60 s) and opens
+ * /clients/profile?open=<token>. The new tab asks its opener (same origin) for the id behind the
+ * token and moves it into its own history state. The token means nothing anywhere else.
+ */
+const HANDOFF_KEY = '__vitalhisClientHandoff';
+const HANDOFF_TTL_MS = 60_000;
+const pending = new Map<string, string>();
+type HandoffWindow = Window & { [HANDOFF_KEY]?: (token: string) => string | undefined };
+
+export function openClientProfileInNewTab(clientId: string) {
+  (window as HandoffWindow)[HANDOFF_KEY] = (token) => {
+    const id = pending.get(token);
+    pending.delete(token);
+    return id;
+  };
+  const token = crypto.randomUUID();
+  pending.set(token, clientId);
+  setTimeout(() => pending.delete(token), HANDOFF_TTL_MS);
+  // Not noopener: the new tab needs its opener to fetch the id. Same origin only.
+  window.open(`/clients/profile?open=${token}`, '_blank');
+}
+
+/** In the new tab: the client behind a handoff token, or undefined (expired, used, opener closed). */
+const taken = new Map<string, string | undefined>();
+export function takeClientHandoff(token: string): string | undefined {
+  // Remember the answer: the opener hands each token out once, and effects may run twice.
+  if (taken.has(token)) return taken.get(token);
+  let id: string | undefined;
+  try {
+    const opener = window.opener as HandoffWindow | null;
+    if (opener && opener.location.origin === window.location.origin) id = opener[HANDOFF_KEY]?.(token);
+  } catch {
+    id = undefined;
+  }
+  taken.set(token, id);
+  return id;
+}

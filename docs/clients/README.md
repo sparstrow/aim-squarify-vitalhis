@@ -26,7 +26,7 @@ Clicking a row opens the client's details pane beside the table. The pane holds:
 States: loading, no clients yet (they come from Clockify), no results (with Clear filters), error with retry, and no access.
 
 ### Client profile (`/clients/profile`)
-A full page per client, like the staff profile. It opens from the Clients page: double-click a row, or **View profile** in the details pane.
+A full page per client, like the staff profile. It opens from the Clients page (double-click a row, or **View profile** in the details pane), or in a new tab from the icon beside a name in the Calendar's Client view.
 - **Header:** name, status badge, "Archived in Clockify" when it applies, sessions in the last 12 months, services, last and next session, and the price group (with `billing.read`).
 - **Tabs:**
   - **Overview:** status (editable with `clients.edit`), the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab), and recent sessions with **Open schedule**.
@@ -36,7 +36,7 @@ A full page per client, like the staff profile. It opens from the Clients page: 
   - **Billing:** price group and rates (`billing.read`).
   
   Tabs the account can't use are left out.
-- **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
+- **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Opening in a new tab from the calendar uses a one-time hand-off: the calendar tab keeps the id in memory under a random token (60 s, single use) and opens `/clients/profile?open=<token>`; the new tab asks its opener (same origin) for the id, puts it in its own history state and drops the token from the URL. If the token is used up or the calendar tab is gone, it shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
 - **States:** loading skeleton, "Pick a client", "This client doesn't exist" (404), error with retry, and no access (`clients.read`).
 
 ## Data model (`apps/api/migrations/0005_clients.sql`)

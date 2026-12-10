@@ -79,7 +79,8 @@ const clientsRoute = createRoute({
 const clientProfileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/clients/profile',
-  validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined) }),
+  // `open` is a one-time handoff token from another tab (lib/client-profile.ts), never a client id.
+  validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined), open: z.uuid().optional().catch(undefined) }),
   component: ClientProfilePage,
 });
 const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });

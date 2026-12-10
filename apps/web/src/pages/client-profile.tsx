@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, CalendarDays, History, Layers, Loader2, Stethoscope, UserX, Users } from 'lucide-react';
@@ -14,7 +14,7 @@ import { CareStatusSection, PriceGroupSection, RecentSessions, SessionDate, clie
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError } from '@/lib/api';
-import { useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
+import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { useCan, useCanAny } from '@/lib/session';
 
 /**
@@ -44,7 +44,16 @@ export function ClientProfilePage() {
     retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2,
   });
 
+  // Opened in a new tab from the calendar: swap the one-time token for the client, in history state.
+  const token = search.open;
+  useEffect(() => {
+    if (!token) return;
+    const id = clientId ?? takeClientHandoff(token);
+    void navigate({ to: '/clients/profile', search: search.tab ? { tab: search.tab } : {}, state: id ? { clientId: id } : {}, replace: true });
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!allowed) return <NoAccess />;
+  if (token && !clientId) return <ProfileSkeleton />;
   if (!clientId) {
     return (
       <>

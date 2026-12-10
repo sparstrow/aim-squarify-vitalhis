@@ -5,6 +5,7 @@ import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession 
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { OpenClientProfile } from '@/components/calendar/open-profile-button';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
@@ -53,6 +54,7 @@ export function ClientViewPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const canPlan = useCan('schedule.plan');
+  const canOpenClient = useCan('clients.read');
   const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
 
   const start = weekStart(date);
@@ -120,6 +122,7 @@ export function ClientViewPage() {
         return {
           id: c.id,
           label: c.name,
+          action: canOpenClient ? <OpenClientProfile clientId={c.id} name={c.name} /> : undefined,
           sub: (
             <>
               {sub(list, c.careStatus === 'active' ? undefined : c.careStatus)}
@@ -132,7 +135,7 @@ export function ClientViewPage() {
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // A client with a goal this week stays listed with no sessions: that's the one to book.
     return onlyWithSessions || own ? all.filter((r) => r.sessions.length || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, discipline, search, onlyWithSessions, own, canPlan, goalFilter, goalsByClient, agreed.open]);
+  }, [data, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open]);
 
   if (!allowed) return <NoAccess />;
 
