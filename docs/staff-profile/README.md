@@ -26,6 +26,8 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 - **Booking**: *Open*; *No new clients* (keeps current clients; booking a client they've never had a session with warns); *Not bookable* (supervisors, managers: left out of the booking form's therapist picker, listed under "Not bookable" only when searched by name, and warned if picked).
 - **Status note**, up to 200 characters, for the team ("Leaving, hand over by Dec 17"). The form says never to add health details, and the note is never written to the audit log.
 
+And the **weekly hours goal** (scheduling assistant, step 4): **Hours a week**, Min and Max, in whole or half hours from 0 to 80. Either can be left empty for no limit; the minimum can't be more than the maximum, and a maximum must be more than 0. The Staff week view shows booked hours against it (see [calendar](../calendar/README.md)). It's a guide only: booking is never blocked.
+
 **Tabs.** The tab is in the URL (`?tab=`), so a link opens the same tab. `←`/`→`, `Home` and `End` move between tabs. A tab the account can't use falls back to Overview.
 
 | Tab | Shows | Who |
@@ -92,7 +94,7 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/staff/:id` | `staff.read` | One `StaffMember` (same shape as the list, which now carries `hoursSchedules: [{ startsOn, endsOn }]` for the badge). 404 if unknown. |
-| PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null, lastDay?, bookingStatus?, statusNote? }` (the last three are kept when left out). 400 when the last day is before they joined. Returns the `StaffMember` (now with `lastDay`, `bookingStatus`, `statusNote`). |
+| PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null, lastDay?, bookingStatus?, statusNote?, minWeekHours?, maxWeekHours? }` (the optional ones are kept when left out). 400 when the last day is before they joined, or `bad_week_hours` when the minimum would be above the maximum (including against the stored value). Audited as `staff.details_updated` with the changed field names (`weekHours` for the goal). Returns the `StaffMember` (now with `lastDay`, `bookingStatus`, `statusNote`, `minWeekHours`, `maxWeekHours`). |
 | GET | `/api/staff/:id/availability` | `staff.read` | `{ schedules: [{ id, label, startsOn, endsOn, blocks }], primaryLocation, knownLocations }`, earliest first. |
 | POST | `/api/staff/:id/availability/schedules` | `staff.edit` | Body `{ label, startsOn, endsOn, blocks, primaryLocation }`. Adds a schedule; returns the availability. 400 on overlapping hours, end before start, or a primary location without hours; 409 when the dates overlap another schedule. Up to 20 per person. |
 | PUT | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Same body. Replaces that schedule's dates and hours. 404 if unknown. |

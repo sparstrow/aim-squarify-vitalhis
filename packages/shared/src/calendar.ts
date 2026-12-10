@@ -58,7 +58,14 @@ export const calendarSessionSchema = z.object({
 export type CalendarSession = z.infer<typeof calendarSessionSchema>;
 
 /** Row for the staff view: active staff, plus anyone with a session in the range. */
-export const calendarStaffSchema = z.object({ id: z.string().uuid(), name: z.string(), active: z.boolean() });
+export const calendarStaffSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  active: z.boolean(),
+  /** Weekly hours goal (min and max hours a week); either may be null. */
+  minWeekHours: z.number().nullable(),
+  maxWeekHours: z.number().nullable(),
+});
 export type CalendarStaff = z.infer<typeof calendarStaffSchema>;
 
 /** Row for the client view: clients in care (active or on hold), plus anyone with a session in the range. */

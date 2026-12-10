@@ -76,7 +76,7 @@ const to = new Date(now + DAY).toISOString();
 
 type Body = {
   sessions: { id: string; clientId: string | null; clientName: string | null; serviceName: string | null; disciplineId: string | null; staffId: string | null; staffName: string | null }[];
-  staff: { id: string; name: string; active: boolean }[];
+  staff: { id: string; name: string; active: boolean; minWeekHours: number | null; maxWeekHours: number | null }[];
   clients: { id: string; name: string; careStatus: string }[];
   disciplines: { id: string; name: string }[];
   truncated: boolean;
@@ -142,6 +142,16 @@ describe('calendar', () => {
     ]);
     await t.db.query(`UPDATE clients SET care_status = 'active'`);
     await t.db.query(`UPDATE staff SET active = true`);
+  });
+
+  it('gives each staff row its weekly hours goal', async () => {
+    await t.db.query(`UPDATE staff SET min_week_hours = 20, max_week_hours = 27.5 WHERE name = 'Ana (SLP)'`);
+    const body = await calendar();
+    expect(body.staff.map((s) => [s.name, s.minWeekHours, s.maxWeekHours])).toEqual([
+      ['Ana (SLP)', 20, 27.5],
+      ['Bob (BT)', null, null],
+    ]);
+    await t.db.query(`UPDATE staff SET min_week_hours = NULL, max_week_hours = NULL`);
   });
 
   it('audits each read with counts only', async () => {

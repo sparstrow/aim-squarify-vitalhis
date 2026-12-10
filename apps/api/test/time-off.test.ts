@@ -150,6 +150,29 @@ describe('PUT /api/staff/:id/details', () => {
     expect(reset.json()).toMatchObject({ lastDay: null, bookingStatus: 'open', statusNote: null });
   });
 
+  it('saves the weekly hours goal, keeps it when left out, and refuses bad values', async () => {
+    const base = { jobTitle: 'SLP', clinicStartOn: null, careerStart: null };
+    const res = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: 20, maxWeekHours: 27.5 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ minWeekHours: 20, maxWeekHours: 27.5 });
+    expect((await lastAudit('staff.details_updated')).metadata.changed).toContain('weekHours');
+    // Left out: kept. Only a max, or only a min, is fine.
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, base)).json()).toMatchObject({ minWeekHours: 20, maxWeekHours: 27.5 });
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: null })).json()).toMatchObject({ minWeekHours: null, maxWeekHours: 27.5 });
+    const list = (await req('GET', '/api/staff')).json().staff.find((s: { id: string }) => s.id === anaId);
+    expect(list).toMatchObject({ minWeekHours: null, maxWeekHours: 27.5 });
+    // Min above max (given together, or against the stored max), quarter hours, over 80 h or a 0 h max are refused.
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: 30, maxWeekHours: 20 })).statusCode).toBe(400);
+    const stored = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: 30 });
+    expect(stored.statusCode).toBe(400);
+    expect(stored.json().error.code).toBe('bad_week_hours');
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: 20.25 })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, maxWeekHours: 81 })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, maxWeekHours: 0 })).statusCode).toBe(400);
+    const reset = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, minWeekHours: null, maxWeekHours: null });
+    expect(reset.json()).toMatchObject({ minWeekHours: null, maxWeekHours: null });
+  });
+
   it('needs staff.edit and valid values', async () => {
     const body = { jobTitle: null, clinicStartOn: null, careerStart: null };
     expect((await req('PUT', `/api/staff/${anaId}/details`, scheduler, body)).statusCode).toBe(403);

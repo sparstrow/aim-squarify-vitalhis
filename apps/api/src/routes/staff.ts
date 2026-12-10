@@ -52,6 +52,8 @@ interface Row {
   last_day: string | null;
   booking_status: BookingStatus;
   status_note: string | null;
+  min_week_hours: number | null;
+  max_week_hours: number | null;
   hours_schedules: { startsOn: string | null; endsOn: string | null }[];
 }
 
@@ -63,6 +65,7 @@ const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
          s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.booking_status, s.status_note,
+         s.min_week_hours::float8 AS min_week_hours, s.max_week_hours::float8 AS max_week_hours,
          ${linkedServicesJson('staff', 's.id')} AS services,
          coalesce((SELECT json_agg(json_build_object('startsOn', to_char(h.starts_on, 'YYYY-MM-DD'), 'endsOn', to_char(h.ends_on, 'YYYY-MM-DD'))
                                    ORDER BY h.starts_on NULLS FIRST)
@@ -105,6 +108,8 @@ const toMember = (r: Row): StaffMember => ({
   lastDay: r.last_day,
   bookingStatus: r.booking_status,
   statusNote: r.status_note,
+  minWeekHours: r.min_week_hours,
+  maxWeekHours: r.max_week_hours,
   hoursSchedules: r.hours_schedules,
 });
 

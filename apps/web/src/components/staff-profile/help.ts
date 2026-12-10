@@ -52,6 +52,11 @@ export const STAFF_HELP = {
     body: 'Set this only if they’re leaving. After this date the calendars show their days as “Left”, and sessions booked for them are flagged.',
     note: 'Can’t be before the day they joined.',
   },
+  weekHours: {
+    title: 'Hours a week',
+    body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. The Staff week view shows their booked hours against it: a tick inside the range, “under” below it and “over” above it.',
+    note: 'Leave either empty for no limit. It’s a guide only: booking is never blocked.',
+  },
   booking: {
     title: 'Booking',
     body: 'Whether this person can be booked for sessions.',

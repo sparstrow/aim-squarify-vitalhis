@@ -57,6 +57,11 @@ export const CALENDAR_HELP = {
     title: 'Booked when unavailable',
     body: 'A red outline on a session means it falls in time off, outside the therapist’s hours or at a location they don’t work at that day. Hover it to see why. It’s a flag only; the session still stands.',
   },
+  weekHoursGoal: {
+    title: 'Weekly hours goal',
+    body: 'The least and most hours a week this therapist should be booked for, set in Edit details on their profile. A tick means this week’s booked hours are inside it; “under” means fewer, “over” means more.',
+    note: 'Counts their sessions in this week, all services included. Timers still running add no hours until they stop.',
+  },
   inactive: {
     title: 'Inactive',
     body: 'This person is no longer active staff. They are listed because they have sessions in this range.',

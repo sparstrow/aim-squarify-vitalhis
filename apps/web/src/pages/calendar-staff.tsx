@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { addDays, startOfDay } from 'date-fns';
-import { AlertTriangle, CalendarX2, Link2Off, SearchX } from 'lucide-react';
+import { AlertTriangle, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
+import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   CALENDAR_SESSION_LIMIT,
@@ -34,6 +35,9 @@ interface StaffRowData {
   name: string;
   active: boolean;
   sessions: CalendarSession[];
+  /** Weekly hours goal; null when not set (and for the unknown-staff row). */
+  minWeekHours: number | null;
+  maxWeekHours: number | null;
 }
 
 const MODE_KEY = 'vitalhis.calendar.staffMode';
@@ -72,6 +76,33 @@ function completedSeconds(sessions: CalendarSession[]): number {
     if (diff > 0) seconds += diff;
   }
   return seconds;
+}
+
+/**
+ * Booked hours this week against the therapist's weekly hours goal: "20–30 h" with a tick inside
+ * the range, "under" (grey) below it and "over" (amber) above it. Nothing when no goal is set.
+ */
+function WeekHoursGoal({ seconds, min, max }: { seconds: number; min: number | null; max: number | null }) {
+  const label = weekHoursLabel(min, max);
+  const status = weekHoursStatus(seconds / 3600, min, max);
+  if (!label || !status) return null;
+  return (
+    <HelpTarget help={CALENDAR_HELP.weekHoursGoal} reveal="hover">
+      <span
+        className={cn(
+          'inline-flex items-center gap-0.5 rounded px-1 text-[11px] leading-4',
+          status === 'in' && 'text-emerald-700 dark:text-emerald-400',
+          status === 'under' && 'bg-muted text-muted-foreground',
+          status === 'over' && 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+        )}
+      >
+        {status === 'in' && <Check className="size-3" aria-hidden="true" />}
+        <span>Goal {label}</span>
+        {status !== 'in' && <span className="font-medium">· {status}</span>}
+        <span className="sr-only">{status === 'in' ? ', met' : ''}</span>
+      </span>
+    </HelpTarget>
+  );
 }
 
 function formatSessionSummary(sessions: CalendarSession[]): string {
@@ -290,6 +321,8 @@ export function StaffViewPage() {
       name: st.name,
       active: st.active,
       sessions: byStaff.get(st.id) ?? [],
+      minWeekHours: st.minWeekHours,
+      maxWeekHours: st.maxWeekHours,
     }));
 
     // Defensive fallback if a session references a staffId absent from data.staff.
@@ -301,6 +334,8 @@ export function StaffViewPage() {
         name: sessions[0]?.staffName ?? UNKNOWN_STAFF_NAME,
         active: false,
         sessions,
+        minWeekHours: null,
+        maxWeekHours: null,
       });
     }
 
@@ -310,6 +345,8 @@ export function StaffViewPage() {
         name: UNKNOWN_STAFF_NAME,
         active: true,
         sessions: unknown,
+        minWeekHours: null,
+        maxWeekHours: null,
       });
     }
     return rows;
@@ -341,6 +378,7 @@ export function StaffViewPage() {
         sub: (
           <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
             <span>{formatSessionSummary(row.sessions)}</span>
+            <WeekHoursGoal seconds={completedSeconds(row.sessions)} min={row.minWeekHours} max={row.maxWeekHours} />
             {!row.active && (
               <HelpTarget help={CALENDAR_HELP.inactive} reveal="hover">
                 <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">

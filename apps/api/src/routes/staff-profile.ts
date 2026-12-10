@@ -234,9 +234,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         last_day: string | null;
         booking_status: BookingStatus;
         status_note: string | null;
+        min_week_hours: number | null;
+        max_week_hours: number | null;
       }>(
         `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
-                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note
+                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note,
+                min_week_hours::float8 AS min_week_hours, max_week_hours::float8 AS max_week_hours
            FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
@@ -247,6 +250,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
       const bookingStatus = d.bookingStatus ?? cur.booking_status;
       const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
+      const minWeekHours = d.minWeekHours === undefined ? cur.min_week_hours : d.minWeekHours;
+      const maxWeekHours = d.maxWeekHours === undefined ? cur.max_week_hours : d.maxWeekHours;
+      if (minWeekHours !== null && maxWeekHours !== null && minWeekHours > maxWeekHours) {
+        throw new HttpError(400, 'bad_week_hours', 'The minimum can’t be more than the maximum.');
+      }
       if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
         ...(d.jobTitle !== cur.job_title ? ['jobTitle'] : []),
@@ -255,13 +263,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         ...(lastDay !== cur.last_day ? ['lastDay'] : []),
         ...(bookingStatus !== cur.booking_status ? ['bookingStatus'] : []),
         ...(statusNote !== cur.status_note ? ['statusNote'] : []),
+        ...(minWeekHours !== cur.min_week_hours || maxWeekHours !== cur.max_week_hours ? ['weekHours'] : []),
       ];
       if (!changed.length) return;
       await tx.query(
         `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5,
-                          last_day = $6::date, booking_status = $7, status_note = $8
+                          last_day = $6::date, booking_status = $7, status_note = $8,
+                          min_week_hours = $9, max_week_hours = $10
           WHERE id = $1`,
-        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote],
+        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote, minWeekHours, maxWeekHours],
       );
       await writeAudit(tx, {
         ...auditContext(req),

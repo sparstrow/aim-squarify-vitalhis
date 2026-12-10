@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityConflict, employmentOn, hoursCoverage, rangesOverlap, scheduleOn, workLocationAt } from '@vitalhis/shared';
+import { availabilityConflict, employmentOn, hoursCoverage, rangesOverlap, scheduleOn, weekHoursLabel, weekHoursStatus, workLocationAt } from '@vitalhis/shared';
 
 const fall = { startsOn: '2026-09-09', endsOn: '2026-12-31' };
 const winter = { startsOn: '2027-01-01', endsOn: '2027-04-30' };
@@ -87,5 +87,25 @@ describe('dated availability schedules', () => {
     expect(availabilityConflict([], off, span, null, e)).toEqual({ kind: 'not_employed', when: 'after_last_day', date: '2026-12-17' });
     expect(availabilityConflict([], [], { ...span, date: '2026-11-02' }, null, e)).toEqual({ kind: 'not_employed', when: 'before_start', date: '2026-12-01' });
     expect(availabilityConflict([], [], { ...span, date: '2026-12-10' }, null, e)).toBeNull();
+  });
+});
+
+describe('weekly hours goal', () => {
+  it('says whether booked hours are inside, under or over the range', () => {
+    expect(weekHoursStatus(18.5, 20, 30)).toBe('under');
+    expect(weekHoursStatus(20, 20, 30)).toBe('in');
+    expect(weekHoursStatus(30, 20, 30)).toBe('in');
+    expect(weekHoursStatus(30.5, 20, 30)).toBe('over');
+    expect(weekHoursStatus(50, 20, null)).toBe('in');
+    expect(weekHoursStatus(7, null, 6)).toBe('over');
+    expect(weekHoursStatus(7, null, null)).toBeNull();
+  });
+
+  it('labels the range', () => {
+    expect(weekHoursLabel(20, 30)).toBe('20–30 h');
+    expect(weekHoursLabel(20, 20)).toBe('20 h');
+    expect(weekHoursLabel(20, null)).toBe('at least 20 h');
+    expect(weekHoursLabel(null, 6)).toBe('up to 6 h');
+    expect(weekHoursLabel(null, null)).toBeNull();
   });
 });

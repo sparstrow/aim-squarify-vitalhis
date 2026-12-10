@@ -14,6 +14,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Search box:** client, staff, service, location or room.
 - **Staff view** (`/calendar/staff`): Week or Day, kept in the browser.
   - **Week:** a matrix with one row per staff member and one column per day. Each row shows the session count and hours, plus an "Inactive" badge where it applies.
+  - **Weekly hours goal** (scheduling assistant step 4): when the staff member has a min/max hours a week set (Edit details on their profile), the row adds "Goal 20–30 h" with a tick when the week's hours are inside the range, grey "under" below it and amber "over" above it. Hours are their finished sessions that week, every service included; running timers add nothing. The calendar response carries `minWeekHours` / `maxWeekHours` on each staff row. Day mode doesn't show it.
   - **Day:** one time column per staff member.
   - **Only staff with sessions** (on by default) hides people with nothing in the range.
   - The search box searches staff names.

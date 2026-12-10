@@ -74,10 +74,12 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 
 **Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Location and room are stored as Clockify text values (like sessions), not a room id. Time off isn't checked on standing sessions; it belongs to a particular week and the drafts (steps 5–6) handle it.
 
-## Step 4: Therapist weekly hours goal
+## Step 4: Therapist weekly hours goal — built
 - **Fields:** **Min** and **max hours a week** per therapist, on the staff profile (**Edit details**).
 - This is the hours part of the main plan's step 6 (workload), built here. The caseload cap stays in step 6.
 - **Where:** under the therapist's name in the Staff week view: "18.5 h · 20–30 h", with ✓ inside the range, "under" in grey and "over" in amber.
+
+**Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Whole or half hours, 0–80; either end can be empty. The Staff view row reads "N sessions · 18.5 h · Goal 20–30 h · under".
 
 ## Step 5: Weekly drafts in the week views
 **A draft week (Monday–Sunday)** has a status: **Draft → Ready → Published**.

@@ -74,7 +74,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     // Staff rows: own accounts see only who they are linked to; others the active roster (when
     // they may read staff) plus anyone in the range. When staffId is given, narrow to that row.
     const { rows: staff } = await db.query<CalendarStaff>(
-      `SELECT s.id, s.name, s.active
+      `SELECT s.id, s.name, s.active, s.min_week_hours::float8 AS "minWeekHours", s.max_week_hours::float8 AS "maxWeekHours"
          FROM staff s
         WHERE s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
           AND ($5::uuid IS NULL OR s.id = $5::uuid)

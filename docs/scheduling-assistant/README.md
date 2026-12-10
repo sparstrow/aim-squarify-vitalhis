@@ -1,6 +1,6 @@
 # Scheduling assistant
 
-Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals) and step 3 (standing weekly sessions). Therapist hours, weekly drafts, checks and publishing come next.
+Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions) and step 4 (therapist weekly hours goal). Weekly drafts, checks and publishing come next.
 
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
@@ -36,6 +36,11 @@ Each week's draft will be built from them (step 5). Goals and standing sessions 
 - **Clients page details pane and client profile Overview:** "N standing sessions a week", with the "to check" badge.
 - **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
 
+**Therapist weekly hours goal (step 4)**
+- **Min** and **max hours a week** per therapist, set in **Edit details** on the staff profile (`staff.edit`). Stored on `staff` (`min_week_hours`, `max_week_hours`); not PHI. See [staff-profile](../staff-profile/README.md).
+- **Staff view, Week:** under each name, "Goal 20–30 h" with a tick inside the range, grey "under" and amber "over". Details in [calendar](../calendar/README.md). Shown to everyone who sees that row (a therapist sees their own).
+- A guide only: booking and standing sessions are never blocked by it. Drafts (step 5) will count toward it too.
+
 **How progress is counted**
 - Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the discipline filter shows. Running timers don't count.
 - Hours are met within 5 minutes of the target, because Clockify times drift a little.
@@ -45,6 +50,8 @@ Each week's draft will be built from them (step 5). Goals and standing sessions 
 **States:** loading (skeletons), empty ("No goals yet"; when the client takes no services, it says to add them on the Clients page first), error with retry, and no access (the panel and pane section need `schedule.plan`; the goal lines and filter are hidden without it).
 
 ## Data model
+`apps/api/migrations/0027_staff_week_hours.sql`: `staff.min_week_hours`, `staff.max_week_hours` (numeric, half hours, 0–80, min ≤ max; not PHI).
+
 `apps/api/migrations/0025_client_goals.sql`: `client_goals`. PHI.
 
 | Column | |

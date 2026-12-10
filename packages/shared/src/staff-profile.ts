@@ -270,6 +270,29 @@ const careerStartSchema = z.object({
   month: z.number().int().min(1).max(12).nullable(),
 });
 
+/** Weekly hours goal: 0–80 h in half hours. */
+export const WEEK_HOURS_MAX = 80;
+const weekHoursSchema = z.number().min(0).max(WEEK_HOURS_MAX).multipleOf(0.5).nullable().optional();
+
+/**
+ * Where booked hours sit against a therapist's weekly hours goal: null when no goal is set.
+ * Inside the range (inclusive) is 'in'; below the minimum 'under'; above the maximum 'over'.
+ */
+export function weekHoursStatus(hours: number, min: number | null, max: number | null): 'in' | 'under' | 'over' | null {
+  if (min === null && max === null) return null;
+  if (min !== null && hours < min) return 'under';
+  if (max !== null && hours > max) return 'over';
+  return 'in';
+}
+
+/** "20–30 h", "at least 20 h", "up to 30 h", or null with no goal. */
+export function weekHoursLabel(min: number | null, max: number | null): string | null {
+  if (min !== null && max !== null) return min === max ? `${min} h` : `${min}–${max} h`;
+  if (min !== null) return `at least ${min} h`;
+  if (max !== null) return `up to ${max} h`;
+  return null;
+}
+
 /**
  * Replace the header details. Career start is a year and optional month (the form can also take
  * years of experience). Last day, booking status and status note are left as they are when omitted.
@@ -288,7 +311,15 @@ export const staffDetailsUpdateSchema = z
       .nullable()
       .optional()
       .transform((v) => (v === undefined ? undefined : v ? v.replace(/\s+/g, ' ') : null)),
+    /** Weekly hours goal; each kept as it is when omitted. */
+    minWeekHours: weekHoursSchema,
+    maxWeekHours: weekHoursSchema,
   })
+  .refine((d) => d.minWeekHours == null || d.maxWeekHours == null || d.minWeekHours <= d.maxWeekHours, {
+    message: 'The minimum can’t be more than the maximum.',
+    path: ['minWeekHours'],
+  })
+  .refine((d) => d.maxWeekHours !== 0, { message: 'The maximum must be more than 0.', path: ['maxWeekHours'] })
   .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 

@@ -50,6 +50,9 @@ export const staffMemberSchema = z.object({
   bookingStatus: z.enum(BOOKING_STATUSES),
   /** Short note for the team ("Leaving, hand over by Dec 17"). Never health details. */
   statusNote: z.string().nullable(),
+  /** Weekly hours goal (scheduling assistant step 4); either may be null. */
+  minWeekHours: z.number().nullable(),
+  maxWeekHours: z.number().nullable(),
   /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
   hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
 });
