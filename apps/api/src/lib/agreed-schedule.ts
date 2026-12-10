@@ -1,0 +1,232 @@
+import { availabilityConflict, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import type { DbClient } from '../db/pool.ts';
+import { HttpError } from './errors.ts';
+import { clinicToday } from './clinic-time.ts';
+import { loadScheduleHours } from '../routes/staff-profile.ts';
+
+/**
+ * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
+ * weekly sessions that book them, each standing session checked on its next date. PHI: callers check
+ * `schedule.plan` and audit.
+ */
+
+export interface GoalRow {
+  id: string;
+  client_id: string;
+  service_id: string;
+  service_name: string;
+  unit: 'hours' | 'sessions';
+  amount: string;
+  session_minutes: number | null;
+  starts_on: string;
+  ends_on: string | null;
+  note: string | null;
+}
+
+export const GOAL_SELECT = `
+  SELECT g.id, g.client_id, g.service_id, s.name AS service_name, g.unit, g.amount::text AS amount, g.session_minutes,
+         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note
+    FROM client_goals g
+    JOIN services s ON s.id = g.service_id`;
+
+export const toGoal = (r: GoalRow): ClientGoal => ({
+  id: r.id,
+  clientId: r.client_id,
+  serviceId: r.service_id,
+  serviceName: r.service_name,
+  unit: r.unit,
+  amount: Number(r.amount),
+  sessionMinutes: r.session_minutes,
+  startsOn: r.starts_on,
+  endsOn: r.ends_on,
+  note: r.note,
+});
+
+export interface AgreedClient {
+  id: string;
+  workspace_id: string;
+  clockify_project_id: string;
+}
+
+/** The client, if it exists in a configured workspace; locked when inside a transaction that asks. */
+export async function findClient(q: DbClient, config: Config, id: string, lock = false): Promise<AgreedClient> {
+  const { rows } = await q.query<AgreedClient>(
+    `SELECT id, workspace_id, clockify_project_id FROM clients
+      WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])${lock ? ' FOR UPDATE' : ''}`,
+    [id, config.clockify.workspaceIds],
+  );
+  if (!rows[0]) throw new HttpError(404, 'not_found', 'This client no longer exists. Reload the page.');
+  return rows[0];
+}
+
+/** Is the service one this client takes (a client service)? */
+export async function clientTakes(q: DbClient, clientId: string, serviceId: string): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `SELECT 1 FROM client_services cs JOIN services s ON s.id = cs.service_id
+      WHERE cs.client_id = $1 AND cs.service_id = $2 AND cs.deleted_at IS NULL AND s.kind = 'client'`,
+    [clientId, serviceId],
+  );
+  return !!rowCount;
+}
+
+/** YYYY-MM-DD plus n days. */
+export function addDaysIso(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The first date on or after `from` that falls on an ISO weekday. */
+export function nextWeekday(from: string, weekday: number): string {
+  const d = new Date(`${from}T00:00:00Z`);
+  const iso = d.getUTCDay() === 0 ? 7 : d.getUTCDay();
+  return addDaysIso(from, (weekday - iso + 7) % 7);
+}
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+interface StandingRow {
+  id: string;
+  client_id: string;
+  service_id: string;
+  service_name: string;
+  staff_id: string;
+  staff_name: string;
+  weekday: number;
+  start: string;
+  minutes: number;
+  location: string | null;
+  room: string | null;
+  starts_on: string;
+  ends_on: string | null;
+  staff_starts_on: string | null;
+  last_day: string | null;
+  booking_status: BookingStatus;
+  therapist_clash: number;
+  client_clash: number;
+}
+
+/**
+ * The client's standing sessions, each checked on its next date from today (clinic time): the
+ * therapist's hours and location, first and last day, booking status, and other standing sessions at
+ * the same time. Warnings only.
+ */
+async function loadStanding(q: DbClient, config: Config, client: AgreedClient): Promise<StandingSession[]> {
+  const today = clinicToday(config.timeZone);
+  const { rows } = await q.query<StandingRow>(
+    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
+            ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
+            to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
+            st.booking_status,
+            (SELECT count(*)::int FROM standing_sessions o
+              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
+                AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
+                AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
+                AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_clash,
+            (SELECT count(*)::int FROM standing_sessions o
+              WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
+                AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
+                AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
+                AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS client_clash
+       FROM standing_sessions ss
+       JOIN services sv ON sv.id = ss.service_id
+       JOIN staff st ON st.id = ss.staff_id
+      WHERE ss.client_id = $1 AND ss.deleted_at IS NULL
+      ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
+    [client.id, today],
+  );
+  if (!rows.length) return [];
+
+  const staffIds = [...new Set(rows.map((r) => r.staff_id))];
+  // One query at a time: q may be a transaction's client.
+  const hours = await loadScheduleHours(q, staffIds);
+  // "No new clients": staff who have had a session with this client (any time).
+  const seen = await q.query<{ id: string }>(
+    `SELECT st.id FROM staff st
+        WHERE st.id = ANY($1::uuid[]) AND EXISTS (
+          SELECT 1 FROM clockify_time_entries e
+           WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
+             AND e.clockify_project_id = $2 AND e.workspace_id = $3 AND e.deleted_in_source_at IS NULL)`,
+    [staffIds, client.clockify_project_id, client.workspace_id],
+  );
+  const hadSession = new Set(seen.rows.map((r) => r.id));
+
+  return rows.map((r) => {
+    const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
+    const checkedOn = r.ends_on !== null && first > r.ends_on ? null : first;
+    const warnings: StandingWarning[] = [];
+    if (checkedOn) {
+      const schedules = hours.filter((h) => h.staffId === r.staff_id);
+      const span = {
+        date: checkedOn,
+        weekday: r.weekday,
+        startMin: toMin(r.start),
+        endMin: toMin(r.start) + r.minutes,
+      };
+      const conflict = availabilityConflict(schedules, [], span, r.location, {
+        startsOn: r.staff_starts_on,
+        lastDay: r.last_day,
+      });
+      if (conflict) warnings.push(conflict);
+      else if (!schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
+        warnings.push({ kind: 'no_hours' });
+      }
+      if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
+        warnings.push({ kind: 'last_day', date: r.last_day });
+      if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
+      else if (r.booking_status === 'no_new_clients' && !hadSession.has(r.staff_id)) warnings.push({ kind: 'new_client' });
+      if (r.therapist_clash) warnings.push({ kind: 'therapist_clash', count: r.therapist_clash });
+      if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
+    }
+    return {
+      id: r.id,
+      clientId: r.client_id,
+      serviceId: r.service_id,
+      serviceName: r.service_name,
+      staffId: r.staff_id,
+      staffName: r.staff_name,
+      weekday: r.weekday,
+      start: r.start,
+      minutes: r.minutes,
+      location: r.location,
+      room: r.room,
+      startsOn: r.starts_on,
+      endsOn: r.ends_on,
+      checkedOn,
+      warnings,
+    };
+  });
+}
+
+export async function loadSchedule(q: DbClient, config: Config, client: AgreedClient): Promise<AgreedSchedule> {
+  // One query at a time: q may be a transaction's client.
+  const services = await q.query<{ id: string; name: string }>(
+    `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
+        WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
+        ORDER BY lower(s.name)`,
+    [client.id],
+  );
+  const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
+  const standing = await loadStanding(q, config, client);
+  const staff = await q.query<{
+    id: string;
+    name: string;
+    booking_status: BookingStatus;
+  }>(`SELECT id, name, booking_status FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
+  return {
+    clientId: client.id,
+    projectId: client.clockify_project_id,
+    services: services.rows,
+    goals: goals.rows.map(toGoal),
+    standing,
+    staff: staff.rows.map((s) => ({
+      id: s.id,
+      name: s.name,
+      bookingStatus: s.booking_status,
+    })),
+  };
+}

@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { BOOKING_STATUSES } from './staff.ts';
+import { availabilityCheckSchema } from './staff-profile.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
@@ -57,13 +59,90 @@ export const clientGoalInputSchema = z
   .refine((g) => !g.endsOn || g.endsOn >= g.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] });
 export type ClientGoalInput = z.input<typeof clientGoalInputSchema>;
 
+// ─── Standing weekly sessions (step 3): how the agreement is normally booked ───
+
+/** "HH:MM", 24-hour, on 5-minute steps (clinic-local time). */
+const startTime = z.string().regex(/^([01]\d|2[0-3]):[0-5][05]$/, 'Use HH:MM on a 5-minute step.');
+const hhmmMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const placeText = z
+  .string()
+  .trim()
+  .max(120)
+  .nullable()
+  .transform((v) => (v ? v : null));
+
+/**
+ * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
+ * The availability kinds are those of the booking checks; then:
+ * - last_day: it runs past the therapist's last day (date);
+ * - not_bookable / new_client: the therapist's booking status (takes no sessions / no new clients and
+ *   has had no session with this client);
+ * - therapist_clash / client_clash: other standing sessions at the same weekday and time (count);
+ * - no_hours: no weekly hours set for that date, so hours and location weren't checked (a note).
+ */
+export const standingWarningSchema = z.union([
+  availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('last_day'), date: z.string() }),
+  z.object({ kind: z.literal('not_bookable') }),
+  z.object({ kind: z.literal('new_client') }),
+  z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
+  z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
+  z.object({ kind: z.literal('no_hours') }),
+]);
+export type StandingWarning = z.infer<typeof standingWarningSchema>;
+
+export const standingSessionSchema = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  serviceId: z.string().uuid(),
+  serviceName: z.string(),
+  staffId: z.string().uuid(),
+  staffName: z.string(),
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int().min(1).max(7),
+  /** Clinic-local "HH:MM". */
+  start: z.string(),
+  minutes: z.number().int(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+  startsOn: isoDate,
+  endsOn: isoDate.nullable(),
+  /** The date the checks ran on (its next date from today), or null when it has ended. */
+  checkedOn: isoDate.nullable(),
+  warnings: z.array(standingWarningSchema),
+});
+export type StandingSession = z.infer<typeof standingSessionSchema>;
+
+export const standingSessionInputSchema = z
+  .object({
+    serviceId: z.string().uuid(),
+    staffId: z.string().uuid(),
+    weekday: z.number().int().min(1).max(7),
+    start: startTime,
+    minutes: z.number().int().min(5).max(720).multipleOf(5),
+    location: placeText,
+    room: placeText,
+    startsOn: isoDate,
+    endsOn: isoDate.nullable(),
+  })
+  .refine((s) => hhmmMinutes(s.start) + s.minutes <= 24 * 60, { message: 'The session must end by midnight', path: ['minutes'] })
+  .refine((s) => !s.endsOn || s.endsOn >= s.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] })
+  .refine((s) => !s.room || !!s.location, { message: 'Pick a location for the room', path: ['room'] });
+export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
+
 /** GET /api/clients/:id/agreed-schedule. */
 export const agreedScheduleSchema = z.object({
   clientId: z.string().uuid(),
-  /** Services the client takes (client services only): the ones a goal can be for. */
+  /** The client's Clockify project (for the room picker's checks). */
+  projectId: z.string(),
+  /** Services the client takes (client services only): the ones a goal or standing session can be for. */
   services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   /** Every goal, current and past, by service then start date (newest first). */
   goals: z.array(clientGoalSchema),
+  /** Every standing session, current and past, by weekday then start time. */
+  standing: z.array(standingSessionSchema),
+  /** Therapists a standing session can be with: active staff in the client's workspace, by name. */
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
@@ -139,4 +218,17 @@ export function goalsInWeek(goals: readonly ClientGoal[], from: string, to: stri
     if (!had || g.startsOn > had.startsOn) out.set(key, g);
   }
   return out;
+}
+
+/**
+ * The standing sessions that apply in the week from..to (YYYY-MM-DD, inclusive) for a service: those
+ * whose dates overlap the week. Their lengths, for `goalProgress`.
+ */
+export function standingMinutesInWeek(
+  standing: readonly Pick<StandingSession, 'serviceId' | 'minutes' | 'startsOn' | 'endsOn'>[],
+  serviceId: string,
+  from: string,
+  to: string,
+): number[] {
+  return standing.filter((s) => s.serviceId === serviceId && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
 }

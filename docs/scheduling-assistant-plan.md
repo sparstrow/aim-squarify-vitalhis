@@ -60,7 +60,7 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 
 **Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Goal lines sit under each client in the Client view, with a Goals filter (All / Goal not met / No goal). Adding a goal for a service with an ongoing one from an earlier date ends the old one the day before (a renewal).
 
-## Step 3: Standing weekly sessions
+## Step 3: Standing weekly sessions — built
 **One row per agreed weekly session:**
 - client, service, therapist, weekday, start time, length;
 - location and room (optional);
@@ -71,6 +71,8 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 **Checks:** a standing session is checked against the therapist's hours, location, booking status and last day, with the existing checks (the same code as `check-many`, with a weekday instead of a date). Problems are warnings only.
 
 **Done when:** a client's agreed schedule shows their three standing OT sessions, and the panel ticks the goal.
+
+**Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Location and room are stored as Clockify text values (like sessions), not a room id. Time off isn't checked on standing sessions; it belongs to a particular week and the drafts (steps 5–6) handle it.
 
 ## Step 4: Therapist weekly hours goal
 - **Fields:** **Min** and **max hours a week** per therapist, on the staff profile (**Edit details**).

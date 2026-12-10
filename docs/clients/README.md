@@ -18,7 +18,7 @@ Clicking a row opens the client's details pane beside the table. The pane holds:
 - **View profile**, which opens the client profile (below). Double-clicking a row does the same.
 - **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
 - **Price group:** a select (each template group, Custom rates, Not assigned) that saves on change. Below it, what their Clockify rates say ("match Brampton", "differ from every template", …) with a **Use <group>** shortcut when that differs from the group they're on. For Custom rates clients, their own Clockify rates are listed; for a template client, any rates that differ from the group are listed with the group's rate.
-- **Agreed schedule** (with `schedule.plan`): the client's current weekly goals per service, with **Edit** / **Add goal** opening the agreed schedule panel. See [scheduling-assistant](../scheduling-assistant/README.md).
+- **Agreed schedule** (with `schedule.plan`): the client’s current weekly goals per service and how many standing weekly sessions they have, with **Edit** / **Add goal** opening the agreed schedule panel. See [scheduling-assistant](../scheduling-assistant/README.md).
 - Last and next session.
 - The 10 most recent sessions (date, time, duration, service, staff).
 - Sessions in the last 12 months, shown in the pane's subtitle.
@@ -31,7 +31,7 @@ A full page per client, like the staff profile. It opens from the Clients page (
 - **Tabs:**
   - **Overview:** status (editable with `clients.edit`), the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab), and recent sessions with **Open schedule**.
   - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
-  - **Agreed schedule:** the weekly goals (`schedule.plan`; see [scheduling-assistant](../scheduling-assistant/README.md)).
+  - **Agreed schedule:** the weekly goals and standing weekly sessions (`schedule.plan`; see [scheduling-assistant](../scheduling-assistant/README.md)).
   - **Services:** services taken, with **Reset** / **Save services**.
   - **Billing:** price group and rates (`billing.read`).
   

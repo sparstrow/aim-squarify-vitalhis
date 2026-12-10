@@ -29,3 +29,8 @@ export function localSpan(start: Date, end: Date, timeZone: string): LocalSpan {
   const b = parts(end, timeZone);
   return { date: a.date, weekday: a.weekday, startMin: a.minutes, endMin: b.date === a.date ? b.minutes : 24 * 60 };
 }
+
+/** Today's date (YYYY-MM-DD) in the clinic's time zone. */
+export function clinicToday(timeZone: string, now = new Date()): string {
+  return parts(now, timeZone).date;
+}

@@ -70,6 +70,9 @@ describe('client goals (agreed schedule)', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       clientId: client,
+      projectId: 'p1',
+      standing: [],
+      staff: [],
       services: [
         { id: ot, name: 'OT - Clinic' },
         { id: speech, name: 'Speech Therapy' },

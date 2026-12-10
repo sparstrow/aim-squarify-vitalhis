@@ -1,0 +1,155 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { standingSessionInputSchema } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+import { clientTakes, findClient, loadSchedule, type AgreedClient } from '../lib/agreed-schedule.ts';
+
+/**
+ * Scheduling assistant step 3: each client's standing weekly sessions (how the agreed schedule is
+ * normally booked). Ours only, never sent to Clockify. PHI: `schedule.plan` on every route; every
+ * write audited with ids only. Reads come with the agreed schedule (GET /api/clients/:id/agreed-schedule).
+ * Checks are warnings returned with the schedule; they never block a save.
+ */
+
+const idParams = z.object({ id: z.string().uuid() });
+const rowParams = z.object({
+  id: z.string().uuid(),
+  standingId: z.string().uuid(),
+});
+
+type Input = z.output<typeof standingSessionInputSchema>;
+
+interface Row {
+  service_id: string;
+  staff_id: string;
+  weekday: number;
+  start: string;
+  minutes: number;
+  location: string | null;
+  room: string | null;
+  starts_on: string;
+  ends_on: string | null;
+}
+
+export async function standingSessionRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const plan = requirePermission(db, 'schedule.plan');
+
+  /** A therapist in the client's workspace. An inactive one may stay on the row it was already on. */
+  async function checkStaff(tx: DbClient, client: AgreedClient, staffId: string, keep: string | null) {
+    const { rows } = await tx.query<{ active: boolean }>(`SELECT active FROM staff WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
+      staffId,
+      client.workspace_id,
+    ]);
+    if (!rows[0] || (!rows[0].active && staffId !== keep)) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
+  }
+
+  const audit = (
+    req: FastifyRequest,
+    tx: DbClient,
+    action: 'client.standing_session_created' | 'client.standing_session_updated' | 'client.standing_session_deleted',
+    clientId: string,
+    metadata: Record<string, unknown>,
+  ) =>
+    writeAudit(tx, {
+      ...auditContext(req),
+      action,
+      outcome: 'success',
+      entityType: 'clients',
+      entityId: clientId,
+      metadata,
+    });
+
+  const values = (i: Input) => [i.serviceId, i.staffId, i.weekday, i.start, i.minutes, i.location, i.room, i.startsOn, i.endsOn];
+
+  app.post('/api/clients/:id/standing-sessions', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = standingSessionInputSchema.parse(req.body);
+    const result = await withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+      await checkStaff(tx, client, input.staffId, null);
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
+        [id, ...values(input), req.auth!.user.id],
+      );
+      await audit(req, tx, 'client.standing_session_created', id, {
+        standingSessionId: rows[0]!.id,
+        serviceId: input.serviceId,
+        staffId: input.staffId,
+      });
+      return loadSchedule(tx, config, client);
+    });
+    return reply.code(201).send(result);
+  });
+
+  /** Change a standing session. A service no longer taken, or an inactive therapist, may stay as it was. */
+  app.put('/api/clients/:id/standing-sessions/:standingId', { preHandler: plan }, async (req) => {
+    const { id, standingId } = rowParams.parse(req.params);
+    const input = standingSessionInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rows } = await tx.query<Row>(
+        `SELECT service_id, staff_id, weekday, left(start_time::text, 5) AS start, minutes, location, room,
+                to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+           FROM standing_sessions WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL`,
+        [standingId, id],
+      );
+      const before = rows[0];
+      if (!before) throw new HttpError(404, 'not_found', 'This standing session no longer exists. Reload the page.');
+      if (input.serviceId !== before.service_id && !(await clientTakes(tx, id, input.serviceId))) {
+        throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+      }
+      await checkStaff(tx, client, input.staffId, before.staff_id);
+      const changed = (
+        [
+          ['service', before.service_id !== input.serviceId],
+          ['staff', before.staff_id !== input.staffId],
+          ['weekday', before.weekday !== input.weekday],
+          ['start', before.start !== input.start],
+          ['minutes', before.minutes !== input.minutes],
+          ['location', before.location !== input.location],
+          ['room', before.room !== input.room],
+          ['startsOn', before.starts_on !== input.startsOn],
+          ['endsOn', before.ends_on !== input.endsOn],
+        ] as const
+      )
+        .filter(([, c]) => c)
+        .map(([k]) => k);
+      if (changed.length) {
+        await tx.query(
+          `UPDATE standing_sessions SET service_id = $2, staff_id = $3, weekday = $4, start_time = $5::time, minutes = $6, location = $7, room = $8,
+                  starts_on = $9, ends_on = $10, updated_by = $11
+            WHERE id = $1`,
+          [standingId, ...values(input), req.auth!.user.id],
+        );
+        await audit(req, tx, 'client.standing_session_updated', id, {
+          standingSessionId: standingId,
+          changed,
+        });
+      }
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** Remove one entered by mistake (soft delete). To stop one from a date, set its end date instead. */
+  app.delete('/api/clients/:id/standing-sessions/:standingId', { preHandler: plan }, async (req) => {
+    const { id, standingId } = rowParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount } = await tx.query(
+        `UPDATE standing_sessions SET deleted_at = now(), updated_by = $3 WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL`,
+        [standingId, id, req.auth!.user.id],
+      );
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This standing session no longer exists. Reload the page.');
+      await audit(req, tx, 'client.standing_session_deleted', id, {
+        standingSessionId: standingId,
+      });
+      return loadSchedule(tx, config, client);
+    });
+  });
+}

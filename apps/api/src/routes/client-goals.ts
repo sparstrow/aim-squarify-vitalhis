@@ -3,8 +3,6 @@ import { z } from 'zod';
 import {
   clientGoalInputSchema,
   weekGoalsQuerySchema,
-  type AgreedSchedule,
-  type ClientGoal,
   type ClientGoalInput,
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
@@ -13,6 +11,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { GOAL_SELECT, clientTakes, findClient as findClientIn, loadSchedule as loadScheduleOf, toGoal, type GoalRow } from '../lib/agreed-schedule.ts';
 
 /**
  * Scheduling assistant step 2: clients' agreed schedules (weekly goals per service). Ours only,
@@ -23,38 +22,6 @@ import { HttpError } from '../lib/errors.ts';
 const idParams = z.object({ id: z.string().uuid() });
 const goalParams = z.object({ id: z.string().uuid(), goalId: z.string().uuid() });
 
-interface GoalRow {
-  id: string;
-  client_id: string;
-  service_id: string;
-  service_name: string;
-  unit: 'hours' | 'sessions';
-  amount: string;
-  session_minutes: number | null;
-  starts_on: string;
-  ends_on: string | null;
-  note: string | null;
-}
-
-const GOAL_SELECT = `
-  SELECT g.id, g.client_id, g.service_id, s.name AS service_name, g.unit, g.amount::text AS amount, g.session_minutes,
-         to_char(g.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(g.ends_on, 'YYYY-MM-DD') AS ends_on, g.note
-    FROM client_goals g
-    JOIN services s ON s.id = g.service_id`;
-
-const toGoal = (r: GoalRow): ClientGoal => ({
-  id: r.id,
-  clientId: r.client_id,
-  serviceId: r.service_id,
-  serviceName: r.service_name,
-  unit: r.unit,
-  amount: Number(r.amount),
-  sessionMinutes: r.session_minutes,
-  startsOn: r.starts_on,
-  endsOn: r.ends_on,
-  note: r.note,
-});
-
 /** The day before a YYYY-MM-DD date. */
 function dayBefore(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -64,29 +31,8 @@ function dayBefore(date: string): string {
 
 export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
-
-  /** The client, if it exists in a configured workspace; locked when inside a transaction that asks. */
-  async function findClient(q: DbClient, id: string, lock = false): Promise<{ id: string }> {
-    const { rows } = await q.query<{ id: string }>(
-      `SELECT id FROM clients WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])${lock ? ' FOR UPDATE' : ''}`,
-      [id, config.clockify.workspaceIds],
-    );
-    if (!rows[0]) throw new HttpError(404, 'not_found', 'This client no longer exists. Reload the page.');
-    return rows[0];
-  }
-
-  async function loadSchedule(q: DbClient, clientId: string): Promise<AgreedSchedule> {
-    const [services, goals] = await Promise.all([
-      q.query<{ id: string; name: string }>(
-        `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
-          WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
-          ORDER BY lower(s.name)`,
-        [clientId],
-      ),
-      q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [clientId]),
-    ]);
-    return { clientId, services: services.rows, goals: goals.rows.map(toGoal) };
-  }
+  const findClient = (q: DbClient, id: string, lock = false) => findClientIn(q, config, id, lock);
+  const loadSchedule = async (q: DbClient, clientId: string) => loadScheduleOf(q, config, await findClient(q, clientId));
 
   /** Live goals of the client for the service whose dates overlap [startsOn, endsOn], other than `except`. */
   async function overlapping(tx: DbClient, clientId: string, g: ClientGoalInput & { endsOn: string | null }, except: string | null) {
@@ -105,7 +51,6 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
 
   app.get('/api/clients/:id/agreed-schedule', { preHandler: plan }, async (req) => {
     const { id } = idParams.parse(req.params);
-    await findClient(db, id);
     const schedule = await loadSchedule(db, id);
     await writeAudit(db, {
       ...auditContext(req),
@@ -113,7 +58,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       outcome: 'success',
       entityType: 'clients',
       entityId: id,
-      metadata: { goals: schedule.goals.length },
+      metadata: { goals: schedule.goals.length, standingSessions: schedule.standing.length },
     });
     return schedule;
   });
@@ -128,12 +73,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
     const input = clientGoalInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
       await findClient(tx, id, true);
-      const taken = await tx.query(
-        `SELECT 1 FROM client_services cs JOIN services s ON s.id = cs.service_id
-          WHERE cs.client_id = $1 AND cs.service_id = $2 AND cs.deleted_at IS NULL AND s.kind = 'client'`,
-        [id, input.serviceId],
-      );
-      if (!taken.rowCount) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+      if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
 
       const clash = await overlapping(tx, id, input, null);
       const replaceable = (c: (typeof clash)[number]) =>
@@ -166,12 +106,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       const before = rows[0];
       if (!before) throw new HttpError(404, 'not_found', 'This goal no longer exists. Reload the page.');
       if (input.serviceId !== before.service_id) {
-        const taken = await tx.query(
-          `SELECT 1 FROM client_services cs JOIN services s ON s.id = cs.service_id
-            WHERE cs.client_id = $1 AND cs.service_id = $2 AND cs.deleted_at IS NULL AND s.kind = 'client'`,
-          [id, input.serviceId],
-        );
-        if (!taken.rowCount) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+        if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
       }
       if ((await overlapping(tx, id, input, goalId)).length) {
         throw new HttpError(409, 'goal_overlap', 'This service already has a goal on those dates. Change or end that one first.');
