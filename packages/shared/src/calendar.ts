@@ -54,6 +54,8 @@ export const calendarSessionSchema = z.object({
   location: z.string().nullable(),
   room: z.string().nullable(),
   billable: z.boolean(),
+  /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
+  draft: z.boolean().optional(),
 });
 export type CalendarSession = z.infer<typeof calendarSessionSchema>;
 

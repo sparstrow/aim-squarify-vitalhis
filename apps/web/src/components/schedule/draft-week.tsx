@@ -1,0 +1,647 @@
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { CalendarPlus, FilePen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  DRAFT_SOURCES,
+  DRAFT_SOURCE_LABELS,
+  GOAL_SESSION_LENGTHS,
+  draftSessionCreateSchema,
+  draftSessionUpdateSchema,
+  minutesText,
+  weekDates,
+  type CalendarSession,
+  type DraftScope,
+  type DraftSession,
+  type DraftSessionCreate,
+  type DraftSessionUpdate,
+  type DraftSource,
+  type DraftWeek,
+  type DraftWeekList,
+} from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Combobox } from '@/components/appointment-panel';
+import { PlacePicker } from '@/components/locations/place-picker';
+import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { ErrorState } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+
+/**
+ * Weekly drafts (scheduling assistant step 5) in the Staff and Client week views: a week planned in
+ * VitalHIS before it goes to Clockify. Only with `schedule.plan`; therapists never see drafts.
+ */
+
+export const draftWeekKey = (weekStart: string) => ['draft-week', weekStart] as const;
+
+export function useDraftWeek(weekStart: string, enabled: boolean) {
+  return useQuery({
+    queryKey: draftWeekKey(weekStart),
+    queryFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}`),
+    enabled,
+    placeholderData: (prev) => (prev?.weekStart === weekStart ? prev : undefined),
+  });
+}
+
+/** A draft session as a calendar session (dashed "draft" chip). */
+export const draftToCalendar = (d: DraftSession): CalendarSession => ({
+  id: d.id,
+  startAt: d.startAt,
+  endAt: d.endAt,
+  clientId: d.clientId,
+  clientName: d.clientName,
+  serviceName: d.serviceName,
+  disciplineId: d.disciplineId,
+  staffId: d.staffId,
+  staffName: d.staffName,
+  location: d.location,
+  room: d.room,
+  billable: false,
+  draft: true,
+});
+
+const MODE_KEY = 'vitalhis.calendar.draftMode';
+
+/** The Draft switch of the week views, kept in the browser (a display choice, no data). */
+export function useDraftMode(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem(MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const set = useCallback((v: boolean) => {
+    setOn(v);
+    try {
+      localStorage.setItem(MODE_KEY, v ? '1' : '0');
+    } catch {
+      // Ignore storage errors in restricted browser contexts.
+    }
+  }, []);
+  return [on, set];
+}
+
+const dayLabel = (iso: string) => new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${iso}T00:00:00`));
+const weekLabel = (iso: string) => `week of ${new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`))}`;
+const count = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** The Draft switch, for the toolbar. */
+export function DraftSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <Switch id={id} checked={on} onCheckedChange={onChange} />
+      <HelpTarget help={SCHEDULE_HELP.draftMode}>
+        <Label htmlFor={id} className="text-xs font-normal">
+          Draft
+        </Label>
+      </HelpTarget>
+    </div>
+  );
+}
+
+/**
+ * Under the toolbar in draft mode: this week's draft (or a way to start one), its count, "Only draft
+ * sessions", Add session and Discard.
+ */
+export function DraftBar({
+  weekStart,
+  query,
+  onlyDrafts,
+  onOnlyDrafts,
+  onAdd,
+}: {
+  weekStart: string;
+  query: UseQueryResult<DraftWeek>;
+  onlyDrafts: boolean;
+  onOnlyDrafts: (on: boolean) => void;
+  onAdd: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const onlyId = useId();
+  const data = query.data?.weekStart === weekStart ? query.data : undefined;
+
+  const discard = useMutation({
+    mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}`, { method: 'DELETE' }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(draftWeekKey(weekStart), next);
+      void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+      toast.success('Draft discarded');
+      setDiscarding(false);
+    },
+  });
+
+  let body;
+  if (query.isError) {
+    body = <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
+  } else if (!data) {
+    body = <Skeleton className="h-8 w-80" aria-label="Loading the draft" />;
+  } else if (!data.week) {
+    body = (
+      <>
+        <p className="text-sm text-muted-foreground">No draft for this week yet.</p>
+        <Button size="sm" className="h-8" onClick={() => setCreating(true)}>
+          <FilePen aria-hidden="true" />
+          New draft
+        </Button>
+      </>
+    );
+  } else {
+    const n = data.sessions.length;
+    body = (
+      <>
+        <Badge variant="outline" className="border-dashed border-primary/70 text-primary">
+          Draft
+        </Badge>
+        <span className="text-sm tabular-nums">{count(n, 'draft session', 'draft sessions')}</span>
+        <div className="flex items-center gap-2">
+          <Switch id={onlyId} checked={onlyDrafts} onCheckedChange={onOnlyDrafts} />
+          <HelpTarget help={SCHEDULE_HELP.onlyDrafts}>
+            <Label htmlFor={onlyId} className="text-xs font-normal">
+              Only draft sessions
+            </Label>
+          </HelpTarget>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="outline" className="h-8" onClick={onAdd}>
+            <Plus aria-hidden="true" />
+            Add session
+          </Button>
+          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => setDiscarding(true)}>
+            <Trash2 aria-hidden="true" />
+            Discard draft
+          </Button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2" aria-live="polite">
+      <span className="text-sm font-medium">
+        <HelpTarget help={SCHEDULE_HELP.draftWeek}>Draft week</HelpTarget>
+      </span>
+      {body}
+      {creating && <NewDraftDialog weekStart={weekStart} onClose={() => setCreating(false)} />}
+      <Dialog open={discarding} onOpenChange={(o) => !o && setDiscarding(false)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Discard this draft?</DialogTitle>
+            <DialogDescription>
+              The {weekLabel(weekStart)} draft and its {count(data?.sessions.length ?? 0, 'session', 'sessions')} are thrown away. Standing sessions and
+              Clockify aren’t changed.
+            </DialogDescription>
+          </DialogHeader>
+          {discard.isError && (
+            <p className="text-sm text-destructive" role="alert">
+              {discard.error.message}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDiscarding(false)}>
+              Keep it
+            </Button>
+            <Button variant="destructive" disabled={discard.isPending} onClick={() => discard.mutate()}>
+              {discard.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Discard draft
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+const SOURCE_TEXT: Record<DraftSource, string> = {
+  standing: 'Each client’s standing weekly sessions in effect that week.',
+  last_week: 'Last week’s client sessions in Clockify, a week later.',
+  draft: 'The sessions of another draft week, on the same days and times.',
+  empty: 'Start with nothing and add sessions by hand.',
+};
+
+function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const ids = useId();
+  const [source, setSource] = useState<DraftSource>('standing');
+  const [copyFrom, setCopyFrom] = useState('');
+  const weeks = useQuery({ queryKey: ['draft-weeks'], queryFn: () => api<DraftWeekList>('/schedule/weeks'), enabled: source === 'draft' });
+  const others = (weeks.data?.weeks ?? []).filter((w) => w.weekStart !== weekStart);
+  const create = useMutation({
+    mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}) } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined });
+      void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+      const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}`);
+      onClose();
+    },
+  });
+  const ready = source !== 'draft' || !!copyFrom;
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (ready && !create.isPending) create.mutate();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            <HelpTarget help={SCHEDULE_HELP.newDraft}>New draft</HelpTarget>
+          </DialogTitle>
+          <DialogDescription>For the {weekLabel(weekStart)}. Nothing goes to Clockify.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">Start from</legend>
+            {DRAFT_SOURCES.map((s) => (
+              <label
+                key={s}
+                className={cn(
+                  'flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 text-sm transition-colors duration-(--dur-fast)',
+                  source === s ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
+                )}
+              >
+                <input type="radio" name={`${ids}-source`} value={s} checked={source === s} onChange={() => setSource(s)} className="mt-1 accent-primary" />
+                <span>
+                  <span className="block font-medium">
+                    {DRAFT_SOURCE_LABELS[s]}
+                    {s === 'standing' && <span className="font-normal text-muted-foreground"> (usual)</span>}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{SOURCE_TEXT[s]}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {source === 'draft' && (
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-from`}>Draft to copy</Label>
+              {weeks.isError ? (
+                <ErrorState message={weeks.error.message} onRetry={() => void weeks.refetch()} />
+              ) : weeks.isPending ? (
+                <Skeleton className="h-9 w-full" />
+              ) : others.length === 0 ? (
+                <p className="text-sm text-muted-foreground">There are no other drafts yet.</p>
+              ) : (
+                <Select value={copyFrom} onValueChange={setCopyFrom}>
+                  <SelectTrigger id={`${ids}-from`} className="w-full">
+                    <SelectValue placeholder="Pick a week" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {others.map((w) => (
+                      <SelectItem key={w.weekStart} value={w.weekStart}>
+                        {weekLabel(w.weekStart)} · {count(w.sessions, 'session', 'sessions')}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">Sessions already in Clockify that week (same client, therapist, service and start) aren’t drafted again.</p>
+          {create.isError && (
+            <p className="text-sm text-destructive" role="alert">
+              {create.error.message}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!ready || create.isPending}>
+              {create.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Start draft
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export interface DraftSheetState {
+  /** The draft session to change, or null to add one. */
+  session: DraftSession | null;
+  defaults?: { clientId?: string; staffId?: string; date?: string };
+}
+
+/** Add or change one draft session. A change asks: just this week, or from now on. */
+export function DraftSessionSheet({
+  weekStart,
+  state,
+  clients,
+  onClose,
+}: {
+  weekStart: string;
+  state: DraftSheetState | null;
+  clients: { id: string; name: string }[];
+  onClose: () => void;
+}) {
+  return (
+    <Sheet open={!!state} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
+        <SheetHeader className="flex-row items-center gap-3 pr-12">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-dashed border-primary/70 bg-primary/5 text-primary" aria-hidden="true">
+            <CalendarPlus className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <HelpTarget help={SCHEDULE_HELP.draftSession}>
+              <SheetTitle>{state?.session ? 'Draft session' : 'Add a draft session'}</SheetTitle>
+            </HelpTarget>
+            <SheetDescription>{state?.session ? `${state.session.clientName}.` : `For the ${weekLabel(weekStart)}.`} Not in Clockify yet.</SheetDescription>
+          </div>
+        </SheetHeader>
+        {state && <DraftSessionForm key={state.session?.id ?? 'new'} weekStart={weekStart} state={state} clients={clients} onDone={onClose} />}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: string; state: DraftSheetState; clients: { id: string; name: string }[]; onDone: () => void }) {
+  const ids = useId();
+  const queryClient = useQueryClient();
+  const s = state.session;
+  const dates = weekDates(weekStart);
+  const [clientId, setClientId] = useState(s?.clientId ?? state.defaults?.clientId ?? '');
+  const schedule = useAgreedScheduleQuery(clientId || null);
+  const [serviceId, setServiceId] = useState(s?.serviceId ?? '');
+  const [staffId, setStaffId] = useState(s?.staffId ?? state.defaults?.staffId ?? '');
+  const [date, setDate] = useState(s?.date ?? (state.defaults?.date && dates.includes(state.defaults.date) ? state.defaults.date : dates[0]!));
+  const [start, setStart] = useState(s?.start ?? '09:00');
+  const [minutes, setMinutes] = useState(String(s?.minutes ?? 60));
+  const [location, setLocation] = useState(s?.location ?? '');
+  const [room, setRoom] = useState(s?.room ?? '');
+  const [scope, setScope] = useState<DraftScope>('week');
+  const ignoreBlocked = useCallback(() => {}, []);
+
+  const data = schedule.data;
+  // A new client: pick their only service, and the agreed length of its goal.
+  useEffect(() => {
+    if (s || !data || serviceId) return;
+    if (data.services.length === 1) setServiceId(data.services[0]!.id);
+  }, [s, data, serviceId]);
+
+  const services = data
+    ? s && !data.services.some((x) => x.id === s.serviceId)
+      ? [...data.services, { id: s.serviceId, name: s.serviceName }]
+      : data.services
+    : [];
+  const staff = data
+    ? s && !data.staff.some((x) => x.id === s.staffId)
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const }]
+      : data.staff
+    : [];
+  const lengths = [
+    ...new Set([...GOAL_SESSION_LENGTHS, ...(s ? [s.minutes] : []), ...(data?.goals.flatMap((g) => (g.sessionMinutes ? [g.sessionMinutes] : [])) ?? [])]),
+  ].sort((a, b) => a - b);
+
+  const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
+  const check = s ? draftSessionUpdateSchema.safeParse({ ...fields, scope }) : draftSessionCreateSchema.safeParse({ clientId, ...fields });
+  const issue = !check.success ? check.error.issues.find((i) => i.path[0] === 'minutes' || i.path[0] === 'start' || i.path[0] === 'room')?.message : undefined;
+
+  const begin = /^\d\d:\d\d$/.test(start) ? new Date(`${date}T${start}:00`) : null;
+  const end = begin && Number(minutes) > 0 ? new Date(begin.getTime() + Number(minutes) * 60_000) : null;
+
+  const done = (next: DraftWeek, message: string) => {
+    queryClient.setQueryData(draftWeekKey(weekStart), next);
+    void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+    if (scope === 'from_now') void queryClient.invalidateQueries({ queryKey: ['agreed-schedule'] });
+    toast.success(message);
+    onDone();
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      s
+        ? api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s.id}`, { method: 'PUT', body: { ...fields, scope } satisfies DraftSessionUpdate })
+        : api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions`, { method: 'POST', body: { clientId, ...fields } satisfies DraftSessionCreate }),
+    onSuccess: (next) => done(next, s ? (scope === 'from_now' ? 'Saved, and the standing session changed from now on' : 'Saved for this week') : 'Draft session added'),
+  });
+  const remove = useMutation({
+    mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s!.id}?scope=${scope}`, { method: 'DELETE' }),
+    onSuccess: (next) => done(next, scope === 'from_now' ? 'Removed, and the standing session stopped from now on' : 'Removed from this week'),
+  });
+  const busy = save.isPending || remove.isPending;
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (check.success && !busy) save.mutate();
+  };
+  const notBookable = staff.filter((x) => x.bookingStatus === 'not_bookable');
+  const error = save.error ?? remove.error;
+
+  return (
+    <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {!s && (
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-client`}>Client</Label>
+            <Combobox
+              id={`${ids}-client`}
+              value={clientId}
+              options={clients}
+              placeholder="Pick a client"
+              onChange={(id) => {
+                setClientId(id);
+                setServiceId('');
+              }}
+            />
+          </div>
+        )}
+
+        {clientId && schedule.isError ? (
+          <ErrorState message={schedule.error.message} onRetry={() => void schedule.refetch()} />
+        ) : clientId && !data ? (
+          <div className="space-y-3">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : clientId && data ? (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-service`}>Service</Label>
+              <Select
+                value={serviceId}
+                onValueChange={(id) => {
+                  setServiceId(id);
+                  const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
+                  if (!s && agreed) setMinutes(String(agreed));
+                }}
+              >
+                <SelectTrigger id={`${ids}-service`} className="w-full">
+                  <SelectValue placeholder={services.length ? 'Pick a service' : 'This client takes no services'} />
+                </SelectTrigger>
+                <SelectContent>
+                  {services.map((x) => (
+                    <SelectItem key={x.id} value={x.id}>
+                      {x.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+              <Select value={staffId} onValueChange={setStaffId}>
+                <SelectTrigger id={`${ids}-staff`} className="w-full">
+                  <SelectValue placeholder="Pick a therapist" />
+                </SelectTrigger>
+                <SelectContent>
+                  {staff
+                    .filter((x) => x.bookingStatus !== 'not_bookable')
+                    .map((x) => (
+                      <SelectItem key={x.id} value={x.id}>
+                        {x.name}
+                        {x.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>}
+                      </SelectItem>
+                    ))}
+                  {notBookable.map((x) => (
+                    <SelectItem key={x.id} value={x.id}>
+                      {x.name} <span className="text-muted-foreground"> · not taking sessions</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-day`}>Day</Label>
+                <Select value={date} onValueChange={setDate}>
+                  <SelectTrigger id={`${ids}-day`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {dates.map((d) => (
+                      <SelectItem key={d} value={d}>
+                        {dayLabel(d)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-start`}>Start</Label>
+                <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-length`}>Length</Label>
+                <Select value={minutes} onValueChange={setMinutes}>
+                  <SelectTrigger id={`${ids}-length`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {lengths.map((m) => (
+                      <SelectItem key={m} value={String(m)}>
+                        {minutesText(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {issue && <p className="text-xs text-destructive">{issue}</p>}
+
+            <PlacePicker
+              idPrefix={ids}
+              staffId={staffId || null}
+              location={location}
+              room={room}
+              start={begin}
+              end={end}
+              projectId={data.projectId}
+              service={services.find((x) => x.id === serviceId)?.name ?? null}
+              onChange={(patch) => {
+                if (patch.location !== undefined) setLocation(patch.location);
+                if (patch.room !== undefined) setRoom(patch.room);
+              }}
+              onBlocked={ignoreBlocked}
+            />
+
+            {s && (
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-sm font-medium">
+                  <HelpTarget help={SCHEDULE_HELP.draftScope} current={scope}>
+                    Apply to
+                  </HelpTarget>
+                </legend>
+                {(['week', 'from_now'] as const).map((v) => {
+                  const off = v === 'from_now' && !s.standingSessionId;
+                  return (
+                    <label
+                      key={v}
+                      className={cn(
+                        'flex items-start gap-3 rounded-md border px-3 py-2 text-sm',
+                        off ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+                        scope === v && 'border-primary bg-primary/5',
+                      )}
+                    >
+                      <input type="radio" name={`${ids}-scope`} value={v} checked={scope === v} disabled={off} onChange={() => setScope(v)} className="mt-1 accent-primary" />
+                      <span>
+                        <span className="block font-medium">{v === 'week' ? 'Just this week' : 'From now on'}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {v === 'week'
+                            ? 'Only this draft changes. The standing session stays as it is.'
+                            : off
+                              ? 'Not made from a standing session, so there is nothing to change from now on.'
+                              : `Also changes the client’s standing session from ${dayLabel(s.date)} on.`}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Pick a client to see their services.</p>
+        )}
+
+        <p className="text-xs text-muted-foreground">Kept in VitalHIS only; nothing is booked in Clockify until the week is published.</p>
+        {error && (
+          <p className="text-sm text-destructive" role="alert">
+            {error.message}
+          </p>
+        )}
+      </div>
+      <div className="flex items-center gap-2 border-t p-4">
+        {s && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            disabled={busy}
+            onClick={() => {
+              if (scope === 'from_now' && !window.confirm(`Also stop ${s.clientName}’s standing session from ${dayLabel(s.date)} on?`)) return;
+              remove.mutate();
+            }}
+          >
+            {remove.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+            Remove
+          </Button>
+        )}
+        <div className="ml-auto flex gap-2">
+          <Button type="button" variant="outline" onClick={onDone} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!check.success || busy}>
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {s ? 'Save' : 'Add session'}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}

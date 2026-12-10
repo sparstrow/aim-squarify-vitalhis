@@ -81,7 +81,7 @@ Clockify stays the system of record for sessions; drafts, goals and standing ses
 
 **Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Whole or half hours, 0–80; either end can be empty. The Staff view row reads "N sessions · 18.5 h · Goal 20–30 h · under".
 
-## Step 5: Weekly drafts in the week views
+## Step 5: Weekly drafts in the week views — built
 **A draft week (Monday–Sunday)** has a status: **Draft → Ready → Published**.
 
 **Creating it** ("New draft for the week of Jan 4"), with three starting points:
@@ -102,6 +102,8 @@ or empty. A standing session that already has a matching session in Clockify tha
 **Filters:** therapist, client, service, discipline, location; "Goal not met", "Has warnings", "Not in Clockify yet".
 
 **Done when:** a draft built from standing sessions fills the Client week view, and moving a session to another therapist for that week only leaves the standing session unchanged.
+
+**Built as:** see [scheduling-assistant](scheduling-assistant/README.md). A **Draft** switch in the toolbar and a **Draft week** bar (New draft, count, Only draft sessions, Add session, Discard). The week header shows "· N drafts"; warnings and the "Has warnings" filter arrive with step 6. Only the "Not in Clockify yet" filter is built (as **Only draft sessions**); the other filters are the views' existing ones.
 
 ## Step 6: Checks on draft sessions
 Every draft session is checked with the existing checks, so each later rule appears here for free:

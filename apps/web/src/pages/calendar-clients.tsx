@@ -9,6 +9,7 @@ import { OpenClientProfile } from '@/components/calendar/open-profile-button';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -58,6 +59,9 @@ export function ClientViewPage() {
   const canPlan = useCan('schedule.plan');
   const canOpenClient = useCan('clients.read');
   const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
+  const [draftMode, setDraftMode] = useDraftMode();
+  const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
 
   const start = weekStart(date);
   const days = weekDays(start);
@@ -66,15 +70,28 @@ export function ClientViewPage() {
   const query = useCalendar('clients', start, addDays(start, 7), allowed);
   const data = query.data;
   const weekGoals = useWeekGoals(from, allowed && canPlan);
-  // Against all the client's sessions that week, whatever the discipline filter shows.
-  const goalsByClient = useGoalProgress(weekGoals.data?.goals, data?.sessions, from, to);
-  const agreed = useAgreedSchedule({ defaultFrom: from });
   const own = !!data?.own;
+  // Draft mode (schedule.plan): this week's draft sessions shown with those in Clockify.
+  const draftOn = canPlan && !own && draftMode;
+  const draft = useDraftWeek(from, allowed && draftOn);
+  const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
+  const drafts = useMemo(() => (draftData?.sessions ?? []).map(draftToCalendar), [draftData]);
+  const withDrafts = useMemo(() => (data ? [...data.sessions, ...drafts] : undefined), [data, drafts]);
+  const viewSessions = useMemo(() => (onlyDrafts && draftData?.week ? drafts : withDrafts), [onlyDrafts, draftData, drafts, withDrafts]);
+  // Against all the client's sessions that week (drafts too), whatever the filters show.
+  const goalsByClient = useGoalProgress(weekGoals.data?.goals, withDrafts, from, to);
+  const agreed = useAgreedSchedule({ defaultFrom: from });
+  const openSession = (id: string) => {
+    const d = draftData?.sessions.find((s) => s.id === id);
+    if (d) setDraftSheet({ session: d });
+    else setOpenId(id);
+  };
   const linked = !(data?.own?.linkedStaff === 0);
 
   const step = (d: Date) => {
     setDate(d);
     setOpenId(null);
+    setDraftSheet(null);
   };
   useCalendarKeys(
     {
@@ -89,8 +106,8 @@ export function ClientViewPage() {
   );
 
   const rows = useMemo(() => {
-    if (!data) return [] as MatrixRow[];
-    const sessions = data.sessions.filter((s) => discipline === ALL || (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
+    if (!data || !viewSessions) return [] as MatrixRow[];
+    const sessions = viewSessions.filter((s) => discipline === ALL || (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
     const byClient = new Map<string, CalendarSession[]>();
     const noClient: CalendarSession[] = [];
     for (const s of sessions) {
@@ -139,7 +156,7 @@ export function ClientViewPage() {
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // A client with a goal this week stays listed with no sessions: that's the one to book.
     return onlyWithSessions || own ? all.filter((r) => r.sessions.length || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open]);
+  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open]);
 
   if (!allowed) return <NoAccess />;
 
@@ -191,7 +208,7 @@ export function ClientViewPage() {
     }
     return (
       <div className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')} aria-busy={query.isPlaceholderData}>
-        <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']} onOpen={setOpenId} selectedId={openId} />
+        <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']} onOpen={openSession} selectedId={openId} />
       </div>
     );
   };
@@ -251,10 +268,15 @@ export function ClientViewPage() {
               </HelpTarget>
             </div>
           )}
+          {canPlan && !own && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
         {agreed.sheet}
+        {draftOn && (
+          <DraftBar weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
+        )}
+        <DraftSessionSheet weekStart={from} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
         {data?.truncated && (
           <Alert>
@@ -264,11 +286,12 @@ export function ClientViewPage() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <DisciplineLegend disciplines={data?.disciplines ?? []} />
+          <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
           {data && linked && (
             <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.clientSummary}>
                 {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
+                {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft).length, 'draft', 'drafts')}`}
                 {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
                 {filtered && ' (filtered)'}
               </HelpTarget>

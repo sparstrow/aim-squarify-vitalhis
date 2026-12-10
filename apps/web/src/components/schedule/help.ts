@@ -21,6 +21,44 @@ export const SCHEDULE_HELP = {
     title: 'Standing sessions vs. goal',
     body: 'What the standing sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
   },
+  draftMode: {
+    title: 'Draft',
+    body: 'Shows this week’s draft on top of what’s already in Clockify, so the week can be planned before it’s booked. Draft sessions have a dashed blue outline; click one to change or remove it.',
+    note: 'Only people who can plan schedules see drafts. Therapists never do.',
+  },
+  draftWeek: {
+    title: 'Draft week',
+    body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the standing sessions, then fix the week for time off, cancellations and make-ups.',
+    note: 'Goal ticks and therapists’ hours count draft sessions together with those already in Clockify.',
+  },
+  newDraft: {
+    title: 'New draft',
+    body: 'Where the week’s draft starts from. Usually the standing sessions; you can also copy last week’s sessions from Clockify, copy another draft, or start empty.',
+    options: [
+      { value: 'standing', label: 'From standing sessions', desc: 'Each client’s regular weekly sessions in effect that week.' },
+      { value: 'last_week', label: 'Copy of last week', desc: 'Last week’s client sessions in Clockify, moved a week later.' },
+      { value: 'draft', label: 'Copy of an earlier draft', desc: 'Another draft week’s sessions, on the same days and times.' },
+      { value: 'empty', label: 'Empty', desc: 'Nothing to start with.' },
+    ],
+    note: 'A session that’s already in Clockify that week (same client, therapist, service and start, e.g. from a weekly series) isn’t drafted again.',
+  },
+  onlyDrafts: {
+    title: 'Only draft sessions',
+    body: 'Hides the sessions already in Clockify, so only what’s still to be booked shows.',
+  },
+  draftSession: {
+    title: 'Draft session',
+    body: 'One session in this week’s draft: client, service, therapist, day, time, length and place. It isn’t in Clockify yet.',
+  },
+  draftScope: {
+    title: 'Just this week, or from now on',
+    body: 'Whether the change is a one-off for this week, or the new normal.',
+    options: [
+      { value: 'week', label: 'Just this week', desc: 'Only the draft changes, for example cover for time off or a make-up session.' },
+      { value: 'from_now', label: 'From now on', desc: 'The client’s standing session changes too, from this day on. Earlier weeks keep the old one.' },
+    ],
+    note: 'Drafts already made for later weeks aren’t changed.',
+  },
   toCheck: {
     title: 'To check',
     body: 'How many standing sessions have a warning, such as outside the therapist’s hours or clashing with another standing session. Open each card to see why.',

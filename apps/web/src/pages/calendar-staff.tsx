@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { addDays, startOfDay } from 'date-fns';
+import { addDays, format, startOfDay } from 'date-fns';
 import { AlertTriangle, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
 import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
 import {
@@ -26,6 +26,7 @@ import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -242,6 +243,10 @@ export function StaffViewPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();
   const onlyWithSessionsId = useId();
+  const canPlan = useCan('schedule.plan');
+  const [draftMode, setDraftMode] = useDraftMode();
+  const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
 
   useEffect(() => {
     writeStoredMode(mode);
@@ -263,6 +268,7 @@ export function StaffViewPage() {
   const goTo = useCallback((d: Date) => {
     setDate(d);
     setOpenId(null);
+    setDraftSheet(null);
   }, []);
   const goToday = useCallback(() => goTo(new Date()), [goTo]);
   const goPrev = useCallback(() => goTo(addDays(date, mode === 'week' ? -7 : -1)), [goTo, date, mode]);
@@ -293,13 +299,35 @@ export function StaffViewPage() {
   const searchNeedle = trimmedSearch.toLowerCase();
   const targetDayKey = dayKey(date);
 
+  // Draft mode (schedule.plan): the week's draft sessions with those in Clockify; in Day mode, that day's.
+  const draftWeekStart = format(weekStart(date), 'yyyy-MM-dd');
+  const draftOn = canPlan && !isOwn && draftMode;
+  const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
+  const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
+  const drafts = useMemo(
+    () => (draftData?.sessions ?? []).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
+    [draftData, mode, targetDayKey],
+  );
+  const openSession = useCallback(
+    (id: string) => {
+      const d = draftData?.sessions.find((s) => s.id === id);
+      if (d) setDraftSheet({ session: d });
+      else setOpenId(id);
+    },
+    [draftData],
+  );
+
   // When switching Week → Day while the Day query loads, avoid stacking 7 days of placeholder data into 1 column.
-  const sessionsInView = useMemo(() => {
+  const clockifyInView = useMemo(() => {
     if (!data) return [];
     if (mode !== 'day' || !query.isPlaceholderData) return data.sessions;
     const distinctDays = new Set(data.sessions.map((s) => dayKey(s.startAt)));
     return distinctDays.size > 1 ? data.sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : data.sessions;
   }, [data, mode, query.isPlaceholderData, targetDayKey]);
+  const sessionsInView = useMemo(
+    () => (!draftData?.week ? clockifyInView : onlyDrafts ? drafts : [...clockifyInView, ...drafts]),
+    [clockifyInView, draftData, onlyDrafts, drafts],
+  );
 
   // Group sessions by staff id, plus an "Unknown staff" row when any session has staffId === null.
   const allStaffRows = useMemo<StaffRowData[]>(() => {
@@ -429,7 +457,7 @@ export function StaffViewPage() {
   const heading = mode === 'week' ? weekHeadingFmt.formatRange(days[0]!, days[6]!) : dayHeadingFmt.format(date);
   const rangeLabel = mode === 'week' ? 'this week' : 'this day';
   const unlinkedOwn = data?.own?.linkedStaff === 0;
-  const isEmptyRange = Boolean(data && !query.isPlaceholderData && data.sessions.length === 0);
+  const isEmptyRange = Boolean(data && !query.isPlaceholderData && sessionsInView.length === 0);
   const isRefetching = Boolean(data && (query.isPlaceholderData || query.isFetching));
 
   return (
@@ -471,16 +499,27 @@ export function StaffViewPage() {
               </HelpTarget>
             </div>
           )}
+          {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
           <ModeToggle value={mode} onChange={setMode} />
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
+        {draftOn && (
+          <DraftBar
+            weekStart={draftWeekStart}
+            query={draft}
+            onlyDrafts={onlyDrafts}
+            onOnlyDrafts={setOnlyDrafts}
+            onAdd={() => setDraftSheet({ session: null, defaults: { date: mode === 'day' ? targetDayKey : draftWeekStart } })}
+          />
+        )}
+        <DraftSessionSheet weekStart={draftWeekStart} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
         {!unlinkedOwn && !query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             {data ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <DisciplineLegend disciplines={data.disciplines} />
+                <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
                 {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
               </div>
             ) : (
@@ -491,6 +530,7 @@ export function StaffViewPage() {
                 <>
                   <HelpTarget help={CALENDAR_HELP.weekSummary}>
                     {formatSessionSummary(visibleSessions)} {rangeLabel}
+                    {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft).length} draft`}
                     {trimmedSearch ? ' · filtered' : ''}
                   </HelpTarget>
                 </>
@@ -582,7 +622,7 @@ export function StaffViewPage() {
                       rowHeaderLabel="Staff"
                       disciplines={data!.disciplines}
                       fields={WEEK_FIELDS}
-                      onOpen={setOpenId}
+                      onOpen={openSession}
                       selectedId={openId}
                     />
                   ) : (
@@ -591,7 +631,7 @@ export function StaffViewPage() {
                       columns={timeColumns}
                       disciplines={data!.disciplines}
                       fields={DAY_FIELDS}
-                      onOpen={setOpenId}
+                      onOpen={openSession}
                       selectedId={openId}
                       minColumnWidth={150}
                       emptyColumnHint="No sessions"

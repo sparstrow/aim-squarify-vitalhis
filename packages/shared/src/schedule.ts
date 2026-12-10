@@ -232,3 +232,114 @@ export function standingMinutesInWeek(
 ): number[] {
   return standing.filter((s) => s.serviceId === serviceId && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
 }
+
+// ─── Step 5: weekly drafts ───
+
+/**
+ * A draft week (Monday–Sunday), planned in VitalHIS before it goes to Clockify. Built from standing
+ * sessions (default), a copy of last week's Clockify sessions, a copy of another draft, or empty.
+ * Draft → Ready → Published (steps 6–7). PHI: `schedule.plan`, every read and write audited. Never
+ * shown to therapists.
+ */
+export const DRAFT_SOURCES = ['standing', 'last_week', 'draft', 'empty'] as const;
+export type DraftSource = (typeof DRAFT_SOURCES)[number];
+export const DRAFT_SOURCE_LABELS: Record<DraftSource, string> = {
+  standing: 'From standing sessions',
+  last_week: 'Copy of last week in Clockify',
+  draft: 'Copy of an earlier draft',
+  empty: 'Empty',
+};
+export const WEEK_STATUSES = ['draft', 'ready', 'published'] as const;
+export type WeekStatus = (typeof WEEK_STATUSES)[number];
+
+/** A Monday (YYYY-MM-DD). */
+export const weekStartSchema = isoDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, { message: 'Pick a Monday.' });
+
+export const draftSessionSchema = z.object({
+  id: z.string().uuid(),
+  /** The standing session it came from; "from now on" changes go back to it. */
+  standingSessionId: z.string().uuid().nullable(),
+  clientId: z.string().uuid(),
+  clientName: z.string(),
+  serviceId: z.string().uuid(),
+  serviceName: z.string(),
+  disciplineId: z.string().uuid().nullable(),
+  staffId: z.string().uuid(),
+  staffName: z.string(),
+  /** Clinic-local date and start time, and length. */
+  date: isoDate,
+  start: z.string(),
+  minutes: z.number().int(),
+  /** The same moment as an instant (ISO), for the calendars. */
+  startAt: z.string(),
+  endAt: z.string(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+});
+export type DraftSession = z.infer<typeof draftSessionSchema>;
+
+/** GET /api/schedule/weeks/:weekStart (and the result of every change). */
+export const draftWeekSchema = z.object({
+  weekStart: isoDate,
+  week: z
+    .object({
+      status: z.enum(WEEK_STATUSES),
+      source: z.enum(DRAFT_SOURCES),
+      createdAt: z.string(),
+    })
+    .nullable(),
+  /** By date then start time. */
+  sessions: z.array(draftSessionSchema),
+  /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
+  linked: z.number().int().optional(),
+});
+export type DraftWeek = z.infer<typeof draftWeekSchema>;
+
+/** GET /api/schedule/weeks: the draft weeks there are (for "Copy of an earlier draft"). Counts only. */
+export const draftWeekListSchema = z.object({
+  weeks: z.array(z.object({ weekStart: isoDate, status: z.enum(WEEK_STATUSES), sessions: z.number().int() })),
+});
+export type DraftWeekList = z.infer<typeof draftWeekListSchema>;
+
+export const draftWeekCreateSchema = z
+  .object({
+    weekStart: weekStartSchema,
+    source: z.enum(DRAFT_SOURCES),
+    /** With source 'draft': the draft week to copy. */
+    copyFrom: weekStartSchema.optional(),
+  })
+  .refine((d) => d.source !== 'draft' || (!!d.copyFrom && d.copyFrom !== d.weekStart), { message: 'Pick the draft to copy.', path: ['copyFrom'] });
+export type DraftWeekCreate = z.input<typeof draftWeekCreateSchema>;
+
+/** Just this week (the draft only) or from now on (the standing session too, from this date). */
+export const DRAFT_SCOPES = ['week', 'from_now'] as const;
+export type DraftScope = (typeof DRAFT_SCOPES)[number];
+
+const draftFields = {
+  serviceId: z.string().uuid(),
+  staffId: z.string().uuid(),
+  date: isoDate,
+  start: startTime,
+  minutes: z.number().int().min(5).max(720).multipleOf(5),
+  location: placeText,
+  room: placeText,
+};
+const draftRefines = <T extends z.ZodType<{ start: string; minutes: number; room: string | null; location: string | null }>>(s: T) =>
+  s
+    .refine((d) => hhmmMinutes(d.start) + d.minutes <= 24 * 60, { message: 'The session must end by midnight', path: ['minutes'] })
+    .refine((d) => !d.room || !!d.location, { message: 'Pick a location for the room', path: ['room'] });
+
+export const draftSessionCreateSchema = draftRefines(z.object({ clientId: z.string().uuid(), ...draftFields }));
+export type DraftSessionCreate = z.input<typeof draftSessionCreateSchema>;
+
+export const draftSessionUpdateSchema = draftRefines(z.object({ ...draftFields, scope: z.enum(DRAFT_SCOPES) }));
+export type DraftSessionUpdate = z.input<typeof draftSessionUpdateSchema>;
+
+/** The 7 dates (YYYY-MM-DD) of the week starting on a Monday. */
+export function weekDates(weekStart: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${weekStart}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}

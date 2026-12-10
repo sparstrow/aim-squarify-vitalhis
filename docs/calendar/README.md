@@ -26,6 +26,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Only clients with sessions** is on by default, because there are about 300 clients in care.
   - With `clients.read`: an open-in-new-tab icon beside each name opens the client profile in a new tab, without the client in the URL (see [clients](../clients/README.md#client-profile-clientsprofile)).
   - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
+- **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).

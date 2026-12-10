@@ -4,6 +4,7 @@ import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict } from './availability';
 
@@ -58,7 +59,8 @@ export function SessionChip({
   const parts = fields.map((f) => ({ f, v: text[f] })).filter((p) => p.v);
   // Booked while the therapist is away or outside their hours: a red outline, and said in the label.
   const conflict = useSessionConflict(s);
-  const label = conflict ? `${describeSession(s)}. ${conflictText(conflict)}` : describeSession(s);
+  const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
+  const label = conflict ? `${base}. ${conflictText(conflict)}` : base;
   return (
     <button
       type="button"
@@ -76,6 +78,7 @@ export function SessionChip({
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
         !s.endAt && 'border-dashed',
+        s.draft && 'border-2 border-dashed border-primary/70',
         conflict && 'border-destructive ring-1 ring-destructive',
         selected && 'ring-2 ring-primary',
         className,
@@ -102,7 +105,7 @@ export function SessionChip({
 }
 
 /** Colour key: one swatch per discipline, plus "No discipline" and the running-timer outline. */
-export function DisciplineLegend({ disciplines, className }: { disciplines: CalendarResponse['disciplines']; className?: string }) {
+export function DisciplineLegend({ disciplines, className, draft }: { disciplines: CalendarResponse['disciplines']; className?: string; /** Draft mode: key the draft outline. */ draft?: boolean }) {
   return (
     <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
       {disciplines.map((d) => (
@@ -119,6 +122,12 @@ export function DisciplineLegend({ disciplines, className }: { disciplines: Cale
         <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
         <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
       </li>
+      {draft && (
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm border-2 border-dashed border-primary/70" aria-hidden="true" />
+          <HelpTarget help={SCHEDULE_HELP.draftMode}>Draft</HelpTarget>
+        </li>
+      )}
     </ul>
   );
 }
