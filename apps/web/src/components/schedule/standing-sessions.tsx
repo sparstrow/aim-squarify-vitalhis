@@ -27,6 +27,8 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 
 /**
  * Standing weekly sessions (scheduling assistant step 3): how a client's agreed schedule is normally
@@ -103,9 +105,11 @@ export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: 
       )}
     >
       {p.status === 'met' && <Check className="size-3.5" aria-hidden="true" />}
-      Standing sessions give {progressText(p, goal.unit)}
-      {p.status === 'over' && ' (over)'}
-      {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
+      <HelpTarget help={SCHEDULE_HELP.tally}>
+        Standing sessions give {progressText(p, goal.unit)}
+        {p.status === 'over' && ' (over)'}
+        {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
+      </HelpTarget>
     </p>
   );
 }
@@ -476,8 +480,10 @@ export function StandingWarningsBadge({ standing }: { standing: readonly Standin
   const n = standing.filter((s) => s.warnings.some((w) => w.kind !== 'no_hours')).length;
   if (!n) return null;
   return (
-    <Badge variant="outline" className="border-amber-500/50 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-400">
-      {n} to check
-    </Badge>
+    <HelpTarget help={SCHEDULE_HELP.toCheck} label={`${n} to check`}>
+      <Badge variant="outline" className="border-amber-500/50 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-400">
+        {n} to check
+      </Badge>
+    </HelpTarget>
   );
 }

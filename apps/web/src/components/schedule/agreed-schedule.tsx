@@ -27,6 +27,8 @@ import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 
 /**
  * A client's agreed schedule: the weekly goal per service settled with the family (hours or sessions
@@ -156,7 +158,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
           <div className="flex items-center justify-between gap-2">
             <h3 id={`${clientId}-goals`} className="flex items-center gap-2 text-sm font-medium">
               <Target className="size-4 text-primary" aria-hidden="true" />
-              Weekly goals
+              <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
             </h3>
             <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
               <Plus aria-hidden="true" />
@@ -204,7 +206,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
           <div className="flex items-center justify-between gap-2">
             <h3 id={`${clientId}-standing`} className="flex items-center gap-2 text-sm font-medium">
               <Repeat className="size-4 text-primary" aria-hidden="true" />
-              Standing sessions
+              <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
               <StandingWarningsBadge standing={data.standing} />
             </h3>
             <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
@@ -468,7 +470,7 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-medium">
           <Target className="size-4 text-primary" aria-hidden="true" />
-          Agreed schedule
+          <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>
         </h3>
         <Button variant="outline" size="sm" className="h-7" onClick={() => (onEdit ? onEdit() : agreed.open(client))} disabled={!query.data}>
           {current.length ? 'Edit' : 'Add goal'}
