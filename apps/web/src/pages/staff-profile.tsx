@@ -26,7 +26,7 @@ import { SectionTabs } from '@/components/section-tabs';
 import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
-import { HoursBadge, StaffStatusBadges } from '@/components/staff-profile/hours-badge';
+import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staff-profile/hours-badge';
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -35,6 +35,9 @@ import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/ca
 import { formatDate, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from '@/components/staff-profile/help';
+import type { HelpEntry } from '@/components/help/types';
 
 /**
  * Staff profile (/staff/:id): identity header, then Overview, Schedule (their sessions by day, week,
@@ -158,14 +161,14 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
 
 // ─── Header ───
 
-function Fact({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+function Fact({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-start gap-2.5">
       <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{label}</p>
+        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
         <div className="truncate text-sm">{children}</div>
       </div>
     </div>
@@ -212,9 +215,15 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
         <div className="min-w-52 flex-1 space-y-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">{member.name}</h1>
+              <HelpTarget help={STAFF_HELP.profile}>
+                <h1 className="text-xl font-semibold tracking-tight">{member.name}</h1>
+              </HelpTarget>
               <StatusBadge active={member.active} />
-              <HoursBadge member={member} className="py-0.5 text-xs" />
+              {hoursBadgeText(member) ? (
+                <HelpTarget help={STAFF_HELP.hoursBadge}>
+                  <HoursBadge member={member} className="py-0.5 text-xs" />
+                </HelpTarget>
+              ) : null}
               <StaffStatusBadges member={member} className="py-0.5 text-xs" />
               {role && (
                 <Badge variant="outline" className="font-normal">
@@ -229,7 +238,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
             </p>
           </div>
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
-            <Fact icon={<Building2 />} label="At the clinic">
+            <Fact icon={<Building2 />} label="At the clinic" help={STAFF_HELP.clinicStart}>
               {member.clinicStartOn ? (
                 <>
                   {yearsText(yearsSince(member.clinicStartOn))} <span className="text-muted-foreground">· since {format(new Date(`${member.clinicStartOn}T00:00:00`), 'MMM yyyy')}</span>
@@ -238,7 +247,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 notSet
               )}
             </Fact>
-            <Fact icon={<Award />} label="Experience">
+            <Fact icon={<Award />} label="Experience" help={STAFF_HELP.experience}>
               {member.careerStart ? (
                 <>
                   {yearsText(yearsOfExperience(member.careerStart, new Date()))} <span className="text-muted-foreground">· since {careerStartText(member.careerStart)}</span>
@@ -247,10 +256,10 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 notSet
               )}
             </Fact>
-            <Fact icon={<KeyRound />} label="App account">
+            <Fact icon={<KeyRound />} label="App account" help={STAFF_HELP.appAccount}>
               {member.user ? member.user.name : <span className="text-muted-foreground">Not linked</span>}
             </Fact>
-            <Fact icon={<MapPin />} label="Locations">
+            <Fact icon={<MapPin />} label="Locations" help={STAFF_HELP.locations}>
               <LocationList availability={availability} />
             </Fact>
             <Fact icon={<CalendarCheck />} label="First session">
@@ -284,7 +293,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
 /** Underlined section tabs; ←/→ move between them (WAI-ARIA tabs pattern, automatic activation). */
 // ─── Overview ───
 
-function Stat({ icon, value, label }: { icon: ReactNode; value: ReactNode; label: string }) {
+function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode; label: string; help?: HelpEntry }) {
   return (
     <Card className="gap-1 py-4">
       <CardContent className="flex items-center gap-3 px-4">
@@ -293,7 +302,7 @@ function Stat({ icon, value, label }: { icon: ReactNode; value: ReactNode; label
         </span>
         <div className="min-w-0">
           <p className="text-xl font-semibold tabular-nums">{value}</p>
-          <p className="truncate text-xs text-muted-foreground">{label}</p>
+          <p className="truncate text-xs text-muted-foreground">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
         </div>
       </CardContent>
     </Card>
@@ -326,13 +335,15 @@ function OverviewTab({
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : loading} label="Sessions today" />}
         {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : loading} label="Sessions this week" />}
         <Stat icon={<Stethoscope />} value={member.services.length} label="Services offered" />
-        <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" />
+        <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         {seesSessions && (
           <Card className="gap-3">
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-sm">This week</CardTitle>
+              <CardTitle className="text-sm">
+                <HelpTarget help={STAFF_HELP.thisWeek}>This week</HelpTarget>
+              </CardTitle>
               <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('schedule')}>
                 Open schedule
               </Button>
@@ -356,7 +367,9 @@ function OverviewTab({
         )}
         <Card className="gap-3">
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm">Upcoming time off</CardTitle>
+            <CardTitle className="text-sm">
+              <HelpTarget help={STAFF_HELP.upcomingTimeOff}>Upcoming time off</HelpTarget>
+            </CardTitle>
             <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('timeoff')}>
               See all
             </Button>
@@ -430,7 +443,7 @@ function ServicesTab({ member, canEdit }: { member: StaffMember; canEdit: boolea
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-          Services offered
+          <HelpTarget help={STAFF_HELP.services}>Services offered</HelpTarget>
         </CardTitle>
         {canEdit && (
           <div className="flex gap-2">

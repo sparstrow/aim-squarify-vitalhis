@@ -19,6 +19,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { HelpTarget } from '@/components/help/help-target';
+import type { HelpEntry } from '@/components/help/types';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { disciplineTone, locationsKey } from '@/lib/locations';
@@ -40,6 +43,7 @@ function useSave<T>(fn: () => Promise<T>, done: string, onDone: (v: T) => void) 
 
 function FormDialog({
   title,
+  help,
   description,
   submit,
   error,
@@ -50,6 +54,7 @@ function FormDialog({
   children,
 }: {
   title: string;
+  help?: HelpEntry;
   description: ReactNode;
   submit: string;
   error: string | undefined;
@@ -67,7 +72,7 @@ function FormDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{help ? <HelpTarget help={help}>{title}</HelpTarget> : title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={handle} className="space-y-4" noValidate>
@@ -92,10 +97,10 @@ function FormDialog({
   );
 }
 
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
+function Field({ id, label, help, hint, children }: { id: string; label: string; help?: HelpEntry; hint?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</Label>
       {children}
       {hint && (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
@@ -139,6 +144,7 @@ export function LocationDialog({ location, onClose, onSaved }: { location: Locat
       <Field
         id="loc-value"
         label="Value in Clockify’s Location field"
+        help={ADMIN_HELP.clockifyLocation}
         hint={renamed ? 'Sessions in Clockify keep the old value until they are edited there.' : 'What staff pick or type in Clockify for this place.'}
       >
         <Input
@@ -242,7 +248,7 @@ export function RoomDialog({
         <Input id="room-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoFocus />
       </Field>
       {location.units.length > 0 && (
-        <Field id="room-unit" label="Unit">
+        <Field id="room-unit" label="Unit" help={ADMIN_HELP.roomUnit}>
           <Select value={unitId ?? NO_UNIT} onValueChange={(v) => setUnitId(v === NO_UNIT ? null : v)}>
             <SelectTrigger id="room-unit" className="w-full">
               <SelectValue />
@@ -258,7 +264,7 @@ export function RoomDialog({
           </Select>
         </Field>
       )}
-      <Field id="room-value" label="Value in Clockify’s Room no. field" hint="Unique at this location. Staff type it on the session in Clockify.">
+      <Field id="room-value" label="Value in Clockify’s Room no. field" help={ADMIN_HELP.clockifyRoom} hint="Unique at this location. Staff type it on the session in Clockify.">
         <Input
           id="room-value"
           value={valueTouched ? value : suggested}
@@ -271,7 +277,7 @@ export function RoomDialog({
           aria-describedby="room-value-hint"
         />
       </Field>
-      <Field id="room-capacity" label="Capacity (sessions at once)">
+      <Field id="room-capacity" label="Capacity (sessions at once)" help={ADMIN_HELP.capacity}>
         <Input
           id="room-capacity"
           type="number"
@@ -285,7 +291,9 @@ export function RoomDialog({
         />
       </Field>
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">For</legend>
+        <legend className="text-sm font-medium">
+          <HelpTarget help={ADMIN_HELP.roomDisciplines}>For</HelpTarget>
+        </legend>
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           {disciplines.map((d) => (
             <label key={d.id} className="flex items-center gap-2 text-sm">

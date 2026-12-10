@@ -5,6 +5,8 @@ import { toast } from 'sonner';
 import type { Appointment, AppointmentBulkDeleteResult, AppointmentDetail } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -70,7 +72,7 @@ export function BulkDeleteDialog({ rows, open, onClose }: { rows: Appointment[];
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Trash2 className="size-4 text-destructive" aria-hidden="true" />
-            {del.data ? 'Delete finished' : `Delete ${plural(rows.length)}?`}
+            <HelpTarget help={APPOINTMENTS_HELP.bulkDelete}>{del.data ? 'Delete finished' : `Delete ${plural(rows.length)}?`}</HelpTarget>
           </DialogTitle>
           <DialogDescription>
             {del.data
@@ -171,7 +173,7 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Trash2 className="size-4 text-destructive" aria-hidden="true" />
-            Delete this session?
+            <HelpTarget help={APPOINTMENTS_HELP.deleteSession}>Delete this session?</HelpTarget>
           </DialogTitle>
           <DialogDescription>It’s deleted in Clockify too. Clockify has no undo.</DialogDescription>
         </DialogHeader>

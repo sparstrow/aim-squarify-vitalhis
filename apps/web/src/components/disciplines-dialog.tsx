@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { HelpTarget } from '@/components/help/help-target';
+import { SERVICES_HELP } from '@/components/services-help';
 import { api } from '@/lib/api';
 
 const servicesLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'service' : 'services'}`;
@@ -131,7 +133,9 @@ export function DisciplinesDialog({ disciplines, open, onOpenChange }: { discipl
         }}
       >
         <DialogHeader>
-          <DialogTitle>Disciplines</DialogTitle>
+          <DialogTitle>
+            <HelpTarget help={SERVICES_HELP.disciplines}>Disciplines</HelpTarget>
+          </DialogTitle>
           <DialogDescription>
             Categories for services, such as ABA, Speech and OT. Set a service’s discipline in the table, then group or filter by it. Kept in VitalHIS only;
             Clockify isn’t changed.

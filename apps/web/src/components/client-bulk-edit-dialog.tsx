@@ -9,6 +9,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TagPicker } from '@/components/appointment-panel';
 import { priceGroupsQuery, servicesQuery } from '@/components/client-panel';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { useCan } from '@/lib/session';
 import { api } from '@/lib/api';
 
@@ -68,14 +70,18 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Edit {ids.length.toLocaleString()} {noun}
+            <HelpTarget help={CLIENTS_HELP.bulkEdit}>
+              Edit {ids.length.toLocaleString()} {noun}
+            </HelpTarget>
           </DialogTitle>
           <DialogDescription>Only the fields you change are applied. Kept in VitalHIS; Clockify isn’t changed.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-status">Status</Label>
+            <Label htmlFor="bulk-status">
+              <HelpTarget help={CLIENTS_HELP.status}>Status</HelpTarget>
+            </Label>
             <Select value={status} onValueChange={(v) => setStatus(v as CareStatus | typeof KEEP)}>
               <SelectTrigger id="bulk-status" className="w-full">
                 <SelectValue />
@@ -94,7 +100,9 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
 
           {canSetGroup && (
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-group">Price group</Label>
+            <Label htmlFor="bulk-group">
+              <HelpTarget help={CLIENTS_HELP.priceGroup}>Price group</HelpTarget>
+            </Label>
             <Select value={group} onValueChange={setGroup} disabled={!groups.data}>
               <SelectTrigger id="bulk-group" className="w-full">
                 <SelectValue placeholder={groups.isError ? 'Couldn’t load price groups' : 'Loading…'} />
@@ -115,7 +123,11 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-services-mode">Services taken</Label>
+            <Label htmlFor="bulk-services-mode">
+              <HelpTarget help={CLIENTS_HELP.bulkServices} label="services taken">
+                Services taken
+              </HelpTarget>
+            </Label>
             <Select
               value={servicesMode}
               onValueChange={(v) => {

@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 
@@ -39,6 +41,7 @@ export function TimeOffPage() {
     <>
       <PageHeader
         title="Time off"
+        help={STAFF_HELP.timeOffPage}
         description={
           canApprove && canRequest
             ? 'Review requests from the team, and ask for your own time off.'
@@ -74,7 +77,7 @@ function Requests() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
-          Requests
+          <HelpTarget help={STAFF_HELP.requests}>Requests</HelpTarget>
           {!!query.data?.pending.length && (
             <Badge variant="secondary" className="bg-primary/10 text-primary tabular-nums">
               {query.data.pending.length} waiting
@@ -103,7 +106,9 @@ function Requests() {
             )}
             {query.data.decided.length > 0 && (
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Decided in the last {TIME_OFF_DECIDED_DAYS} days</h3>
+                <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <HelpTarget help={STAFF_HELP.decided}>Decided in the last {TIME_OFF_DECIDED_DAYS} days</HelpTarget>
+                </h3>
                 <ul className="divide-y rounded-lg border">
                   {query.data.decided.map((r) => (
                     <RequestRow
@@ -189,7 +194,7 @@ function Mine() {
         <div className="space-y-1.5">
           <CardTitle className="flex items-center gap-2 text-base">
             <Sun className="size-4 text-muted-foreground" aria-hidden="true" />
-            My time off
+            <HelpTarget help={STAFF_HELP.myTimeOff}>My time off</HelpTarget>
           </CardTitle>
           <CardDescription>Requests wait for the scheduling team. You can withdraw one until it’s decided.</CardDescription>
         </div>
@@ -227,7 +232,9 @@ function Mine() {
         >
           {linked.length > 1 && (
             <div className="space-y-2">
-              <Label htmlFor="timeoff-staff">For</Label>
+              <Label htmlFor="timeoff-staff">
+                <HelpTarget help={STAFF_HELP.requestFor}>For</HelpTarget>
+              </Label>
               <Select value={chosen} onValueChange={setStaffId}>
                 <SelectTrigger id="timeoff-staff" className="w-full">
                   <SelectValue />

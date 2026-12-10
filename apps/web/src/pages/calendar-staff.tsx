@@ -20,6 +20,8 @@ import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
@@ -340,9 +342,11 @@ export function StaffViewPage() {
           <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
             <span>{formatSessionSummary(row.sessions)}</span>
             {!row.active && (
-              <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
-                Inactive
-              </Badge>
+              <HelpTarget help={CALENDAR_HELP.inactive} reveal="hover">
+                <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
+                  Inactive
+                </Badge>
+              </HelpTarget>
             )}
           </span>
         ),
@@ -422,9 +426,11 @@ export function StaffViewPage() {
                 checked={onlyWithSessions}
                 onCheckedChange={setOnlyWithSessions}
               />
-              <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
-                Only staff with sessions
-              </Label>
+              <HelpTarget help={CALENDAR_HELP.onlyStaff}>
+                <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
+                  Only staff with sessions
+                </Label>
+              </HelpTarget>
             </div>
           )}
           <ModeToggle value={mode} onChange={setMode} />
@@ -445,8 +451,10 @@ export function StaffViewPage() {
             <span className="ml-auto text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
               {data ? (
                 <>
-                  {formatSessionSummary(visibleSessions)} {rangeLabel}
-                  {trimmedSearch ? ' · filtered' : ''}
+                  <HelpTarget help={CALENDAR_HELP.weekSummary}>
+                    {formatSessionSummary(visibleSessions)} {rangeLabel}
+                    {trimmedSearch ? ' · filtered' : ''}
+                  </HelpTarget>
                 </>
               ) : (
                 <Skeleton className="inline-block h-3.5 w-36 align-middle" />

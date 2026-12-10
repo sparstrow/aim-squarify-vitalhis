@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import type { AppointmentFilterOptions, RoomAvailability, RoomAvailabilityQuery } from '@vitalhis/shared';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { locationsQuery, normValue } from '@/lib/locations';
@@ -72,7 +74,7 @@ export function PlacePicker(p: Props) {
   return (
     <div className="grid grid-cols-2 gap-3">
       <div className="space-y-1.5">
-        <Label htmlFor={`${p.idPrefix}-location`}>Location</Label>
+        <Label htmlFor={`${p.idPrefix}-location`}><HelpTarget help={ADMIN_HELP.placePickerLocation}>Location</HelpTarget></Label>
         <Select
           value={p.location ? v(known?.clockifyValue ?? p.location) : NONE}
           onValueChange={(x) => p.onChange({ location: unv(x), room: '' })}
@@ -93,7 +95,7 @@ export function PlacePicker(p: Props) {
         </Select>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor={`${p.idPrefix}-room`}>Room</Label>
+        <Label htmlFor={`${p.idPrefix}-room`}><HelpTarget help={ADMIN_HELP.placePickerRoom}>Room</HelpTarget></Label>
         <Select value={p.room ? v(current?.clockifyValue ?? p.room) : NONE} onValueChange={(x) => p.onChange({ room: unv(x) })} disabled={!known || !body}>
           <SelectTrigger id={`${p.idPrefix}-room`} className="w-full" aria-invalid={!!blocked} aria-describedby={`${p.idPrefix}-room-hint`}>
             <SelectValue placeholder={!known ? 'Pick a location first' : availability.isPending ? 'Loading…' : 'Not set'} />
@@ -139,14 +141,14 @@ function FreeText(p: Props) {
   return (
     <div className="grid grid-cols-2 gap-3">
       <div className="space-y-1.5">
-        <Label htmlFor={`${p.idPrefix}-location`}>Location</Label>
+        <Label htmlFor={`${p.idPrefix}-location`}><HelpTarget help={ADMIN_HELP.placePickerLocation}>Location</HelpTarget></Label>
         <Input id={`${p.idPrefix}-location`} list={`${p.idPrefix}-locations`} value={p.location} maxLength={100} placeholder="Not set" onChange={(e) => p.onChange({ location: e.target.value })} autoComplete="off" />
         <datalist id={`${p.idPrefix}-locations`}>
           {p.suggestions?.location.values.map((x) => <option key={x.name} value={x.name} />)}
         </datalist>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor={`${p.idPrefix}-room`}>Room</Label>
+        <Label htmlFor={`${p.idPrefix}-room`}><HelpTarget help={ADMIN_HELP.placePickerRoom}>Room</HelpTarget></Label>
         <Input id={`${p.idPrefix}-room`} list={`${p.idPrefix}-rooms`} value={p.room} maxLength={100} placeholder="Not set" onChange={(e) => p.onChange({ room: e.target.value })} autoComplete="off" />
         <datalist id={`${p.idPrefix}-rooms`}>
           {p.suggestions?.room.values.map((x) => <option key={x.name} value={x.name} />)}

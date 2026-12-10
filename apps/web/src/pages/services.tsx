@@ -77,6 +77,8 @@ import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
+import { HelpTarget } from '@/components/help/help-target';
+import { SERVICES_HELP } from '@/components/services-help';
 import { cn } from '@/lib/utils';
 
 const SERVICE_TABS = ['all', 'client', 'internal', 'inactive'] as const;
@@ -264,7 +266,7 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
     <section aria-labelledby="price-groups-heading" className="space-y-3">
       <h2 id="price-groups-heading" className="flex items-center gap-2 text-sm font-medium">
         <Layers className="size-4 text-primary" aria-hidden="true" />
-        Price groups
+        <HelpTarget help={SERVICES_HELP.priceGroups}>Price groups</HelpTarget>
       </h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {priceGroups.map((g) => (
@@ -289,7 +291,9 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
         <Alert>
           <Wand2 aria-hidden="true" />
           <AlertTitle>
-            {toAssign.toLocaleString()} {toAssign === 1 ? 'client' : 'clients'} can be assigned from their Clockify rates
+            <HelpTarget help={SERVICES_HELP.assignSuggested}>
+              {toAssign.toLocaleString()} {toAssign === 1 ? 'client' : 'clients'} can be assigned from their Clockify rates
+            </HelpTarget>
           </AlertTitle>
           <AlertDescription>
             <p>
@@ -311,7 +315,9 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
         <Alert>
           <AlertTriangle aria-hidden="true" />
           <AlertTitle>
-            {rc.mismatched.toLocaleString()} {rc.mismatched === 1 ? 'client is' : 'clients are'} on a price group their Clockify rates don’t match
+            <HelpTarget help={SERVICES_HELP.mismatched}>
+              {rc.mismatched.toLocaleString()} {rc.mismatched === 1 ? 'client is' : 'clients are'} on a price group their Clockify rates don’t match
+            </HelpTarget>
           </AlertTitle>
           <AlertDescription>
             <Link to="/clients" search={{ priceGroup: 'review' }} className="font-medium text-primary hover:underline">
@@ -376,7 +382,9 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Edit {ids.length} {ids.length === 1 ? 'service' : 'services'}
+            <HelpTarget help={SERVICES_HELP.bulkEdit}>
+              Edit {ids.length} {ids.length === 1 ? 'service' : 'services'}
+            </HelpTarget>
           </DialogTitle>
           <DialogDescription>
             Set the discipline, the type, or both. Internal services are staff time that isn’t charged to clients, and aren’t offered when picking a client’s
@@ -385,7 +393,9 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-discipline">Discipline</Label>
+            <Label htmlFor="bulk-discipline">
+              <HelpTarget help={SERVICES_HELP.discipline}>Discipline</HelpTarget>
+            </Label>
             <Select value={discipline} onValueChange={setDiscipline}>
               <SelectTrigger id="bulk-discipline" className="w-full">
                 <SelectValue />
@@ -404,7 +414,9 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="bulk-kind">Type</Label>
+            <Label htmlFor="bulk-kind">
+              <HelpTarget help={SERVICES_HELP.type}>Type</HelpTarget>
+            </Label>
             <Select value={kind} onValueChange={(v) => setKind(v as ServiceKind | typeof KEEP)}>
               <SelectTrigger id="bulk-kind" className="w-full">
                 <SelectValue />
@@ -981,6 +993,7 @@ export function ServicesPage() {
   return (
     <>
       <PageHeader
+        help={SERVICES_HELP.services}
         title="Services"
         description="Services are the task names in Clockify; prices come from the Clockify project templates. Set each service’s discipline and mark which are internal hours here."
         actions={

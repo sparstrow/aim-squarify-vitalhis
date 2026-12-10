@@ -16,6 +16,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import type { HelpEntry } from '@/components/help/types';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -68,13 +71,29 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
   return { changes: c };
 }
 
+const BULK_FIELD_HELP: Partial<Record<Field, HelpEntry>> = {
+  billable: APPOINTMENTS_HELP.billable,
+  client: APPOINTMENTS_HELP.bulkClient,
+  location: APPOINTMENTS_HELP.location,
+  room: APPOINTMENTS_HELP.room,
+  tags: APPOINTMENTS_HELP.bulkTags,
+};
+
 function FieldBlock(props: { id: string; field: Field; on: boolean; onToggle: (on: boolean) => void; disabledReason?: string; children: ReactNode }) {
   return (
     <section className={cn('rounded-lg border transition-colors duration-(--dur-fast)', props.on && 'border-primary/40 bg-primary/[0.03]')}>
       <div className="flex items-center justify-between gap-3 px-3 py-2.5">
-        <Label htmlFor={`${props.id}-${props.field}-on`} className="font-medium">
-          {FIELD_LABELS[props.field]}
-        </Label>
+        {BULK_FIELD_HELP[props.field] ? (
+          <HelpTarget help={BULK_FIELD_HELP[props.field]!} label={FIELD_LABELS[props.field]}>
+            <Label htmlFor={`${props.id}-${props.field}-on`} className="font-medium">
+              {FIELD_LABELS[props.field]}
+            </Label>
+          </HelpTarget>
+        ) : (
+          <Label htmlFor={`${props.id}-${props.field}-on`} className="font-medium">
+            {FIELD_LABELS[props.field]}
+          </Label>
+        )}
         <Switch
           id={`${props.id}-${props.field}-on`}
           checked={props.on}
@@ -213,7 +232,9 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
             <Layers className="size-4" />
           </span>
           <div className="min-w-0">
-            <SheetTitle>{save.data ? 'Bulk edit finished' : `Edit ${plural(n)}`}</SheetTitle>
+            <HelpTarget help={APPOINTMENTS_HELP.bulkEdit}>
+              <SheetTitle>{save.data ? 'Bulk edit finished' : `Edit ${plural(n)}`}</SheetTitle>
+            </HelpTarget>
             <SheetDescription>{save.data ? 'Saved to Clockify.' : 'Only the fields you turn on are changed.'}</SheetDescription>
           </div>
         </SheetHeader>

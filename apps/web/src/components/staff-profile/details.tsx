@@ -23,6 +23,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useReplaceMember } from '@/components/staff-panel';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from './help';
 
 /**
  * Header details of a staff profile: job title, when they joined the clinic, and when their career
@@ -105,7 +107,9 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Edit details</DialogTitle>
+          <DialogTitle>
+            <HelpTarget help={STAFF_HELP.details}>Edit details</HelpTarget>
+          </DialogTitle>
           <DialogDescription>Shown at the top of {member.name}’s profile.</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-5" noValidate>
@@ -115,7 +119,9 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="details-clinic">Joined the clinic</Label>
+            <Label htmlFor="details-clinic">
+              <HelpTarget help={STAFF_HELP.joined}>Joined the clinic</HelpTarget>
+            </Label>
             <Input id="details-clinic" type="date" value={clinicStartOn} onChange={(e) => setClinicStartOn(e.target.value)} className="w-48" />
             {clinicStartOn && !clinicInFuture && <p className="text-xs text-muted-foreground">{yearsText(yearsSince(clinicStartOn))} at the clinic</p>}
             {clinicInFuture && <p className="text-xs text-muted-foreground">Starts in the future.</p>}
@@ -123,13 +129,19 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="details-last-day">Last day</Label>
+            <Label htmlFor="details-last-day">
+              <HelpTarget help={STAFF_HELP.lastDay}>Last day</HelpTarget>
+            </Label>
             <Input id="details-last-day" type="date" value={lastDay} min={clinicStartOn || undefined} onChange={(e) => setLastDay(e.target.value)} className="w-48" />
             <p className="text-xs text-muted-foreground">Leave empty if they aren’t leaving. After it, calendars show them as left and sessions are flagged.</p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="details-booking">Booking</Label>
+            <Label htmlFor="details-booking">
+              <HelpTarget help={STAFF_HELP.booking} current={bookingStatus}>
+                Booking
+              </HelpTarget>
+            </Label>
             <Select value={bookingStatus} onValueChange={(v) => setBookingStatus(v as BookingStatus)}>
               <SelectTrigger id="details-booking" className="w-56">
                 <SelectValue />
@@ -152,13 +164,17 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="details-note">Status note</Label>
+            <Label htmlFor="details-note">
+              <HelpTarget help={STAFF_HELP.statusNote}>Status note</HelpTarget>
+            </Label>
             <Input id="details-note" maxLength={STATUS_NOTE_MAX} value={statusNote} onChange={(e) => setStatusNote(e.target.value)} placeholder="e.g. Leaving, hand over by Dec 17" />
             <p className="text-xs text-muted-foreground">For the team. Never health details.</p>
           </div>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm leading-none font-medium">Experience</legend>
+            <legend className="text-sm leading-none font-medium">
+              <HelpTarget help={STAFF_HELP.experienceInput}>Experience</HelpTarget>
+            </legend>
             <p className="text-xs text-muted-foreground">When their career started. Years of experience are worked out from it and go up each year.</p>
             <div role="radiogroup" aria-label="Enter experience as" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
               {(

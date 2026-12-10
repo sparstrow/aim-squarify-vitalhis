@@ -27,6 +27,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { api } from '@/lib/api';
 import { sessionQuery, useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -131,6 +133,7 @@ export function RolesPage() {
   return (
     <>
       <PageHeader
+        help={ADMIN_HELP.roles}
         title="Roles & access"
         description="What each role can do. Give people a role from their staff profile. Changes apply from everyone’s next click."
         actions={actions}
@@ -151,7 +154,7 @@ export function RolesPage() {
             <Table className="text-sm">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="min-w-64 py-3 align-bottom">Permission</TableHead>
+                  <TableHead className="min-w-64 py-3 align-bottom"><HelpTarget help={ADMIN_HELP.permissionColumn}>Permission</HelpTarget></TableHead>
                   {roles.map((r) => {
                     const cur = current(r);
                     return (
@@ -246,9 +249,11 @@ function LevelCell({ level }: { level: AccessLevel }) {
   if (level === 'yes') return <Check className="mx-auto size-4 text-primary" aria-label="Yes" />;
   if (level === 'own')
     return (
-      <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-        Own only
-      </Badge>
+      <HelpTarget help={ADMIN_HELP.ownOnly}>
+        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+          Own only
+        </Badge>
+      </HelpTarget>
     );
   return <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="No" />;
 }
@@ -257,7 +262,7 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="py-4">
-        <CardTitle className="text-base">What that means: create, read, update, delete</CardTitle>
+        <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.crudSummary}>What that means: create, read, update, delete</HelpTarget></CardTitle>
         <CardDescription>
           Follows the ticks above, including unsaved ones. Sessions and clients come from Clockify, so nobody creates them here.
         </CardDescription>

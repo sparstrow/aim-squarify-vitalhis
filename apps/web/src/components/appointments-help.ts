@@ -1,0 +1,102 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for appointments: the sessions list, booking, editing, bulk edit and delete, advanced filter. */
+export const APPOINTMENTS_HELP = {
+  appointments: {
+    title: 'Appointments',
+    body: 'Every session logged in Clockify, synced into VitalHIS. Search, filter, group and save views of the list; open a session to see or edit it, or book new ones.',
+    note: 'Therapists see only their own sessions.',
+  },
+  billable: {
+    title: 'Billable',
+    body: 'Whether the session counts toward invoices. Billable sessions carry an amount; non-billable ones don’t.',
+    note: 'Saved in Clockify. Staff who only see their own sessions don’t see amounts.',
+  },
+  tags: {
+    title: 'Tags',
+    body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',
+  },
+  location: {
+    title: 'Location',
+    body: 'The clinic location the session took place at. It’s a field on the Clockify entry, filled in here or in Clockify.',
+    note: 'Sessions with nothing filled in show “Not set”.',
+  },
+  room: {
+    title: 'Room',
+    body: 'The room used for the session, taken from the “Room no.” field on the Clockify entry. You can type any value; suggestions come from rooms already in use.',
+    note: 'Booking checks that a known room isn’t already in use at that time.',
+  },
+  newSession: {
+    title: 'New session',
+    body: 'Books one session, or a weekly series, for a therapist. Each session is created in Clockify for that therapist and appears here and on the calendar straight away.',
+    note: 'Needs the “Book sessions” permission. A session that’s already booked for the same therapist, client and time is skipped, so sending it twice never books it twice.',
+  },
+  therapist: {
+    title: 'Therapist',
+    body: 'Who the session is booked for. The session is logged under their name in Clockify.',
+    note: 'Staff marked not bookable only show up when you search for them by name. A therapist marked “No new clients” gets a note if this client hasn’t had a session with them before.',
+  },
+  service: {
+    title: 'Service',
+    body: 'The kind of session, from the client’s services in Clockify. Required, because Clockify won’t accept a session without one.',
+  },
+  repeatDays: {
+    title: 'Repeats weekly: days',
+    body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',
+    note: 'Weekly only, up to 104 sessions and never more than two years ahead.',
+  },
+  repeatEnds: {
+    title: 'How the series ends',
+    body: 'End the series after a set number of sessions, or on a last day. The list below shows exactly which sessions will be booked.',
+  },
+  sessionList: {
+    title: 'Sessions to book',
+    body: 'Every session this will book, each checked against what we know about the therapist then: time off, hours outside their schedule, hours at another location, a day with no hours set, or another session already booked. Untick a row to leave that session out.',
+    note: 'Warnings never stop a booking. The button then reads “Book … anyway”. After booking, each row shows whether it was booked, skipped as a duplicate, or failed.',
+  },
+  editSession: {
+    title: 'Edit appointment',
+    body: 'Changes the session in Clockify first; this copy is updated only once Clockify accepts it. Staff and notes can’t be changed here.',
+    note: 'Needs the “Edit sessions” permission. A session locked in Clockify, or one changed in Clockify since the last sync, can’t be saved: sync and look again.',
+  },
+  duration: {
+    title: 'Start, end and duration',
+    body: 'These move together. Changing the start keeps the duration and moves the end; changing the end or the duration updates the other. An end at or before the start means the next day.',
+  },
+  detailsBilling: {
+    title: 'Billing',
+    body: 'Whether the session is billable, and its amount when it is. The amount comes from the rate Clockify has for this session.',
+    note: 'Amounts are only shown to roles that see money.',
+  },
+  bulkEdit: {
+    title: 'Edit sessions',
+    body: 'Changes the same thing on every ticked session at once. Each field has a switch, and only fields that are switched on are changed; everything else stays as it is.',
+    note: 'Each session is saved to Clockify on its own. One that’s locked, running, or changed in Clockify since the last sync is skipped and stays ticked so you can retry.',
+  },
+  bulkClient: {
+    title: 'Client & service',
+    body: 'Moves every ticked session to this client, and to the service you pick (or no service).',
+  },
+  bulkTags: {
+    title: 'Tags',
+    body: 'Add these tags to each session, remove these tags from each, or replace all of a session’s tags with these. Replacing with none removes every tag.',
+  },
+  bulkDelete: {
+    title: 'Delete sessions',
+    body: 'Permanently deletes the listed sessions in Clockify, and they disappear here too. Clockify has no undo.',
+    note: 'Needs the “Delete sessions” permission. Locked sessions, or ones changed in Clockify since the last sync, aren’t deleted. The result lists why.',
+  },
+  deleteSession: {
+    title: 'Delete session',
+    body: 'Permanently deletes this session in Clockify, and it disappears here too. Clockify has no undo.',
+    note: 'Needs the “Delete sessions” permission. A locked session, or one changed in Clockify since the last sync, can’t be deleted.',
+  },
+  advancedFilter: {
+    title: 'Advanced filter',
+    body: 'Builds a more exact filter than the quick Filter menu: several conditions on the table’s fields, and one level of groups. The list updates only when you click Show.',
+  },
+  matchLogic: {
+    title: 'Match All or Any',
+    body: '“All” keeps sessions that meet every rule; “Any” keeps sessions that meet at least one. Groups have their own setting.',
+  },
+} satisfies HelpMap;

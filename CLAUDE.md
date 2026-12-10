@@ -36,7 +36,7 @@ shadcn/ui, Neutral base, Clockify blue primary (`#0287c5` light / `#03a9f4` dark
 ## Every feature ships with
 - Server: Zod-validated routes, permission check, audit events, integration tests (`apps/api/test`, real Postgres).
 - Client: loading, empty, error and no-access states.
-- Client: an ⓘ help button (`HelpTarget`, `apps/web/src/components/help/`) on the page title, each section title, tab and any field, filter or badge whose meaning isn't obvious. Each says what it is and what it's for, in a sentence or two of plain language for clinic staff. Keep the help text in one `HelpMap` per page or feature (`help.ts` next to it). Never put client names, notes or other PHI in help text.
+- Client: an ⓘ help button (`HelpTarget`, `apps/web/src/components/help/`) on the page title, each section or card title, and any field, filter, column or badge whose meaning isn't obvious (never inside a button, link or tab trigger: put it beside them). Each says what it is and what it's for, in a sentence or two of plain language for clinic staff. Keep the help text in one `HelpMap` per page or feature (`help.ts` next to it). Never put client names, notes or other PHI in help text.
 - Docs: a `docs/<feature>/README.md` (Overview / Data model / API / Access & audit / Notes) and an entry in `docs/README.md`.
 
 ## Commands

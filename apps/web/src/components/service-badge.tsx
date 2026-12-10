@@ -2,6 +2,8 @@ import { AlertTriangle, Check, Loader2, RefreshCw, Trash2, UserCheck, UserRound 
 import type { LinkedService, ServiceReviewAction } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -89,7 +91,8 @@ export function ServiceLegend({ className }: { className?: string }) {
     </span>
   );
   return (
-    <p className={cn('flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground', className)}>
+    <p className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)}>
+      <HelpTarget help={CLIENTS_HELP.serviceSymbols}>Symbols</HelpTarget>
       {item(<UserRound className="size-3" aria-hidden="true" />, 'Added by a user')}
       {item(<UserCheck className="size-3" aria-hidden="true" />, 'Added by a user, in use')}
       {item(<RefreshCw className="size-3" aria-hidden="true" />, 'From Clockify sessions')}
@@ -114,7 +117,7 @@ export function ServiceReviewList(props: {
     <div className="space-y-2 rounded-md border border-amber-500/40 bg-warning/10 p-3" role="region" aria-label="Services that need review">
       <p className="flex items-center gap-2 text-sm font-medium text-amber-800 dark:text-warning">
         <AlertTriangle className="size-4" aria-hidden="true" />
-        {review.length === 1 ? '1 service needs review' : `${review.length} services need review`}
+        <HelpTarget help={CLIENTS_HELP.serviceReview}>{review.length === 1 ? '1 service needs review' : `${review.length} services need review`}</HelpTarget>
       </p>
       <p className="text-xs text-muted-foreground">
         Clockify sessions added {review.length === 1 ? 'this' : 'these'}, but no session uses {review.length === 1 ? 'it' : 'them'} any more. A session was probably logged under the

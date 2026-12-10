@@ -92,6 +92,17 @@ import { daysApart, formatDate, formatDuration, formatHours, formatMoney, format
 import { useCan, useCanAny } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+import type { HelpEntry } from '@/components/help/types';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
+
+/** Column headers that explain themselves with an ⓘ (only the ones that don’t sort on click). */
+const COLUMN_HELP: Record<string, HelpEntry> = {
+  location: APPOINTMENTS_HELP.location,
+  room: APPOINTMENTS_HELP.room,
+  billable: APPOINTMENTS_HELP.billable,
+  tags: APPOINTMENTS_HELP.tags,
+};
 
 // ─── Persisted non-PHI query controls (date range & page size; search & filter trees are NEVER persisted) ───
 
@@ -1032,6 +1043,7 @@ export function AppointmentsPage() {
     <>
       <PageHeader
         title="Appointments"
+        help={APPOINTMENTS_HELP.appointments}
         description={seesAll ? 'Sessions logged in Clockify, synced automatically.' : 'Your sessions logged in Clockify, synced automatically.'}
         actions={
           status.data?.configured && (
@@ -1365,6 +1377,10 @@ export function AppointmentsPage() {
                                     <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
                                   ))}
                               </button>
+                            ) : COLUMN_HELP[col.key] ? (
+                              <HelpTarget help={COLUMN_HELP[col.key]!} reveal="hover" className="max-w-full">
+                                <span className="block truncate">{col.label}</span>
+                              </HelpTarget>
                             ) : (
                               <span className="block truncate">{col.label}</span>
                             )}

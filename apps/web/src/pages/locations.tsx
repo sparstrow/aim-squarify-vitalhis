@@ -25,6 +25,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
+import type { HelpEntry } from '@/components/help/types';
 import { LocationDialog, RemoveDialog, RoomDialog, UnitDialog } from '@/components/locations/dialogs';
 import { HoursTab, hoursSummary } from '@/components/locations/hours';
 import { disciplineTone, locationsQuery, normValue, useLocationUsage, weekEnd, weekOf } from '@/lib/locations';
@@ -74,6 +77,7 @@ export function LocationsPage() {
     <>
       <PageHeader
         title="Locations"
+        help={ADMIN_HELP.locations}
         description="Where sessions happen, and how full rooms get. Linked to Clockify’s Location and Room no. fields."
         actions={
           canEdit && data ? (
@@ -178,7 +182,7 @@ function StructureTree({
   return (
     <Card className="hidden gap-0 py-2 xl:sticky xl:top-0 xl:flex">
       <nav aria-label="Locations structure" className="px-2">
-        <p className="px-2 pt-1 pb-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Structure</p>
+        <p className="px-2 pt-1 pb-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"><HelpTarget help={ADMIN_HELP.locationsStructure}>Structure</HelpTarget></p>
         <Row depth={0} icon={<Building2 aria-hidden="true" />} label="All locations" active={!selected.location} onClick={() => go({})} />
         {locations.map((l) => (
           <div key={l.id}>
@@ -415,7 +419,7 @@ function LocationView({
             {unit ? <span>Unit at {location.name}</span> : location.address && <span>{location.address}</span>}
             <span className="inline-flex items-center gap-1">
               <Link2 className="size-3.5" aria-hidden="true" />
-              Clockify Location: <code className="rounded bg-muted px-1 font-mono text-xs text-foreground">{location.clockifyValue}</code>
+              <HelpTarget help={ADMIN_HELP.clockifyLocation}>Clockify Location:</HelpTarget> <code className="rounded bg-muted px-1 font-mono text-xs text-foreground">{location.clockifyValue}</code>
             </span>
           </p>
         </div>
@@ -457,12 +461,13 @@ function LocationView({
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={<DoorOpen />} value={rooms.length} label={unit || !location.units.length ? 'Rooms' : `Rooms in ${plural(location.units.length, 'unit')}`} />
-        <Stat icon={<Users />} value={capacity} label="Capacity (at once)" />
-        <Stat icon={<MapPin />} value={usageState.isPending ? '…' : (week?.sessions ?? 0).toLocaleString()} label="Sessions this week" />
+        <Stat icon={<Users />} value={capacity} label="Capacity (at once)" help={ADMIN_HELP.capacity} />
+        <Stat icon={<MapPin />} value={usageState.isPending ? '…' : (week?.sessions ?? 0).toLocaleString()} label="Sessions this week" help={ADMIN_HELP.sessionsThisWeek} />
         <Stat
           icon={<AlertTriangle />}
           value={usageState.isPending ? '…' : `${week?.peak ?? 0} / ${capacity}`}
           label="Busiest this week"
+          help={ADMIN_HELP.busiest}
           warn={!!week && week.peak > capacity}
         />
       </div>
@@ -538,7 +543,7 @@ function LocationView({
   );
 }
 
-function Stat({ icon, value, label, warn }: { icon: ReactNode; value: ReactNode; label: string; warn?: boolean }) {
+function Stat({ icon, value, label, warn, help }: { icon: ReactNode; value: ReactNode; label: string; warn?: boolean; help?: HelpEntry }) {
   return (
     <Card className="gap-1 py-3">
       <CardContent className="flex items-center gap-3 px-4">
@@ -550,7 +555,7 @@ function Stat({ icon, value, label, warn }: { icon: ReactNode; value: ReactNode;
         </span>
         <div className="min-w-0">
           <p className={cn('text-xl font-semibold tabular-nums', warn && 'text-destructive')}>{value}</p>
-          <p className="text-xs leading-tight text-muted-foreground">{label}</p>
+          <p className="text-xs leading-tight text-muted-foreground">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
         </div>
       </CardContent>
     </Card>
@@ -656,11 +661,11 @@ function RoomsTable({
           <TableRow className="hover:bg-transparent">
             <TableHead>Room</TableHead>
             {showUnit && <TableHead>Unit</TableHead>}
-            <TableHead>Clockify Room no.</TableHead>
-            <TableHead>For</TableHead>
-            <TableHead className="text-right">Capacity</TableHead>
+            <TableHead><HelpTarget help={ADMIN_HELP.clockifyRoom}>Clockify Room no.</HelpTarget></TableHead>
+            <TableHead><HelpTarget help={ADMIN_HELP.roomDisciplines} label="For (disciplines)">For</HelpTarget></TableHead>
+            <TableHead className="text-right"><HelpTarget help={ADMIN_HELP.capacity}>Capacity</HelpTarget></TableHead>
             <TableHead className="text-right">This week</TableHead>
-            <TableHead className="text-right">Busiest</TableHead>
+            <TableHead className="text-right"><HelpTarget help={ADMIN_HELP.busiest}>Busiest</HelpTarget></TableHead>
             {canEdit && <TableHead className="w-20"><span className="sr-only">Actions</span></TableHead>}
           </TableRow>
         </TableHeader>
@@ -745,7 +750,7 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">In Clockify</CardTitle>
+        <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.inClockify}>In Clockify</HelpTarget></CardTitle>
         <CardDescription>
           Values staff used in the Location and Room no. fields over the last year, and what they link to. {plural(sessionsWithoutLocation, 'session')} had no
           Location.
@@ -754,7 +759,7 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
       <CardContent className="grid gap-6 lg:grid-cols-2">
         <section aria-labelledby="ck-loc" className="space-y-2">
           <h3 id="ck-loc" className="text-sm font-medium">
-            Location field
+            <HelpTarget help={ADMIN_HELP.clockifyLocationField}>Location field</HelpTarget>
           </h3>
           {locationValues.length === 0 ? (
             <p className="text-sm text-muted-foreground">No values yet.</p>
@@ -775,7 +780,7 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
         </section>
         <section aria-labelledby="ck-room" className="space-y-2">
           <h3 id="ck-room" className="text-sm font-medium">
-            Room no. field
+            <HelpTarget help={ADMIN_HELP.clockifyRoomField}>Room no. field</HelpTarget>
           </h3>
           {roomValues.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nobody has filled in Room no. yet. Once staff do, sessions count toward each room’s capacity.</p>

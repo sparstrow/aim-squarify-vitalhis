@@ -80,6 +80,9 @@ import {
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
+import { HelpTarget } from '@/components/help/help-target';
+import type { HelpEntry } from '@/components/help/types';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -120,6 +123,9 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
   ambiguous: 'Multiple templates',
   none: 'No comparable rates',
 };
+
+/** ⓘ for column headers that aren't sort buttons. */
+const COLUMN_HELP: Record<string, HelpEntry> = { careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken };
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
@@ -838,6 +844,7 @@ export function ClientsPage() {
   return (
     <>
       <PageHeader
+        help={CLIENTS_HELP.clients}
         title="Clients"
         description="Clients are added and renamed in Clockify and synced here. Services taken are kept here for scheduling."
       />
@@ -1111,7 +1118,9 @@ export function ClientsPage() {
                                 ))}
                             </button>
                           ) : (
-                            <span className="block truncate">{col.label}</span>
+                            <span className="block truncate">
+                              {COLUMN_HELP[col.key] ? <HelpTarget help={COLUMN_HELP[col.key]!}>{col.label}</HelpTarget> : col.label}
+                            </span>
                           )}
                         </TableHead>
                       );

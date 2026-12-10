@@ -13,6 +13,8 @@ import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -61,7 +63,7 @@ export function PriceGroupSection({ c }: { c: ClientDetail }) {
     <section className="space-y-2">
       <Label htmlFor={`pg-${c.id}`} className="flex items-center gap-2">
         <Layers className="size-4 text-primary" aria-hidden="true" />
-        Price group
+        <HelpTarget help={CLIENTS_HELP.priceGroup}>Price group</HelpTarget>
       </Label>
       {canEdit ? (
         <Select
@@ -88,7 +90,9 @@ export function PriceGroupSection({ c }: { c: ClientDetail }) {
       <p className={mismatch ? 'flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
         {mismatch && <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />}
         <span>
-          {MATCH_TEXT[c.rateMatch](suggested?.name ?? '')}
+          <HelpTarget help={CLIENTS_HELP.rateMatch} label="the Clockify rates check">
+            {MATCH_TEXT[c.rateMatch](suggested?.name ?? '')}
+          </HelpTarget>
           {suggested && suggested.id !== c.priceGroup?.id && canEdit && (
             <>
               {' '}
@@ -141,7 +145,9 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
     <section className="space-y-2">
       <Label htmlFor={`cs-${c.id}`} className="flex items-center gap-2">
         <CircleDot className="size-4 text-primary" aria-hidden="true" />
-        Status
+        <HelpTarget help={CLIENTS_HELP.status} current={c.careStatus}>
+          Status
+        </HelpTarget>
       </Label>
       {canEdit ? (
         <Select value={c.careStatus} onValueChange={(v) => save.mutate(v as CareStatus)} disabled={save.isPending}>
@@ -230,7 +236,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
     <section className="space-y-2">
       <Label htmlFor={fieldId} className="flex items-center gap-2">
         <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-        Services taken
+        <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services taken</HelpTarget>
       </Label>
       {canEdit ? (
         services.isError ? (
@@ -282,7 +288,7 @@ export function RecentSessions({ c }: { c: ClientDetail }) {
     <section>
       <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
         <CalendarDays className="size-4 text-primary" aria-hidden="true" />
-        Recent sessions
+        <HelpTarget help={CLIENTS_HELP.recentSessions}>Recent sessions</HelpTarget>
       </h3>
       {c.recentSessions.length ? (
         <ul className="divide-y rounded-md border">

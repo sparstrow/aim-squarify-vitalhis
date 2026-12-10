@@ -12,7 +12,10 @@ import { SectionTabs } from '@/components/section-tabs';
 import { CareStatusBadge } from '@/components/care-status';
 import { CareStatusSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
 import { ScheduleCalendar } from '@/pages/calendar';
+import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { useCan, useCanAny } from '@/lib/session';
@@ -158,14 +161,14 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
 
 // ─── Header ───
 
-function Fact({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+function Fact({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-start gap-2.5">
       <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{label}</p>
+        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
         <div className="truncate text-sm">{children}</div>
       </div>
     </div>
@@ -189,22 +192,28 @@ function ProfileHeader({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
               <CareStatusBadge status={c.careStatus} />
-              {c.archived && <Badge variant="outline">Archived in Clockify</Badge>}
+              {c.archived && (
+                <HelpTarget help={CLIENTS_HELP.archived}>
+                  <Badge variant="outline">Archived in Clockify</Badge>
+                </HelpTarget>
+              )}
             </div>
-            <p className="text-sm text-muted-foreground">{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</p>
+            <p className="text-sm text-muted-foreground">
+              <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
+            </p>
           </div>
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Fact icon={<Stethoscope />} label="Services">
+            <Fact icon={<Stethoscope />} label="Services" help={CLIENTS_HELP.servicesTaken}>
               {c.services.length ? c.services.map((s) => s.name).join(', ') : <span className="text-muted-foreground">None picked</span>}
             </Fact>
-            <Fact icon={<History />} label="Last session">
+            <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
               <SessionDate iso={c.lastSessionAt} empty="None yet" />
             </Fact>
-            <Fact icon={<CalendarClock />} label="Next session">
+            <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
               <SessionDate iso={c.nextSessionAt} empty="None booked" />
             </Fact>
             {seesMoney && (
-              <Fact icon={<Layers />} label="Price group">
+              <Fact icon={<Layers />} label="Price group" help={CLIENTS_HELP.priceGroup}>
                 {c.priceGroup?.name ?? <span className="text-muted-foreground">Not assigned</span>}
               </Fact>
             )}

@@ -3,6 +3,8 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict } from './availability';
 
 export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room';
@@ -111,11 +113,11 @@ export function DisciplineLegend({ disciplines, className }: { disciplines: Cale
       ))}
       <li className="flex items-center gap-1.5">
         <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, null).dot)} aria-hidden="true" />
-        No discipline
+        <HelpTarget help={CALENDAR_HELP.disciplineColours}>No discipline</HelpTarget>
       </li>
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
-        Timer running
+        <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
       </li>
     </ul>
   );

@@ -18,6 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -102,9 +104,11 @@ export function ClientViewPage() {
           {countLabel(list.length, 'session', 'sessions')} · {formatHours(seconds(list))}
         </span>
         {status && (
-          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-            {CARE_STATUS_LABELS[status]}
-          </Badge>
+          <HelpTarget help={CALENDAR_HELP.careStatus} reveal="hover">
+            <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+              {CARE_STATUS_LABELS[status]}
+            </Badge>
+          </HelpTarget>
         )}
       </span>
     );
@@ -223,6 +227,7 @@ export function ClientViewPage() {
               <SelectItem value={NONE}>No discipline</SelectItem>
             </SelectContent>
           </Select>
+          <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter"><span className="sr-only">Discipline filter</span></HelpTarget>
           {canPlan && !own && (
             <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
               <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Goals">
@@ -235,12 +240,15 @@ export function ClientViewPage() {
               </SelectContent>
             </Select>
           )}
+          {canPlan && !own && <HelpTarget help={CALENDAR_HELP.goalsFilter} label="the goals filter"><span className="sr-only">Goals filter</span></HelpTarget>}
           {!own && (
             <div className="flex items-center gap-2">
               <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
-              <Label htmlFor="only-with-sessions" className="text-xs font-normal">
-                Only clients with sessions
-              </Label>
+              <HelpTarget help={CALENDAR_HELP.onlyClients}>
+                <Label htmlFor="only-with-sessions" className="text-xs font-normal">
+                  Only clients with sessions
+                </Label>
+              </HelpTarget>
             </div>
           )}
           {booking.button}
@@ -259,9 +267,11 @@ export function ClientViewPage() {
           <DisciplineLegend disciplines={data?.disciplines ?? []} />
           {data && linked && (
             <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-              {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
-              {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
-              {filtered && ' (filtered)'}
+              <HelpTarget help={CALENDAR_HELP.clientSummary}>
+                {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
+                {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
+                {filtered && ' (filtered)'}
+              </HelpTarget>
             </p>
           )}
         </div>

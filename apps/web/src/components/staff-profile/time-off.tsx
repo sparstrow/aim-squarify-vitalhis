@@ -30,6 +30,9 @@ import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from './help';
+import type { HelpEntry } from '@/components/help/types';
 
 /**
  * Time off tab of a staff profile: vacation, sick leave and so on, by date. Owners and admins
@@ -192,9 +195,9 @@ export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: 
         </EmptyState>
       ) : (
         <>
-          {waiting.length > 0 && <Section title="Waiting for approval" entries={waiting} {...sectionProps} />}
-          <Section title="Now and upcoming" action={addButton} entries={upcoming} empty="Nothing planned." {...sectionProps} />
-          {past.length > 0 && <Section title="Past and declined" entries={past} {...sectionProps} />}
+          {waiting.length > 0 && <Section title="Waiting for approval" help={STAFF_HELP.timeOffWaiting} entries={waiting} {...sectionProps} />}
+          <Section title="Now and upcoming" help={STAFF_HELP.timeOffUpcoming} action={addButton} entries={upcoming} empty="Nothing planned." {...sectionProps} />
+          {past.length > 0 && <Section title="Past and declined" help={STAFF_HELP.timeOffPast} entries={past} {...sectionProps} />}
         </>
       )}
       {editing && (
@@ -219,6 +222,7 @@ export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: 
 
 function Section({
   title,
+  help,
   action,
   entries,
   empty,
@@ -229,6 +233,7 @@ function Section({
   onRemove,
 }: {
   title: string;
+  help: HelpEntry;
   action?: ReactNode;
   entries: TimeOff[];
   empty?: string;
@@ -243,7 +248,7 @@ function Section({
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Sun className="size-4 text-muted-foreground" aria-hidden="true" />
-          {title}
+          <HelpTarget help={help}>{title}</HelpTarget>
         </CardTitle>
         {action}
       </CardHeader>
@@ -260,12 +265,22 @@ function Section({
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {TIME_OFF_LABELS[t.kind]}
-                      <TimeOffStatusBadge status={t.status} />
-                      <BookedSessionsBadge t={t} />
+                      {t.status !== 'approved' && (
+                        <HelpTarget help={STAFF_HELP.timeOffStatus} reveal="hover" label={TIME_OFF_STATUS_LABELS[t.status]}>
+                          <TimeOffStatusBadge status={t.status} />
+                        </HelpTarget>
+                      )}
+                      {!!t.bookedSessions && t.status !== 'declined' && (
+                        <HelpTarget help={STAFF_HELP.bookedSessions} reveal="hover">
+                          <BookedSessionsBadge t={t} />
+                        </HelpTarget>
+                      )}
                       {now && (
-                        <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
-                          Away now
-                        </Badge>
+                        <HelpTarget help={STAFF_HELP.awayNow} reveal="hover">
+                          <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
+                            Away now
+                          </Badge>
+                        </HelpTarget>
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground tabular-nums">{rangeText(t)}</p>
@@ -371,7 +386,9 @@ export function TimeOffDialog({
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           {children}
           <div className="space-y-2">
-            <Label htmlFor="timeoff-kind">Type</Label>
+            <Label htmlFor="timeoff-kind">
+              <HelpTarget help={STAFF_HELP.timeOffType}>Type</HelpTarget>
+            </Label>
             <Select value={kind} onValueChange={(v) => setKind(v as TimeOffKind)}>
               <SelectTrigger id="timeoff-kind" className="w-full">
                 <SelectValue />
@@ -407,7 +424,9 @@ export function TimeOffDialog({
             <div className="space-y-3 rounded-md border px-3 py-2.5">
               <label className="flex items-center justify-between gap-3 text-sm">
                 <span>
-                  <span className="font-medium">Part of the day</span>
+                  <HelpTarget help={STAFF_HELP.partOfDay}>
+                    <span className="font-medium">Part of the day</span>
+                  </HelpTarget>
                   <span className="block text-xs text-muted-foreground">Only some hours, e.g. off 9–11 AM and after 2 PM.</span>
                 </span>
                 <Switch checked={partDay} onCheckedChange={setPartDay} aria-label="Part of the day" />
@@ -474,7 +493,9 @@ export function TimeOffDialog({
             </div>
           )}
           <div className="space-y-2">
-            <Label htmlFor="timeoff-note">Note (optional)</Label>
+            <Label htmlFor="timeoff-note">
+              <HelpTarget help={STAFF_HELP.timeOffNote}>Note (optional)</HelpTarget>
+            </Label>
             <Input id="timeoff-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="timeoff-note-hint" />
             <p id="timeoff-note-hint" className="text-xs text-muted-foreground">
               For the clinic, e.g. “covering: Sam”. Don’t add health details.

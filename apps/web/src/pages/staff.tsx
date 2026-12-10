@@ -63,6 +63,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -609,6 +610,7 @@ export function StaffPage() {
     <>
       <PageHeader
         title="Staff"
+        help={STAFF_HELP.staffList}
         description="Staff are found from sessions in Clockify (limited members included). Names follow Clockify; active is set here."
         actions={
           canManageAccess ? (

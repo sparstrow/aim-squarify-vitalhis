@@ -1,0 +1,68 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for the Calendar screens (Schedule, Staff view, Client view). */
+export const CALENDAR_HELP = {
+  calendar: {
+    title: 'Calendar',
+    body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist) and the Client view (one row per client). Click a session to see its details.',
+    note: 'Sessions live in Clockify: New session books them there, and edits are saved there. Staff accounts see only their own sessions.',
+  },
+  screens: {
+    title: 'Calendar screens',
+    body: 'Schedule shows every session by time. Staff view lays the week out by therapist, and Client view by client, so you can see who is busy and who still needs sessions.',
+  },
+  onlyStaff: {
+    title: 'Only staff with sessions',
+    body: 'On, the list leaves out staff with no sessions in the range shown. Turn it off to list everyone.',
+  },
+  onlyClients: {
+    title: 'Only clients with sessions',
+    body: 'On, the list leaves out clients with no sessions this week, so it stays short. Turn it off to list every client in care. Clients with a weekly goal stay listed either way.',
+  },
+  discipline: {
+    title: 'Discipline filter',
+    body: 'Shows only the sessions of one discipline (such as OT or speech), based on the service booked. The session counts under each name follow the filter; the goal ticks still count every session.',
+  },
+  goalsFilter: {
+    title: 'Goals filter',
+    body: 'Narrows the clients to those whose weekly goal is not met (short of or over the hours agreed), or those with no goal set yet.',
+    note: 'Only shown to people who can plan schedules.',
+  },
+  weekSummary: {
+    title: 'Totals for this range',
+    body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. It follows your search and filters.',
+  },
+  clientSummary: {
+    title: 'Totals for this week',
+    body: 'How many clients are listed, how many sessions they have, and the hours of those sessions. “Goals not met” counts the clients whose weekly goal is short of or over what was agreed. It follows your search and filters.',
+  },
+  disciplineColours: {
+    title: 'Session colours',
+    body: 'Each session is coloured by the discipline of its service. Grey means the service has no discipline set.',
+  },
+  timerRunning: {
+    title: 'Timer running',
+    body: 'A dashed outline means the session has no end time yet: the timer is still running in Clockify. It shows its real length once it is stopped.',
+  },
+  unavailable: {
+    title: 'Unavailable',
+    body: 'Hatched time is when the therapist isn’t working: outside their weekly hours, before their first day or after their last. Staff with no weekly hours set are never marked.',
+    note: 'Hours are set on the Availability tab of the staff profile.',
+  },
+  timeOff: {
+    title: 'Time off',
+    body: 'A red band is time off the therapist has been approved for. A dashed band is a request still waiting for approval.',
+  },
+  bookedUnavailable: {
+    title: 'Booked when unavailable',
+    body: 'A red outline on a session means it falls in time off, outside the therapist’s hours or at a location they don’t work at that day. Hover it to see why. It’s a flag only; the session still stands.',
+  },
+  inactive: {
+    title: 'Inactive',
+    body: 'This person is no longer active staff. They are listed because they have sessions in this range.',
+  },
+  careStatus: {
+    title: 'Care status',
+    body: 'Shown for clients who aren’t currently active: “On hold” (care paused for now) or “Stopped service” (discharged). They are listed here while they still have sessions in the range.',
+  },
+} satisfies HelpMap;

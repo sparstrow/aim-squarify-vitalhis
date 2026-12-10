@@ -19,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -257,9 +259,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 
         <fieldset disabled={locked} className="space-y-5">
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-staff`}>
-              Therapist <span className="text-destructive">*</span>
-            </Label>
+            <HelpTarget help={APPOINTMENTS_HELP.therapist}>
+              <Label htmlFor={`${ids}-staff`}>
+                Therapist <span className="text-destructive">*</span>
+              </Label>
+            </HelpTarget>
             {options.isPending ? (
               <Skeleton className="h-9 w-full" />
             ) : (
@@ -309,9 +313,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-service`}>
-              Service <span className="text-destructive">*</span>
-            </Label>
+            <HelpTarget help={APPOINTMENTS_HELP.service}>
+              <Label htmlFor={`${ids}-service`}>
+                Service <span className="text-destructive">*</span>
+              </Label>
+            </HelpTarget>
             {services.isPending && form.clientId ? (
               <Skeleton className="h-9 w-full" />
             ) : services.isError ? (
@@ -390,7 +396,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               {first && firstEnd && firstEnd.getDate() !== first.getDate() && <p className="text-xs text-muted-foreground">Next day</p>}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={`${ids}-duration`}>Duration</Label>
+              <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
+                <Label htmlFor={`${ids}-duration`}>Duration</Label>
+              </HelpTarget>
               <Select value={String(form.durationMinutes)} onValueChange={(v) => set({ durationMinutes: Number(v) })} disabled={locked}>
                 <SelectTrigger id={`${ids}-duration`} className="w-full">
                   <SelectValue />
@@ -425,9 +433,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             {form.repeat && (
               <div className="space-y-3 border-t pt-3">
                 <div className="space-y-1.5">
-                  <span className="text-sm font-medium" id={`${ids}-days`}>
-                    On
-                  </span>
+                  <HelpTarget help={APPOINTMENTS_HELP.repeatDays} label="Repeat days">
+                    <span className="text-sm font-medium" id={`${ids}-days`}>
+                      On
+                    </span>
+                  </HelpTarget>
                   <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${ids}-days`}>
                     {WEEK.map((day) => {
                       const on = form.weekdays.includes(day);
@@ -450,7 +460,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <Label htmlFor={`${ids}-ends`}>Ends</Label>
+                    <HelpTarget help={APPOINTMENTS_HELP.repeatEnds} label="Ends">
+                      <Label htmlFor={`${ids}-ends`}>Ends</Label>
+                    </HelpTarget>
                     <Select value={form.endMode} onValueChange={(v) => set({ endMode: v as Form['endMode'] })} disabled={locked}>
                       <SelectTrigger id={`${ids}-ends`} className="w-full">
                         <SelectValue />
@@ -527,7 +539,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           />
 
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-tags`}>Tags</Label>
+            <HelpTarget help={APPOINTMENTS_HELP.tags}>
+              <Label htmlFor={`${ids}-tags`}>Tags</Label>
+            </HelpTarget>
             {!workspaceId ? (
               <Button id={`${ids}-tags`} variant="outline" className="w-full justify-start font-normal text-muted-foreground" disabled>
                 Pick a therapist first
@@ -610,7 +624,9 @@ function SessionList(p: {
     <section aria-label="Sessions to book" className="space-y-1.5">
       {p.showAll && (
         <div className="flex items-baseline justify-between">
-          <span className="text-sm font-medium">Sessions</span>
+          <HelpTarget help={APPOINTMENTS_HELP.sessionList}>
+            <span className="text-sm font-medium">Sessions</span>
+          </HelpTarget>
           <span className="text-xs text-muted-foreground">
             {included} of {p.starts.length}
             {p.tooMany && ` (first ${APPOINTMENT_CREATE_MAX} only)`}
@@ -705,7 +721,9 @@ export function AppointmentCreateSheet({ open, defaults, onClose }: { open: bool
             <CalendarPlus className="size-4" />
           </span>
           <div className="min-w-0">
-            <SheetTitle>New session</SheetTitle>
+            <HelpTarget help={APPOINTMENTS_HELP.newSession}>
+              <SheetTitle>New session</SheetTitle>
+            </HelpTarget>
             <SheetDescription>Booked in Clockify for the therapist.</SheetDescription>
           </div>
         </SheetHeader>

@@ -31,6 +31,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from './help';
 import { todayIso } from './time-off';
 
 /**
@@ -178,6 +180,9 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
     <div className="space-y-4">
       {saved.schedules.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Schedules">
+          <HelpTarget help={STAFF_HELP.schedules}>
+            <span className="text-xs font-medium text-muted-foreground">Schedules</span>
+          </HelpTarget>
           {saved.schedules.map((s) => {
             const on = s.id === selected?.id;
             const isCurrent = scheduleOn([s], today) !== undefined;
@@ -295,11 +300,15 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-4">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
-                  {labelOf(loc)}
+                  <HelpTarget help={loc === null ? STAFF_HELP.anyLocation : STAFF_HELP.hoursCard} label={labelOf(loc)}>
+                    {labelOf(loc)}
+                  </HelpTarget>
                   {primary && named.length > 1 && (
-                    <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[9px] font-bold tracking-wide text-primary">
-                      PRIMARY
-                    </Badge>
+                    <HelpTarget help={STAFF_HELP.primaryLocation} label="primary location">
+                      <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[9px] font-bold tracking-wide text-primary">
+                        PRIMARY
+                      </Badge>
+                    </HelpTarget>
                   )}
                 </CardTitle>
                 <div className="flex items-center gap-1">
@@ -448,7 +457,9 @@ function ScheduleDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>{schedule ? 'Schedule dates' : 'New schedule'}</DialogTitle>
+            <DialogTitle>
+              <HelpTarget help={STAFF_HELP.scheduleDates}>{schedule ? 'Schedule dates' : 'New schedule'}</HelpTarget>
+            </DialogTitle>
             <DialogDescription>
               {schedule
                 ? 'The days these hours apply to. Leave a date empty for no limit.'
@@ -659,7 +670,9 @@ function DayDialog({
           </Button>
         </div>
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Same hours on</legend>
+          <legend className="text-sm font-medium">
+            <HelpTarget help={STAFF_HELP.sameHoursOn}>Same hours on</HelpTarget>
+          </legend>
           <div className="flex flex-wrap gap-1.5">
             {WEEKDAYS.map((d) => (
               <button
@@ -715,7 +728,9 @@ function AddLocationDialog({ known, used, onClose, onAdd }: { known: string[]; u
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Add a location</DialogTitle>
+          <DialogTitle>
+            <HelpTarget help={STAFF_HELP.addLocation}>Add a location</HelpTarget>
+          </DialogTitle>
           <DialogDescription>Locations come from the location field on Clockify sessions. “Any location” is for hours not tied to one.</DialogDescription>
         </DialogHeader>
         {options.length === 0 ? (

@@ -8,6 +8,8 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusTabs } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { formatDate, formatRelative, formatTime } from '@/lib/format';
 import {
   describeNotification,
@@ -115,6 +117,9 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                     {review.isPending && review.variables?.action === 'keep' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
                     Keep service
                   </Button>
+                  <HelpTarget help={ADMIN_HELP.serviceReviewActions}>
+                    <span className="text-xs text-muted-foreground">Remove or keep?</span>
+                  </HelpTarget>
                 </>
               )}
               {!n.resolved && (
@@ -156,19 +161,24 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader
+        help={ADMIN_HELP.notifications}
         title="Notifications"
         description="Services that Clockify sessions added to a client or staff member, and that no session uses any more. Close one with X; closed ones stay in History."
       />
       <section className="flex flex-col gap-3">
-        <StatusTabs
-          items={[
-            { id: 'open', label: 'Open', count: summary.data?.open },
-            { id: 'closed', label: 'History' },
-          ]}
-          value={status}
-          onChange={setStatus}
-          className="self-start"
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-start">
+          <StatusTabs
+            items={[
+              { id: 'open', label: 'Open', count: summary.data?.open },
+              { id: 'closed', label: 'History' },
+            ]}
+            value={status}
+            onChange={setStatus}
+          />
+          <HelpTarget help={ADMIN_HELP.notificationsHistory} label="Open and History">
+            <span className="sr-only">Open and History</span>
+          </HelpTarget>
+        </div>
         {list.isError ? (
           <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
         ) : !list.data ? (

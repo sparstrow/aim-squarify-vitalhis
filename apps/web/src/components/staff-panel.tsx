@@ -28,6 +28,8 @@ import { AccessSection } from '@/components/staff-access';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /** Staff table cells and the staff details pane. */
 
@@ -400,7 +402,7 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
         <section className="space-y-2">
           <Label htmlFor="staff-pane-services" className="flex items-center gap-2">
             <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-            Services offered
+            <HelpTarget help={STAFF_HELP.services}>Services offered</HelpTarget>
           </Label>
           <ServicesEditorBody editor={editor} id="staff-pane-services" />
         </section>
@@ -430,14 +432,18 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
             <section>
               <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
                 <CalendarClock className="size-4 text-primary" aria-hidden="true" />
-                Upcoming sessions
+                <HelpTarget help={STAFF_HELP.paneSessions} label="upcoming sessions">
+                  Upcoming sessions
+                </HelpTarget>
               </h3>
               <SessionList sessions={sessions.data.upcoming} empty="None booked." />
             </section>
             <section>
               <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
                 <CalendarDays className="size-4 text-primary" aria-hidden="true" />
-                Recent sessions
+                <HelpTarget help={STAFF_HELP.paneSessions} label="recent sessions">
+                  Recent sessions
+                </HelpTarget>
               </h3>
               <SessionList sessions={sessions.data.recent} empty="No sessions synced for this staff member." />
             </section>

@@ -16,6 +16,8 @@ import {
 } from '@vitalhis/shared';
 import { dayKey, sessionEnd } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from './help';
 import { timeOffHoursText } from '@/components/staff-profile/time-off';
 
 /**
@@ -222,15 +224,15 @@ export function AvailabilityLegend({ className }: { className?: string }) {
     <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Availability key">
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm border border-destructive/30 bg-unavailable" aria-hidden="true" />
-        Unavailable
+        <HelpTarget help={CALENDAR_HELP.unavailable}>Unavailable</HelpTarget>
       </li>
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-destructive/60" aria-hidden="true" />
-        Time off
+        <HelpTarget help={CALENDAR_HELP.timeOff}>Time off</HelpTarget>
       </li>
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm ring-2 ring-destructive" aria-hidden="true" />
-        Booked when unavailable
+        <HelpTarget help={CALENDAR_HELP.bookedUnavailable}>Booked when unavailable</HelpTarget>
       </li>
     </ul>
   );

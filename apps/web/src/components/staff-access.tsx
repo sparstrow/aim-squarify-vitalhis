@@ -27,6 +27,8 @@ import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /**
  * Access section of a staff profile: who can sign in as this staff member and with which role.
@@ -154,7 +156,9 @@ function InviteDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="invite-role">Access</Label>
+              <Label htmlFor="invite-role">
+                <HelpTarget help={STAFF_HELP.inviteRole}>Access</HelpTarget>
+              </Label>
               <RoleSelect id="invite-role" value={role} onChange={setRole} roles={roles} />
               <p className="text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</p>
             </div>
@@ -224,7 +228,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
     <div className="flex items-center justify-between gap-2">
       <h3 className="flex items-center gap-2 text-sm font-medium">
         <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-        Access
+        <HelpTarget help={STAFF_HELP.access}>Access</HelpTarget>
       </h3>
       <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
         <Link to="/roles">What each role can do</Link>
@@ -259,11 +263,13 @@ export function AccessSection({ member }: { member: StaffMember }) {
                 {account.lastLoginAt ? `Last signed in ${formatRelative(account.lastLoginAt)}` : 'Hasn’t signed in yet'}
               </p>
             </div>
-            <Badge variant={account.isActive ? 'secondary' : 'outline'}>{account.isActive ? 'Active' : 'Turned off'}</Badge>
+            <HelpTarget help={STAFF_HELP.accessStatus} label="account status">
+              <Badge variant={account.isActive ? 'secondary' : 'outline'}>{account.isActive ? 'Active' : 'Turned off'}</Badge>
+            </HelpTarget>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`access-role-${member.id}`} className="text-xs">
-              Role
+              <HelpTarget help={STAFF_HELP.accessRole}>Role</HelpTarget>
             </Label>
             <RoleSelect
               id={`access-role-${member.id}`}

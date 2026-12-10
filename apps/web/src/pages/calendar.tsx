@@ -14,6 +14,8 @@ import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
 import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCanAny } from '@/lib/session';
@@ -301,8 +303,10 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
         {showSummary && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-xs text-muted-foreground" aria-live="polite">
-              {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
-              {narrowed && scoped.length > 0 && ' (filtered)'}
+              <HelpTarget help={CALENDAR_HELP.weekSummary}>
+                {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
+                {narrowed && scoped.length > 0 && ' (filtered)'}
+              </HelpTarget>
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <DisciplineLegend disciplines={disciplines} />

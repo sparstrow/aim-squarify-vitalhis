@@ -16,6 +16,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import type { FilterFieldDef, FilterFieldKind } from './types';
@@ -459,13 +461,17 @@ export function AdvancedFilterSheet<F extends string>({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
           <SheetHeader className="border-b px-5 py-4">
-            <SheetTitle>Advanced filter</SheetTitle>
+            <HelpTarget help={APPOINTMENTS_HELP.advancedFilter}>
+              <SheetTitle>Advanced filter</SheetTitle>
+            </HelpTarget>
             <SheetDescription>Combine conditions and groups. Changes apply when you click Show.</SheetDescription>
           </SheetHeader>
 
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted-foreground">Match top-level rules</span>
+              <HelpTarget help={APPOINTMENTS_HELP.matchLogic}>
+                <span className="text-xs font-medium text-muted-foreground">Match top-level rules</span>
+              </HelpTarget>
               <MatchToggle value={draft.match} onChange={(match) => setDraft((d) => ({ ...d, match }))} />
             </div>
 

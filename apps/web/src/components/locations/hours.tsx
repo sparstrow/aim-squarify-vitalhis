@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { api } from '@/lib/api';
 import { formatHm, locationsKey } from '@/lib/locations';
 
@@ -72,7 +74,7 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Weekly hours</CardTitle>
+          <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.weeklyHours}>Weekly hours</HelpTarget></CardTitle>
           <CardDescription>When {location.name} is open. Applies to every unit and room here.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -115,7 +117,7 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-3">
           <div className="space-y-1.5">
-            <CardTitle className="text-base">Holidays & closures</CardTitle>
+            <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.holidays}>Holidays & closures</HelpTarget></CardTitle>
             <CardDescription>Days {location.name} is closed. Yearly ones repeat on the same date.</CardDescription>
           </div>
           {canEdit && (

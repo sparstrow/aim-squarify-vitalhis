@@ -40,6 +40,9 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { cn } from '@/lib/utils';
+import type { HelpEntry } from '@/components/help/types';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -124,14 +127,16 @@ export function durationChoices(current: number): number[] {
 
 // ─── Small pieces ───
 
-export function DetailRow({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+export function DetailRow({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 border-b py-3 last:border-b-0">
       <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground [&>svg]:size-4" aria-hidden="true">
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          {help ? <HelpTarget help={help} label={label}>{label}</HelpTarget> : label}
+        </p>
         <div className="mt-0.5 text-sm">{children}</div>
       </div>
     </div>
@@ -456,7 +461,9 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             {end && start && end.getDate() !== start.getDate() && <p className="text-xs text-muted-foreground">Next day</p>}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={`${ids}-duration`}>Duration</Label>
+            <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
+              <Label htmlFor={`${ids}-duration`}>Duration</Label>
+            </HelpTarget>
             <Select value={String(form.durationMinutes)} onValueChange={(v) => set({ durationMinutes: Number(v) })}>
               <SelectTrigger id={`${ids}-duration`} className="w-full">
                 <SelectValue />
@@ -489,7 +496,9 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         />
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${ids}-tags`}>Tags</Label>
+          <HelpTarget help={APPOINTMENTS_HELP.tags}>
+            <Label htmlFor={`${ids}-tags`}>Tags</Label>
+          </HelpTarget>
           {options.isPending ? <Skeleton className="h-9 w-full" /> : <TagPicker id={`${ids}-tags`} value={form.tagIds} options={options.data!.tags} onChange={(tagIds) => set({ tagIds })} />}
         </div>
 
@@ -605,7 +614,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
             </DetailRow>
-            <DetailRow icon={<ReceiptText />} label="Billing">
+            <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>
               {a.billable ? (
                 <span className="flex items-center gap-2">
                   <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
@@ -669,7 +678,9 @@ export function AppointmentEditSheet({ id, open, onClose }: { id: string | null;
             <Pencil className="size-4" />
           </span>
           <div className="min-w-0">
-            <SheetTitle>Edit appointment</SheetTitle>
+            <HelpTarget help={APPOINTMENTS_HELP.editSession}>
+              <SheetTitle>Edit appointment</SheetTitle>
+            </HelpTarget>
             <SheetDescription>Changes are saved to Clockify.</SheetDescription>
           </div>
         </SheetHeader>

@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { ADMIN_HELP } from '@/components/locations/help';
 import { api } from '@/lib/api';
 import { AUDIT_ACTION_LABELS } from '@/lib/audit-labels';
 import { useCan } from '@/lib/session';
@@ -38,6 +40,7 @@ export function AuditLogPage() {
   return (
     <>
       <PageHeader
+        help={ADMIN_HELP.auditLog}
         title="Audit log"
         description="Every sign-in and every access to protected records. Entries can’t be edited or deleted."
       />
@@ -46,6 +49,7 @@ export function AuditLogPage() {
       ) : !query.isPending && events.length === 0 ? (
         <EmptyState icon={<ScrollText />} title="No events yet">Events appear here as people use the app.</EmptyState>
       ) : (
+        <>
         <Card className="gap-0 overflow-hidden py-0">
           <Table>
             <TableHeader>
@@ -53,8 +57,8 @@ export function AuditLogPage() {
                 <TableHead className="w-48">When</TableHead>
                 <TableHead>User</TableHead>
                 <TableHead>Event</TableHead>
-                <TableHead className="w-24">Result</TableHead>
-                <TableHead className="hidden lg:table-cell">Record</TableHead>
+                <TableHead className="w-24"><HelpTarget help={ADMIN_HELP.auditResult}>Result</HelpTarget></TableHead>
+                <TableHead className="hidden lg:table-cell"><HelpTarget help={ADMIN_HELP.auditRecord}>Record</HelpTarget></TableHead>
                 <TableHead className="hidden md:table-cell w-36">IP address</TableHead>
               </TableRow>
             </TableHeader>
@@ -96,6 +100,7 @@ export function AuditLogPage() {
             </div>
           )}
         </Card>
+        </>
       )}
     </>
   );

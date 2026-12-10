@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PageHeader } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { CALENDAR_HELP } from './help';
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { WEEK_STARTS_ON } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -27,9 +29,11 @@ export function CalendarHeader({ description, actions }: { description: string; 
     <div className="space-y-3">
       <PageHeader
         title="Calendar"
+        help={CALENDAR_HELP.calendar}
         description={seesAll ? description : `${description} You see only your own sessions.`}
         actions={actions}
       />
+      <div className="flex items-center gap-1">
       <nav aria-label="Calendar screens" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
         {SCREENS.map(({ to, label, icon: Icon }) => (
           <Link
@@ -43,6 +47,8 @@ export function CalendarHeader({ description, actions }: { description: string; 
           </Link>
         ))}
       </nav>
+      <HelpTarget help={CALENDAR_HELP.screens} label="the calendar screens"><span className="sr-only">Calendar screens</span></HelpTarget>
+      </div>
     </div>
   );
 }
