@@ -8,7 +8,6 @@ import {
   BOOKING_STATUS_LABELS,
   CAREER_START_MIN_YEAR,
   STATUS_NOTE_MAX,
-  WEEK_HOURS_MAX,
   careerStartFromYears,
   staffDetailsUpdateSchema,
   yearsOfExperience,
@@ -48,18 +47,6 @@ export function yearsSince(isoDate: string, today = new Date()): number {
 
 type Mode = 'start' | 'years';
 
-/** Plain-language problem with the weekly hours goal, or null. */
-function weekHoursIssue(min: number | null, max: number | null): string | null {
-  for (const v of [min, max]) {
-    if (v === null) continue;
-    if (!Number.isFinite(v) || v < 0 || v > WEEK_HOURS_MAX) return `Enter hours from 0 to ${WEEK_HOURS_MAX}.`;
-    if (v * 2 !== Math.round(v * 2)) return 'Use whole or half hours.';
-  }
-  if (max === 0) return 'The maximum must be more than 0.';
-  if (min !== null && max !== null && min > max) return 'The minimum can’t be more than the maximum.';
-  return null;
-}
-
 export function DetailsDialog({ member, onClose }: { member: StaffMember; onClose: () => void }) {
   const replaceMember = useReplaceMember();
   const today = new Date();
@@ -69,8 +56,6 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
   const [lastDay, setLastDay] = useState(member.lastDay ?? '');
   const [bookingStatus, setBookingStatus] = useState<BookingStatus>(member.bookingStatus);
   const [statusNote, setStatusNote] = useState(member.statusNote ?? '');
-  const [minHours, setMinHours] = useState(member.minWeekHours === null ? '' : String(member.minWeekHours));
-  const [maxHours, setMaxHours] = useState(member.maxWeekHours === null ? '' : String(member.maxWeekHours));
   const [mode, setMode] = useState<Mode>('start');
   const [year, setYear] = useState(member.careerStart ? String(member.careerStart.year) : '');
   const [month, setMonth] = useState(member.careerStart?.month ? String(member.careerStart.month) : NO_MONTH);
@@ -100,10 +85,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
     lastDay: lastDay || null,
     bookingStatus,
     statusNote: statusNote.trim() || null,
-    minWeekHours: minHours.trim() ? Number(minHours) : null,
-    maxWeekHours: maxHours.trim() ? Number(maxHours) : null,
   };
-  const hoursIssue = weekHoursIssue(body.minWeekHours ?? null, body.maxWeekHours ?? null);
   const check = staffDetailsUpdateSchema.safeParse(body);
   const clinicInFuture = !!clinicStartOn && clinicStartOn > format(today, 'yyyy-MM-dd');
   const valid = check.success && !careerInvalid;
@@ -180,48 +162,6 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
                   : 'Can be booked with any client.'}
             </p>
           </div>
-
-          <fieldset className="space-y-2">
-            <legend className="text-sm leading-none font-medium">
-              <HelpTarget help={STAFF_HELP.weekHours}>Hours a week</HelpTarget>
-            </legend>
-            <div className="flex items-center gap-2">
-              <Label htmlFor="details-min-hours" className="text-xs font-normal text-muted-foreground">
-                Min
-              </Label>
-              <Input
-                id="details-min-hours"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={WEEK_HOURS_MAX}
-                step={0.5}
-                value={minHours}
-                onChange={(e) => setMinHours(e.target.value)}
-                className="w-24"
-                aria-invalid={!!hoursIssue}
-              />
-              <Label htmlFor="details-max-hours" className="text-xs font-normal text-muted-foreground">
-                Max
-              </Label>
-              <Input
-                id="details-max-hours"
-                type="number"
-                inputMode="decimal"
-                min={0.5}
-                max={WEEK_HOURS_MAX}
-                step={0.5}
-                value={maxHours}
-                onChange={(e) => setMaxHours(e.target.value)}
-                className="w-24"
-                aria-invalid={!!hoursIssue}
-              />
-              <span className="text-sm text-muted-foreground">h</span>
-            </div>
-            <p className={hoursIssue ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
-              {hoursIssue ?? 'Booked hours are checked against this in the Staff week view. Leave either empty for no limit.'}
-            </p>
-          </fieldset>
 
           <div className="space-y-2">
             <Label htmlFor="details-note">
@@ -311,7 +251,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
             </p>
           </fieldset>
 
-          {(save.isError || (!check.success && !careerInvalid && !hoursIssue)) && (
+          {(save.isError || (!check.success && !careerInvalid)) && (
             <p role="alert" className="text-sm text-destructive">
               {save.isError ? save.error.message : check.error?.issues[0]?.message}
             </p>

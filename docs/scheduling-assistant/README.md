@@ -37,7 +37,7 @@ Each week's draft will be built from them (step 5). Goals and standing sessions 
 - **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
 
 **Therapist weekly hours goal (step 4)**
-- **Min** and **max hours a week** per therapist, set in **Edit details** on the staff profile (`staff.edit`). Stored on `staff` (`min_week_hours`, `max_week_hours`); not PHI. See [staff-profile](../staff-profile/README.md).
+- **Min** and **max hours a week** per therapist, on the staff profile **Overview** (a **Weekly hours goal** card with its own Edit dialog, `staff.edit`; `PUT /api/staff/:id/week-hours`). The card also shows this week's booked hours against it. Stored on `staff` (`min_week_hours`, `max_week_hours`); not PHI. See [staff-profile](../staff-profile/README.md).
 - **Staff view, Week:** under each name, "Goal 20–30 h" with a tick inside the range, grey "under" and amber "over". Details in [calendar](../calendar/README.md). Shown to everyone who sees that row (a therapist sees their own).
 - A guide only: booking and standing sessions are never blocked by it. Drafts (step 5) will count toward it too.
 

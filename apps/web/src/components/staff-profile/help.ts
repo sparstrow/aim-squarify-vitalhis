@@ -53,9 +53,9 @@ export const STAFF_HELP = {
     note: 'Can’t be before the day they joined.',
   },
   weekHours: {
-    title: 'Hours a week',
-    body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. The Staff week view shows their booked hours against it: a tick inside the range, “under” below it and “over” above it.',
-    note: 'Leave either empty for no limit. It’s a guide only: booking is never blocked.',
+    title: 'Weekly hours goal',
+    body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. Their booked hours this week are shown against it here and under their name in the Staff week view: a tick inside the range, “under” below it and “over” above it.',
+    note: 'Leave either end empty for no limit. It’s a guide only: booking is never blocked. Changing it needs permission to edit staff.',
   },
   booking: {
     title: 'Booking',

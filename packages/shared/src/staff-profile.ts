@@ -272,7 +272,17 @@ const careerStartSchema = z.object({
 
 /** Weekly hours goal: 0–80 h in half hours. */
 export const WEEK_HOURS_MAX = 80;
-const weekHoursSchema = z.number().min(0).max(WEEK_HOURS_MAX).multipleOf(0.5).nullable().optional();
+const weekHoursSchema = z.number().min(0).max(WEEK_HOURS_MAX).multipleOf(0.5).nullable();
+
+/** Set a staff member's weekly hours goal (its own save on the profile). Null = no limit. */
+export const staffWeekHoursUpdateSchema = z
+  .object({ minWeekHours: weekHoursSchema, maxWeekHours: weekHoursSchema })
+  .refine((d) => d.minWeekHours === null || d.maxWeekHours === null || d.minWeekHours <= d.maxWeekHours, {
+    message: 'The minimum can’t be more than the maximum.',
+    path: ['minWeekHours'],
+  })
+  .refine((d) => d.maxWeekHours !== 0, { message: 'The maximum must be more than 0.', path: ['maxWeekHours'] });
+export type StaffWeekHoursUpdate = z.infer<typeof staffWeekHoursUpdateSchema>;
 
 /**
  * Where booked hours sit against a therapist's weekly hours goal: null when no goal is set.
@@ -311,15 +321,7 @@ export const staffDetailsUpdateSchema = z
       .nullable()
       .optional()
       .transform((v) => (v === undefined ? undefined : v ? v.replace(/\s+/g, ' ') : null)),
-    /** Weekly hours goal; each kept as it is when omitted. */
-    minWeekHours: weekHoursSchema,
-    maxWeekHours: weekHoursSchema,
   })
-  .refine((d) => d.minWeekHours == null || d.maxWeekHours == null || d.minWeekHours <= d.maxWeekHours, {
-    message: 'The minimum can’t be more than the maximum.',
-    path: ['minWeekHours'],
-  })
-  .refine((d) => d.maxWeekHours !== 0, { message: 'The maximum must be more than 0.', path: ['maxWeekHours'] })
   .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 

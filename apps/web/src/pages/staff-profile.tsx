@@ -29,6 +29,7 @@ import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } fr
 import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staff-profile/hours-badge';
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
+import { WeekHoursCard } from '@/components/staff-profile/week-hours';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/calendar';
@@ -144,7 +145,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
       <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />
       <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
         {tab === 'services' && <ServicesTab member={member} canEdit={canEdit} />}
@@ -314,12 +315,14 @@ function OverviewTab({
   availability,
   timeOff,
   seesSessions,
+  canEdit,
   onTab,
 }: {
   member: StaffMember;
   availability: Availability | undefined;
   timeOff: TimeOffList | undefined;
   seesSessions: boolean;
+  canEdit: boolean;
   onTab: (t: ProfileTab) => void;
 }) {
   const from = weekStart(new Date());
@@ -365,6 +368,8 @@ function OverviewTab({
             </CardContent>
           </Card>
         )}
+        <div className="space-y-4">
+        <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         <Card className="gap-3">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">
@@ -397,9 +402,21 @@ function OverviewTab({
             )}
           </CardContent>
         </Card>
+        </div>
       </div>
     </div>
   );
+}
+
+/** Finished session time in seconds; running timers (no end) add nothing. */
+function finishedSeconds(sessions: CalendarSession[]): number {
+  let total = 0;
+  for (const s of sessions) {
+    if (!s.endAt) continue;
+    const d = (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000;
+    if (d > 0) total += d;
+  }
+  return total;
 }
 
 export const formatDay = (isoDate: string) => format(new Date(`${isoDate}T00:00:00`), 'EEE, MMM d, yyyy');

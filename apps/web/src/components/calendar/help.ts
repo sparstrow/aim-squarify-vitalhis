@@ -59,7 +59,7 @@ export const CALENDAR_HELP = {
   },
   weekHoursGoal: {
     title: 'Weekly hours goal',
-    body: 'The least and most hours a week this therapist should be booked for, set in Edit details on their profile. A tick means this week’s booked hours are inside it; “under” means fewer, “over” means more.',
+    body: 'The least and most hours a week this therapist should be booked for, set on the Overview of their staff profile. A tick means this week’s booked hours are inside it; “under” means fewer, “over” means more.',
     note: 'Counts their sessions in this week, all services included. Timers still running add no hours until they stop.',
   },
   inactive: {
