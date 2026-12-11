@@ -3,8 +3,9 @@
  * Knowledge center screenshots. Dates are relative to the week it runs in, so re-run it before
  * taking new screenshots: `pnpm --filter @vitalhis/api demo:seed`.
  *
- * The sign-in account is the dev owner from apps/api/.env (DEV_OWNER_*), the same one
- * `db:seed:dev` creates, so the demo opens with the usual dev sign-in.
+ * The sign-in account is the dev owner from apps/api/.env (DEV_OWNER_*). If that account exists
+ * in the dev database, its current password is copied over (the hash only), so the demo takes the
+ * same password as the dev app even after it was changed there.
  */
 import pg from 'pg';
 import { loadConfig } from '../config.ts';
@@ -54,6 +55,13 @@ const email = env.DEV_OWNER_EMAIL;
 const password = env.DEV_OWNER_PASSWORD;
 if (!email || !password) throw new Error('Set DEV_OWNER_EMAIL and DEV_OWNER_PASSWORD in apps/api/.env first.');
 const ownerId = await createUser(db, { email, name: 'Dev Owner', role: 'owner', password }, { userId: null, via: 'cli' });
+{
+  const dev = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await dev.connect();
+  const hash = (await dev.query<{ password_hash: string }>(`SELECT password_hash FROM users WHERE lower(email) = lower($1)`, [email])).rows[0]?.password_hash;
+  await dev.end();
+  if (hash) await q(`UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id`, [hash, ownerId]);
+}
 
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
