@@ -17,15 +17,11 @@ export const KNOWLEDGE_HELP = {
   },
   steps: {
     title: 'Steps',
-    body: 'What to click, in order, to get the job done.',
+    body: 'What to click, in order, to get the job done. Where a step has a screenshot, it’s beside the step: click it to see it larger.',
+    note: 'Screenshots are taken in the demo clinic: every name is made up.',
   },
   situations: {
     title: 'What you’ll see',
     body: 'What the app shows in each situation: warnings, colours, badges and messages, and what they mean for you.',
-  },
-  screenshots: {
-    title: 'Screenshots',
-    body: 'Pictures of the screens this guide talks about. Click one to see it larger.',
-    note: 'Taken in the demo clinic: every name is made up.',
   },
 } satisfies HelpMap;

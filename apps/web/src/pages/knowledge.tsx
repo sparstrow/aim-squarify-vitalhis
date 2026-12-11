@@ -9,7 +9,7 @@ import { EmptyState, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { GUIDES } from '@/components/knowledge/guides';
 import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
-import { GUIDE_AREAS, type Guide } from '@/components/knowledge/types';
+import { GUIDE_AREAS, type Guide, type GuideShot } from '@/components/knowledge/types';
 import { cn } from '@/lib/utils';
 
 /**
@@ -25,7 +25,7 @@ export function KnowledgePage() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return GUIDES;
     return GUIDES.filter((g) => {
-      const text = [g.title, g.summary, g.area, ...g.steps, ...g.situations.flatMap((s) => [s.when, s.shows])].join(' ').toLowerCase();
+      const text = [g.title, g.summary, g.area, ...g.steps.map((s) => s.text), ...g.situations.flatMap((s) => [s.when, s.shows])].join(' ').toLowerCase();
       return words.every((w) => text.includes(w));
     });
   }, [query]);
@@ -86,7 +86,7 @@ export function KnowledgePage() {
 }
 
 function GuideView({ guide }: { guide: Guide }) {
-  const [zoom, setZoom] = useState<Guide['shots'][number] | null>(null);
+  const [zoom, setZoom] = useState<GuideShot | null>(null);
   return (
     <article className="min-w-0 space-y-6" aria-labelledby="guide-title">
       <header className="space-y-2">
@@ -103,62 +103,60 @@ function GuideView({ guide }: { guide: Guide }) {
         </div>
       </header>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              <HelpTarget help={KNOWLEDGE_HELP.steps}>Steps</HelpTarget>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ol className="list-decimal space-y-2 pl-5 text-sm marker:text-muted-foreground">
-              {guide.steps.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              <HelpTarget help={KNOWLEDGE_HELP.situations}>What you’ll see</HelpTarget>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="divide-y text-sm">
-              {guide.situations.map((s, i) => (
-                <div key={i} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
-                  <dt className="font-medium">{s.when}</dt>
-                  <dd className="text-muted-foreground">{s.shows}</dd>
-                </div>
-              ))}
-            </dl>
-          </CardContent>
-        </Card>
-      </div>
+      <section className="space-y-3" aria-labelledby="guide-steps">
+        <h3 id="guide-steps" className="text-base font-semibold">
+          <HelpTarget help={KNOWLEDGE_HELP.steps}>Steps</HelpTarget>
+        </h3>
+        <ol className="space-y-3">
+          {guide.steps.map((step, i) => (
+            <li
+              key={i}
+              className={cn('grid gap-4 rounded-xl border bg-card p-4', step.shot && 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start')}
+            >
+              <div className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <p className="pt-0.5 text-sm">
+                  <span className="sr-only">Step {i + 1}: </span>
+                  {step.text}
+                </p>
+              </div>
+              {step.shot && (
+                <figure className="min-w-0 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setZoom(step.shot!)}
+                    className="block max-w-full overflow-hidden rounded-lg border bg-muted/30 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    aria-label={`See larger: ${step.shot.caption}`}
+                  >
+                    <Shot src={step.shot.src} alt={step.shot.caption} />
+                  </button>
+                  <figcaption className="text-xs text-muted-foreground">{step.shot.caption}</figcaption>
+                </figure>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      {!!guide.shots.length && (
-        <section className="space-y-3" aria-labelledby="guide-shots">
-          <h3 id="guide-shots" className="text-base font-semibold">
-            <HelpTarget help={KNOWLEDGE_HELP.screenshots}>Screenshots</HelpTarget>
-          </h3>
-          <div className="grid gap-4 xl:grid-cols-2">
-            {guide.shots.map((shot) => (
-              <figure key={shot.src} className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => setZoom(shot)}
-                  className="block w-full overflow-hidden rounded-lg border bg-muted/30 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  aria-label={`See larger: ${shot.caption}`}
-                >
-                  <Shot src={shot.src} alt={shot.caption} />
-                </button>
-                <figcaption className="text-sm text-muted-foreground">{shot.caption}</figcaption>
-              </figure>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            <HelpTarget help={KNOWLEDGE_HELP.situations}>What you’ll see</HelpTarget>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="divide-y text-sm">
+            {guide.situations.map((s, i) => (
+              <div key={i} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
+                <dt className="font-medium">{s.when}</dt>
+                <dd className="text-muted-foreground">{s.shows}</dd>
+              </div>
             ))}
-          </div>
-        </section>
-      )}
+          </dl>
+        </CardContent>
+      </Card>
 
       <Dialog open={!!zoom} onOpenChange={(o) => !o && setZoom(null)}>
         <DialogContent className="max-h-[95vh] overflow-auto sm:max-w-[min(95vw,1600px)]">
@@ -179,5 +177,5 @@ function Shot({ src, alt }: { src: string; alt: string }) {
         <ImageOff className="size-4" aria-hidden="true" /> Screenshot not found
       </div>
     );
-  return <img src={`/knowledge/${src}`} alt={alt} loading="lazy" className="h-auto w-full" onError={() => setFailed(true)} />;
+  return <img src={`/knowledge/${src}`} alt={alt} loading="lazy" className="block h-auto max-w-full" onError={() => setFailed(true)} />;
 }
