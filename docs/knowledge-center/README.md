@@ -9,7 +9,9 @@
 Screenshots never come from real data: the repo is public and the images ship in the web bundle. They're taken in a demo copy of the app:
 - `pnpm --filter @vitalhis/api demo:seed` rebuilds the `<dev database>_demo` database (local only) with a made-up clinic: 9 staff, 14 clients, two weeks of sessions, a draft for next week, time off, an avoid-list entry, a locked schedule and waiting new hours. Dates follow the week it runs in. The sign-in is the dev owner from `apps/api/.env`, with the same password as the dev app (its hash is copied from the dev database). It is linked to one demo therapist, for My hours.
 - Launch configs `demo-api` (port 3002, `src/demo/server.ts`: the API with a Clockify stand-in that reads and writes the demo database only) and `demo-web` (`vite --mode demo`, http://demo.localhost:5174, its own host so its cookie never mixes with the dev app's).
-- Images go in `apps/web/public/knowledge/`, guides in `apps/web/src/components/knowledge/guides.ts`.
+- Images go in `apps/web/public/knowledge/`, guides in `apps/web/src/components/knowledge/guides.ts`. Each step can carry its own screenshot (`shot`), shown beside the step.
+- Keep screenshots sharp: take them at an 800px-wide viewport with the sidebar collapsed (the browser tool captures at most 800px across, so that's 1:1), crop each to the card or form the step is about, and save as PNG. The page never stretches an image beyond its own size.
+- Rebuilding the demo signs everyone out of it; to undo a change made while taking screenshots, reverse it in the app instead.
 
 ## Data model
 None: static content in the web bundle.
