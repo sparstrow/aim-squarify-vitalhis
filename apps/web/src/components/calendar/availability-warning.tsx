@@ -36,8 +36,9 @@ export function AvailabilityWarning({
   });
   const conflict = body ? (check.data?.conflict ?? null) : null;
   const booked = body ? (check.data?.booked ?? 0) : 0;
-  useEffect(() => onConflict(!!conflict || booked > 0), [conflict, booked, onConflict]);
-  if (!conflict && !booked) return null;
+  const clientAway = body ? !!check.data?.clientAway : false;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway), [conflict, booked, clientAway, onConflict]);
+  if (!conflict && !booked && !clientAway) return null;
   return (
     <div className="space-y-2">
       {conflict && (
@@ -70,6 +71,13 @@ export function AvailabilityWarning({
           <AlertDescription>
             {booked === 1 ? 'The therapist has another session at this time.' : `The therapist has ${booked} other sessions at this time.`} Check before saving.
           </AlertDescription>
+        </Alert>
+      )}
+      {clientAway && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>Client away then</AlertTitle>
+          <AlertDescription>The client has time off at this time. You can still save, for example for a make-up.</AlertDescription>
         </Alert>
       )}
     </div>

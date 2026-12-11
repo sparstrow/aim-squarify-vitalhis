@@ -55,6 +55,20 @@ export const SCHEDULE_HELP = {
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
     note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save or a publish.',
   },
+  clientTimeOff: {
+    title: 'Time off',
+    body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
+    note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
+  },
+  clientPartDay: {
+    title: 'Part of the day',
+    body: 'Only these hours are away, for example "no session after 3 PM". Only for a single day; leave it off for whole days.',
+  },
+  clientAwayReason: {
+    title: 'Reason',
+    body: 'Why the client is away, in broad terms. Shown to the scheduling team only; the calendar just says Away.',
+    note: 'Never write clinical details in the note.',
+  },
   weekStatus: {
     title: 'Week status',
     body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',

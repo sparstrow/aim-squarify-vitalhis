@@ -118,7 +118,7 @@ describe('draft weeks', () => {
     expect(body.linked).toBe(1);
     expect(body.sessions.map(brief)).toEqual([['Client One', 'OT - Clinic', 'Ann', '2027-01-11', '09:00', 120]]);
     expect(body.sessions[0]).toMatchObject({ standingSessionId: standingMon, startAt: '2027-01-11T14:00:00.000Z', endAt: '2027-01-11T16:00:00.000Z', location: 'Brampton' });
-    expect(await lastAudit('schedule.week_created')).toEqual({ entity_type: 'schedule_weeks', metadata: { weekStart: WEEK, source: 'standing', sessions: 1, linked: 1 } });
+    expect(await lastAudit('schedule.week_created')).toEqual({ entity_type: 'schedule_weeks', metadata: { weekStart: WEEK, source: 'standing', sessions: 1, linked: 1, away: 0 } });
     // Once only.
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: WEEK, source: 'empty' })).statusCode).toBe(409);
     expect((await req('GET', '/api/schedule/weeks', h.scheduler!)).json()).toEqual({ weeks: [{ weekStart: WEEK, status: 'draft', sessions: 1 }] });

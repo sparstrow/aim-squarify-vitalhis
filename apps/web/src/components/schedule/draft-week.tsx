@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import { AlertTriangle, CalendarPlus, CheckCircle2, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  CLIENT_AWAY_REASON_LABELS,
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
   GOAL_SESSION_LENGTHS,
@@ -80,6 +81,8 @@ export function draftWarningText(w: DraftWarning): string {
     }
     case 'room_full':
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
+    case 'client_away':
+      return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     default:
       return conflictText(w);
   }
@@ -446,10 +449,11 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}`);
+      const away = next.away ? ` · ${count(next.away, 'left out: client away', 'left out: client away')}` : '';
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}`);
       onClose();
     },
   });

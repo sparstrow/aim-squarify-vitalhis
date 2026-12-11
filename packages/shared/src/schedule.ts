@@ -71,6 +71,77 @@ const placeText = z
   .nullable()
   .transform((v) => (v ? v : null));
 
+// ─── Client time off: days, or part of one day, a client is away ───
+
+export const CLIENT_AWAY_REASONS = ['vacation', 'sick', 'school', 'other'] as const;
+export type ClientAwayReason = (typeof CLIENT_AWAY_REASONS)[number];
+export const CLIENT_AWAY_REASON_LABELS: Record<ClientAwayReason, string> = {
+  vacation: 'Vacation',
+  sick: 'Sick',
+  school: 'School / activity',
+  other: 'Other',
+};
+export const CLIENT_TIME_OFF_NOTE_MAX = 200;
+
+/** "HH:MM" on a 15-minute step, or 24:00 for "to the end of the day". */
+const awayTime = z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use HH:MM on a 15-minute step.');
+
+export const clientTimeOffSchema = z.object({
+  id: z.string().uuid(),
+  /** Inclusive dates. */
+  startsOn: isoDate,
+  endsOn: isoDate,
+  /** Part of the day (one day only); both null = the whole day(s). */
+  start: z.string().nullable(),
+  end: z.string().nullable(),
+  reason: z.enum(CLIENT_AWAY_REASONS),
+  note: z.string().nullable(),
+});
+export type ClientTimeOff = z.infer<typeof clientTimeOffSchema>;
+
+export const clientTimeOffInputSchema = z
+  .object({
+    startsOn: isoDate,
+    endsOn: isoDate,
+    start: awayTime.nullish().transform((v) => v ?? null),
+    end: awayTime.nullish().transform((v) => v ?? null),
+    reason: z.enum(CLIENT_AWAY_REASONS),
+    note: z
+      .string()
+      .trim()
+      .max(CLIENT_TIME_OFF_NOTE_MAX)
+      .nullish()
+      .transform((v) => (v ? v : null)),
+  })
+  .refine((t) => t.startsOn <= t.endsOn, { message: 'The last day can’t be before the first', path: ['endsOn'] })
+  .refine((t) => (t.start === null) === (t.end === null), { message: 'Set both times, or neither for the whole day', path: ['end'] })
+  .refine((t) => t.start === null || t.startsOn === t.endsOn, { message: 'Times only go with a single day', path: ['start'] })
+  .refine((t) => t.start === null || t.end === null || t.start < t.end, { message: 'The end must be after the start', path: ['end'] });
+export type ClientTimeOffInput = z.input<typeof clientTimeOffInputSchema>;
+
+/** Away dates without the reason or note: what everyone who sees sessions gets (the calendar's "Away"). */
+export const clientAwaySchema = z.object({ clientId: z.string().uuid(), startsOn: isoDate, endsOn: isoDate, start: z.string().nullable(), end: z.string().nullable() });
+export type ClientAway = z.infer<typeof clientAwaySchema>;
+
+/**
+ * The time off that covers a clinic-local date and time span (minutes from midnight), or undefined.
+ * A whole-day entry covers every minute of its days; a part-day one only overlapping times.
+ */
+export function clientAwayAt<T extends Pick<ClientTimeOff, 'startsOn' | 'endsOn' | 'start' | 'end'>>(entries: readonly T[], date: string, startMin: number, endMin: number): T | undefined {
+  return entries.find((t) => {
+    if (date < t.startsOn || date > t.endsOn) return false;
+    if (t.start === null || t.end === null) return true;
+    return hhmmMinutes(t.start) < endMin && startMin < hhmmMinutes(t.end);
+  });
+}
+
+/** Does any time off touch one of these dates (whole or part day)? */
+export const clientAwayOnAny = (entries: readonly Pick<ClientTimeOff, 'startsOn' | 'endsOn'>[], dates: readonly string[]) =>
+  entries.some((t) => dates.some((d) => d >= t.startsOn && d <= t.endsOn));
+
+/** A draft or standing session falls in the client's time off. */
+export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
  * The availability kinds are those of the booking checks; then:
@@ -88,6 +159,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('no_hours') }),
+  clientAwayWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
 
@@ -143,6 +215,8 @@ export const agreedScheduleSchema = z.object({
   standing: z.array(standingSessionSchema),
   /** Therapists a standing session can be with: active staff in the client's workspace, by name. */
   staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
+  /** Time off that hasn't ended yet (clinic today), by first day. */
+  timeOff: z.array(clientTimeOffSchema),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
@@ -272,6 +346,7 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('staff_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
+  clientAwayWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
@@ -323,6 +398,8 @@ export const draftWeekSchema = z.object({
   sessions: z.array(draftSessionSchema),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),
+  /** Only when just created: sessions left out because the client has time off then. */
+  away: z.number().int().optional(),
 });
 export type DraftWeek = z.infer<typeof draftWeekSchema>;
 

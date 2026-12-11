@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import type { CalendarResponse, CalendarSession, ClientAway } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
@@ -20,7 +20,15 @@ export interface MatrixRow {
   staffId?: string;
   /** False: no "+" in this row's cells (e.g. the unknown-staff row). */
   addable?: boolean;
+  /** A client row: the client's time off, shown as "Away" on those days. */
+  away?: ClientAway[];
 }
+
+const awayTime = (hhmm: string) => {
+  if (hhmm === '24:00') return 'end of day';
+  const [h, m] = hhmm.split(':').map(Number);
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, h, m));
+};
 
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const dayNum = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -93,6 +101,7 @@ export function WeekMatrix({
                   key={dayKey(d)}
                   day={d}
                   staffId={r.staffId}
+                  away={r.away}
                   sessions={byDay.get(dayKey(d)) ?? []}
                   disciplines={disciplines}
                   fields={fields}
@@ -120,9 +129,11 @@ function MatrixCell({
   selectedId,
   onAdd,
   addLabel,
+  away,
 }: {
   day: Date;
   staffId?: string;
+  away?: ClientAway[];
   sessions: CalendarSession[];
   disciplines: CalendarResponse['disciplines'];
   fields: ChipField[];
@@ -134,6 +145,9 @@ function MatrixCell({
   const status = dayStatus(useStaffAvailability(staffId), day);
   const list = [...sessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
   const off = status?.timeOff;
+  const key = dayKey(day);
+  const clientAway = (away ?? []).filter((t) => key >= t.startsOn && key <= t.endsOn);
+  const awayAllDay = clientAway.some((t) => !t.start);
   // Empty space in the cell opens a new session; clicks on a session chip (a button) don't.
   const onCellClick = onAdd && ((e: MouseEvent) => !(e.target as HTMLElement).closest('button') && onAdd());
   return (
@@ -144,7 +158,7 @@ function MatrixCell({
         'group/cell flex min-w-0 flex-col gap-1 border-b border-l p-1',
         onAdd && 'cursor-pointer hover:bg-muted/40',
         isToday(day) && 'bg-primary/[0.03]',
-        (off || status?.dayOff) && 'bg-unavailable',
+        (off || status?.dayOff || awayAllDay) && 'bg-unavailable',
         off?.status === 'approved' && 'bg-destructive/10',
       )}
     >
@@ -154,6 +168,11 @@ function MatrixCell({
         </span>
       )}
       {!off && status?.dayOff && <span className="block px-1 text-[10.5px] font-medium text-destructive/80">{dayOffText(status)}</span>}
+      {clientAway.map((t) => (
+        <span key={`${t.startsOn}-${t.start}`} className="block truncate rounded border border-dashed border-muted-foreground/40 px-1.5 py-0.5 text-[10.5px] font-semibold text-muted-foreground">
+          {t.start && t.end ? `Away ${awayTime(t.start)} – ${awayTime(t.end)}` : 'Away'}
+        </span>
+      ))}
       {status?.partOff.map((t) => (
         <span
           key={`${t.hours[0]?.start}-${t.status}`}
@@ -166,6 +185,7 @@ function MatrixCell({
         ? list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
         : !off &&
           !status?.dayOff &&
+          !clientAway.length &&
           !onAdd && (
             <span className="block px-1 py-1 text-xs text-muted-foreground/50" aria-label="No sessions">
               —

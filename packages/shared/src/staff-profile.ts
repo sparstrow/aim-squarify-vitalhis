@@ -501,6 +501,8 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
+  /** The session's client has time off at the new time. */
+  clientAway: z.boolean(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
 
@@ -531,6 +533,8 @@ export const availabilityCheckManySchema = z.object({
       hoursSet: z.boolean(),
       /** Sessions they already have that overlap this time (count only). */
       booked: z.number().int(),
+      /** The client (projectId sent) has time off then. */
+      clientAway: z.boolean(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

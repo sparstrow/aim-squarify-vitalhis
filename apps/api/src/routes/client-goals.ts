@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   clientGoalInputSchema,
+  clientTimeOffInputSchema,
   weekGoalsQuerySchema,
   type ClientGoalInput,
   type WeekGoalsResponse,
@@ -21,6 +22,10 @@ import { GOAL_SELECT, clientTakes, findClient as findClientIn, loadSchedule as l
 
 const idParams = z.object({ id: z.string().uuid() });
 const goalParams = z.object({ id: z.string().uuid(), goalId: z.string().uuid() });
+const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
+
+/** Days from a to b, both counted. */
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1;
 
 /** The day before a YYYY-MM-DD date. */
 function dayBefore(date: string): string {
@@ -46,7 +51,11 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
     return rows;
   }
 
-  const audit = (req: FastifyRequest, tx: DbClient, action: 'client.goal_created' | 'client.goal_updated' | 'client.goal_deleted', clientId: string, metadata: Record<string, unknown>) =>
+  const audit = (
+    req: FastifyRequest,
+    tx: DbClient,
+    action: 'client.goal_created' | 'client.goal_updated' | 'client.goal_deleted' | 'client.time_off_created' | 'client.time_off_updated' | 'client.time_off_deleted',
+    clientId: string, metadata: Record<string, unknown>) =>
     writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
 
   app.get('/api/clients/:id/agreed-schedule', { preHandler: plan }, async (req) => {
@@ -58,7 +67,7 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       outcome: 'success',
       entityType: 'clients',
       entityId: id,
-      metadata: { goals: schedule.goals.length, standingSessions: schedule.standing.length },
+      metadata: { goals: schedule.goals.length, standingSessions: schedule.standing.length, timeOff: schedule.timeOff.length },
     });
     return schedule;
   });
@@ -148,6 +157,75 @@ export async function clientGoalRoutes(app: FastifyInstance, { config, db }: { c
       );
       if (!rowCount) throw new HttpError(404, 'not_found', 'This goal no longer exists. Reload the page.');
       await audit(req, tx, 'client.goal_deleted', id, { goalId });
+      return loadSchedule(tx, id);
+    });
+  });
+
+  // ─── Client time off: days (or part of one day) the client is away ───
+
+  /** Add time off. Returns the refreshed agreed schedule. */
+  app.post('/api/clients/:id/time-off', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const t = clientTimeOffInputSchema.parse(req.body);
+    const result = await withTransaction(db, async (tx) => {
+      await findClient(tx, id, true);
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO client_time_off (client_id, starts_on, ends_on, start_time, end_time, reason, note, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
+        [id, t.startsOn, t.endsOn, t.start, t.end, t.reason, t.note, req.auth!.user.id],
+      );
+      await audit(req, tx, 'client.time_off_created', id, { timeOffId: rows[0]!.id, days: daysBetween(t.startsOn, t.endsOn), partDay: t.start !== null });
+      return loadSchedule(tx, id);
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.put('/api/clients/:id/time-off/:timeOffId', { preHandler: plan }, async (req) => {
+    const { id, timeOffId } = timeOffParams.parse(req.params);
+    const t = clientTimeOffInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      await findClient(tx, id, true);
+      const { rows } = await tx.query<{ starts_on: string; ends_on: string; start: string | null; end: string | null; reason: string; note: string | null }>(
+        `SELECT to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+                left(start_time::text, 5) AS start, CASE WHEN end_time = '24:00' THEN '24:00' ELSE left(end_time::text, 5) END AS end, reason, note
+           FROM client_time_off WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+        [timeOffId, id],
+      );
+      const b = rows[0];
+      if (!b) throw new HttpError(404, 'not_found', 'This time off no longer exists. Reload the page.');
+      const changed = (
+        [
+          ['startsOn', b.starts_on !== t.startsOn],
+          ['endsOn', b.ends_on !== t.endsOn],
+          ['times', b.start !== t.start || b.end !== t.end],
+          ['reason', b.reason !== t.reason],
+          ['note', b.note !== t.note],
+        ] as const
+      )
+        .filter(([, c]) => c)
+        .map(([k]) => k);
+      if (changed.length) {
+        await tx.query(
+          `UPDATE client_time_off SET starts_on = $2, ends_on = $3, start_time = $4, end_time = $5, reason = $6, note = $7, updated_by = $8 WHERE id = $1`,
+          [timeOffId, t.startsOn, t.endsOn, t.start, t.end, t.reason, t.note, req.auth!.user.id],
+        );
+        await audit(req, tx, 'client.time_off_updated', id, { timeOffId, changed });
+      }
+      return loadSchedule(tx, id);
+    });
+  });
+
+  /** Remove time off (soft delete). */
+  app.delete('/api/clients/:id/time-off/:timeOffId', { preHandler: plan }, async (req) => {
+    const { id, timeOffId } = timeOffParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      await findClient(tx, id, true);
+      const { rowCount } = await tx.query(
+        `UPDATE client_time_off SET deleted_at = now(), updated_by = $3 WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL`,
+        [timeOffId, id, req.auth!.user.id],
+      );
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This time off no longer exists. Reload the page.');
+      await audit(req, tx, 'client.time_off_deleted', id, { timeOffId });
       return loadSchedule(tx, id);
     });
   });

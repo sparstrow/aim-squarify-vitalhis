@@ -672,8 +672,8 @@ describe('booking new sessions', () => {
     expect(res.json()).toEqual({
       bookingNote: null,
       results: [
-        { conflict: null, hoursSet: false, booked: 1, workLocation: null },
-        { conflict: null, hoursSet: false, booked: 0, workLocation: null },
+        { conflict: null, hoursSet: false, booked: 1, clientAway: false, workLocation: null },
+        { conflict: null, hoursSet: false, booked: 0, clientAway: false, workLocation: null },
       ],
     });
   });
@@ -686,7 +686,7 @@ describe('booking new sessions', () => {
     const one = [{ start: ahead(100), end: ahead(100, 1) }];
     const many = (location: string | null) =>
       t.app.inject({ method: 'POST', url: '/api/staff-availability/check-many', headers: owner, payload: { staffId: id, location, sessions: one } }).then((r) => r.json().results[0]);
-    expect(await many('Mississauga')).toEqual({ conflict: { kind: 'wrong_location', locations: ['Brampton'] }, hoursSet: true, booked: 0, workLocation: 'Brampton' });
+    expect(await many('Mississauga')).toEqual({ conflict: { kind: 'wrong_location', locations: ['Brampton'] }, hoursSet: true, booked: 0, clientAway: false, workLocation: 'Brampton' });
     expect(await many('brampton')).toMatchObject({ conflict: null, workLocation: 'Brampton' });
     expect(await many(null)).toMatchObject({ conflict: null });
     await t.db.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [id]);

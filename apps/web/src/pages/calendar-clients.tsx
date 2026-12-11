@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { addDays, addWeeks, format, subWeeks } from 'date-fns';
 import { Link2Off, TriangleAlert, Users } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession, type ClientAway } from '@vitalhis/shared';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
@@ -144,6 +144,8 @@ export function ClientViewPage() {
       </span>
     );
     const goalsOn = canPlan && !own;
+    const awayByClient = new Map<string, ClientAway[]>();
+    for (const a of data.clientAway) awayByClient.set(a.clientId, [...(awayByClient.get(a.clientId) ?? []), a]);
     const all: MatrixRow[] = data.clients
       .filter((c) => !q || c.name.toLowerCase().includes(q))
       .filter((c) => {
@@ -161,15 +163,16 @@ export function ClientViewPage() {
           sub: (
             <>
               {sub(list, c.careStatus === 'active' ? undefined : c.careStatus)}
-              {goalsOn && <GoalLines items={items} onOpen={() => agreed.open({ id: c.id, name: c.name })} />}
+              {goalsOn && <GoalLines items={items} away={awayByClient.has(c.id)} onOpen={() => agreed.open({ id: c.id, name: c.name })} />}
             </>
           ),
           sessions: list,
+          away: awayByClient.get(c.id),
         };
       });
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // A client with a goal this week stays listed with no sessions: that's the one to book.
-    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || (goalsOn && goalsByClient.has(r.id))) : all;
+    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || r.away?.length || (goalsOn && goalsByClient.has(r.id))) : all;
   }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open]);
 
   if (!allowed) return <NoAccess />;

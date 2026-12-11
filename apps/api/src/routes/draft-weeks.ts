@@ -282,7 +282,8 @@ export async function draftWeekRoutes(
 
   /**
    * Start a draft. A session that's already in Clockify that week (same client, therapist, service and
-   * start, for example from a weekly series) is left out and counted as linked.
+   * start, for example from a weekly series) is left out and counted as linked. One that falls in the
+   * client's time off is left out and counted as away.
    */
   app.post('/api/schedule/weeks', { preHandler: plan }, async (req, reply) => {
     const input = draftWeekCreateSchema.parse(req.body);
@@ -299,10 +300,11 @@ export async function draftWeekRoutes(
       const weekId = rows[0]!.id;
       let created = 0;
       let linked = 0;
+      let away = 0;
       if (input.source !== 'empty') {
         const params: unknown[] = [input.weekStart, config.timeZone, ws, ...(input.source === 'draft' ? [input.copyFrom] : [])];
         const n = params.length;
-        const { rows: counts } = await tx.query<{ created: number; linked: number }>(
+        const { rows: counts } = await tx.query<{ created: number; linked: number; away: number }>(
           `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room) AS (${sourceSql(input.source)}),
            chk AS (
              SELECT cand.*, EXISTS (
@@ -313,18 +315,26 @@ export async function draftWeekRoutes(
                        WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = c.workspace_id
                          AND e.clockify_project_id = c.clockify_project_id AND e.clockify_user_id = st.clockify_user_id
                          AND e.task_name = sv.name AND e.start_at = ((cand.on_date + cand.start_time) AT TIME ZONE $2)
-                    ) AS linked
+                    ) AS linked,
+                    EXISTS (
+                      SELECT 1 FROM client_time_off t
+                       WHERE t.client_id = cand.client_id AND t.deleted_at IS NULL AND cand.on_date BETWEEN t.starts_on AND t.ends_on
+                         AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
+                              AND cand.start_time::interval < t.end_time::interval))
+                    ) AS away
                FROM cand),
            ins AS (
              INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by)
              SELECT $${n + 1}::uuid, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, $${n + 2}::uuid, $${n + 2}::uuid
-               FROM chk WHERE NOT linked
+               FROM chk WHERE NOT linked AND NOT away
              RETURNING 1)
-           SELECT (SELECT count(*) FROM ins)::int AS created, (SELECT count(*) FROM chk WHERE linked)::int AS linked`,
+           SELECT (SELECT count(*) FROM ins)::int AS created, (SELECT count(*) FROM chk WHERE linked)::int AS linked,
+                  (SELECT count(*) FROM chk WHERE away AND NOT linked)::int AS away`,
           [...params, weekId, req.auth!.user.id],
         );
         created = counts[0]!.created;
         linked = counts[0]!.linked;
+        away = counts[0]!.away;
       }
       await audit(req, tx, 'schedule.week_created', weekId, {
         weekStart: input.weekStart,
@@ -332,9 +342,10 @@ export async function draftWeekRoutes(
         ...(input.copyFrom ? { copyFrom: input.copyFrom } : {}),
         sessions: created,
         linked,
+        away,
       });
       const { payload } = await loadWeek(tx, config, input.weekStart);
-      return { ...payload, linked };
+      return { ...payload, linked, away };
     });
     return reply.code(201).send(result);
   });

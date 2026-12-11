@@ -30,8 +30,8 @@ Already built (revised Dec 10, 2026, after the scheduling assistant):
 A rule the server must refuse (not just warn) is refused in booking, standing sessions, drafts and publishing.
 
 **Order from here:**
-1. **Client time off** (new, below): next.
-2. Step 4: load the email file (round 1).
+1. **Client time off** (below): built.
+2. Step 4: load the email file (round 1). Next.
 3. Step 5: where they work.
 4. Step 6: caseload (the hours half is built).
 5. Step 8: clients to avoid, merged with the client preference "never with this therapist".
@@ -53,7 +53,9 @@ Rules for every step (CLAUDE.md):
 
 ---
 
-## Next: Client time off
+## Next: Client time off — built
+See [client-time-off](client-time-off/README.md). Built as planned; time off is entered in the client's Agreed schedule (profile tab or side sheet), and new drafts from any source (not only standing sessions) leave away sessions out.
+
 **Purpose:** when a family says "we're away the week of Mar 15" or "no session Tuesday after 3", the team records it once. The draft leaves those sessions out, the goal shows **Away** instead of **short**, and booking warns.
 
 **Fields** (like therapists' time off, but entered by the scheduling team; families don't log in):

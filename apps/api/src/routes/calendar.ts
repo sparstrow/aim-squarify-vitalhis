@@ -119,6 +119,17 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       ),
     ]);
 
+    // Client time off of the clients shown: dates and times only (no reason or note), for "Away".
+    const { rows: clientAway } = await db.query<CalendarResponse['clientAway'][number]>(
+      `SELECT client_id AS "clientId", to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(ends_on, 'YYYY-MM-DD') AS "endsOn",
+              left(start_time::text, 5) AS start, CASE WHEN end_time = '24:00' THEN '24:00' ELSE left(end_time::text, 5) END AS "end"
+         FROM client_time_off
+        WHERE client_id = ANY($1::uuid[]) AND deleted_at IS NULL
+          AND starts_on <= ($3::timestamptz AT TIME ZONE $4)::date AND ends_on >= ($2::timestamptz AT TIME ZONE $4)::date
+        ORDER BY client_id, starts_on, start_time NULLS FIRST`,
+      [clients.map((c) => c.id), q.from, q.to, config.timeZone],
+    );
+
     const { rows: disciplines } = await db.query<{ id: string; name: string }>(
       `SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`,
     );
@@ -135,6 +146,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         to: q.to,
         sessions: sessions.length,
         clients: clients.length,
+        clientAway: clientAway.length,
         staff: staff.length,
         truncated,
         scope: own ? 'own' : 'all',
@@ -171,6 +183,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       disciplines,
       truncated,
       availability,
+      clientAway,
       employment: employment.rows,
       timeOff: timeOff.rows,
       ...(own ? { own: { linkedStaff } } : {}),

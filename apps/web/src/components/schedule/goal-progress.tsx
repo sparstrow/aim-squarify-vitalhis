@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, CircleDashed, Plus, TriangleAlert } from 'lucide-react';
+import { Check, CircleDashed, Plane, Plus, TriangleAlert } from 'lucide-react';
 import {
   goalProgress,
   goalsInWeek,
@@ -64,8 +64,11 @@ export function progressText(p: GoalProgress, unit: ClientGoal['unit']): string 
 
 const STATUS_TEXT = { met: 'Goal met', short: 'Short of the goal', over: 'Over the goal' } as const;
 
-/** Under a client's name in the week view: one line per goal with a tick, or "Add goal". Opens the agreed schedule. */
-export function GoalLines({ items, onOpen }: { items: ClientGoalProgress[]; onOpen: () => void }) {
+/**
+ * Under a client's name in the week view: one line per goal with a tick, or "Add goal". Opens the
+ * agreed schedule. `away`: the client has time off this week, so a short goal reads "Away".
+ */
+export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalProgress[]; onOpen: () => void; away?: boolean }) {
   if (!items.length) {
     return (
       <button
@@ -85,13 +88,17 @@ export function GoalLines({ items, onOpen }: { items: ClientGoalProgress[]; onOp
       className="mt-1 block w-full space-y-0.5 rounded text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       aria-label="Open the agreed schedule"
     >
-      {items.map(({ goal, progress }) => (
+      {items.map(({ goal, progress }) => {
+        const isAway = away && progress.status === 'short';
+        return (
         <span
           key={goal.id}
           className="flex items-center gap-1 text-[11px] leading-4"
-          title={`${goal.serviceName}: ${goalText(goal)}. ${STATUS_TEXT[progress.status]}${progress.lengthDiffers && goal.sessionMinutes ? `; some sessions aren’t ${minutesText(goal.sessionMinutes)}` : ''}.`}
+          title={`${goal.serviceName}: ${goalText(goal)}. ${isAway ? `Client away part of this week; ${progressText(progress, goal.unit)} booked` : STATUS_TEXT[progress.status]}${progress.lengthDiffers && goal.sessionMinutes ? `; some sessions aren’t ${minutesText(goal.sessionMinutes)}` : ''}.`}
         >
-          {progress.status === 'met' ? (
+          {isAway ? (
+            <Plane className="size-3 shrink-0 text-muted-foreground" aria-label="Client away this week" />
+          ) : progress.status === 'met' ? (
             <Check className="size-3 shrink-0 text-primary" aria-label={STATUS_TEXT.met} />
           ) : progress.status === 'over' ? (
             <TriangleAlert className="size-3 shrink-0 text-amber-700 dark:text-warning" aria-label={STATUS_TEXT.over} />
@@ -106,7 +113,7 @@ export function GoalLines({ items, onOpen }: { items: ClientGoalProgress[]; onOp
               progress.status === 'over' && 'text-amber-800 dark:text-warning',
             )}
           >
-            {progressText(progress, goal.unit)}
+            {isAway ? 'Away' : progressText(progress, goal.unit)}
           </span>
           {progress.lengthDiffers && goal.sessionMinutes !== null && (
             <span className="shrink-0 text-amber-800 dark:text-warning" aria-label={`Some sessions aren’t ${minutesText(goal.sessionMinutes)}`}>
@@ -114,7 +121,8 @@ export function GoalLines({ items, onOpen }: { items: ClientGoalProgress[]; onOp
             </span>
           )}
         </span>
-      ))}
+        );
+      })}
     </button>
   );
 }

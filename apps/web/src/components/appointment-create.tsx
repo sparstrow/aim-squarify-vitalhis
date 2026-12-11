@@ -179,7 +179,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 30_000,
   });
   const checks = new Map(check.data && check.data.results.length === sessions.length ? sessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
-  const warnings = [...checks.values()].filter((c) => c.conflict || c.booked).length;
+  const warnings = [...checks.values()].filter((c) => c.conflict || c.booked || c.clientAway).length;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !result ? check.data.bookingNote : null;
 
@@ -615,7 +615,7 @@ function SessionList(p: {
 }) {
   const shown = (d: Date) => {
     const c = p.checks.get(d.toISOString());
-    return p.outcome.has(d.toISOString()) || !!c?.conflict || !!c?.booked || c?.hoursSet === false;
+    return p.outcome.has(d.toISOString()) || !!c?.conflict || !!c?.booked || !!c?.clientAway || c?.hoursSet === false;
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
@@ -650,7 +650,9 @@ function SessionList(p: {
                 ? c.booked === 1
                   ? 'Already has a session then'
                   : `Already has ${c.booked} sessions then`
-                : null;
+                : c?.clientAway
+                  ? 'Client away then'
+                  : null;
           // Not a warning: there's just nothing to check this day against.
           const noHours = !r && !note && c && !c.hoursSet;
           return (
@@ -662,7 +664,7 @@ function SessionList(p: {
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
                 ) : c?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : c?.booked ? (
+                ) : c?.booked || c?.clientAway ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

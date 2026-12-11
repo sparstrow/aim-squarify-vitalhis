@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  CLIENT_AWAY_REASON_LABELS,
   GOAL_SESSION_LENGTHS,
   WEEKDAYS,
   goalProgress,
@@ -85,6 +86,8 @@ export function warningText(w: StandingWarning): string {
       return 'Client has another standing session then';
     case 'no_hours':
       return 'No hours set to check against';
+    case 'client_away':
+      return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     default:
       return conflictText(w as AvailabilityConflict);
   }

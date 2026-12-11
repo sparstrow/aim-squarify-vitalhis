@@ -1,7 +1,8 @@
-import { availabilityConflict, countConcurrent, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import { availabilityConflict, clientAwayAt, countConcurrent, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
+import { byClient, loadClientTimeOff } from './client-time-off.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -86,6 +87,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     for (const r of rows) seen.add(`${r.w}|${r.u}|${r.p}`);
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
+  const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
 
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
@@ -104,6 +106,9 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= d.date) && (h.endsOn === null || d.date <= h.endsOn))) {
       warnings.push({ kind: 'no_hours' });
     }
+
+    const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
+    if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
 
     if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
     else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && seen.has(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`))) {

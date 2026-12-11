@@ -1,9 +1,10 @@
-import { availabilityConflict, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
+import { availabilityConflict, clientAwayAt, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
+import { loadClientTimeOff } from './client-time-off.ts';
 
 /**
  * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
@@ -154,6 +155,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
     [staffIds, client.clockify_project_id, client.workspace_id],
   );
   const hadSession = new Set(seen.rows.map((r) => r.id));
+  const away = await loadClientTimeOff(q, [client.id], today, null);
 
   return rows.map((r) => {
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
@@ -181,6 +183,8 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(r.staff_id)) warnings.push({ kind: 'new_client' });
       if (r.therapist_clash) warnings.push({ kind: 'therapist_clash', count: r.therapist_clash });
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
+      const off = clientAwayAt(away, checkedOn, span.startMin, span.endMin);
+      if (off) warnings.push({ kind: 'client_away', reason: off.reason });
     }
     return {
       id: r.id,
@@ -217,6 +221,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     name: string;
     booking_status: BookingStatus;
   }>(`SELECT id, name, booking_status FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
+  const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   return {
     clientId: client.id,
     projectId: client.clockify_project_id,
@@ -228,5 +233,6 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       name: s.name,
       bookingStatus: s.booking_status,
     })),
+    timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
   };
 }

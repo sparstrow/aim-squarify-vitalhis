@@ -16,6 +16,7 @@ import {
   type StandingSession,
 } from '@vitalhis/shared';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
+import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -221,6 +222,8 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
             deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}
           />
         </section>
+
+        <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>
       </div>
     </div>
