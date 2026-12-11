@@ -28,8 +28,8 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
     ],
     shots: [
-      { src: 'time-off-page.png', caption: 'The Time off page for the scheduling team: time-off requests at the top, new hours below.' },
-      { src: 'short-notice.png', caption: 'A request sent a week ahead shows “Short notice” and how many sessions are booked then.' },
+      { src: 'time-off-page.jpg', caption: 'The Time off page for the scheduling team: time-off requests at the top, new hours below.' },
+      { src: 'short-notice.png', caption: 'Requests sent four and seven days ahead show “Short notice”, with the number of days.' },
     ],
   },
   {
@@ -71,7 +71,7 @@ export const GUIDES: Guide[] = [
       { when: 'The team declines them', shows: 'They show as “Declined”. Your hours stay as they were; talk to the scheduling team.' },
     ],
     shots: [
-      { src: 'my-hours.png', caption: 'My hours: the current hours, a lock, and new hours waiting for approval.' },
+      { src: 'my-hours.png', caption: 'My hours: the current hours, and new hours sent and waiting for approval. Withdraw them to change something.' },
       { src: 'send-hours-dialog.png', caption: 'Send new hours: start date, optional end, and the hours for each day.' },
     ],
   },
