@@ -1,0 +1,83 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AgreedSchedule, AvailabilityCheckMany } from '@vitalhis/shared';
+import { createUser } from '../src/users/create.ts';
+import { setup, signIn, type TestCtx } from './helpers.ts';
+
+const WS = 'ws-clinic-settings';
+const pw = 'password-1234';
+const ADMIN = { email: 'admin@example.test', name: 'Admin', role: 'admin' as const, password: pw };
+const SCHEDULER = { email: 'sched@example.test', name: 'Sched', role: 'scheduler' as const, password: pw };
+
+let t: TestCtx;
+const h: Record<string, Record<string, string>> = {};
+let client: string;
+let inHome: string;
+let ann: string;
+
+const req = (method: 'GET' | 'POST' | 'PUT', url: string, headers: Record<string, string>, payload?: unknown) =>
+  t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
+const audits = async () => (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'settings.updated' ORDER BY id`)).rows.map((r) => r.metadata);
+
+beforeAll(async () => {
+  t = await setup({ CLOCKIFY_WORKSPACE_IDS: WS });
+  for (const u of [ADMIN, SCHEDULER]) {
+    await createUser(t.db, u, { userId: null, via: 'cli' });
+    h[u.role] = await signIn(t, u.email, u.password);
+  }
+  await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
+  inHome = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - In home', 'client') RETURNING id`, [WS])).rows[0]!.id;
+  client = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p1', 'Client One') RETURNING id`, [WS])).rows[0]!.id;
+  await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [client, inHome]);
+  ann = (
+    await t.db.query<{ id: string }>(
+      `INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, work_settings) VALUES ($1, 'u-ann', 'Ann', now(), '{clinic}') RETURNING id`,
+      [WS],
+    )
+  ).rows[0]!.id;
+});
+afterAll(async () => t?.close());
+
+describe('clinic settings', () => {
+  it('starts with Where they work off; anyone signed in reads it, only users.manage changes it', async () => {
+    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toEqual({ whereTheyWork: false });
+    expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).statusCode).toBe(401);
+    expect((await req('PUT', '/api/settings', h.scheduler!, { whereTheyWork: true })).statusCode).toBe(403);
+    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: 'yes' })).statusCode).toBe(400);
+    expect((await req('PUT', '/api/settings', h.admin!, { somethingElse: true })).statusCode).toBe(400);
+  });
+
+  it('skips the setting checks while off, and keeps the saved settings', async () => {
+    const checkMany = async () =>
+      (
+        await req('POST', '/api/staff-availability/check-many', h.scheduler!, {
+          staffId: ann,
+          location: null,
+          projectId: null,
+          setting: 'in_home',
+          sessions: [{ start: '2027-03-01T15:00:00Z', end: '2027-03-01T16:00:00Z' }],
+        })
+      ).json() as AvailabilityCheckMany;
+    const agreed = async () => (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
+    const picker = async () => ((await req('GET', '/api/appointments/create-options', h.scheduler!)).json().staff as { workSettings: string[] }[])[0]!.workSettings;
+
+    expect((await checkMany()).wrongSetting).toBeNull();
+    expect((await agreed()).staff[0]!.workSettings).toEqual([]);
+    expect(await picker()).toEqual([]);
+    expect((await req('GET', `/api/staff/${ann}`, h.scheduler!)).json().workSettings).toEqual(['clinic']);
+
+    const on = await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true });
+    expect(on.json()).toEqual({ whereTheyWork: true });
+    expect((await checkMany()).wrongSetting).toBe('in_home');
+    expect((await agreed()).staff[0]!.workSettings).toEqual(['clinic']);
+    expect(await picker()).toEqual(['clinic']);
+  });
+
+  it('audits each change by name only, and nothing when unchanged', async () => {
+    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true })).statusCode).toBe(200);
+    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: false })).json()).toEqual({ whereTheyWork: false });
+    expect(await audits()).toEqual([
+      { changed: ['whereTheyWork'], whereTheyWork: true },
+      { changed: ['whereTheyWork'], whereTheyWork: false },
+    ]);
+  });
+});

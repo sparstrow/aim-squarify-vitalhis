@@ -14,6 +14,7 @@ export const AUDIT_ACTIONS = [
   'user.credentials_changed',
   'user.role_changed',
   'role.permissions_changed',
+  'settings.updated',
   'user.deactivated',
   'user.reactivated',
   'invite.created',

@@ -10,6 +10,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'user.credentials_changed': 'Email or password changed',
   'user.role_changed': 'Changed an account’s role',
   'role.permissions_changed': 'Changed what a role can do',
+  'settings.updated': 'Changed a clinic setting',
   'user.deactivated': 'Turned an account off',
   'user.reactivated': 'Turned an account back on',
   'invite.created': 'Sent an invite',

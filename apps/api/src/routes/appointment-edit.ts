@@ -27,6 +27,7 @@ import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
+import { workSettingsSql } from '../lib/clinic-settings.ts';
 
 /**
  * Viewing one session, and editing it. Edits are written to Clockify first (it is the system of
@@ -538,7 +539,7 @@ export async function appointmentEditRoutes(
   // Who sessions can be booked for. Staff names aren't PHI; no audit.
   app.get('/api/appointments/create-options', { preHandler: requirePermission(db, 'appointments.create') }, async () => {
     const { rows } = await db.query<{ id: string; name: string; workspace_id: string; booking_status: BookingStatus; work_settings: WorkSetting[] }>(
-      `SELECT id, name, workspace_id, booking_status, work_settings FROM staff
+      `SELECT id, name, workspace_id, booking_status, ${workSettingsSql('work_settings')} AS work_settings FROM staff
         WHERE deleted_at IS NULL AND active AND workspace_id = ANY($1::text[])
         ORDER BY lower(name), id`,
       [config.clockify.workspaceIds],

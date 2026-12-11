@@ -51,6 +51,8 @@ beforeAll(async () => {
   bob = await staff('u-bob', 'Bob');
   onlineEntry = await entry('e1', 'ABA Direct - Online', [], '2027-03-02T15:00:00Z', '2027-03-02T16:00:00Z');
   communityEntry = await entry('e2', 'ABA Direct - In home', ['Community'], '2027-03-03T15:00:00Z', '2027-03-03T16:00:00Z');
+  // Off by default (Settings page); these tests are about the checks, so turn it on.
+  expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true })).statusCode).toBe(200);
 });
 afterAll(async () => t?.close());
 

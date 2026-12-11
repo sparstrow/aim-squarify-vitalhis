@@ -29,6 +29,7 @@ import { checkDrafts } from '../lib/draft-checks.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import type { Jobs } from '../jobs/index.ts';
+import { workSettingsSql } from '../lib/clinic-settings.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -144,7 +145,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
             d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, st.work_settings
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
        JOIN services sv ON sv.id = d.service_id

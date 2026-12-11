@@ -36,6 +36,7 @@ import { HttpError } from '../lib/errors.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
+import { workSettingsSql } from '../lib/clinic-settings.ts';
 
 /**
  * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
@@ -359,7 +360,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       tags: string[] | null;
       work_settings: WorkSetting[] | null;
     }>(
-      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, st.work_settings,
+      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, ${workSettingsSql('st.work_settings')} AS work_settings,
               to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -427,7 +428,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       booking_status: BookingStatus;
       work_settings: WorkSetting[];
     }>(
-      `SELECT workspace_id, clockify_user_id, primary_location, booking_status, work_settings,
+      `SELECT workspace_id, clockify_user_id, primary_location, booking_status, ${workSettingsSql('work_settings')} AS work_settings,
               to_char(clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(last_day, 'YYYY-MM-DD') AS last_day
          FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
       [q.staffId, ws],

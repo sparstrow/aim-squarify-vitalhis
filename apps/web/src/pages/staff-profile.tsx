@@ -31,6 +31,7 @@ import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomin
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/calendar';
@@ -331,6 +332,8 @@ function OverviewTab({
   const sessions = week.data?.sessions ?? [];
   const today = sessions.filter((s) => isToday(new Date(s.startAt))).length;
   const upcoming = timeOff ? upcomingTimeOff(timeOff.timeOff) : [];
+  // Shown only while the feature is on (Settings page).
+  const whereTheyWork = useClinicSettings().data?.whereTheyWork ?? false;
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
@@ -371,7 +374,7 @@ function OverviewTab({
         )}
         <div className="space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
-        <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />
+        {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
         <Card className="gap-3">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">

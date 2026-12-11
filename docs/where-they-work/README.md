@@ -3,6 +3,8 @@
 Plan: [scheduling-plan.md](../scheduling-plan.md), step 5.
 
 ## Overview
+**Off by default.** Turned on or off on the [Settings](../settings/README.md) page; while off, the card is hidden and nothing below is checked (saved settings are kept).
+
 The settings each therapist works in, so the team stops offering in-home sessions to clinic-only therapists (or online sessions to people who don't do them).
 
 - **Where it's set:** a **Where they work** card on the staff profile's Overview tab. **Edit** opens a dialog with five checkboxes: *Clinic*, *In-home*, *Online*, *Community*, *School*. With none ticked, nothing is checked.

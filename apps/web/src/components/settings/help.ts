@@ -1,0 +1,19 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for the Settings page. */
+export const SETTINGS_HELP = {
+  page: {
+    title: 'Settings',
+    body: 'Clinic-wide switches that turn features on or off for everyone.',
+    note: 'Owners and admins can change them. Every change is in the audit log.',
+  },
+  features: {
+    title: 'Features',
+    body: 'Features that can be switched off until the clinic is ready to use them. Switching one off hides it and stops its warnings; nothing saved is deleted.',
+  },
+  whereTheyWork: {
+    title: 'Where they work',
+    body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
+    note: 'While off, settings already ticked are kept and come back when it’s switched on.',
+  },
+} satisfies HelpMap;

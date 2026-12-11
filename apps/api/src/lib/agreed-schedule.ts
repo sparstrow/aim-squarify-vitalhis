@@ -5,6 +5,7 @@ import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
+import { workSettingsSql } from './clinic-settings.ts';
 
 /**
  * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
@@ -121,7 +122,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
-            st.booking_status, st.work_settings,
+            st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             (SELECT count(*)::int FROM standing_sessions o
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
@@ -224,7 +225,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     name: string;
     booking_status: BookingStatus;
     work_settings: WorkSetting[];
-  }>(`SELECT id, name, booking_status, work_settings FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
+  }>(`SELECT id, name, booking_status, ${workSettingsSql('work_settings')} AS work_settings FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   return {
     clientId: client.id,

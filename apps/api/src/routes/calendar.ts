@@ -16,6 +16,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
+import { workSettingsSql } from '../lib/clinic-settings.ts';
 
 interface SessionRow {
   id: string;
@@ -121,7 +122,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       ),
       // Settings they work in (Clinic, In-home…), for those who have any: sessions in another are marked.
       db.query<CalendarResponse['workSettings'][number]>(
-        `SELECT id AS "staffId", work_settings AS settings FROM staff WHERE id = ANY($1::uuid[]) AND cardinality(work_settings) > 0`,
+        `SELECT id AS "staffId", work_settings AS settings FROM staff WHERE id = ANY($1::uuid[]) AND cardinality(${workSettingsSql('work_settings')}) > 0`,
         [staffIds],
       ),
     ]);

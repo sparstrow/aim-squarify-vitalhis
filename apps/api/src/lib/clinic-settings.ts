@@ -1,0 +1,15 @@
+import type { ClinicSettings } from '@vitalhis/shared';
+import type { DbClient } from '../db/pool.ts';
+
+/** The clinic's feature switches (one row, made by migration 0032). */
+export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
+  const { rows } = await q.query<{ where_they_work: boolean }>(`SELECT where_they_work FROM clinic_settings WHERE id`);
+  return { whereTheyWork: rows[0]?.where_they_work ?? false };
+}
+
+/**
+ * SQL for a therapist's work settings as the checks see them: none while "Where they work" is
+ * turned off on the Settings page, so nothing is flagged. Their saved settings are kept.
+ */
+export const workSettingsSql = (column: string) =>
+  `(CASE WHEN (SELECT where_they_work FROM clinic_settings WHERE id) THEN ${column} ELSE '{}'::text[] END)`;
