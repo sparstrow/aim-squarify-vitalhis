@@ -17,6 +17,7 @@ import {
   type StandingSession,
   type StandingSessionInput,
   type StandingWarning,
+  CLIENT_EXCLUDED_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -90,6 +91,8 @@ export function warningText(w: StandingWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'client_excluded':
+      return CLIENT_EXCLUDED_TEXT;
     default:
       return conflictText(w as AvailabilityConflict);
   }
@@ -315,6 +318,8 @@ export function StandingForm({
     ]),
   ].sort((a, b) => a - b);
   const notBookable = staff.filter((s) => s.bookingStatus === 'not_bookable');
+  // Clients to avoid: can't be picked (the server refuses); one already on this row stays.
+  const avoid = new Set(schedule.excludedStaffIds.filter((id) => id !== standing?.staffId));
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -358,14 +363,18 @@ export function StandingForm({
               {staff
                 .filter((s) => s.bookingStatus !== 'not_bookable')
                 .map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
+                  <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
                     {s.name}
-                    {s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>}
+                    {avoid.has(s.id) ? (
+                      <span className="text-muted-foreground"> · can’t be booked with this client</span>
+                    ) : (
+                      s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
+                    )}
                   </SelectItem>
                 ))}
               {notBookable.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name} <span className="text-muted-foreground"> · not taking sessions</span>
+                <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
+                  {s.name} <span className="text-muted-foreground"> · {avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
                 </SelectItem>
               ))}
             </SelectContent>

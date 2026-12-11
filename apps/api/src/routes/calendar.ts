@@ -17,6 +17,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { excludedSql } from '../lib/exclusions.ts';
 
 interface SessionRow {
   id: string;
@@ -32,6 +33,7 @@ interface SessionRow {
   room: string | null;
   tags: string[] | null;
   billable: boolean;
+  excluded: boolean;
 }
 
 /**
@@ -47,6 +49,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
     const granted = req.auth!.user.permissions;
+    const seesExclusions = granted.includes('staff.read') && granted.includes('clients.read');
     const staffId = q.staffId ?? null;
 
     const { rows } = await db.query<SessionRow>(
@@ -54,6 +57,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               c.id AS client_id, coalesce(c.name, NULLIF(e.project_name, '')) AS client_name,
               NULLIF(e.task_name, '') AS task_name, sv.discipline_id,
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
+              (st.id IS NOT NULL AND c.id IS NOT NULL AND ${excludedSql('st.id', 'c.id')}) AS excluded,
               e.location, e.room, e.tags, e.billable
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
@@ -185,6 +189,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         location: s.location,
         room: s.room,
         setting: sessionSetting(s.task_name, s.tags ?? []),
+        // Clients to avoid: only for those who may see the list (staff.read and clients.read).
+        excluded: seesExclusions && s.excluded,
         billable: s.billable,
       })),
       staff,

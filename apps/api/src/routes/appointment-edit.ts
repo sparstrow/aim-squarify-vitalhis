@@ -28,6 +28,7 @@ import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 
 /**
  * Viewing one session, and editing it. Edits are written to Clockify first (it is the system of
@@ -347,6 +348,12 @@ export async function appointmentEditRoutes(
     ].filter((x): x is string => !!x);
     if (!changed.length) return { status: 'unchanged', row };
 
+    // Moving the session to a client this therapist must not be booked with.
+    if (changed.includes('client') && t.projectId && row.clockify_user_id && (await isExcludedInClockify(db, ws, row.clockify_user_id, t.projectId))) {
+      await writeAudit(db, audit('failure', { reason: 'client_excluded', changed }));
+      throw clientExcluded();
+    }
+
     // A known room must have space for the session (an assistant, supervisor or dyad joins one already there).
     if (t.location && t.room && ['start', 'end', 'client', 'location', 'room'].some((c) => changed.includes(c))) {
       const occ = await roomOccupancy(db, config.clockify.workspaceIds, {
@@ -568,6 +575,11 @@ export async function appointmentEditRoutes(
     // Every choice must be in Clockify's active lists (checked once, so a bad pick fails the whole request).
     const project = await findIn((f) => projects(ws, f), c.projectId);
     if (!project) throw new HttpError(400, 'bad_choice', 'Pick a client from the list.');
+    // Clients to avoid: never booked together (the reason isn't sent).
+    if (await isExcludedInClockify(db, ws, staff.clockify_user_id, c.projectId)) {
+      await writeAudit(db, { ...auditContext(req), action: 'appointment.created', outcome: 'failure', entityType: 'staff', entityId: staff.id, metadata: { reason: 'client_excluded' } });
+      throw clientExcluded();
+    }
     const task = await findIn((f) => tasks(ws, c.projectId, f), c.taskId);
     if (!task) throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');
     const tagIds = [...new Set(c.tagIds)];

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -64,7 +64,11 @@ export function SessionChip({
   const conflict = s.draft ? null : live;
   const issues = s.draft
     ? (s.warnings ?? [])
-    : [...(conflict ? [conflictText(conflict)] : []), ...(liveSetting ? [wrongSettingText(liveSetting)] : [])];
+    : [
+        ...(s.excluded ? [CLIENT_EXCLUDED_TEXT] : []),
+        ...(conflict ? [conflictText(conflict)] : []),
+        ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
+      ];
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   return (

@@ -37,6 +37,7 @@ import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './sta
 import { localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { isExcludedInClockify } from '../lib/exclusions.ts';
 
 /**
  * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
@@ -378,8 +379,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     );
     const booked = rows[0].clockify_user_id ? overlap[0]!.n : 0;
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
-    const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, rows[0].clockify_project_id, [span]);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway, wrongSetting: null } satisfies AvailabilityCheck;
+    // The form's client when it sent one (it may have changed the client), else the session's own.
+    const projectId = q.projectId !== undefined ? q.projectId : rows[0].clockify_project_id;
+    const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
+    const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
 
@@ -397,6 +401,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       staffId,
       clientAway: !!clientAway,
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
+      excluded,
       hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
         schedules,
@@ -473,6 +478,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const body: AvailabilityCheckMany = {
       bookingNote,
       wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
+      excluded: !!q.projectId && (await isExcludedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
       results: spans.map((span, i) => ({
         conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),

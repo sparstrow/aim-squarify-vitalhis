@@ -493,6 +493,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
                 )
               : undefined
           }
+          // The form's client: moving the session to a client on the avoid list is refused.
+          projectId={form.clientId || null}
           onConflict={setUnavailable}
         />
 

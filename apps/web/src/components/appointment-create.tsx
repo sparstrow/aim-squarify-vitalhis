@@ -7,6 +7,7 @@ import {
   type AppointmentCreate,
   type AppointmentCreateResult,
   type AppointmentFilterOptions,
+  CLIENT_EXCLUDED_TEXT,
   sessionSetting,
   type AvailabilityCheckMany,
   type WorkSetting,
@@ -189,6 +190,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !result ? check.data.bookingNote : null;
   const wrongSetting = form.staffId && check.data && !result ? check.data.wrongSetting : null;
+  // Clients to avoid: the server refuses the booking, so it can't be sent.
+  const excluded = !!(form.staffId && form.clientId && check.data && !result && check.data.excluded);
   // Therapists who work in the service's setting first, then those with none set, then the rest.
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
   const staffOptions = [...(options.data?.staff ?? [])].sort((a, b) => fit(a) - fit(b));
@@ -295,6 +298,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                 <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {bookingNote === 'not_bookable' ? 'Not bookable: doesn’t take sessions' : 'Not taking new clients, and hasn’t had a session with this client'}
+              </p>
+            )}
+            {excluded && (
+              <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
               </p>
             )}
             {wrongSetting && (
@@ -596,6 +605,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   ? `At most ${APPOINTMENT_CREATE_MAX} sessions at once`
                   : !sessions.length
                     ? 'No sessions to book'
+                    : excluded
+                      ? 'Can’t be booked with this client'
                     : warnings
                       ? `${warnings} with a warning`
                       : bookingNote || wrongSetting
@@ -607,7 +618,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!body || !!roomBlocked || save.isPending}>
+            <Button type="submit" disabled={!body || !!roomBlocked || excluded || save.isPending}>
               <Check aria-hidden="true" />
               {save.isPending ? 'Booking…' : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${warnings || bookingNote || wrongSetting ? ' anyway' : ''}`}
             </Button>

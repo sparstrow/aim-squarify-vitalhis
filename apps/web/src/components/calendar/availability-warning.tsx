@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarX2, TriangleAlert } from 'lucide-react';
-import type { AvailabilityCheck, AvailabilityCheckQuery, WorkSetting } from '@vitalhis/shared';
+import { CalendarX2, CircleSlash, TriangleAlert } from 'lucide-react';
+import { CLIENT_EXCLUDED_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -18,6 +18,7 @@ export function AvailabilityWarning({
   end,
   location,
   setting,
+  projectId,
   onConflict,
 }: {
   appointmentId: string;
@@ -26,11 +27,13 @@ export function AvailabilityWarning({
   location: string;
   /** The form's setting (from its service and tags); undefined = the session's own. */
   setting?: WorkSetting | null;
+  /** The form's client (Clockify project); undefined = the session's own. */
+  projectId?: string | null;
   onConflict: (c: boolean) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
-      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}) }
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}) }
       : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
@@ -43,10 +46,18 @@ export function AvailabilityWarning({
   const booked = body ? (check.data?.booked ?? 0) : 0;
   const clientAway = body ? !!check.data?.clientAway : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!wrongSetting), [conflict, booked, clientAway, wrongSetting, onConflict]);
-  if (!conflict && !booked && !clientAway && !wrongSetting) return null;
+  const excluded = body ? !!check.data?.excluded : false;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!wrongSetting || excluded), [conflict, booked, clientAway, wrongSetting, excluded, onConflict]);
+  if (!conflict && !booked && !clientAway && !wrongSetting && !excluded) return null;
   return (
     <div className="space-y-2">
+      {excluded && (
+        <Alert variant="destructive" role="alert">
+          <CircleSlash aria-hidden="true" />
+          <AlertTitle>{CLIENT_EXCLUDED_TEXT}</AlertTitle>
+          <AlertDescription>They’re on the avoid list. A session already booked can stay, but a session can’t be moved to this client.</AlertDescription>
+        </Alert>
+      )}
       {conflict && (
         <Alert variant="destructive" role="status">
           <CalendarX2 aria-hidden="true" />

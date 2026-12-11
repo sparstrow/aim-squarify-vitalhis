@@ -74,6 +74,7 @@ describe('client goals (agreed schedule)', () => {
       standing: [],
       staff: [],
       timeOff: [],
+      excludedStaffIds: [],
       services: [
         { id: ot, name: 'OT - Clinic' },
         { id: speech, name: 'Speech Therapy' },

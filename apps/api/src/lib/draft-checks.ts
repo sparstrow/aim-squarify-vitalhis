@@ -25,6 +25,8 @@ export interface DraftToCheck {
   /** The service's name (its setting is checked against workSettings). */
   serviceName: string;
   workSettings: WorkSetting[];
+  /** On the clients-to-avoid list: publishing refuses it. */
+  excluded: boolean;
   date: string;
   start: string;
   minutes: number;
@@ -109,6 +111,8 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= d.date) && (h.endsOn === null || d.date <= h.endsOn))) {
       warnings.push({ kind: 'no_hours' });
     }
+
+    if (d.excluded) warnings.push({ kind: 'client_excluded' });
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });

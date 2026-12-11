@@ -30,6 +30,7 @@ import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockif
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -81,6 +82,7 @@ interface SessionRow {
   last_day: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
+  excluded: boolean;
 }
 
 const toSession = (r: SessionRow, warnings: DraftWarning[]): DraftSession => ({
@@ -145,7 +147,8 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
             d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+            ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
        JOIN services sv ON sv.id = d.service_id
@@ -170,6 +173,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
       bookingStatus: r.booking_status,
       serviceName: r.service_name,
       workSettings: r.work_settings,
+      excluded: r.excluded,
       date: r.date,
       start: r.start,
       minutes: r.minutes,
@@ -255,6 +259,8 @@ export async function draftWeekRoutes(
       client.workspace_id,
     ]);
     if (!rows[0] || (!rows[0].active && staffId !== keep)) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
+    // Clients to avoid: a new pair is refused; one already in the draft may stay (publishing refuses it).
+    if (staffId !== keep && (await isExcluded(tx, staffId, client.id))) throw clientExcluded();
   }
 
   const inWeek = (weekStart: string, date: string) => {
@@ -611,6 +617,7 @@ export async function draftWeekRoutes(
     staff_name: string;
     project_id: string;
     service_name: string;
+    excluded: boolean;
   }
 
   /**
@@ -644,7 +651,7 @@ export async function draftWeekRoutes(
         `SELECT d.id, (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
                 ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
                 d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
-                c.clockify_project_id AS project_id, sv.name AS service_name
+                c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
            FROM draft_sessions d
            JOIN staff st ON st.id = d.staff_id
            JOIN clients c ON c.id = d.client_id
@@ -668,6 +675,8 @@ export async function draftWeekRoutes(
         db.query(`UPDATE draft_sessions SET clockify_entry_id = $2, publish_error = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`, [id, entryId, userId]);
 
       const one = async (r: PublishRow) => {
+        // Clients to avoid: never created in Clockify.
+        if (r.excluded) return fail(r.id, 'client_excluded');
         let project: { id: string; name: string } | undefined;
         let task: { id: string; name: string } | undefined;
         try {

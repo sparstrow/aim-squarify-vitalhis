@@ -31,6 +31,7 @@ import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomin
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
+import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
@@ -375,6 +376,7 @@ function OverviewTab({
         <div className="space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
+        <AvoidListCard side="staff" id={member.id} name={member.name} />
         <Card className="gap-3">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">

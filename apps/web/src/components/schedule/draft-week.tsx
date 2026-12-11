@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { AlertTriangle, CalendarPlus, CheckCircle2, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
@@ -25,6 +25,7 @@ import {
   type DraftWeek,
   type DraftWeekList,
   type DraftPublishResult,
+  CLIENT_EXCLUDED_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -87,6 +88,8 @@ export function draftWarningText(w: DraftWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'client_excluded':
+      return CLIENT_EXCLUDED_TEXT;
     default:
       return conflictText(w);
   }
@@ -656,6 +659,8 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     if (check.success && !busy) save.mutate();
   };
   const notBookable = staff.filter((x) => x.bookingStatus === 'not_bookable');
+  // Clients to avoid: can't be picked (the server refuses); one already on this session stays.
+  const avoid = new Set((data?.excludedStaffIds ?? []).filter((id) => id !== s?.staffId));
   const error = save.error ?? remove.error;
 
   return (
@@ -748,18 +753,28 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                   {staff
                     .filter((x) => x.bookingStatus !== 'not_bookable')
                     .map((x) => (
-                      <SelectItem key={x.id} value={x.id}>
+                      <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
                         {x.name}
-                        {x.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>}
+                        {avoid.has(x.id) ? (
+                          <span className="text-muted-foreground"> · can’t be booked with this client</span>
+                        ) : (
+                          x.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
+                        )}
                       </SelectItem>
                     ))}
                   {notBookable.map((x) => (
-                    <SelectItem key={x.id} value={x.id}>
-                      {x.name} <span className="text-muted-foreground"> · not taking sessions</span>
+                    <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
+                      {x.name} <span className="text-muted-foreground"> · {avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {avoid.has(staffId) && (
+                <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                  <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
+                </p>
+              )}
               {showSetting && (
                 <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                   <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />

@@ -143,6 +143,8 @@ export const clientAwayOnAny = (entries: readonly Pick<ClientTimeOff, 'startsOn'
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
+/** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
+export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
 
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
@@ -163,6 +165,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('no_hours') }),
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
+  clientExcludedWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
 
@@ -228,6 +231,8 @@ export const agreedScheduleSchema = z.object({
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
   timeOff: z.array(clientTimeOffSchema),
+  /** Therapists on this client's avoid list: they can't be picked for a new session (never the reason). */
+  excludedStaffIds: z.array(z.string().uuid()),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
@@ -359,6 +364,7 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
+  clientExcludedWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
@@ -420,6 +426,7 @@ export const PUBLISH_ERRORS = {
   client_not_in_clockify: 'This client’s project isn’t active in Clockify.',
   service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another draft.',
+  client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

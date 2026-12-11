@@ -57,6 +57,8 @@ export const calendarSessionSchema = z.object({
   room: z.string().nullable(),
   /** Clinic, In-home, Online, Community or School, from the service and tags (null = not known). */
   setting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist and client are on the clients-to-avoid list (shown to those who may see it). */
+  excluded: z.boolean().optional(),
   billable: z.boolean(),
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),

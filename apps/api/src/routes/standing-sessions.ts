@@ -7,6 +7,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clientTakes, findClient, loadSchedule, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 
 /**
  * Scheduling assistant step 3: each client's standing weekly sessions (how the agreed schedule is
@@ -45,6 +46,8 @@ export async function standingSessionRoutes(app: FastifyInstance, { config, db }
       client.workspace_id,
     ]);
     if (!rows[0] || (!rows[0].active && staffId !== keep)) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
+    // Clients to avoid: a new pair is refused; one already saved may stay (it shows a warning).
+    if (staffId !== keep && (await isExcluded(tx, staffId, client.id))) throw clientExcluded();
   }
 
   const audit = (

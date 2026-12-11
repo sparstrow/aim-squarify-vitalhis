@@ -478,6 +478,8 @@ export const availabilityCheckQuerySchema = z
     location: z.string().trim().max(120).nullish(),
     /** The form's setting (from its service and tags); left out = the session's own. */
     setting: z.enum(WORK_SETTINGS).nullish(),
+    /** The form's client (Clockify project); left out = the session's own. */
+    projectId: z.string().trim().min(1).max(64).nullish(),
   })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
@@ -507,6 +509,8 @@ export const availabilityCheckSchema = z.object({
   clientAway: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist and client are on the clients-to-avoid list (saving is refused). */
+  excluded: z.boolean(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
 
@@ -552,5 +556,7 @@ export const availabilityCheckManySchema = z.object({
   bookingNote: z.enum(['not_bookable', 'new_client']).nullable(),
   /** The setting sent when they don't work in it, else null. */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist and the client sent are on the clients-to-avoid list (booking is refused). */
+  excluded: z.boolean(),
 });
 export type AvailabilityCheckMany = z.infer<typeof availabilityCheckManySchema>;

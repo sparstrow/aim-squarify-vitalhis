@@ -6,6 +6,7 @@ import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
 import { workSettingsSql } from './clinic-settings.ts';
+import { excludedSql } from './exclusions.ts';
 
 /**
  * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
@@ -106,6 +107,7 @@ interface StandingRow {
   last_day: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
+  excluded: boolean;
   therapist_clash: number;
   client_clash: number;
 }
@@ -123,6 +125,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
             st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+            ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             (SELECT count(*)::int FROM standing_sessions o
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
@@ -163,6 +166,8 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
     const checkedOn = r.ends_on !== null && first > r.ends_on ? null : first;
     const warnings: StandingWarning[] = [];
+    // Clients to avoid (added after it was saved): drafts made from it can't be published.
+    if (r.excluded) warnings.push({ kind: 'client_excluded' });
     if (checkedOn) {
       const schedules = hours.filter((h) => h.staffId === r.staff_id);
       const span = {
@@ -227,6 +232,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     work_settings: WorkSetting[];
   }>(`SELECT id, name, booking_status, ${workSettingsSql('work_settings')} AS work_settings FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
+  const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);
   return {
     clientId: client.id,
     projectId: client.clockify_project_id,
@@ -240,5 +246,6 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       workSettings: s.work_settings,
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
+    excludedStaffIds: excluded.rows.map((r) => r.staff_id),
   };
 }

@@ -672,6 +672,7 @@ describe('booking new sessions', () => {
     expect(res.json()).toEqual({
       bookingNote: null,
       wrongSetting: null,
+      excluded: false,
       results: [
         { conflict: null, hoursSet: false, booked: 1, clientAway: false, workLocation: null },
         { conflict: null, hoursSet: false, booked: 0, clientAway: false, workLocation: null },

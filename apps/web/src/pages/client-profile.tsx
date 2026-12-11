@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
+import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusBadge } from '@/components/care-status';
 import { CareStatusSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
@@ -235,6 +236,7 @@ function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean;
             <CareStatusSection c={c} />
           </CardContent>
         </Card>
+        <AvoidListCard side="client" id={c.id} name={c.name} />
         {canPlan && (
           <Card>
             <CardContent>

@@ -34,7 +34,7 @@ A rule the server must refuse (not just warn) is refused in booking, standing se
 2. Step 4: load the email file (round 1). Review file written; on hold until it's reviewed.
 3. Step 5: where they work. Built.
 4. Step 6: caseload (the hours half is built). Next.
-5. Step 8: clients to avoid, merged with the client preference "never with this therapist".
+5. Step 8: clients to avoid, merged with the client preference "never with this therapist". Built.
 6. Step 7: getting around.
 7. Step 4b: load the email file (round 2).
 8. Step 9: notice rules and availability change requests.
@@ -276,7 +276,9 @@ See [where-they-work](where-they-work/README.md). Built with the revision below:
 
 **Booking:** each session is checked against the therapist's sessions before and after it for the buffer ("Only 10 min after an in-home session; Prabh needs 35").
 
-## Step 8: Clients to avoid (with "never with this therapist")
+## Step 8: Clients to avoid (with "never with this therapist") — built
+See [clients-to-avoid](clients-to-avoid/README.md). Built as below; therapists on the list are also greyed out in the standing and draft pickers.
+
 This is also the client preference **never with this therapist** from the scheduling assistant plan: one list, edited from either the staff profile or the client profile.
 
 **Purpose:** never book a therapist with a client they can't work with.
