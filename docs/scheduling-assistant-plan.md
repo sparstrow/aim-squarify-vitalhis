@@ -123,7 +123,7 @@ Time off approved after the draft was made shows straight away, for example "Aas
 
 **Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Checked on every read of the week (server, `lib/draft-checks.ts`). An "N to check" button in the Draft week bar filters to them (the plan's "Has warnings" filter), and the cover note names each therapist on approved time off. The client double-booking warning counts only sessions with a different therapist (the same therapist is the therapist warning).
 
-## Step 7: Review and publish
+## Step 7: Review and publish — built
 - **Mark ready:** with `schedule.plan`. **Publish week:** with `schedule.publish`. Admin or Scheduler publishes.
 - **Publish** creates the week's draft sessions in Clockify (client project, service task, therapist, time, location and room fields, as the booking form does).
 - **Clockify create is not idempotent.** Each draft session stores its Clockify entry id as soon as it is created. A retry after a failure creates only those still missing. Publishing never makes duplicates.

@@ -9,7 +9,7 @@ import { OpenClientProfile } from '@/components/calendar/open-profile-button';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -76,7 +76,7 @@ export function ClientViewPage() {
   const draftOn = canPlan && !own && draftMode;
   const draft = useDraftWeek(from, allowed && draftOn);
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
-  const drafts = useMemo(() => (draftData?.sessions ?? []).map(draftToCalendar), [draftData]);
+  const drafts = useMemo(() => unpublished(draftData).map(draftToCalendar), [draftData]);
   const withDrafts = useMemo(() => (data ? [...data.sessions, ...drafts] : undefined), [data, drafts]);
   const viewSessions = useMemo(
     () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? drafts.filter((d) => d.warnings?.length) : onlyDrafts ? drafts : withDrafts),
@@ -86,7 +86,7 @@ export function ClientViewPage() {
   const goalsByClient = useGoalProgress(weekGoals.data?.goals, withDrafts, from, to);
   const agreed = useAgreedSchedule({ defaultFrom: from });
   // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
-  const addToDraft = !!draftData?.week;
+  const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
   const openCell =
     addToDraft || booking.openAt
       ? (row: MatrixRow, day: Date) => {

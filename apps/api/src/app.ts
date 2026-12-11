@@ -124,7 +124,7 @@ export async function buildApp({
   await app.register(timeOffRoutes, { config, db });
   await app.register(clientGoalRoutes, { config, db });
   await app.register(standingSessionRoutes, { config, db });
-  await app.register(draftWeekRoutes, { config, db });
+  await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });

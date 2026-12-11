@@ -55,6 +55,16 @@ export const SCHEDULE_HELP = {
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
     note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save or a publish.',
   },
+  weekStatus: {
+    title: 'Week status',
+    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify.',
+    note: 'Sessions added to a published week stay drafts until they’re published on their own. Published sessions are changed from the calendar’s session details, like any other.',
+  },
+  publishError: {
+    title: 'Not published',
+    body: 'The last publish couldn’t create this session in Clockify, for the reason shown. The rest of the week was published.',
+    note: 'Publishing again only creates what’s still missing, so nothing is booked twice.',
+  },
   draftScope: {
     title: 'Just this week, or from now on',
     body: 'Whether the change is a one-off for this week, or the new normal.',

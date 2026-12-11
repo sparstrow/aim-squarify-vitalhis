@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { AlertTriangle, CalendarPlus, FilePen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, CheckCircle2, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DRAFT_SOURCES,
@@ -10,6 +10,7 @@ import {
   draftToCheck,
   draftSessionUpdateSchema,
   minutesText,
+  publishErrorText,
   weekDates,
   type CalendarSession,
   type DraftScope,
@@ -20,6 +21,7 @@ import {
   type DraftSource,
   type DraftWeek,
   type DraftWeekList,
+  type DraftPublishResult,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,6 +41,7 @@ import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { conflictText } from '@/components/calendar/availability';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useCan } from '@/lib/session';
 
 /**
  * Weekly drafts (scheduling assistant step 5) in the Staff and Client week views: a week planned in
@@ -83,7 +86,21 @@ export function draftWarningText(w: DraftWarning): string {
 }
 
 /** The warnings that need a look (not the no-hours note), as text. */
-export const draftIssues = (d: DraftSession) => d.warnings.filter((w) => w.kind !== 'no_hours').map(draftWarningText);
+export const draftIssues = (d: DraftSession) => [
+  ...(d.publishError ? [`Not published: ${publishErrorText(d.publishError)}`] : []),
+  ...d.warnings.filter((w) => w.kind !== 'no_hours').map(draftWarningText),
+];
+
+/** The draft sessions still to show as drafts: published ones are real sessions in Clockify now. */
+export const unpublished = (week: DraftWeek | undefined) => (week?.sessions ?? []).filter((s) => !s.published);
+
+/** "2 created, 1 failed: The service isn’t on this client’s project in Clockify." */
+export function publishSummary(r: DraftPublishResult): string {
+  const parts = [`${r.created.toLocaleString()} created`];
+  if (r.matched) parts.push(`${r.matched.toLocaleString()} already in Clockify`);
+  if (r.failed) parts.push(`${r.failed.toLocaleString()} failed: ${r.errors.map((e) => `${publishErrorText(e.code)}${r.errors.length > 1 ? ` (${e.count})` : ''}`).join(' ')}`);
+  return parts.join(', ');
+}
 
 /** A draft session as a calendar session (dashed "draft" chip; red outline when it has warnings). */
 export const draftToCalendar = (d: DraftSession): CalendarSession => ({
@@ -167,23 +184,52 @@ export function DraftBar({
   onAdd: () => void;
 }) {
   const queryClient = useQueryClient();
+  const canPublish = useCan('schedule.publish');
   const [creating, setCreating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [lastResult, setLastResult] = useState<{ weekStart: string; text: string; failed: boolean } | null>(null);
   const onlyId = useId();
   const data = query.data?.weekStart === weekStart ? query.data : undefined;
-  const anyToCheck = !!data?.sessions.some((d) => draftToCheck(d.warnings));
+  const open = unpublished(data);
+  const anyToCheck = open.some((d) => draftToCheck(d.warnings) || d.publishError);
   // Nothing left to check: the "to check" filter switches itself off.
   useEffect(() => {
     if (data && onlyCheck && !anyToCheck) onOnlyCheck(false);
   }, [data, onlyCheck, anyToCheck, onOnlyCheck]);
 
+  const settle = (next: DraftWeek) => {
+    queryClient.setQueryData(draftWeekKey(weekStart), next);
+    void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+  };
   const discard = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}`, { method: 'DELETE' }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), next);
-      void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
+      settle(next);
       toast.success('Draft discarded');
       setDiscarding(false);
+    },
+  });
+  const status = useMutation({
+    mutationFn: (to: 'ready' | 'reopen') => api<DraftWeek>(`/schedule/weeks/${weekStart}/${to}`, { method: 'POST' }),
+    onSuccess: (next, to) => {
+      settle(next);
+      toast.success(to === 'ready' ? 'Marked ready to publish' : 'Back to draft');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const publish = useMutation({
+    mutationFn: () => api<DraftPublishResult>(`/schedule/weeks/${weekStart}/publish`, { method: 'POST' }),
+    onSuccess: (r) => {
+      settle(r);
+      // The new sessions are real ones now.
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      const text = publishSummary(r);
+      setLastResult({ weekStart, text, failed: r.failed > 0 });
+      if (r.failed) toast.warning(text);
+      else toast.success(text);
+      setPublishing(false);
     },
   });
 
@@ -203,19 +249,38 @@ export function DraftBar({
       </>
     );
   } else {
-    const n = data.sessions.length;
-    const toCheck = data.sessions.filter((d) => draftToCheck(d.warnings)).length;
+    const st = data.week.status;
+    const n = open.length;
+    const done = data.sessions.length - n;
+    const toCheck = open.filter((d) => draftToCheck(d.warnings) || d.publishError).length;
     // Approved time off that hits draft sessions: "Ann off: 3 sessions need cover".
     const cover = new Map<string, number>();
-    for (const d of data.sessions) {
+    for (const d of open) {
       if (d.warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) cover.set(d.staffName, (cover.get(d.staffName) ?? 0) + 1);
     }
+    const result = lastResult?.weekStart === weekStart ? lastResult : null;
     body = (
       <>
-        <Badge variant="outline" className="border-dashed border-primary/70 text-primary">
-          Draft
-        </Badge>
-        <span className="text-sm tabular-nums">{count(n, 'draft session', 'draft sessions')}</span>
+        <span className="flex items-center gap-1">
+          <Badge
+            variant="outline"
+            className={cn(
+              st === 'draft' && 'border-dashed border-primary/70 text-primary',
+              st === 'ready' && 'border-primary bg-primary/10 text-primary',
+              st === 'published' && 'border-emerald-600/60 text-emerald-700 dark:text-emerald-400',
+            )}
+          >
+            {st === 'draft' ? 'Draft' : st === 'ready' ? 'Ready' : 'Published'}
+          </Badge>
+          <HelpTarget help={SCHEDULE_HELP.weekStatus} label="the week status">
+            <span className="sr-only">Week status</span>
+          </HelpTarget>
+        </span>
+        <span className="text-sm tabular-nums">
+          {st === 'published'
+            ? `${count(done, 'session', 'sessions')} in Clockify${n ? ` · ${count(n, 'not published yet', 'not published yet')}` : ''}`
+            : count(n, 'draft session', 'draft sessions')}
+        </span>
         {toCheck > 0 ? (
           <span className="flex items-center gap-1">
             <Button
@@ -235,24 +300,57 @@ export function DraftBar({
         ) : (
           n > 0 && <span className="text-xs text-muted-foreground">No warnings</span>
         )}
-        <div className="flex items-center gap-2">
-          <Switch id={onlyId} checked={onlyDrafts} onCheckedChange={onOnlyDrafts} />
-          <HelpTarget help={SCHEDULE_HELP.onlyDrafts}>
-            <Label htmlFor={onlyId} className="text-xs font-normal">
-              Only draft sessions
-            </Label>
-          </HelpTarget>
+        {(st !== 'published' || n > 0) && (
+          <div className="flex items-center gap-2">
+            <Switch id={onlyId} checked={onlyDrafts} onCheckedChange={onOnlyDrafts} />
+            <HelpTarget help={SCHEDULE_HELP.onlyDrafts}>
+              <Label htmlFor={onlyId} className="text-xs font-normal">
+                Only draft sessions
+              </Label>
+            </HelpTarget>
+          </div>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {st !== 'ready' && (
+            <Button size="sm" variant="outline" className="h-8" onClick={onAdd}>
+              <Plus aria-hidden="true" />
+              Add session
+            </Button>
+          )}
+          {st === 'draft' && (
+            <Button size="sm" className="h-8" disabled={status.isPending || n === 0} onClick={() => status.mutate('ready')}>
+              {status.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}
+              Mark ready
+            </Button>
+          )}
+          {st === 'ready' && (
+            <Button size="sm" variant="outline" className="h-8" disabled={status.isPending} onClick={() => status.mutate('reopen')}>
+              {status.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
+              Back to draft
+            </Button>
+          )}
+          {canPublish && (st === 'ready' || (st === 'published' && n > 0)) && (
+            <Button size="sm" className="h-8" onClick={() => setPublishing(true)}>
+              <Send aria-hidden="true" />
+              {st === 'ready' ? 'Publish week' : `Publish ${count(n, 'session', 'sessions')}`}
+            </Button>
+          )}
+          {st !== 'published' && (
+            <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => setDiscarding(true)}>
+              <Trash2 aria-hidden="true" />
+              Discard draft
+            </Button>
+          )}
         </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" className="h-8" onClick={onAdd}>
-            <Plus aria-hidden="true" />
-            Add session
-          </Button>
-          <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => setDiscarding(true)}>
-            <Trash2 aria-hidden="true" />
-            Discard draft
-          </Button>
-        </div>
+        {st === 'ready' && !canPublish && (
+          <p className="basis-full text-xs text-muted-foreground">Ready for someone who can publish weeks to review and publish.</p>
+        )}
+        {result && (
+          <p className={cn('basis-full text-xs', result.failed ? 'text-destructive' : 'text-muted-foreground')} role="status">
+            Last publish: {result.text}
+            {result.failed && ' Fix or remove the failed sessions, then publish again.'}
+          </p>
+        )}
         {cover.size > 0 && (
           <p className="basis-full text-xs text-destructive" role="status">
             {[...cover].map(([name, c]) => `${name} off: ${sessionsText(c)} need${c === 1 ? 's' : ''} cover`).join(' · ')}
@@ -262,6 +360,8 @@ export function DraftBar({
     );
   }
 
+  const toPublish = open.length;
+  const publishChecks = open.filter((d) => draftToCheck(d.warnings)).length;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2" aria-live="polite">
       <span className="text-sm font-medium">
@@ -269,6 +369,37 @@ export function DraftBar({
       </span>
       {body}
       {creating && <NewDraftDialog weekStart={weekStart} onClose={() => setCreating(false)} />}
+      <Dialog open={publishing} onOpenChange={(o) => !o && !publish.isPending && setPublishing(false)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Publish to Clockify?</DialogTitle>
+            <DialogDescription>
+              {count(toPublish, 'session', 'sessions')} for the {weekLabel(weekStart)} {toPublish === 1 ? 'is' : 'are'} created in Clockify, as if booked one by one.
+              After that they show as normal sessions and are changed from the session details.
+            </DialogDescription>
+          </DialogHeader>
+          {publishChecks > 0 && (
+            <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {count(publishChecks, 'session still has warnings', 'sessions still have warnings')}. They’re published anyway.
+            </p>
+          )}
+          {publish.isError && (
+            <p className="text-sm text-destructive" role="alert">
+              {publish.error.message}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={publish.isPending} onClick={() => setPublishing(false)}>
+              Not yet
+            </Button>
+            <Button disabled={publish.isPending || toPublish === 0} onClick={() => publish.mutate()}>
+              {publish.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+              {publish.isPending ? 'Publishing…' : `Publish ${count(toPublish, 'session', 'sessions')}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={discarding} onOpenChange={(o) => !o && setDiscarding(false)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -517,6 +648,15 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {s?.publishError && (
+          <div className="rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm" role="alert">
+            <HelpTarget help={SCHEDULE_HELP.publishError}>
+              <p className="font-medium text-destructive">Not published</p>
+            </HelpTarget>
+            <p className="mt-1 text-xs">{publishErrorText(s.publishError)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">Fix it here or remove it, then publish again.</p>
+          </div>
+        )}
         {s && s.warnings.length > 0 && (
           <div
             className={cn('rounded-md border px-3 py-2 text-sm', draftToCheck(s.warnings) ? 'border-destructive/50 bg-destructive/5' : 'bg-muted/40')}

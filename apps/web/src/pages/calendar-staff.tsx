@@ -27,7 +27,7 @@ import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -313,11 +313,11 @@ export function StaffViewPage() {
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const drafts = useMemo(
-    () => (draftData?.sessions ?? []).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
+    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
     [draftData, mode, targetDayKey],
   );
   // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
-  const addToDraft = !!draftData?.week;
+  const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
   const openCell =
     addToDraft || booking.openAt
       ? (row: MatrixRow, day: Date) => {

@@ -25,6 +25,7 @@ import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
+import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 
 /**
  * Viewing one session, and editing it. Edits are written to Clockify first (it is the system of
@@ -645,56 +646,21 @@ export async function appointmentEditRoutes(
           return fail(i, 'failed', code, err.message);
         }
 
-        // Clockify has it. Mirror its answer here so it shows straight away; source_hash is blank
-        // (matches no real hash) so the next sync rewrites the row from Clockify's report.
-        const cStart = created.timeInterval.start;
-        const cEnd = created.timeInterval.end ?? end.toISOString();
-        const duration = Math.round((new Date(cEnd).getTime() - new Date(cStart).getTime()) / 1000);
-        const fields = created.customFieldValues ?? customFields;
+        // Clockify has it. Mirror its answer here so it shows straight away.
         const id = await withTransaction(db, async (tx) => {
-          const { rows } = await tx.query<{ id: string }>(
-            `INSERT INTO clockify_time_entries
-                (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name,
-                 clockify_task_id, task_name, start_at, end_at, duration_seconds, billable, tags,
-                 location, room, raw, source_hash, last_changed_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, '', now())
-             ON CONFLICT (workspace_id, clockify_id) DO UPDATE SET last_changed_at = clockify_time_entries.last_changed_at
-             RETURNING id`,
-            [
-              ws,
-              created.id,
-              staff.clockify_user_id,
-              staff.name,
-              project.id,
-              project.name,
-              task.id,
-              task.name,
-              cStart,
-              cEnd,
-              duration,
-              created.billable ?? c.billable,
-              tagList.map((t) => t.name),
-              location,
-              room,
-              // The report's shape, so an edit before the next sync isn't taken for a change in Clockify.
-              JSON.stringify({
-                _id: created.id,
-                description: created.description ?? '',
-                userId: staff.clockify_user_id,
-                userName: staff.name,
-                projectId: project.id,
-                projectName: project.name,
-                taskId: task.id,
-                taskName: task.name,
-                billable: created.billable ?? c.billable,
-                isLocked: created.isLocked ?? false,
-                tags: tagList.map((t) => ({ _id: t.id, name: t.name })),
-                timeInterval: { start: cStart, end: cEnd, duration },
-                customFields: fields.map((f) => ({ customFieldId: f.customFieldId, value: f.value })),
-              }),
-            ],
-          );
-          const newId = rows[0]!.id;
+          const newId = await mirrorCreatedEntry(tx, {
+            workspaceId: ws,
+            created,
+            staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
+            project,
+            task,
+            tags: tagList,
+            billable: c.billable,
+            end: end.toISOString(),
+            customFields,
+            location,
+            room,
+          });
           await writeAudit(tx, {
             ...auditContext(req),
             action: 'appointment.created',

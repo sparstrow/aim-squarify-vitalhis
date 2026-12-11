@@ -13,6 +13,8 @@ import {
   type DraftWeek,
   type DraftWarning,
   type DraftWeekList,
+  type DraftPublishResult,
+  type PublishError,
   type BookingStatus,
   type WeekStatus,
 } from '@vitalhis/shared';
@@ -23,6 +25,9 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, nextWeekday, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { checkDrafts } from '../lib/draft-checks.ts';
+import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
+import { mirrorCreatedEntry } from '../clockify/mirror.ts';
+import type { Jobs } from '../jobs/index.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -43,6 +48,8 @@ interface WeekRow {
   status: WeekStatus;
   source: DraftSource;
   created_at: Date;
+  ready_at: Date | null;
+  published_at: Date | null;
 }
 
 interface SessionRow {
@@ -62,6 +69,8 @@ interface SessionRow {
   end_at: Date;
   location: string | null;
   room: string | null;
+  clockify_entry_id: string | null;
+  publish_error: string | null;
   /** For the checks only; not returned. */
   project_id: string;
   workspace_id: string;
@@ -89,6 +98,8 @@ const toSession = (r: SessionRow, warnings: DraftWarning[]): DraftSession => ({
   location: r.location,
   room: r.room,
   warnings,
+  published: r.clockify_entry_id !== null,
+  publishError: r.clockify_entry_id === null ? r.publish_error : null,
 });
 
 /** ISO weekday (1 = Monday) of a YYYY-MM-DD date. */
@@ -99,17 +110,25 @@ const isoWeekday = (date: string) => {
 
 async function findWeek(q: DbClient, weekStart: string, lock = false): Promise<WeekRow | null> {
   const { rows } = await q.query<WeekRow>(
-    `SELECT id, status, source, created_at FROM schedule_weeks WHERE week_start = $1 AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`,
+    `SELECT id, status, source, created_at, ready_at, published_at FROM schedule_weeks WHERE week_start = $1 AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`,
     [weekStart],
   );
   return rows[0] ?? null;
 }
 
-/** The draft week to change: it must exist and still be a draft. */
-async function editableWeek(q: DbClient, weekStart: string): Promise<WeekRow> {
+/**
+ * The week to change, locked: it must exist and be in one of the `allowed` statuses. Sessions can be
+ * changed in a draft, and in a published week (only those not in Clockify yet); a week marked ready
+ * goes back to draft first.
+ */
+async function editableWeek(q: DbClient, weekStart: string, allowed: readonly WeekStatus[] = ['draft', 'published']): Promise<WeekRow> {
   const week = await findWeek(q, weekStart, true);
   if (!week) throw new HttpError(404, 'no_week', 'There’s no draft for this week. Reload the page.');
-  if (week.status !== 'draft') throw new HttpError(409, 'week_not_draft', 'This week is no longer a draft.');
+  if (!allowed.includes(week.status)) {
+    if (week.status === 'ready') throw new HttpError(409, 'week_ready', 'This week is marked ready. Move it back to draft to change it.');
+    if (week.status === 'published') throw new HttpError(409, 'week_published', 'This week is published to Clockify.');
+    throw new HttpError(409, 'week_not_draft', 'This week is no longer a draft.');
+  }
   return week;
 }
 
@@ -122,7 +141,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
             d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-            d.location, d.room, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
+            d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
@@ -132,10 +151,11 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
       ORDER BY d.on_date, d.start_time, lower(c.name), d.id`,
     [week.id, config.timeZone],
   );
+  // Published ones are real sessions now (in Clockify, and in the checks of the others).
   const warnings = await checkDrafts(
     q,
     config.clockify.workspaceIds,
-    rows.map((r) => ({
+    rows.filter((r) => r.clockify_entry_id === null).map((r) => ({
       id: r.id,
       clientId: r.client_id,
       projectId: r.project_id,
@@ -158,7 +178,13 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
     week,
     payload: {
       weekStart,
-      week: { status: week.status, source: week.source, createdAt: week.created_at.toISOString() },
+      week: {
+        status: week.status,
+        source: week.source,
+        createdAt: week.created_at.toISOString(),
+        readyAt: week.ready_at?.toISOString() ?? null,
+        publishedAt: week.published_at?.toISOString() ?? null,
+      },
       sessions: rows.map((r) => toSession(r, warnings.get(r.id) ?? [])),
     },
   };
@@ -206,8 +232,12 @@ function sourceSql(source: Exclude<DraftSource, 'empty'>): string {
      WHERE d.deleted_at IS NULL AND c.workspace_id = ANY($3::text[]) AND $2::text IS NOT NULL`;
 }
 
-export async function draftWeekRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+export async function draftWeekRoutes(
+  app: FastifyInstance,
+  { config, db, jobs = null, clockify = null }: { config: Config; db: Db; jobs?: Pick<Jobs, 'requestClockifySync'> | null; clockify?: ClockifyClient | null },
+) {
   const plan = requirePermission(db, 'schedule.plan');
+  const publishPerm = requirePermission(db, 'schedule.publish');
   const ws = config.clockify.workspaceIds;
 
   const audit = (req: FastifyRequest, tx: DbClient, action: Parameters<typeof writeAudit>[1]['action'], entityId: string | null, metadata: Record<string, unknown>) =>
@@ -313,7 +343,8 @@ export async function draftWeekRoutes(app: FastifyInstance, { config, db }: { co
   app.delete('/api/schedule/weeks/:weekStart', { preHandler: plan }, async (req) => {
     const { weekStart } = weekParams.parse(req.params);
     return withTransaction(db, async (tx) => {
-      const week = await editableWeek(tx, weekStart);
+      // A published week stays: its sessions are in Clockify.
+      const week = await editableWeek(tx, weekStart, ['draft', 'ready']);
       const { rowCount } = await tx.query(`UPDATE draft_sessions SET deleted_at = now(), updated_by = $2 WHERE week_id = $1 AND deleted_at IS NULL`, [
         week.id,
         req.auth!.user.id,
@@ -361,16 +392,20 @@ export async function draftWeekRoutes(app: FastifyInstance, { config, db }: { co
     minutes: number;
     location: string | null;
     room: string | null;
+    clockify_entry_id: string | null;
   }
 
   async function findDraft(tx: DbClient, weekId: string, sessionId: string): Promise<DraftRow> {
     const { rows } = await tx.query<DraftRow>(
       `SELECT standing_session_id, client_id, service_id, staff_id, to_char(on_date, 'YYYY-MM-DD') AS date, left(start_time::text, 5) AS start,
-              minutes, location, room
+              minutes, location, room, clockify_entry_id
          FROM draft_sessions WHERE id = $1 AND week_id = $2 AND deleted_at IS NULL FOR UPDATE`,
       [sessionId, weekId],
     );
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This draft session no longer exists. Reload the page.');
+    if (rows[0].clockify_entry_id) {
+      throw new HttpError(409, 'session_published', 'This session is in Clockify now. Change it from the calendar’s session details.');
+    }
     return rows[0];
   }
 
@@ -518,5 +553,215 @@ export async function draftWeekRoutes(app: FastifyInstance, { config, db }: { co
       });
       return (await loadWeek(tx, config, weekStart)).payload;
     });
+  });
+
+  // ─── Step 7: mark ready, back to draft, publish ───
+
+  /** Mark the draft ready for review. Warnings don't stop it. */
+  app.post('/api/schedule/weeks/:weekStart/ready', { preHandler: plan }, async (req) => {
+    const { weekStart } = weekParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const week = await editableWeek(tx, weekStart, ['draft']);
+      await tx.query(`UPDATE schedule_weeks SET status = 'ready', ready_by = $2, ready_at = now(), updated_by = $2 WHERE id = $1`, [week.id, req.auth!.user.id]);
+      const { payload } = await loadWeek(tx, config, weekStart);
+      await audit(req, tx, 'schedule.week_ready', week.id, {
+        weekStart,
+        sessions: payload.sessions.length,
+        toCheck: payload.sessions.filter((d) => draftToCheck(d.warnings)).length,
+      });
+      return payload;
+    });
+  });
+
+  /** A ready week back to draft, to change it. */
+  app.post('/api/schedule/weeks/:weekStart/reopen', { preHandler: plan }, async (req) => {
+    const { weekStart } = weekParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const week = await editableWeek(tx, weekStart, ['ready']);
+      await tx.query(`UPDATE schedule_weeks SET status = 'draft', ready_by = NULL, ready_at = NULL, updated_by = $2 WHERE id = $1`, [week.id, req.auth!.user.id]);
+      await audit(req, tx, 'schedule.week_reopened', week.id, { weekStart });
+      return (await loadWeek(tx, config, weekStart)).payload;
+    });
+  });
+
+  interface PublishRow {
+    id: string;
+    start_at: Date;
+    end_at: Date;
+    location: string | null;
+    room: string | null;
+    workspace_id: string;
+    clockify_user_id: string;
+    staff_name: string;
+    project_id: string;
+    service_name: string;
+  }
+
+  /**
+   * Publish: create the week's draft sessions in Clockify (a ready week, or a published one with
+   * sessions still missing). Clockify's create isn't idempotent, so each draft keeps its entry id the
+   * moment Clockify answers, and a session already in Clockify with the same therapist, client and
+   * times is matched instead of created again. A retry creates only what's still missing. Warnings
+   * don't stop it. One publish at a time per week.
+   */
+  app.post('/api/schedule/weeks/:weekStart/publish', { preHandler: publishPerm }, async (req) => {
+    const { weekStart } = weekParams.parse(req.params);
+    if (!clockify) throw new HttpError(409, 'not_configured', 'Clockify isn’t connected, so the week can’t be published.');
+    const api = clockify;
+    const userId = req.auth!.user.id;
+
+    const week = await withTransaction(db, async (tx) => {
+      const w = await editableWeek(tx, weekStart, ['ready', 'published']);
+      const { rowCount } = await tx.query(
+        `UPDATE schedule_weeks SET publishing_at = now() WHERE id = $1 AND (publishing_at IS NULL OR publishing_at < now() - interval '10 minutes')`,
+        [w.id],
+      );
+      if (!rowCount) throw new HttpError(409, 'publish_running', 'This week is being published already. Wait a moment, then reload.');
+      return w;
+    });
+
+    let created = 0;
+    let matched = 0;
+    const errors = new Map<PublishError, number>();
+    try {
+      const { rows } = await db.query<PublishRow>(
+        `SELECT d.id, (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
+                ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
+                d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
+                c.clockify_project_id AS project_id, sv.name AS service_name
+           FROM draft_sessions d
+           JOIN staff st ON st.id = d.staff_id
+           JOIN clients c ON c.id = d.client_id
+           JOIN services sv ON sv.id = d.service_id
+          WHERE d.week_id = $1 AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL
+          ORDER BY d.on_date, d.start_time, d.id`,
+        [week.id, config.timeZone],
+      );
+
+      // Clockify's lists, once per workspace / project for this publish.
+      const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
+      const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
+
+      const fail = async (id: string, code: PublishError) => {
+        errors.set(code, (errors.get(code) ?? 0) + 1);
+        await db.query(`UPDATE draft_sessions SET publish_error = $2, updated_by = $3 WHERE id = $1`, [id, code, userId]);
+      };
+      const link = (id: string, entryId: string) =>
+        db.query(`UPDATE draft_sessions SET clockify_entry_id = $2, publish_error = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`, [id, entryId, userId]);
+
+      const one = async (r: PublishRow) => {
+        let project: { id: string; name: string } | undefined;
+        let task: { id: string; name: string } | undefined;
+        try {
+          project = (await projectsOf(r.workspace_id)).find((p) => p.id === r.project_id);
+          if (project) task = (await tasksOf(r.workspace_id, project.id)).find((t) => t.name === r.service_name);
+        } catch (err) {
+          if (!(err instanceof ClockifyError)) throw err;
+          return fail(r.id, 'clockify_failed');
+        }
+        if (!project) return fail(r.id, 'client_not_in_clockify');
+        if (!task) return fail(r.id, 'service_not_on_project');
+
+        // Already in Clockify (an earlier publish Clockify didn't confirm, or booked by hand): link it.
+        const same = await db.query<{ clockify_id: string }>(
+          `SELECT clockify_id FROM clockify_time_entries
+            WHERE workspace_id = $1 AND clockify_user_id = $2 AND clockify_project_id = $3 AND start_at = $4 AND end_at = $5
+              AND deleted_in_source_at IS NULL
+            ORDER BY clockify_id LIMIT 1`,
+          [r.workspace_id, r.clockify_user_id, project.id, r.start_at, r.end_at],
+        );
+        if (same.rows[0]) {
+          try {
+            await link(r.id, same.rows[0].clockify_id);
+            matched++;
+          } catch (err) {
+            if ((err as { code?: string }).code !== '23505') throw err;
+            await fail(r.id, 'already_linked');
+          }
+          return;
+        }
+
+        const customFields: EntryUpdate['customFields'] = [];
+        if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
+        if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
+        let entry;
+        try {
+          entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
+            start: r.start_at.toISOString(),
+            end: r.end_at.toISOString(),
+            billable: true,
+            description: '',
+            projectId: project.id,
+            taskId: task.id,
+            tagIds: [],
+            customFields,
+          });
+        } catch (err) {
+          if (!(err instanceof ClockifyError)) throw err;
+          const code: PublishError =
+            err.code === 'unknown_outcome' ? 'unconfirmed' : err.code === 'plan_date_range' ? 'plan_date_range' : err.status === 403 ? 'locked' : 'clockify_failed';
+          return fail(r.id, code);
+        }
+        // Keep the entry id first, on its own: a retry must never create it twice.
+        await link(r.id, entry.id);
+        created++;
+        await withTransaction(db, async (tx) => {
+          const entityId = await mirrorCreatedEntry(tx, {
+            workspaceId: r.workspace_id,
+            created: entry,
+            staff: { clockifyUserId: r.clockify_user_id, name: r.staff_name },
+            project: project!,
+            task: task!,
+            tags: [],
+            billable: true,
+            end: r.end_at.toISOString(),
+            customFields,
+            location: r.location,
+            room: r.room,
+          });
+          await writeAudit(tx, {
+            ...auditContext(req),
+            action: 'appointment.created',
+            outcome: 'success',
+            entityType: 'clockify_time_entries',
+            entityId,
+            metadata: { weekStart, draftSessionId: r.id },
+          });
+        });
+      };
+
+      // A few at a time: well inside Clockify's rate limit.
+      const queue = [...rows];
+      await Promise.all(
+        Array.from({ length: Math.min(4, queue.length) }, async () => {
+          for (let r = queue.shift(); r !== undefined; r = queue.shift()) await one(r);
+        }),
+      );
+    } finally {
+      await db.query(`UPDATE schedule_weeks SET publishing_at = NULL WHERE id = $1`, [week.id]);
+    }
+
+    const failed = [...errors.values()].reduce((a, b) => a + b, 0);
+    const result = await withTransaction(db, async (tx) => {
+      if (week.status !== 'published' && created + matched > 0) {
+        await tx.query(`UPDATE schedule_weeks SET status = 'published', published_by = $2, published_at = now(), updated_by = $2 WHERE id = $1`, [week.id, userId]);
+      }
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'schedule.week_published',
+        outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
+        entityType: 'schedule_weeks',
+        entityId: week.id,
+        metadata: { weekStart, created, matched, failed },
+      });
+      return (await loadWeek(tx, config, weekStart)).payload;
+    });
+    if (created && jobs) {
+      await jobs.requestClockifySync(userId, { delaySeconds: 20 }).catch((err: Error) => req.log.warn({ err: { message: err.message } }, 'clockify: could not queue a sync after publishing'));
+    }
+    const body: DraftPublishResult = { ...result, created, matched, failed, errors: [...errors].map(([code, count]) => ({ code, count })) };
+    return body;
   });
 }

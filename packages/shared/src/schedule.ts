@@ -298,8 +298,12 @@ export const draftSessionSchema = z.object({
   endAt: z.string(),
   location: z.string().nullable(),
   room: z.string().nullable(),
-  /** Checked whenever the week is read, so time off approved later shows straight away. */
+  /** Checked whenever the week is read, so time off approved later shows straight away. Empty once published. */
   warnings: z.array(draftWarningSchema),
+  /** Created in Clockify (step 7): it now shows as a real session, and changes go through the session form. */
+  published: z.boolean(),
+  /** Why the last publish couldn't create it (a code from PUBLISH_ERRORS), or null. */
+  publishError: z.string().nullable(),
 });
 export type DraftSession = z.infer<typeof draftSessionSchema>;
 
@@ -311,6 +315,8 @@ export const draftWeekSchema = z.object({
       status: z.enum(WEEK_STATUSES),
       source: z.enum(DRAFT_SOURCES),
       createdAt: z.string(),
+      readyAt: z.string().nullable(),
+      publishedAt: z.string().nullable(),
     })
     .nullable(),
   /** By date then start time. */
@@ -319,6 +325,31 @@ export const draftWeekSchema = z.object({
   linked: z.number().int().optional(),
 });
 export type DraftWeek = z.infer<typeof draftWeekSchema>;
+
+/** Why a draft session couldn't be published, in plain words. */
+export const PUBLISH_ERRORS = {
+  client_not_in_clockify: 'This client’s project isn’t active in Clockify.',
+  service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
+  already_linked: 'A matching session in Clockify is already linked to another draft.',
+  locked: 'Clockify refused it: the date is locked.',
+  plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
+  unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',
+  clockify_failed: 'Clockify couldn’t create it. Try again.',
+} as const;
+export type PublishError = keyof typeof PUBLISH_ERRORS;
+export const publishErrorText = (code: string | null) => (code ? ((PUBLISH_ERRORS as Record<string, string>)[code] ?? PUBLISH_ERRORS.clockify_failed) : null);
+
+/** POST /api/schedule/weeks/:weekStart/publish: what happened, and the week as it is now. */
+export const draftPublishResultSchema = draftWeekSchema.extend({
+  /** Created in Clockify by this publish. */
+  created: z.number().int(),
+  /** Matched to a session already in Clockify (same therapist, client and times) instead of creating it again. */
+  matched: z.number().int(),
+  failed: z.number().int(),
+  /** Failures by reason. */
+  errors: z.array(z.object({ code: z.string(), count: z.number().int() })),
+});
+export type DraftPublishResult = z.infer<typeof draftPublishResultSchema>;
 
 /** GET /api/schedule/weeks: the draft weeks there are (for "Copy of an earlier draft"). Counts only. */
 export const draftWeekListSchema = z.object({
