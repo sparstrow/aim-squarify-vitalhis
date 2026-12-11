@@ -10,3 +10,6 @@ Thumbs.db
 *.log
 # Phone photos of a work monitor - unrelated to the project, kept out of the public repo
 prototype/uploads/IMG_*.jpeg
+
+# Staff data for one-off imports (names, hours, time off): never in the public repo
+import/
