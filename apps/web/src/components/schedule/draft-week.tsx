@@ -16,6 +16,7 @@ import {
   type CalendarSession,
   type DraftScope,
   sessionSetting,
+  settingMismatch,
   type DraftSession,
   type DraftWarning,
   type DraftSessionCreate,
@@ -613,12 +614,16 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     : [];
   const staff = data
     ? s && !data.staff.some((x) => x.id === s.staffId)
-      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const }]
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [] }]
       : data.staff
     : [];
   const lengths = [
     ...new Set([...GOAL_SESSION_LENGTHS, ...(s ? [s.minutes] : []), ...(data?.goals.flatMap((g) => (g.sessionMinutes ? [g.sessionMinutes] : [])) ?? [])]),
   ].sort((a, b) => a - b);
+
+  // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
+  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name), staff.find((x) => x.id === staffId)?.workSettings);
+  const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
   const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
   const check = s ? draftSessionUpdateSchema.safeParse({ ...fields, scope }) : draftSessionCreateSchema.safeParse({ clientId, ...fields });
@@ -755,6 +760,12 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                   ))}
                 </SelectContent>
               </Select>
+              {showSetting && (
+                <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                  <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  {wrongSettingText(liveSetting)}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-3">

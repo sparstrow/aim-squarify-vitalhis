@@ -217,7 +217,15 @@ export const agreedScheduleSchema = z.object({
   /** Every standing session, current and past, by weekday then start time. */
   standing: z.array(standingSessionSchema),
   /** Therapists a standing session can be with: active staff in the client's workspace, by name. */
-  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
+  staff: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      bookingStatus: z.enum(BOOKING_STATUSES),
+      /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
+      workSettings: z.array(z.enum(WORK_SETTINGS)),
+    }),
+  ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
   timeOff: z.array(clientTimeOffSchema),
 });

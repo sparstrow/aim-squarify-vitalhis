@@ -16,6 +16,7 @@ The settings each therapist works in, so the team stops offering in-home session
   - **Session form:** an amber "Doesn't do in-home sessions" alert, using the form's service and tags (so changing the service updates it).
   - **Calendars:** the session chip gets the red outline, and its label says why.
   - **Standing sessions and draft sessions:** a "Doesn't do in-home sessions" warning (counted in the draft's "to check"). These have no tags, so only the service name is read.
+  - **Add a draft session / Draft session pane:** the same note under the therapist as soon as the service and therapist are picked, before the session is added or changed.
 
 States: the card shows the settings as badges or "Not set"; the locations line has its own loading state; editing needs `staff.edit` (everyone with `staff.read` sees the card). Save errors show in the dialog.
 
@@ -33,6 +34,7 @@ Shared (`packages/shared/src/staff.ts`): `WORK_SETTINGS`, `WORK_SETTING_LABELS`,
 | `POST /api/staff-availability/check` | `appointments.edit` | Takes the form's `setting` (left out = the session's own, from its service and tags); returns `wrongSetting`. |
 | `POST /api/calendar/query` | sessions read | Each session has `setting`; `workSettings` lists the settings of the people shown who have any. |
 | `GET /api/appointments/create-options` | `appointments.create` | Each therapist has `workSettings` (for the picker order). |
+| `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | Its `staff` list (the draft form's therapists) has each one's `workSettings`. |
 | Agreed schedule, draft weeks | `schedule.plan` | Standing and draft sessions can carry `{ kind: 'wrong_setting', setting }`. |
 
 ## Access & audit

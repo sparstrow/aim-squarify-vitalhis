@@ -142,6 +142,8 @@ describe('where they work', () => {
     expect(standing.statusCode).toBe(201);
     const s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
     expect(s.standing[0]!.warnings).toContainEqual({ kind: 'wrong_setting', setting: 'in_home' });
+    // The draft form's therapist list carries their settings, to warn before a session is added.
+    expect(s.staff.find((x) => x.id === ann)!.workSettings).toEqual(['clinic']);
 
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: W, source: 'empty' })).statusCode).toBe(201);
     const add = async (serviceId: string, start: string) =>

@@ -223,7 +223,8 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     id: string;
     name: string;
     booking_status: BookingStatus;
-  }>(`SELECT id, name, booking_status FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
+    work_settings: WorkSetting[];
+  }>(`SELECT id, name, booking_status, work_settings FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   return {
     clientId: client.id,
@@ -235,6 +236,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       id: s.id,
       name: s.name,
       bookingStatus: s.booking_status,
+      workSettings: s.work_settings,
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
   };
