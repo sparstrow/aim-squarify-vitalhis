@@ -71,7 +71,13 @@ export const calendarStaffSchema = z.object({
 export type CalendarStaff = z.infer<typeof calendarStaffSchema>;
 
 /** Row for the client view: clients in care (active or on hold), plus anyone with a session in the range. */
-export const calendarClientSchema = z.object({ id: z.string().uuid(), name: z.string(), careStatus: z.enum(CARE_STATUSES) });
+export const calendarClientSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  careStatus: z.enum(CARE_STATUSES),
+  /** The client's Clockify project id, to fill in the booking form. */
+  projectId: z.string(),
+});
 export type CalendarClient = z.infer<typeof calendarClientSchema>;
 
 export const calendarResponseSchema = z.object({

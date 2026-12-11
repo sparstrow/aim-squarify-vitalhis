@@ -158,7 +158,6 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
   /** Hour to scroll the Day view to, when opened from a Week hour block. */
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
-  const booking = useNewSession(staffId ? { staffId } : clientId ? { clientId } : {});
   const single = !!staffId || !!clientId;
 
   const setView = useCallback((v: ScheduleView) => {
@@ -173,6 +172,9 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
   const { from, to } = rangeFor(view, date);
   const query = useCalendar(staffId ? 'profile' : clientId ? 'client_profile' : 'schedule', from, to, allowed, staffId);
   const data = query.data;
+  // The booking form picks clients by Clockify project id.
+  const clientProject = clientId ? data?.clients.find((c) => c.id === clientId)?.projectId : undefined;
+  const booking = useNewSession(staffId ? { staffId } : clientProject ? { clientId: clientProject } : {});
   // A client profile asks for the range and keeps that client's sessions (no client id in the query).
   const scoped = useMemo(() => (clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? [])), [data, clientId]);
 

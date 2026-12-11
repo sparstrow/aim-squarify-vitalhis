@@ -16,6 +16,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Week:** a matrix with one row per staff member and one column per day. Each row shows the session count and hours, plus an "Inactive" badge where it applies.
   - **Weekly hours goal** (scheduling assistant step 4): when the staff member has a min/max hours a week set (Weekly hours goal on their profile Overview), the row adds "Goal 20–30 h" with a tick when the week's hours are inside the range, grey "under" below it and amber "over" above it. Hours are their finished sessions that week, every service included; running timers add nothing. The calendar response carries `minWeekHours` / `maxWeekHours` on each staff row. Day mode doesn't show it.
   - **Day:** one time column per staff member.
+  - **Discipline** select: shows only that discipline's sessions (and, with Only staff with sessions on, only the staff who have them). Session counts follow the filter; the weekly hours goal still counts every session.
   - **Only staff with sessions** (on by default) hides people with nothing in the range.
   - The search box searches staff names.
   - With `staff.read`: an open-in-new-tab icon beside each name (Week and Day) opens the staff profile in a new tab.
@@ -26,8 +27,9 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Only clients with sessions** is on by default, because there are about 300 clients in care.
   - With `clients.read`: an open-in-new-tab icon beside each name opens the client profile in a new tab, without the client in the URL (see [clients](../clients/README.md#client-profile-clientsprofile)).
   - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
-- **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
+- **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. See [scheduling-assistant](../scheduling-assistant/README.md).
+- **New session from an empty cell** (Staff and Client week views): clicking the empty space in a cell (or its **+**, shown on hover and keyboard focus) opens **New session** with that day, 9:00 AM, and the row's therapist (Staff view) or client (Client view) filled in. In draft mode, when the week has a draft, it opens **Add a draft session** instead. Staff Day view's empty time slots do the same, at the clicked time. Needs `appointments.create` (or `schedule.plan` for drafts).
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
 
@@ -68,7 +70,7 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 - **Response:** `{ sessions, staff, clients, disciplines, truncated, own? }`.
   - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room, billable }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
   - `staff`: active staff (if the account has `staff.read`), plus anyone with a session in the range.
-  - `clients`: clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
+  - `clients` (`{ id, name, careStatus, projectId }`, `projectId` being the Clockify project id the booking form uses): clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
   - `own: { linkedStaff }`: only present for a Staff-role account.
 
 ## Access & audit

@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
@@ -35,13 +36,18 @@ interface StaffRowData {
   id: string;
   name: string;
   active: boolean;
+  /** Sessions shown (after the discipline filter). */
   sessions: CalendarSession[];
+  /** Hours toward the weekly goal: every session, whatever the discipline filter. */
+  goalSeconds: number;
   /** Weekly hours goal; null when not set (and for the unknown-staff row). */
   minWeekHours: number | null;
   maxWeekHours: number | null;
 }
 
 const MODE_KEY = 'vitalhis.calendar.staffMode';
+const ALL = 'all';
+const NONE = 'none';
 const UNKNOWN_STAFF_ID = '__unknown__';
 const UNKNOWN_STAFF_NAME = 'Unknown staff';
 
@@ -247,6 +253,7 @@ export function StaffViewPage() {
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
+  const [discipline, setDiscipline] = useState(ALL);
 
   useEffect(() => {
     writeStoredMode(mode);
@@ -308,6 +315,17 @@ export function StaffViewPage() {
     () => (draftData?.sessions ?? []).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
     [draftData, mode, targetDayKey],
   );
+  // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
+  const addToDraft = !!draftData?.week;
+  const openCell =
+    addToDraft || booking.openAt
+      ? (row: MatrixRow, day: Date) => {
+          if (!row.staffId) return;
+          const d = dayKey(day);
+          if (addToDraft) setDraftSheet({ session: null, defaults: { staffId: row.staffId, date: d } });
+          else booking.openAt!({ staffId: row.staffId, date: d, startTime: '09:00' });
+        }
+      : undefined;
   const openSession = useCallback(
     (id: string) => {
       const d = draftData?.sessions.find((s) => s.id === id);
@@ -334,7 +352,12 @@ export function StaffViewPage() {
     if (!data) return [];
     const byStaff = new Map<string, CalendarSession[]>();
     const unknown: CalendarSession[] = [];
+    const goalSeconds = new Map<string, number>();
     for (const s of sessionsInView) {
+      if (s.staffId) goalSeconds.set(s.staffId, (goalSeconds.get(s.staffId) ?? 0) + completedSeconds([s]));
+    }
+    const shown = discipline === ALL ? sessionsInView : sessionsInView.filter((s) => (discipline === NONE ? s.disciplineId === null : s.disciplineId === discipline));
+    for (const s of shown) {
       if (s.staffId === null) {
         unknown.push(s);
       } else {
@@ -349,6 +372,7 @@ export function StaffViewPage() {
       name: st.name,
       active: st.active,
       sessions: byStaff.get(st.id) ?? [],
+      goalSeconds: goalSeconds.get(st.id) ?? 0,
       minWeekHours: st.minWeekHours,
       maxWeekHours: st.maxWeekHours,
     }));
@@ -362,6 +386,7 @@ export function StaffViewPage() {
         name: sessions[0]?.staffName ?? UNKNOWN_STAFF_NAME,
         active: false,
         sessions,
+        goalSeconds: goalSeconds.get(staffId) ?? 0,
         minWeekHours: null,
         maxWeekHours: null,
       });
@@ -373,12 +398,13 @@ export function StaffViewPage() {
         name: UNKNOWN_STAFF_NAME,
         active: true,
         sessions: unknown,
+        goalSeconds: 0,
         minWeekHours: null,
         maxWeekHours: null,
       });
     }
     return rows;
-  }, [data, sessionsInView]);
+  }, [data, sessionsInView, discipline]);
 
   const effectiveOnlyWithSessions = !isOwn && onlyWithSessions;
 
@@ -400,13 +426,14 @@ export function StaffViewPage() {
       visibleStaffRows.map((row) => ({
         id: row.id,
         staffId: row.id === UNKNOWN_STAFF_ID ? undefined : row.id,
+        addable: row.id !== UNKNOWN_STAFF_ID,
         label: row.name,
         sessions: row.sessions,
         action: canOpenStaff && row.id !== UNKNOWN_STAFF_ID ? <OpenStaffProfile staffId={row.id} name={row.name} /> : undefined,
         sub: (
           <span className="inline-flex flex-wrap items-center gap-1.5 tabular-nums">
             <span>{formatSessionSummary(row.sessions)}</span>
-            <WeekHoursGoal seconds={completedSeconds(row.sessions)} min={row.minWeekHours} max={row.maxWeekHours} />
+            <WeekHoursGoal seconds={row.goalSeconds} min={row.minWeekHours} max={row.maxWeekHours} />
             {!row.active && (
               <HelpTarget help={CALENDAR_HELP.inactive} reveal="hover">
                 <Badge variant="outline" className="h-4 px-1.5 py-0 text-[10px] font-normal text-muted-foreground">
@@ -499,6 +526,23 @@ export function StaffViewPage() {
               </HelpTarget>
             </div>
           )}
+          <Select value={discipline} onValueChange={setDiscipline}>
+            <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Discipline">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All disciplines</SelectItem>
+              {data?.disciplines.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {d.name}
+                </SelectItem>
+              ))}
+              <SelectItem value={NONE}>No discipline</SelectItem>
+            </SelectContent>
+          </Select>
+          <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter">
+            <span className="sr-only">Discipline filter</span>
+          </HelpTarget>
           {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
           <ModeToggle value={mode} onChange={setMode} />
           {booking.button}
@@ -531,7 +575,7 @@ export function StaffViewPage() {
                   <HelpTarget help={CALENDAR_HELP.weekSummary}>
                     {formatSessionSummary(visibleSessions)} {rangeLabel}
                     {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft).length} draft`}
-                    {trimmedSearch ? ' · filtered' : ''}
+                    {trimmedSearch || discipline !== ALL ? ' · filtered' : ''}
                   </HelpTarget>
                 </>
               ) : (
@@ -573,13 +617,18 @@ export function StaffViewPage() {
                   </EmptyState>
                 ) : (
                   <EmptyState
-                    icon={trimmedSearch ? <SearchX /> : <CalendarX2 />}
-                    title={trimmedSearch ? 'No staff match' : `No sessions ${rangeLabel}`}
+                    icon={trimmedSearch || discipline !== ALL ? <SearchX /> : <CalendarX2 />}
+                    title={trimmedSearch || discipline !== ALL ? 'No staff match' : `No sessions ${rangeLabel}`}
                     action={
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         {trimmedSearch && (
                           <Button variant="outline" size="sm" onClick={() => setSearch('')}>
                             Clear search
+                          </Button>
+                        )}
+                        {discipline !== ALL && (
+                          <Button variant="outline" size="sm" onClick={() => setDiscipline(ALL)}>
+                            All disciplines
                           </Button>
                         )}
                         {effectiveOnlyWithSessions && (
@@ -594,7 +643,9 @@ export function StaffViewPage() {
                       ? 'No staff with sessions match your search in this range.'
                       : trimmedSearch
                         ? 'No staff match your search.'
-                        : 'No staff match while “Only staff with sessions” is on.'}
+                        : discipline !== ALL
+                          ? 'No staff have sessions in this discipline in this range.'
+                          : 'No staff match while “Only staff with sessions” is on.'}
                   </EmptyState>
                 )
               ) : (
@@ -624,6 +675,8 @@ export function StaffViewPage() {
                       fields={WEEK_FIELDS}
                       onOpen={openSession}
                       selectedId={openId}
+                      onCellOpen={openCell}
+                      cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
                     />
                   ) : (
                     <TimeColumns
@@ -635,7 +688,14 @@ export function StaffViewPage() {
                       selectedId={openId}
                       minColumnWidth={150}
                       emptyColumnHint="No sessions"
-                      onSlotOpen={booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))}
+                      onSlotOpen={
+                        addToDraft
+                          ? (c, minutes) => {
+                              const d = slotDefaults(c.day, minutes, c.staffId);
+                              setDraftSheet({ session: null, defaults: { staffId: d.staffId, date: d.date, start: d.startTime } });
+                            }
+                          : booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
+                      }
                     />
                   )}
                 </div>

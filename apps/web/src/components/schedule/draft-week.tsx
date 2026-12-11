@@ -335,7 +335,7 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
 export interface DraftSheetState {
   /** The draft session to change, or null to add one. */
   session: DraftSession | null;
-  defaults?: { clientId?: string; staffId?: string; date?: string };
+  defaults?: { clientId?: string; staffId?: string; date?: string; start?: string };
 }
 
 /** Add or change one draft session. A change asks: just this week, or from now on. */
@@ -380,7 +380,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   const [serviceId, setServiceId] = useState(s?.serviceId ?? '');
   const [staffId, setStaffId] = useState(s?.staffId ?? state.defaults?.staffId ?? '');
   const [date, setDate] = useState(s?.date ?? (state.defaults?.date && dates.includes(state.defaults.date) ? state.defaults.date : dates[0]!));
-  const [start, setStart] = useState(s?.start ?? '09:00');
+  const [start, setStart] = useState(s?.start ?? state.defaults?.start ?? '09:00');
   const [minutes, setMinutes] = useState(String(s?.minutes ?? 60));
   const [location, setLocation] = useState(s?.location ?? '');
   const [room, setRoom] = useState(s?.room ?? '');

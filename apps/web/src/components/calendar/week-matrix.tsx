@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
+import { Plus } from 'lucide-react';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -17,6 +18,8 @@ export interface MatrixRow {
   sessions: CalendarSession[];
   /** A staff row: mark the days they're away or not working. */
   staffId?: string;
+  /** False: no "+" in this row's cells (e.g. the unknown-staff row). */
+  addable?: boolean;
 }
 
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
@@ -35,6 +38,8 @@ export function WeekMatrix({
   fields,
   onOpen,
   selectedId,
+  onCellOpen,
+  cellOpenLabel = 'New session',
 }: {
   days: Date[];
   rows: MatrixRow[];
@@ -44,6 +49,10 @@ export function WeekMatrix({
   fields: ChipField[];
   onOpen: (id: string) => void;
   selectedId?: string | null;
+  /** Clicking a cell's empty space (or its "+"), e.g. to book a session for that row and day. */
+  onCellOpen?: (row: MatrixRow, day: Date) => void;
+  /** What the "+" does, for its label ("New session", "Add a draft session"). */
+  cellOpenLabel?: string;
 }) {
   const gridTemplate = `minmax(11rem, 14rem) repeat(${days.length}, minmax(8.5rem, 1fr))`;
   return (
@@ -80,7 +89,18 @@ export function WeekMatrix({
                 {r.sub && <div className="mt-0.5 text-xs text-muted-foreground">{r.sub}</div>}
               </div>
               {days.map((d) => (
-                <MatrixCell key={dayKey(d)} day={d} staffId={r.staffId} sessions={byDay.get(dayKey(d)) ?? []} disciplines={disciplines} fields={fields} onOpen={onOpen} selectedId={selectedId} />
+                <MatrixCell
+                  key={dayKey(d)}
+                  day={d}
+                  staffId={r.staffId}
+                  sessions={byDay.get(dayKey(d)) ?? []}
+                  disciplines={disciplines}
+                  fields={fields}
+                  onOpen={onOpen}
+                  selectedId={selectedId}
+                  onAdd={onCellOpen && r.addable !== false ? () => onCellOpen(r, d) : undefined}
+                  addLabel={`${cellOpenLabel}: ${r.label}, ${dayNum.format(d)}`}
+                />
               ))}
             </div>
           );
@@ -98,6 +118,8 @@ function MatrixCell({
   fields,
   onOpen,
   selectedId,
+  onAdd,
+  addLabel,
 }: {
   day: Date;
   staffId?: string;
@@ -106,15 +128,21 @@ function MatrixCell({
   fields: ChipField[];
   onOpen: (id: string) => void;
   selectedId?: string | null;
+  onAdd?: () => void;
+  addLabel: string;
 }) {
   const status = dayStatus(useStaffAvailability(staffId), day);
   const list = [...sessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
   const off = status?.timeOff;
+  // Empty space in the cell opens a new session; clicks on a session chip (a button) don't.
+  const onCellClick = onAdd && ((e: MouseEvent) => !(e.target as HTMLElement).closest('button') && onAdd());
   return (
     <div
       role="gridcell"
+      onClick={onCellClick}
       className={cn(
-        'min-w-0 space-y-1 border-b border-l p-1',
+        'group/cell flex min-w-0 flex-col gap-1 border-b border-l p-1',
+        onAdd && 'cursor-pointer hover:bg-muted/40',
         isToday(day) && 'bg-primary/[0.03]',
         (off || status?.dayOff) && 'bg-unavailable',
         off?.status === 'approved' && 'bg-destructive/10',
@@ -137,11 +165,24 @@ function MatrixCell({
       {list.length
         ? list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
         : !off &&
-          !status?.dayOff && (
+          !status?.dayOff &&
+          !onAdd && (
             <span className="block px-1 py-1 text-xs text-muted-foreground/50" aria-label="No sessions">
               —
             </span>
           )}
+      {onAdd && (
+        <button
+          type="button"
+          onClick={onAdd}
+          aria-label={addLabel}
+          title={addLabel}
+          className="group/add flex min-h-7 flex-1 items-center justify-center rounded border border-dashed border-transparent text-muted-foreground/40 transition-colors duration-(--dur-fast) group-hover/cell:border-border group-hover/cell:text-muted-foreground focus-visible:border-ring focus-visible:text-foreground focus-visible:outline-none"
+        >
+          {list.length ? <Plus className="size-3.5 opacity-0 group-hover/cell:opacity-100 group-focus-visible/add:opacity-100" aria-hidden="true" /> : <span className="text-xs group-hover/cell:hidden group-focus-visible/add:hidden" aria-hidden="true">—</span>}
+          {!list.length && <Plus className="hidden size-3.5 group-hover/cell:block group-focus-visible/add:block" aria-hidden="true" />}
+        </button>
+      )}
     </div>
   );
 }

@@ -88,8 +88,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     // Client rows: clients in care (when the account may read clients) plus anyone in the range.
     // Own accounts only ever get clients from their own sessions.
     const rosterClients = !own && can(granted, 'clients.read');
-    const { rows: clients } = await db.query<{ id: string; name: string; care_status: CareStatus }>(
-      `SELECT c.id, c.name, c.care_status
+    const { rows: clients } = await db.query<{ id: string; name: string; care_status: CareStatus; clockify_project_id: string }>(
+      `SELECT c.id, c.name, c.care_status, c.clockify_project_id
          FROM clients c
         WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
           AND (($2::boolean AND NOT c.archived AND c.care_status IN ('active', 'on_hold')) OR c.id = ANY($3::uuid[]))
@@ -167,7 +167,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         billable: s.billable,
       })),
       staff,
-      clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status })),
+      clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id })),
       disciplines,
       truncated,
       availability,

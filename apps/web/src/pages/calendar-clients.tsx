@@ -81,6 +81,16 @@ export function ClientViewPage() {
   // Against all the client's sessions that week (drafts too), whatever the filters show.
   const goalsByClient = useGoalProgress(weekGoals.data?.goals, withDrafts, from, to);
   const agreed = useAgreedSchedule({ defaultFrom: from });
+  // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
+  const addToDraft = !!draftData?.week;
+  const openCell =
+    addToDraft || booking.openAt
+      ? (row: MatrixRow, day: Date) => {
+          const date = format(day, 'yyyy-MM-dd');
+          if (addToDraft) setDraftSheet({ session: null, defaults: { clientId: row.id, date } });
+          else booking.openAt!({ clientId: data?.clients.find((c) => c.id === row.id)?.projectId, date, startTime: '09:00' });
+        }
+      : undefined;
   const openSession = (id: string) => {
     const d = draftData?.sessions.find((s) => s.id === id);
     if (d) setDraftSheet({ session: d });
@@ -208,7 +218,12 @@ export function ClientViewPage() {
     }
     return (
       <div className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')} aria-busy={query.isPlaceholderData}>
-        <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']} onOpen={openSession} selectedId={openId} />
+        <WeekMatrix days={days} rows={rows} rowHeaderLabel="Client" disciplines={data.disciplines} fields={['time', 'service', 'staff']}
+          onOpen={openSession}
+          selectedId={openId}
+          onCellOpen={openCell}
+          cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
+        />
       </div>
     );
   };

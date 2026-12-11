@@ -21,7 +21,7 @@ export const CALENDAR_HELP = {
   },
   discipline: {
     title: 'Discipline filter',
-    body: 'Shows only the sessions of one discipline (such as OT or speech), based on the service booked. The session counts under each name follow the filter; the goal ticks still count every session.',
+    body: 'Shows only the sessions of one discipline (such as OT or speech), based on the service booked. The session counts under each name follow the filter; goal ticks and weekly hours goals still count every session.',
   },
   goalsFilter: {
     title: 'Goals filter',

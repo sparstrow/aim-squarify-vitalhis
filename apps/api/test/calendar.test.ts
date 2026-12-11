@@ -77,7 +77,7 @@ const to = new Date(now + DAY).toISOString();
 type Body = {
   sessions: { id: string; clientId: string | null; clientName: string | null; serviceName: string | null; disciplineId: string | null; staffId: string | null; staffName: string | null }[];
   staff: { id: string; name: string; active: boolean; minWeekHours: number | null; maxWeekHours: number | null }[];
-  clients: { id: string; name: string; careStatus: string }[];
+  clients: { id: string; name: string; careStatus: string; projectId: string }[];
   disciplines: { id: string; name: string }[];
   truncated: boolean;
   own?: { linkedStaff: number };
@@ -124,6 +124,8 @@ describe('calendar', () => {
       ['Beta Client (BC)', 'active'],
       ['Gamma Client (GC)', 'active'],
     ]);
+    // The Clockify project id comes along, for filling in the booking form.
+    expect(body.clients.every((c) => typeof c.projectId === 'string' && c.projectId.length > 0)).toBe(true);
   });
 
   it('drops discharged clients and inactive staff from the roster unless they have sessions', async () => {
