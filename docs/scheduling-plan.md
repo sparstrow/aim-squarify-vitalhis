@@ -10,29 +10,71 @@ The scheduling team currently keeps each therapist's limits in their heads and i
 - Clients a therapist can't work with.
 - A two-week notice rule.
 
-Already built:
-- Weekly availability (one pattern, no dates).
-- Whole-day time off with requests and approval.
-- Red marks on the calendars.
-- A warning in the session form.
-- Booking sessions from the app (one or a weekly series, saved to Clockify), added between steps 2 and 3 — see [appointments](appointments/README.md#booking-new-sessions). The clinic's Clockify workspace requires a service on every session, and the sync reads 400 days ahead so booked sessions stay in step.
-- Step 3: last day, booking status and status note in **Edit details**; the existing "Joined the clinic" date is the start date (no second field). Badges on the profile and Staff list, Booking / Leaving filters, calendars hatched **Not started** / **Left**, warnings in the booking list and edit form, *Not bookable* hidden from the therapist picker unless searched, *No new clients* noted for a new client. See [staff-profile](staff-profile/README.md).
-- Steps 1–2 in booking: per session, the list warns about time off, hours outside their schedule, hours at **another location** ("Works at Brampton then") and sessions already booked then, and notes "No hours set for this day". Location fills from their hours. The edit form also warns about double-booking. Time off shows **"N sessions booked then"** on the requests list and the profile, so they can be moved before approving.
+Already built (revised Dec 10, 2026, after the scheduling assistant):
+- **Steps 1–3 of this plan:** dated availability schedules, part-day time off, and start date / last day / booking status. See [staff-profile](staff-profile/README.md) and [time-off](time-off/README.md).
+- **Booking from the app** (one session or a weekly series, saved to Clockify) with per-session checks: time off, outside hours, hours at another location, already booked, last day, booking status, *No new clients* for a new client, and room space. See [appointments](appointments/README.md#booking-new-sessions).
+- **Locations** with rooms and capacity, and a location and room on each session. See [locations](locations/README.md).
+- **The scheduling assistant (v1)**, see [scheduling-assistant](scheduling-assistant/README.md):
+  - clients' agreed schedules (weekly goals per service, with ticks in the Client view);
+  - standing weekly sessions per client;
+  - each therapist's **weekly hours goal** (min–max), the hours half of step 6 below;
+  - weekly drafts in the Staff and Client week views, checked like bookings, then marked ready and published to Clockify.
+- **Client profile page** (Overview, Schedule, Agreed schedule, Services, Billing), click-to-book on empty week-view cells, a discipline filter on the Staff view, and ⓘ help across the app.
 
-**Booking rule for every later step:** each new rule is checked in three places, all served by `POST /api/staff-availability/check-many` (booking, per session) and `/api/staff-availability/check` (edit form) so the forms need no new endpoints: the booking list, the edit form, and the red outline on the calendars.
+**Where every new rule is checked.** Each rule from here on is checked in all of these, sharing one rule function so they never disagree:
+1. the booking list and the edit form (`POST /api/staff-availability/check-many` and `/check`);
+2. the red outline on the calendars;
+3. **standing sessions**, against the next date they fall on (`apps/api/src/lib/agreed-schedule.ts`);
+4. **draft sessions**, every time a draft week is read (`apps/api/src/lib/draft-checks.ts`), so the to-check count and cover notes pick it up.
 
-**Next:** the [scheduling assistant](scheduling-assistant-plan.md) (agreed schedules, weekly drafts, publish to Clockify) is built before the remaining steps here; this plan gets revised once it and client preferences are built.
+A rule the server must refuse (not just warn) is refused in booking, standing sessions, drafts and publishing.
 
-This plan adds the rest one feature at a time. Each step ships on its own, gets tried in the browser, and is committed before the next one starts. The last step, "Who can take this slot?", uses everything before it.
+**Order from here:**
+1. **Client time off** (new, below): next.
+2. Step 4: load the email file (round 1).
+3. Step 5: where they work.
+4. Step 6: caseload (the hours half is built).
+5. Step 8: clients to avoid, merged with the client preference "never with this therapist".
+6. Step 7: getting around.
+7. Step 4b: load the email file (round 2).
+8. Step 9: notice rules and availability change requests.
+9. Step 10: "Who can take this slot?", opened from the draft week.
+10. The rest of the client preferences (see the end).
+
+Each step ships on its own, gets tried in the browser, and is committed before the next one starts. "Who can take this slot?" uses everything before it.
 
 Rules for every step (CLAUDE.md):
 - Zod-validated route, permission check, and audit event (ids and counts only).
 - Integration tests.
 - Loading, empty, error and no-access states.
+- ⓘ help on the new titles, fields, filters and badges.
 - A docs entry.
 - Health reasons, pay rates, phone numbers and warnings from the emails never go into the app.
 
 ---
+
+## Next: Client time off
+**Purpose:** when a family says "we're away the week of Mar 15" or "no session Tuesday after 3", the team records it once. The draft leaves those sessions out, the goal shows **Away** instead of **short**, and booking warns.
+
+**Fields** (like therapists' time off, but entered by the scheduling team; families don't log in):
+- **First and last day**, or one day with **from / to times** (part of a day).
+- **Reason category:** *Vacation* · *Sick* · *School / activity* · *Other*. No free text beyond a short note for the team; never clinical details.
+- **Note** (optional, short).
+
+**Where it shows:**
+- **Client profile:** a **Time off** section (list, add, edit, remove), upcoming first.
+- **Client week view:** the away days are hatched on that client's row, with "Away" in the cell.
+- **Goals:** a week with client time off shows the goal as **Away** (grey) when the booked time is short because of it, not "4 of 6 h".
+- **New drafts:** a standing session that falls in client time off isn't drafted; the new-draft result says how many were left out.
+- **Checks:** a draft session, a standing session (next date) or a booking that falls in client time off gets a warning: "Client away (Vacation)". Warnings, not refusals: a make-up can still be booked.
+
+**Done when:** with the Test Client away Wed Jan 13, a new draft from standing sessions leaves out that day's session, the Client view shows Wednesday hatched "Away", the goal reads "Away", and adding a session that day warns.
+
+**Technical notes:**
+- New `client_time_off` table (`client_id`, `starts_on`, `ends_on`, `start_time`, `end_time`, `reason`, `note`, created/updated by, timestamps, soft delete). PHI: every read and change audited (ids and counts only, never the note).
+- Permission: `schedule.plan` to see and change it; sessions readers see only "Away" on the calendar.
+- Reuses the part-day rules of staff time off (both times or neither, one day only).
+- The check is a new `client_away` warning kind in `draftWarningSchema` and the booking checks.
 
 ## Step 1: Availability with dates (term schedules) — built
 **Purpose:** a therapist can have a schedule for this term and a different one for the next. The calendars and warnings use the schedule in effect on each day, and the Staff page warns when someone's schedule is about to run out.
@@ -137,6 +179,7 @@ Rules for every step (CLAUDE.md):
    - Dated schedules (step 1).
    - Upcoming time off, including part-day entries (step 2).
    - Start date, last day and booking status (step 3).
+   - Weekly hours goal, min–max (built in the scheduling assistant).
 2. Unclear cases are marked "check". For example, Jean Pierre said "no Saturdays" but works Saturdays 9–3.
 3. You correct the review file.
 4. A one-off import applies it. It is audited as an import and touches only those fields.
@@ -167,19 +210,22 @@ Rules for every step (CLAUDE.md):
 - Session form warning: "Komal doesn't do in-home sessions".
 - Calendar: those sessions get the red outline.
 
+**Revised:** availability hours are already set per location, and booking already warns "Works at Brampton then". So **Locations they'll work at** comes from their availability hours (no second list to keep in step); this step adds the **settings** and the **preferred location** only.
+
 **Technical notes:**
-- `staff.work_settings` (text[]), plus a `staff_locations` link table to `locations`.
+- `staff.work_settings` (text[]) and `staff.preferred_location_id`.
 - The session's setting comes from its service name (Clinic / In home / Online) and tags (Community).
 
 **Booking:** warns when the service's setting (Clinic / In home / Online) or the location isn't one they work in; the therapist picker sorts people who fit to the top.
 
-## Step 6: Workload (hours and caseload)
+## Step 6: Workload (caseload; the hours half is built)
 **Purpose:**
 - See who has room, who is full, and who is under their minimum.
 - Don't break contract caps.
 
-**Fields:**
-- **Hours per week**: minimum and maximum.
+**Built already:** **hours per week**, minimum and maximum, as the **Weekly hours goal** (scheduling assistant step 4), shown under each name in the Staff week view.
+
+**Fields still to add:**
 - **Max clients**.
 - **Caseload**: *Wants more* · *About right* · *Full*.
 
@@ -195,7 +241,7 @@ Rules for every step (CLAUDE.md):
 - Session form warning: "Siya is at 6 of 6 clients".
 
 **Technical notes:**
-- `staff.min_hours_week`, `max_hours_week`, `max_clients`, `caseload_status`.
+- `staff.max_clients`, `caseload_status` (`min_week_hours` / `max_week_hours` exist).
 - Booked hours and clients come from synced sessions per week.
 
 **Booking:** shows "This week 18.5 / 20–30 h · 5 of 6 clients" for the therapist; a series that would go over the weekly maximum or the client cap is warned on the weeks that break it.
@@ -226,7 +272,9 @@ Rules for every step (CLAUDE.md):
 
 **Booking:** each session is checked against the therapist's sessions before and after it for the buffer ("Only 10 min after an in-home session; Prabh needs 35").
 
-## Step 8: Clients to avoid
+## Step 8: Clients to avoid (with "never with this therapist")
+This is also the client preference **never with this therapist** from the scheduling assistant plan: one list, edited from either the staff profile or the client profile.
+
 **Purpose:** never book a therapist with a client they can't work with.
 
 **Fields:** a list of clients, each with a short reason category (*Safety* · *Comfort* · *Family request* · *Other*). No free-text clinical details.
@@ -246,7 +294,7 @@ Rules for every step (CLAUDE.md):
 - PHI (it links a client), so every read and change is audited.
 - Client ids stay out of URLs.
 
-**Booking:** booking a therapist with an excluded client is **refused by the server** (409 `client_excluded`), not just warned. The reason is never shown, only "Can't be booked with this client".
+**Booking:** booking a therapist with an excluded client is **refused by the server** (409 `client_excluded`), not just warned, in booking, standing sessions, draft sessions and publishing. The reason is never shown, only "Can't be booked with this client".
 
 ## Step 4b: Load the email file (round 2)
 Same approach as step 4, for the fields from steps 5–8:
@@ -301,9 +349,18 @@ People who almost fit are listed too, with the reason they don't ("Not after 5 P
 
 **Real example:** Ahmed was asked about a 6–7 PM in-home OT slot and has no evening availability. Allaine stops at 5 PM, and Siya is at her cap. The finder would show all three greyed out with those reasons, and list Lara as *Full*.
 
-**Where it shows:** a new **Find a therapist** page (Calendar section), with a "Find someone" link from an empty slot in the Staff day view.
+**Where it shows:** a new **Find a therapist** page (Calendar section), with a "Find someone" link from an empty slot in the Staff day view, and **in draft mode** from an empty cell or a short goal in the Client view ("Who can take this?").
 
-**Booking:** each result has **Book**, which opens the booking form filled in (therapist, client, service, time, and the series, e.g. "every Tuesday from Jan 5"). The finder ranks with the same checks as `check-many`.
+**Booking:** each result has **Book**, which opens the booking form filled in (therapist, client, service, time, and the series, e.g. "every Tuesday from Jan 5"). The finder ranks with the same checks as `check-many`. In draft mode, **Add to draft** puts the session in the week's draft instead.
+
+**Later, if wanted:** auto-fill: short goals filled with proposed draft sessions to accept or reject.
+
+## After: the rest of the client preferences
+From the scheduling assistant plan, each becomes a check (all four places above), a note under the client's name, or a finder filter:
+- **Availability:** the days and times the client can come.
+- **Preferred therapists**, and **this therapist only**: if that therapist is away, the session is left out of the draft for the week instead of reassigned.
+- **Needs a second therapist** to assist: one session with two people, each with their own Clockify entry.
+- **Session shape preferences**, where the agreement allows flexibility ("2 h × 3 or 1 h × 6").
 
 ---
 
@@ -315,4 +372,5 @@ People who almost fit are listed too, with the reason they don't ("Not after 5 P
   - the profile Schedule,
   - the session form warning (open, never save to Clockify).
 - Test data is removed afterwards, and each step is committed before the next.
-- Docs: `docs/staff-profile/README.md`, `docs/time-off/README.md`, and new docs where a step adds a page.
+- Draft check: a draft week with a session that breaks the new rule shows it in the to-check count (dev DB, discarded afterwards).
+- Docs: `docs/staff-profile/README.md`, `docs/time-off/README.md`, `docs/scheduling-assistant/README.md` where checks change, and new docs where a step adds a page.

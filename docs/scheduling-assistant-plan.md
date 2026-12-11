@@ -175,22 +175,10 @@ All of these use POST bodies, never URLs, for client ids in searches. Each route
 
 ---
 
-## After v1: client preferences and client time off
-Its own feature, planned after the assistant is in use. Each item becomes a check on draft sessions, a note under the client's name, or a filter for finding cover:
-- **Client time off / time away:** whole days or part of a day, like therapists' time off (step 2 of the main plan). Their standing sessions are left out of the draft, and the goal shows "Away" instead of "short".
-- **Availability:** the days and times the client can come.
-- **Preferred therapists**, and **this therapist only**: if that therapist is away, the session is cancelled for the week instead of reassigned.
-- **Never with this therapist:** the server refuses it. This merges with the main plan's step 8 (clients to avoid).
-- **Needs a second therapist** to assist: one session with two people, each with their own Clockify entry.
-- **Session shape preferences**, where the agreement allows flexibility ("2 h × 3 or 1 h × 6").
-
-Later, if wanted:
-- **Suggestions:** "Who can take this slot?" (main plan step 10) opened from an empty slot or a short goal in draft mode.
-- **Auto-fill:** short goals filled with proposed sessions to accept or reject.
-
-## After both are built: revise the main scheduling plan
-Once the assistant and client preferences are built, `docs/scheduling-plan.md` needs revising:
-- Step 6 loses its hours part (built here in step 4).
-- Step 8 merges with "never with this therapist".
-- Step 10's finder opens from the draft week.
-- Each remaining step adds its rule to draft sessions as well as to booking.
+## After v1
+Folded into the main [scheduling plan](scheduling-plan.md) (revised Dec 10, 2026):
+- **Client time off** is the next step there.
+- **Never with this therapist** merged with its step 8 (clients to avoid).
+- **Suggestions** ("Who can take this slot?") is its step 10, opened from the draft week; auto-fill is listed there as later.
+- The other client preferences (availability, preferred / only therapist, second therapist, session shapes) are listed at its end.
+- Its step 6 lost the hours part (built here in step 4).
