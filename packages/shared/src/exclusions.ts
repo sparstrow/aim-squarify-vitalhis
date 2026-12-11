@@ -23,6 +23,8 @@ export const exclusionSchema = z.object({
   clientId: z.string().uuid(),
   clientName: z.string(),
   reason: z.enum(EXCLUSION_REASONS),
+  /** Why the pair is kept apart, in staff's words. Shown only on the profile cards. */
+  note: z.string().nullable(),
   createdAt: z.string(),
 });
 export type Exclusion = z.infer<typeof exclusionSchema>;
@@ -34,10 +36,22 @@ export const exclusionListSchema = z.object({
 });
 export type ExclusionList = z.infer<typeof exclusionListSchema>;
 
+export const EXCLUSION_NOTE_MAX = 1000;
+/** Optional; blank means no note. */
+const noteSchema = z
+  .string()
+  .trim()
+  .max(EXCLUSION_NOTE_MAX)
+  .transform((s) => s || null)
+  .nullable();
+
 export const exclusionCreateSchema = z
-  .object({ staffId: z.string().uuid(), clientId: z.string().uuid(), reason: z.enum(EXCLUSION_REASONS) })
+  .object({ staffId: z.string().uuid(), clientId: z.string().uuid(), reason: z.enum(EXCLUSION_REASONS), note: noteSchema.optional() })
   .strict();
 export type ExclusionCreate = z.infer<typeof exclusionCreateSchema>;
 
-export const exclusionUpdateSchema = z.object({ reason: z.enum(EXCLUSION_REASONS) }).strict();
+export const exclusionUpdateSchema = z
+  .object({ reason: z.enum(EXCLUSION_REASONS).optional(), note: noteSchema.optional() })
+  .strict()
+  .refine((v) => v.reason !== undefined || v.note !== undefined, 'Nothing to change.');
 export type ExclusionUpdate = z.infer<typeof exclusionUpdateSchema>;

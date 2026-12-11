@@ -10,7 +10,8 @@ import { HttpError } from '../lib/errors.ts';
 /**
  * Clients to avoid / therapists to avoid (scheduling plan step 8). One list, read from either
  * profile. Seeing it needs both staff.read and clients.read; changing it also needs staff.edit or
- * clients.edit. PHI: every read and change is audited with ids and counts only (never the reason).
+ * clients.edit. PHI: every read and change is audited with ids and counts only (never the reason
+ * or the note).
  */
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -22,10 +23,11 @@ interface Row {
   client_id: string;
   client_name: string;
   reason: ExclusionReason;
+  note: string | null;
   created_at: Date;
 }
 
-const SELECT = `SELECT x.id, x.staff_id, s.name AS staff_name, x.client_id, c.name AS client_name, x.reason, x.created_at
+const SELECT = `SELECT x.id, x.staff_id, s.name AS staff_name, x.client_id, c.name AS client_name, x.reason, x.note, x.created_at
   FROM staff_client_exclusions x JOIN staff s ON s.id = x.staff_id JOIN clients c ON c.id = x.client_id
  WHERE x.deleted_at IS NULL`;
 
@@ -36,6 +38,7 @@ const toExclusion = (r: Row): Exclusion => ({
   clientId: r.client_id,
   clientName: r.client_name,
   reason: r.reason,
+  note: r.note,
   createdAt: r.created_at.toISOString(),
 });
 
@@ -102,35 +105,38 @@ export async function exclusionRoutes(app: FastifyInstance, { config, db }: { co
       const pair = rows[0]!;
       if (!pair.staff_ws || !pair.client_ws || pair.staff_ws !== pair.client_ws) throw new HttpError(400, 'bad_choice', 'Pick from the list.');
       const ins = await tx.query<{ id: string }>(
-        `INSERT INTO staff_client_exclusions (staff_id, client_id, reason, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $4) ON CONFLICT DO NOTHING RETURNING id`,
-        [input.staffId, input.clientId, input.reason, req.auth!.user.id],
+        `INSERT INTO staff_client_exclusions (staff_id, client_id, reason, note, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT DO NOTHING RETURNING id`,
+        [input.staffId, input.clientId, input.reason, input.note ?? null, req.auth!.user.id],
       );
       if (!ins.rows[0]) throw new HttpError(409, 'already_excluded', 'They’re already on the list. Reload the page.');
-      await audit(req, tx, 'exclusion.created', { id: ins.rows[0].id, staff_id: input.staffId, client_id: input.clientId });
+      await audit(req, tx, 'exclusion.created', { id: ins.rows[0].id, staff_id: input.staffId, client_id: input.clientId }, { note: !!input.note });
       return (await tx.query<Row>(`${SELECT} AND x.id = $1`, [ins.rows[0].id])).rows[0]!;
     });
     return reply.code(201).send(toExclusion(created));
   });
 
   async function lockRow(tx: DbClient, id: string) {
-    const { rows } = await tx.query<{ id: string; staff_id: string; client_id: string; reason: ExclusionReason }>(
-      `SELECT id, staff_id, client_id, reason FROM staff_client_exclusions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+    const { rows } = await tx.query<{ id: string; staff_id: string; client_id: string; reason: ExclusionReason; note: string | null }>(
+      `SELECT id, staff_id, client_id, reason, note FROM staff_client_exclusions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
       [id],
     );
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This is no longer on the list. Reload the page.');
     return rows[0];
   }
 
-  /** Change the reason. */
+  /** Change the reason and/or the note. */
   app.put('/api/exclusions/:id', { preHandler: change }, async (req) => {
     const { id } = idParams.parse(req.params);
     const input = exclusionUpdateSchema.parse(req.body);
     const row = await withTransaction(db, async (tx) => {
       const cur = await lockRow(tx, id);
-      if (cur.reason !== input.reason) {
-        await tx.query(`UPDATE staff_client_exclusions SET reason = $2, updated_by = $3 WHERE id = $1`, [id, input.reason, req.auth!.user.id]);
-        await audit(req, tx, 'exclusion.updated', cur, { changed: ['reason'] });
+      const reason = input.reason ?? cur.reason;
+      const note = input.note !== undefined ? input.note : cur.note;
+      const changed = [...(reason !== cur.reason ? ['reason'] : []), ...(note !== cur.note ? ['note'] : [])];
+      if (changed.length) {
+        await tx.query(`UPDATE staff_client_exclusions SET reason = $2, note = $3, updated_by = $4 WHERE id = $1`, [id, reason, note, req.auth!.user.id]);
+        await audit(req, tx, 'exclusion.updated', cur, { changed });
       }
       return (await tx.query<Row>(`${SELECT} AND x.id = $1`, [id])).rows[0]!;
     });

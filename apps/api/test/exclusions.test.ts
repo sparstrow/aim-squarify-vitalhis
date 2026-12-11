@@ -91,9 +91,10 @@ describe('clients to avoid', () => {
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: W, source: 'empty' })).statusCode).toBe(201);
     expect((await draft(bob, '09:00')).statusCode).toBe(201);
 
-    const add = await req('POST', '/api/exclusions', h.scheduler!, { staffId: ann, clientId: one, reason: 'safety' });
+    const add = await req('POST', '/api/exclusions', h.scheduler!, { staffId: ann, clientId: one, reason: 'safety', note: '  Family asked by email, Dec 3  ' });
     expect(add.statusCode).toBe(201);
-    expect(add.json()).toMatchObject({ staffId: ann, staffName: 'Ann', clientId: one, clientName: 'Client One', reason: 'safety' });
+    expect(add.json()).toMatchObject({ staffId: ann, staffName: 'Ann', clientId: one, clientName: 'Client One', reason: 'safety', note: 'Family asked by email, Dec 3' });
+    expect((await req('POST', '/api/exclusions', h.scheduler!, { staffId: ann, clientId: two, reason: 'other', note: 'x'.repeat(1001) })).statusCode).toBe(400);
     expect((await req('POST', '/api/exclusions', h.scheduler!, { staffId: ann, clientId: one, reason: 'comfort' })).statusCode).toBe(409);
     expect((await req('POST', '/api/exclusions', h.scheduler!, { staffId: bob, clientId: one, reason: 'family_request' })).statusCode).toBe(201);
 
@@ -101,16 +102,16 @@ describe('clients to avoid', () => {
     expect(ofAnn.exclusions.map((x) => x.clientName)).toEqual(['Client One']);
     expect(ofAnn.options.map((o) => o.name)).toEqual(['Client Two']);
     const ofOne = (await req('GET', `/api/clients/${one}/exclusions`, h.scheduler!)).json() as ExclusionList;
-    expect(ofOne.exclusions.map((x) => [x.staffName, x.reason])).toEqual([
-      ['Ann', 'safety'],
-      ['Bob', 'family_request'],
+    expect(ofOne.exclusions.map((x) => [x.staffName, x.reason, x.note])).toEqual([
+      ['Ann', 'safety', 'Family asked by email, Dec 3'],
+      ['Bob', 'family_request', null],
     ]);
     expect(ofOne.options).toEqual([]);
 
     const created = await audits('exclusion.created');
     expect(created.map((a) => a.metadata)).toEqual([
-      { staffId: ann, clientId: one },
-      { staffId: bob, clientId: one },
+      { staffId: ann, clientId: one, note: true },
+      { staffId: bob, clientId: one, note: false },
     ]);
     expect((await audits('exclusions.viewed')).at(-1)!.metadata).toEqual({ count: 2 });
   });
@@ -141,6 +142,13 @@ describe('clients to avoid', () => {
     const two_ = ofAnn.exclusions.find((x) => x.clientId === two)!;
     expect((await req('PUT', `/api/exclusions/${two_.id}`, h.scheduler!, { reason: 'comfort' })).json()).toMatchObject({ reason: 'comfort' });
     expect((await audits('exclusion.updated')).at(-1)!.metadata).toEqual({ staffId: ann, clientId: two, changed: ['reason'] });
+    expect((await req('PUT', `/api/exclusions/${two_.id}`, h.scheduler!, { note: 'Asked by the therapist' })).json()).toMatchObject({ reason: 'comfort', note: 'Asked by the therapist' });
+    expect((await audits('exclusion.updated')).at(-1)!.metadata).toEqual({ staffId: ann, clientId: two, changed: ['note'] });
+    expect((await req('PUT', `/api/exclusions/${two_.id}`, h.scheduler!, { note: ' ' })).json()).toMatchObject({ note: null });
+    expect((await req('PUT', `/api/exclusions/${two_.id}`, h.scheduler!, {})).statusCode).toBe(400);
+    // The note never reaches the audit log or a booking refusal.
+    expect(JSON.stringify(await audits('exclusion.updated'))).not.toMatch(/Asked by/);
+    expect(JSON.stringify(book.json())).not.toMatch(/email/i);
     expect((await req('DELETE', `/api/exclusions/${two_.id}`, h.scheduler!)).statusCode).toBe(204);
     expect((await audits('exclusion.deleted')).at(-1)!.metadata).toEqual({ staffId: ann, clientId: two });
     expect((await draft(ann, '13:00')).statusCode).toBe(409);
