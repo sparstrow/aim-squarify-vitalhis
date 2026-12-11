@@ -57,7 +57,7 @@ export const SCHEDULE_HELP = {
   },
   weekStatus: {
     title: 'Week status',
-    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify.',
+    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
     note: 'Sessions added to a published week stay drafts until they’re published on their own. Published sessions are changed from the calendar’s session details, like any other.',
   },
   publishError: {

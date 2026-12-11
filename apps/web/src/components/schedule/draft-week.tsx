@@ -278,7 +278,7 @@ export function DraftBar({
         </span>
         <span className="text-sm tabular-nums">
           {st === 'published'
-            ? `${count(done, 'session', 'sessions')} in Clockify${n ? ` · ${count(n, 'not published yet', 'not published yet')}` : ''}`
+            ? `${done.toLocaleString()} published${n ? ` · ${count(n, 'not published yet', 'not published yet')}` : ''}`
             : count(n, 'draft session', 'draft sessions')}
         </span>
         {toCheck > 0 ? (
