@@ -654,7 +654,7 @@ describe('booking new sessions', () => {
 
   it('lists the therapists who can be booked', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner });
-    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS, bookingStatus: 'open' }], workspaceIds: [WS] });
+    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS, bookingStatus: 'open', workSettings: [] }], workspaceIds: [WS] });
     await t.db.query(`UPDATE staff SET active = false WHERE clockify_user_id = 'u1'`);
     expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ staff: [], workspaceIds: [WS] });
     expect((await book({ sessions: [{ start: ahead(90), end: ahead(90, 1) }] })).statusCode).toBe(404);
@@ -671,6 +671,7 @@ describe('booking new sessions', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
       bookingNote: null,
+      wrongSetting: null,
       results: [
         { conflict: null, hoursSet: false, booked: 1, clientAway: false, workLocation: null },
         { conflict: null, hoursSet: false, booked: 0, clientAway: false, workLocation: null },

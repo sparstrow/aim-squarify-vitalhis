@@ -31,9 +31,9 @@ A rule the server must refuse (not just warn) is refused in booking, standing se
 
 **Order from here:**
 1. **Client time off** (below): built.
-2. Step 4: load the email file (round 1). Next.
-3. Step 5: where they work.
-4. Step 6: caseload (the hours half is built).
+2. Step 4: load the email file (round 1). Review file written; on hold until it's reviewed.
+3. Step 5: where they work. Built.
+4. Step 6: caseload (the hours half is built). Next.
 5. Step 8: clients to avoid, merged with the client preference "never with this therapist".
 6. Step 7: getting around.
 7. Step 4b: load the email file (round 2).
@@ -190,7 +190,9 @@ See [client-time-off](client-time-off/README.md). Built as planned; time off is 
 
 **Done when:** you've approved the review file, and the profiles and calendars match it.
 
-## Step 5: Where they work (settings and locations)
+## Step 5: Where they work (settings and locations) — built
+See [where-they-work](where-they-work/README.md). Built with the revision below: settings are new; locations come from their hours; the preferred location is the existing primary location.
+
 **Purpose:** the team stops offering in-home sessions to clinic-only therapists, and stops offering Brampton to Mississauga-only staff.
 
 **Fields:**

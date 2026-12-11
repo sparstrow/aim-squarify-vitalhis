@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CARE_STATUSES } from './clients.ts';
 import { clientAwaySchema } from './schedule.ts';
+import { WORK_SETTINGS } from './staff.ts';
 
 /**
  * Calendar: synced sessions laid out in time. Three screens read one endpoint:
@@ -54,6 +55,8 @@ export const calendarSessionSchema = z.object({
   staffName: z.string().nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** Clinic, In-home, Online, Community or School, from the service and tags (null = not known). */
+  setting: z.enum(WORK_SETTINGS).nullable(),
   billable: z.boolean(),
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
@@ -112,6 +115,8 @@ export const calendarResponseSchema = z.object({
   clientAway: z.array(clientAwaySchema),
   /** First and last day (YYYY-MM-DD) of the people shown who have either set: days outside are marked. */
   employment: z.array(z.object({ staffId: z.string().uuid(), startsOn: z.string().nullable(), lastDay: z.string().nullable() })),
+  /** Settings the people shown work in, for those who have any set: a session in another gets the red outline. */
+  workSettings: z.array(z.object({ staffId: z.string().uuid(), settings: z.array(z.enum(WORK_SETTINGS)) })),
   /** Their time off overlapping the range, pending or approved. No kind or note: only that they're away. */
   timeOff: z.array(
     z.object({

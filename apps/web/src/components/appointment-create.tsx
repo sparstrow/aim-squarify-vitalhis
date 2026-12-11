@@ -7,7 +7,9 @@ import {
   type AppointmentCreate,
   type AppointmentCreateResult,
   type AppointmentFilterOptions,
+  sessionSetting,
   type AvailabilityCheckMany,
+  type WorkSetting,
   type CreateOptions,
   type EditOptions,
   type ServiceOptions,
@@ -27,7 +29,7 @@ import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
 import { PlacePicker } from '@/components/locations/place-picker';
-import { conflictText } from '@/components/calendar/availability';
+import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration } from '@/lib/format';
@@ -167,12 +169,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const firstEnd = first ? new Date(first.getTime() + form.durationMinutes * 60_000) : null;
 
   const location = form.location.trim() || null;
+  // Clinic, In-home, Online… from the service and tags: checked against where the therapist works.
+  const serviceName = services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null;
+  const tagNames = (lists.data?.tags ?? []).filter((t) => form.tagIds.includes(t.id)).map((t) => t.name);
+  const setting = sessionSetting(serviceName, tagNames);
   const check = useQuery({
-    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, sessions],
+    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, sessions],
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: form.staffId, location, projectId: form.clientId || null, sessions },
+        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, sessions },
       }),
     enabled: !!form.staffId && sessions.length > 0 && !result,
     placeholderData: (prev) => prev,
@@ -182,6 +188,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const warnings = [...checks.values()].filter((c) => c.conflict || c.booked || c.clientAway).length;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !result ? check.data.bookingNote : null;
+  const wrongSetting = form.staffId && check.data && !result ? check.data.wrongSetting : null;
+  // Therapists who work in the service's setting first, then those with none set, then the rest.
+  const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
+  const staffOptions = [...(options.data?.staff ?? [])].sort((a, b) => fit(a) - fit(b));
 
   // Location follows where their hours put them at the first session (else their primary location),
   // until it's picked by hand.
@@ -270,9 +280,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <Combobox
                 id={`${ids}-staff`}
                 value={form.staffId}
-                options={options.data!.staff.filter((s) => s.bookingStatus !== 'not_bookable')}
+                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable')}
                 // Supervisors and managers who don't do sessions: only when searched for by name.
-                hidden={{ heading: 'Not bookable', options: options.data!.staff.filter((s) => s.bookingStatus === 'not_bookable') }}
+                hidden={{ heading: 'Not bookable', options: staffOptions.filter((s) => s.bookingStatus === 'not_bookable') }}
                 placeholder="Pick a therapist"
                 onChange={(staffId) => {
                   const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
@@ -285,6 +295,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                 <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {bookingNote === 'not_bookable' ? 'Not bookable: doesn’t take sessions' : 'Not taking new clients, and hasn’t had a session with this client'}
+              </p>
+            )}
+            {wrongSetting && (
+              <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {wrongSettingText(wrongSetting)}
               </p>
             )}
           </div>
@@ -582,7 +598,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     ? 'No sessions to book'
                     : warnings
                       ? `${warnings} with a warning`
-                      : bookingNote
+                      : bookingNote || wrongSetting
                         ? 'Check the therapist note'
                       : sessions.length === 1
                         ? 'Saved to Clockify'
@@ -593,7 +609,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             </Button>
             <Button type="submit" disabled={!body || !!roomBlocked || save.isPending}>
               <Check aria-hidden="true" />
-              {save.isPending ? 'Booking…' : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${warnings || bookingNote ? ' anyway' : ''}`}
+              {save.isPending ? 'Booking…' : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${warnings || bookingNote || wrongSetting ? ' anyway' : ''}`}
             </Button>
           </>
         )}

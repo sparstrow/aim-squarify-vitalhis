@@ -1,4 +1,4 @@
-import { availabilityConflict, clientAwayAt, countConcurrent, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import { availabilityConflict, clientAwayAt, countConcurrent, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -22,6 +22,9 @@ export interface DraftToCheck {
   staffStartsOn: string | null;
   lastDay: string | null;
   bookingStatus: BookingStatus;
+  /** The service's name (its setting is checked against workSettings). */
+  serviceName: string;
+  workSettings: WorkSetting[];
   date: string;
   start: string;
   minutes: number;
@@ -109,6 +112,9 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
+
+    const wrongSetting = settingMismatch(sessionSetting(d.serviceName), d.workSettings);
+    if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
 
     if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
     else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && seen.has(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`))) {

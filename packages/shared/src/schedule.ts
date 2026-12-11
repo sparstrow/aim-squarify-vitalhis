@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOOKING_STATUSES } from './staff.ts';
+import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 
 /**
@@ -141,6 +141,8 @@ export const clientAwayOnAny = (entries: readonly Pick<ClientTimeOff, 'startsOn'
 
 /** A draft or standing session falls in the client's time off. */
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
+export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
 
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
@@ -160,6 +162,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('no_hours') }),
   clientAwayWarningSchema,
+  wrongSettingWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
 
@@ -347,6 +350,7 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
   clientAwayWarningSchema,
+  wrongSettingWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 

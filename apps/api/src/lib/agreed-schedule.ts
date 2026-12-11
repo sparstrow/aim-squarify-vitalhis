@@ -1,4 +1,4 @@
-import { availabilityConflict, clientAwayAt, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
+import { availabilityConflict, clientAwayAt, sessionSetting, settingMismatch, type WorkSetting, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
@@ -104,6 +104,7 @@ interface StandingRow {
   staff_starts_on: string | null;
   last_day: string | null;
   booking_status: BookingStatus;
+  work_settings: WorkSetting[];
   therapist_clash: number;
   client_clash: number;
 }
@@ -120,7 +121,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
-            st.booking_status,
+            st.booking_status, st.work_settings,
             (SELECT count(*)::int FROM standing_sessions o
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
@@ -179,6 +180,8 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
         warnings.push({ kind: 'last_day', date: r.last_day });
+      const wrongSetting = settingMismatch(sessionSetting(r.service_name), r.work_settings);
+      if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(r.staff_id)) warnings.push({ kind: 'new_client' });
       if (r.therapist_clash) warnings.push({ kind: 'therapist_clash', count: r.therapist_clash });

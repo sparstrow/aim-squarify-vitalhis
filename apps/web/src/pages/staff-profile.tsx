@@ -30,6 +30,7 @@ import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staf
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
+import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/calendar';
@@ -370,6 +371,7 @@ function OverviewTab({
         )}
         <div className="space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
+        <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />
         <Card className="gap-3">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">

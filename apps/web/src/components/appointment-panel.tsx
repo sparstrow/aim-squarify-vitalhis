@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AppointmentDetail, AppointmentFilterOptions, AppointmentUpdate, EditOptions, NamedOption, ServiceOptions } from '@vitalhis/shared';
+import { sessionSetting, type AppointmentDetail, type AppointmentFilterOptions, type AppointmentUpdate, type EditOptions, type NamedOption, type ServiceOptions } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -479,7 +479,22 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           </div>
         </div>
 
-        <AvailabilityWarning appointmentId={a.id} start={start} end={end} location={form.location} onConflict={setUnavailable} />
+        <AvailabilityWarning
+          appointmentId={a.id}
+          start={start}
+          end={end}
+          location={form.location}
+          // The form's setting once its lists are loaded (the service or tags may have changed); until then the session's own.
+          setting={
+            options.data
+              ? sessionSetting(
+                  services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null),
+                  options.data.tags.filter((t) => form.tagIds.includes(t.id)).map((t) => t.name),
+                )
+              : undefined
+          }
+          onConflict={setUnavailable}
+        />
 
         <PlacePicker
           idPrefix={ids}

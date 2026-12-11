@@ -4,6 +4,7 @@ import {
   calendarQuerySchema,
   can,
   CALENDAR_SESSION_LIMIT,
+  sessionSetting,
   type CalendarClient,
   type CalendarResponse,
   type CalendarStaff,
@@ -28,6 +29,7 @@ interface SessionRow {
   staff_name: string | null;
   location: string | null;
   room: string | null;
+  tags: string[] | null;
   billable: boolean;
 }
 
@@ -51,7 +53,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               c.id AS client_id, coalesce(c.name, NULLIF(e.project_name, '')) AS client_name,
               NULLIF(e.task_name, '') AS task_name, sv.discipline_id,
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
-              e.location, e.room, e.billable
+              e.location, e.room, e.tags, e.billable
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -100,7 +102,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
     // Weekly hours (per dated schedule) and time off of the people shown, to mark when they can't work. Only that they're
     // away and whether it's approved: no kind or note.
     const staffIds = [...new Set([...staff.map((s) => s.id), ...seenStaff])];
-    const [availability, timeOff, employment] = await Promise.all([
+    const [availability, timeOff, employment, workSettings] = await Promise.all([
       loadScheduleHours(db, staffIds),
       db.query<CalendarResponse['timeOff'][number]>(
         `SELECT t.staff_id AS "staffId", to_char(t.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(t.ends_on, 'YYYY-MM-DD') AS "endsOn",
@@ -115,6 +117,11 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       db.query<CalendarResponse['employment'][number]>(
         `SELECT id AS "staffId", to_char(clinic_start_on, 'YYYY-MM-DD') AS "startsOn", to_char(last_day, 'YYYY-MM-DD') AS "lastDay"
            FROM staff WHERE id = ANY($1::uuid[]) AND (clinic_start_on IS NOT NULL OR last_day IS NOT NULL)`,
+        [staffIds],
+      ),
+      // Settings they work in (Clinic, In-home…), for those who have any: sessions in another are marked.
+      db.query<CalendarResponse['workSettings'][number]>(
+        `SELECT id AS "staffId", work_settings AS settings FROM staff WHERE id = ANY($1::uuid[]) AND cardinality(work_settings) > 0`,
         [staffIds],
       ),
     ]);
@@ -176,6 +183,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         staffName: s.staff_name,
         location: s.location,
         room: s.room,
+        setting: sessionSetting(s.task_name, s.tags ?? []),
         billable: s.billable,
       })),
       staff,
@@ -185,6 +193,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       availability,
       clientAway,
       employment: employment.rows,
+      workSettings: workSettings.rows,
       timeOff: timeOff.rows,
       ...(own ? { own: { linkedStaff } } : {}),
     };

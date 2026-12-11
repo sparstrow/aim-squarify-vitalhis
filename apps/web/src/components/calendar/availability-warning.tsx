@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, TriangleAlert } from 'lucide-react';
-import type { AvailabilityCheck, AvailabilityCheckQuery } from '@vitalhis/shared';
+import type { AvailabilityCheck, AvailabilityCheckQuery, WorkSetting } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
-import { conflictText } from './availability';
+import { conflictText, wrongSettingText } from './availability';
 
 /**
  * In the session form: a red warning when the session's therapist is on time off, or the new time
@@ -17,16 +17,21 @@ export function AvailabilityWarning({
   start,
   end,
   location,
+  setting,
   onConflict,
 }: {
   appointmentId: string;
   start: Date | null;
   end: Date | null;
   location: string;
+  /** The form's setting (from its service and tags); undefined = the session's own. */
+  setting?: WorkSetting | null;
   onConflict: (c: boolean) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
-    start && end && start < end ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null } : null;
+    start && end && start < end
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}) }
+      : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
     queryFn: () => api<AvailabilityCheck>('/staff-availability/check', { method: 'POST', body }),
@@ -37,8 +42,9 @@ export function AvailabilityWarning({
   const conflict = body ? (check.data?.conflict ?? null) : null;
   const booked = body ? (check.data?.booked ?? 0) : 0;
   const clientAway = body ? !!check.data?.clientAway : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway), [conflict, booked, clientAway, onConflict]);
-  if (!conflict && !booked && !clientAway) return null;
+  const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!wrongSetting), [conflict, booked, clientAway, wrongSetting, onConflict]);
+  if (!conflict && !booked && !clientAway && !wrongSetting) return null;
   return (
     <div className="space-y-2">
       {conflict && (
@@ -71,6 +77,13 @@ export function AvailabilityWarning({
           <AlertDescription>
             {booked === 1 ? 'The therapist has another session at this time.' : `The therapist has ${booked} other sessions at this time.`} Check before saving.
           </AlertDescription>
+        </Alert>
+      )}
+      {wrongSetting && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{wrongSettingText(wrongSetting)}</AlertTitle>
+          <AlertDescription>This therapist’s profile doesn’t list this setting under Where they work. Check before saving.</AlertDescription>
         </Alert>
       )}
       {clientAway && (

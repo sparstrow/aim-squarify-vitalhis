@@ -4,7 +4,9 @@ import {
   dayIntervals,
   employmentOn,
   scheduleOn,
+  settingMismatch,
   timeOffMinutes,
+  WORK_SETTING_LABELS,
   timeOffOn,
   type AvailabilityConflict,
   type AvailabilityTimeOff,
@@ -13,6 +15,7 @@ import {
   type CalendarSession,
   type LocalSpan,
   type ScheduleHours,
+  type WorkSetting,
 } from '@vitalhis/shared';
 import { dayKey, sessionEnd } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -33,6 +36,8 @@ export interface StaffAvailability {
   timeOff: AvailabilityTimeOff[];
   /** First and last day; days outside are hatched "Not started" / "Left". */
   employment: Employment | null;
+  /** Settings they work in (empty = not set): a session in another gets the red outline. */
+  settings: WorkSetting[];
 }
 type ByStaff = Map<string, StaffAvailability>;
 
@@ -43,12 +48,13 @@ export function AvailabilityProvider({ data, children }: { data: CalendarRespons
     const m: ByStaff = new Map();
     const get = (id: string) => {
       let e = m.get(id);
-      if (!e) m.set(id, (e = { schedules: [], timeOff: [], employment: null }));
+      if (!e) m.set(id, (e = { schedules: [], timeOff: [], employment: null, settings: [] }));
       return e;
     };
     for (const a of data?.availability ?? []) get(a.staffId).schedules.push(a);
     for (const t of data?.timeOff ?? []) get(t.staffId).timeOff.push(t);
     for (const e of data?.employment ?? []) get(e.staffId).employment = e;
+    for (const w of data?.workSettings ?? []) get(w.staffId).settings = w.settings;
     return m;
   }, [data]);
   return <Ctx.Provider value={map}>{children}</Ctx.Provider>;
@@ -73,6 +79,15 @@ export function useSessionConflict(s: CalendarSession): AvailabilityConflict | n
   const av = useStaffAvailability(s.staffId);
   return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location, av.employment) : null;
 }
+
+/** The session's setting when its therapist doesn't work in it (Where they work), else null. */
+export function useSessionWrongSetting(s: CalendarSession): WorkSetting | null {
+  const av = useStaffAvailability(s.staffId);
+  return settingMismatch(s.setting, av?.settings);
+}
+
+/** "Doesn't do in-home sessions". */
+export const wrongSettingText = (setting: WorkSetting) => `Doesn’t do ${WORK_SETTING_LABELS[setting].toLowerCase()} sessions`;
 
 export interface DayStatus {
   /** Whole-day time off. */

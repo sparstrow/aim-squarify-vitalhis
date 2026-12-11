@@ -12,6 +12,10 @@ import {
   rangesOverlap,
   staffDetailsUpdateSchema,
   staffWeekHoursUpdateSchema,
+  staffWorkSettingsUpdateSchema,
+  sessionSetting,
+  settingMismatch,
+  type WorkSetting,
   timeOffInputSchema,
   type BookingStatus,
   type AvailabilityCheck,
@@ -309,6 +313,35 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   });
 
   /**
+   * Where they work (scheduling plan step 5): the settings they work in (Clinic, In-home, Online,
+   * Community, School). Empty = not set, so nothing is checked. Not PHI; audited with the changed field.
+   */
+  app.put('/api/staff/:id/work-settings', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const d = staffWorkSettingsUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ work_settings: WorkSetting[] }>(
+        `SELECT work_settings FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      if (cur.work_settings.join() === d.workSettings.join()) return;
+      await tx.query(`UPDATE staff SET work_settings = $2::text[] WHERE id = $1`, [id, d.workSettings]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['workSettings'], settings: d.workSettings.length },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
+  /**
    * The session form's warning: is the session's staff member away (time off), outside their weekly
    * hours or at another location at the new time, and do they have another session then? Returns no
    * names, notes or client data (a count only).
@@ -322,8 +355,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       clockify_project_id: string | null;
       starts_on: string | null;
       last_day: string | null;
+      task_name: string | null;
+      tags: string[] | null;
+      work_settings: WorkSetting[] | null;
     }>(
-      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id,
+      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, st.work_settings,
               to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -342,7 +378,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const booked = rows[0].clockify_user_id ? overlap[0]!.n : 0;
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
     const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, rows[0].clockify_project_id, [span]);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway } satisfies AvailabilityCheck;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway, wrongSetting: null } satisfies AvailabilityCheck;
+    // The form's setting when it sent one (it may have changed the service), else the session's own.
+    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
 
     const [schedules, off] = await Promise.all([
       loadScheduleHours(db, [staffId]),
@@ -357,6 +395,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const body: AvailabilityCheck = {
       staffId,
       clientAway: !!clientAway,
+      wrongSetting: settingMismatch(setting, rows[0].work_settings),
       hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
         schedules,
@@ -386,8 +425,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       starts_on: string | null;
       last_day: string | null;
       booking_status: BookingStatus;
+      work_settings: WorkSetting[];
     }>(
-      `SELECT workspace_id, clockify_user_id, primary_location, booking_status,
+      `SELECT workspace_id, clockify_user_id, primary_location, booking_status, work_settings,
               to_char(clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(last_day, 'YYYY-MM-DD') AS last_day
          FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
       [q.staffId, ws],
@@ -431,6 +471,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const body: AvailabilityCheckMany = {
       bookingNote,
+      wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
       results: spans.map((span, i) => ({
         conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),

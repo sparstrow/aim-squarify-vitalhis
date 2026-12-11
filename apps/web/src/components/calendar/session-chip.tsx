@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { CALENDAR_HELP } from './help';
-import { conflictText, useSessionConflict } from './availability';
+import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
 export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room';
 
@@ -60,8 +60,11 @@ export function SessionChip({
   // Booked while the therapist is away or outside their hours: a red outline, and said in the label.
   // Draft sessions carry the server's checks instead (step 6): same red outline, reasons in the label.
   const live = useSessionConflict(s);
+  const liveSetting = useSessionWrongSetting(s);
   const conflict = s.draft ? null : live;
-  const issues = s.draft ? (s.warnings ?? []) : conflict ? [conflictText(conflict)] : [];
+  const issues = s.draft
+    ? (s.warnings ?? [])
+    : [...(conflict ? [conflictText(conflict)] : []), ...(liveSetting ? [wrongSettingText(liveSetting)] : [])];
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   return (

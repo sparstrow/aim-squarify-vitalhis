@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOOKING_STATUSES, STATUS_NOTE_MAX } from './staff.ts';
+import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 
 /**
  * Staff profile (/staff/:id): availability (when someone can work, per location) and time off.
@@ -476,6 +476,8 @@ export const availabilityCheckQuerySchema = z
     end: z.iso.datetime({ offset: true }),
     /** The form's location, to check it against where their hours are. */
     location: z.string().trim().max(120).nullish(),
+    /** The form's setting (from its service and tags); left out = the session's own. */
+    setting: z.enum(WORK_SETTINGS).nullish(),
   })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
@@ -503,6 +505,8 @@ export const availabilityCheckSchema = z.object({
   booked: z.number().int(),
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
+  /** The session's setting when they don't work in it (their settings are set and it isn't one). */
+  wrongSetting: z.enum(WORK_SETTINGS).nullable(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
 
@@ -513,6 +517,8 @@ export const availabilityCheckManyQuerySchema = z.object({
   location: z.string().trim().max(120).nullish(),
   /** The form's client (Clockify project), for "No new clients". */
   projectId: z.string().trim().min(1).max(64).nullish(),
+  /** The form's setting (from its service and tags), to check against where they work. */
+  setting: z.enum(WORK_SETTINGS).nullish(),
   sessions: z
     .array(
       z
@@ -544,5 +550,7 @@ export const availabilityCheckManySchema = z.object({
    * no new clients, and has had no session with this client). Null when neither.
    */
   bookingNote: z.enum(['not_bookable', 'new_client']).nullable(),
+  /** The setting sent when they don't work in it, else null. */
+  wrongSetting: z.enum(WORK_SETTINGS).nullable(),
 });
 export type AvailabilityCheckMany = z.infer<typeof availabilityCheckManySchema>;

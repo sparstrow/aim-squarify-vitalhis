@@ -15,6 +15,7 @@ import {
   weekDates,
   type CalendarSession,
   type DraftScope,
+  sessionSetting,
   type DraftSession,
   type DraftWarning,
   type DraftSessionCreate,
@@ -39,7 +40,7 @@ import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
-import { conflictText } from '@/components/calendar/availability';
+import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useCan } from '@/lib/session';
@@ -83,6 +84,8 @@ export function draftWarningText(w: DraftWarning): string {
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
     case 'client_away':
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
+    case 'wrong_setting':
+      return wrongSettingText(w.setting);
     default:
       return conflictText(w);
   }
@@ -118,6 +121,7 @@ export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   staffName: d.staffName,
   location: d.location,
   room: d.room,
+  setting: sessionSetting(d.serviceName),
   billable: false,
   draft: true,
   warnings: draftIssues(d),

@@ -19,6 +19,45 @@ export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = { open: 'Open', no_new_clients: 'No new clients', not_bookable: 'Not bookable' };
 export const STATUS_NOTE_MAX = 200;
 
+/**
+ * Where they work (scheduling plan step 5): the settings a therapist works in. None set = not
+ * checked. A session's setting comes from its service name and tags (`sessionSetting`).
+ */
+export const WORK_SETTINGS = ['clinic', 'in_home', 'online', 'community', 'school'] as const;
+export type WorkSetting = (typeof WORK_SETTINGS)[number];
+export const WORK_SETTING_LABELS: Record<WorkSetting, string> = { clinic: 'Clinic', in_home: 'In-home', online: 'Online', community: 'Community', school: 'School' };
+
+/**
+ * The setting of a session: a Community or School tag first, then the service name ("ABA Direct -
+ * In home", "Speech Therapy - Clinic", "ABA Direct - Online"). Cancellation fees and services
+ * that name no setting give null (nothing to check).
+ */
+export function sessionSetting(serviceName: string | null | undefined, tagNames: readonly string[] = []): WorkSetting | null {
+  const tags = tagNames.map((t) => t.trim().toLowerCase());
+  if (tags.includes('community')) return 'community';
+  if (tags.includes('school')) return 'school';
+  const name = serviceName?.trim().toLowerCase() ?? '';
+  if (!name || name.startsWith('cancellation')) return null;
+  if (/\bin[\s-]?home\b/.test(name)) return 'in_home';
+  if (/\bonline\b/.test(name)) return 'online';
+  if (/\bclinic\b/.test(name)) return 'clinic';
+  return null;
+}
+
+/** The session's setting when they have settings set and it isn't one of them, else null. */
+export function settingMismatch(setting: WorkSetting | null, works: readonly WorkSetting[] | null | undefined): WorkSetting | null {
+  return setting && works?.length && !works.includes(setting) ? setting : null;
+}
+
+/** Replace the settings someone works in (kept in WORK_SETTINGS order, no repeats). */
+export const staffWorkSettingsUpdateSchema = z.object({
+  workSettings: z
+    .array(z.enum(WORK_SETTINGS))
+    .max(WORK_SETTINGS.length)
+    .transform((v) => WORK_SETTINGS.filter((s) => v.includes(s))),
+});
+export type StaffWorkSettingsUpdate = z.input<typeof staffWorkSettingsUpdateSchema>;
+
 /** Window for the "recent work" columns. */
 export const STAFF_RECENT_DAYS = 30;
 
@@ -53,6 +92,8 @@ export const staffMemberSchema = z.object({
   /** Weekly hours goal (scheduling assistant step 4); either may be null. */
   minWeekHours: z.number().nullable(),
   maxWeekHours: z.number().nullable(),
+  /** Settings they work in (Clinic, In-home…); empty = not set. */
+  workSettings: z.array(z.enum(WORK_SETTINGS)),
   /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
   hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
 });

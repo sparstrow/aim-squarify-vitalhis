@@ -52,6 +52,16 @@ export const STAFF_HELP = {
     body: 'Set this only if they’re leaving. After this date the calendars show their days as “Left”, and sessions booked for them are flagged.',
     note: 'Can’t be before the day they joined.',
   },
+  whereTheyWork: {
+    title: 'Where they work',
+    body: 'The settings this person works in, and the locations their hours are at. Booking, the session form and the calendars warn when a session is in a setting they don’t work in.',
+    note: 'Settings are edited here; locations come from their hours on the Availability tab.',
+  },
+  workSettings: {
+    title: 'Settings',
+    body: 'Clinic, In-home, Online, Community or School. A session’s setting comes from its service name (for example “ABA Direct - In home”) or a Community or School tag. A session in a setting that isn’t ticked here gets a warning and a red outline.',
+    note: 'With none ticked, nothing is checked. It’s a warning only: booking is never blocked.',
+  },
   weekHours: {
     title: 'Weekly hours goal',
     body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. Their booked hours this week are shown against it here and under their name in the Staff week view: a tick inside the range, “under” below it and “over” above it.',

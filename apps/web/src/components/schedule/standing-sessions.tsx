@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { conflictText } from '@/components/calendar/availability';
+import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { api } from '@/lib/api';
@@ -88,6 +88,8 @@ export function warningText(w: StandingWarning): string {
       return 'No hours set to check against';
     case 'client_away':
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
+    case 'wrong_setting':
+      return wrongSettingText(w.setting);
     default:
       return conflictText(w as AvailabilityConflict);
   }

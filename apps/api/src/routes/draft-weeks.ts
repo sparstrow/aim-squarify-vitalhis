@@ -16,6 +16,7 @@ import {
   type DraftPublishResult,
   type PublishError,
   type BookingStatus,
+  type WorkSetting,
   type WeekStatus,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -78,6 +79,7 @@ interface SessionRow {
   staff_starts_on: string | null;
   last_day: string | null;
   booking_status: BookingStatus;
+  work_settings: WorkSetting[];
 }
 
 const toSession = (r: SessionRow, warnings: DraftWarning[]): DraftSession => ({
@@ -142,7 +144,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
             d.location, d.room, d.clockify_entry_id, d.publish_error, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status, st.work_settings
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
        JOIN services sv ON sv.id = d.service_id
@@ -165,6 +167,8 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
       staffStartsOn: r.staff_starts_on,
       lastDay: r.last_day,
       bookingStatus: r.booking_status,
+      serviceName: r.service_name,
+      workSettings: r.work_settings,
       date: r.date,
       start: r.start,
       minutes: r.minutes,
