@@ -116,7 +116,7 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
 
   // ─── The scheduling team ───
 
-  /** The nav badge's count. A count only, so not audited. */
+  /** The nav badge's count: time off and new hours waiting. A count only, so not audited. */
   app.get('/api/time-off/requests/summary', { preHandler: requirePermission(db, 'time_off.approve') }, async () => {
     const { rows } = await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM staff_time_off t
@@ -124,7 +124,13 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
         WHERE t.deleted_at IS NULL AND t.status = 'pending'`,
       [ws],
     );
-    const body: TimeOffSummary = { pending: rows[0]!.n };
+    const { rows: hours } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM staff_availability_schedules h
+         JOIN staff s ON s.id = h.staff_id AND s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
+        WHERE h.status = 'pending'`,
+      [ws],
+    );
+    const body: TimeOffSummary = { pending: rows[0]!.n + hours[0]!.n };
     return body;
   });
 

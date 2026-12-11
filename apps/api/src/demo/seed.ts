@@ -1,0 +1,338 @@
+/**
+ * Builds the demo database from scratch: a made-up clinic (every person is invented) for the
+ * Knowledge center screenshots. Dates are relative to the week it runs in, so re-run it before
+ * taking new screenshots: `pnpm --filter @vitalhis/api demo:seed`.
+ *
+ * The sign-in account is the dev owner from apps/api/.env (DEV_OWNER_*), the same one
+ * `db:seed:dev` creates, so the demo opens with the usual dev sign-in.
+ */
+import pg from 'pg';
+import { loadConfig } from '../config.ts';
+import { createPool } from '../db/pool.ts';
+import { migrate } from '../db/migrate.ts';
+import { createUser } from '../users/create.ts';
+import { DEMO_WORKSPACE, demoEnv } from './env.ts';
+
+const env = demoEnv();
+const config = loadConfig(env);
+const TZ = config.timeZone;
+
+// ---------------------------------------------------------------- fresh database
+const target = new URL(env.DATABASE_URL!);
+const dbName = decodeURIComponent(target.pathname.slice(1));
+if (!/^[a-z0-9_]+_demo$/.test(dbName)) throw new Error('Refusing: the demo database name must end in _demo.');
+const admin = new URL(target);
+admin.pathname = '/postgres';
+const maint = new pg.Client({ connectionString: admin.toString() });
+await maint.connect();
+await maint.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+await maint.query(`CREATE DATABASE ${dbName}`);
+await maint.end();
+
+const db = createPool(config);
+await migrate(db);
+const q = async <T extends pg.QueryResultRow = { id: string }>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows;
+const one = async (sql: string, params: unknown[] = []) => (await q(sql, params))[0]!.id;
+
+// ---------------------------------------------------------------- dates
+/** Today in the clinic, as YYYY-MM-DD. */
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const addDays = (d: string, n: number) => {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+const isoDow = (d: string) => ((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
+const thisMonday = addDays(today, 1 - isoDow(today));
+const lastMonday = addDays(thisMonday, -7);
+const nextMonday = addDays(thisMonday, 7);
+/** The date of weekday (1 = Monday) in the week starting monday. */
+const dayOf = (monday: string, weekday: number) => addDays(monday, weekday - 1);
+
+// ---------------------------------------------------------------- owner account
+const email = env.DEV_OWNER_EMAIL;
+const password = env.DEV_OWNER_PASSWORD;
+if (!email || !password) throw new Error('Set DEV_OWNER_EMAIL and DEV_OWNER_PASSWORD in apps/api/.env first.');
+const ownerId = await createUser(db, { email, name: 'Dev Owner', role: 'owner', password }, { userId: null, via: 'cli' });
+
+// ---------------------------------------------------------------- clinic
+await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
+await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
+         ON CONFLICT (id) DO UPDATE SET where_they_work = true`, [ownerId]);
+
+const disc: Record<string, string> = {};
+for (const name of ['ABA', 'Speech', 'OT'])
+  disc[name] = (await q(`SELECT id FROM disciplines WHERE lower(name) = lower($1) AND deleted_at IS NULL`, [name]))[0]?.id ?? (await one(`INSERT INTO disciplines (name, created_by) VALUES ($1, $2) RETURNING id`, [name, ownerId]));
+
+const SERVICES: [string, string | null, 'client' | 'internal', number][] = [
+  ['ABA Direct - Clinic', 'ABA', 'client', 6000],
+  ['ABA Direct - In home', 'ABA', 'client', 6500],
+  ['ABA Direct - Online', 'ABA', 'client', 6000],
+  ['ABA Supervision', 'ABA', 'client', 13000],
+  ['Speech Therapy - Clinic', 'Speech', 'client', 16000],
+  ['Occupational Therapy - Clinic', 'OT', 'client', 15000],
+  ['Assessment - OT', 'OT', 'client', 18000],
+  ['Admin Hours', null, 'internal', 0],
+];
+const svc: Record<string, string> = {};
+const rate: Record<string, number> = {};
+for (const [name, d, kind, cents] of SERVICES) {
+  svc[name] = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, $2, $3, $4) RETURNING id`, [DEMO_WORKSPACE, name, kind, d ? disc[d] : null]);
+  rate[name] = cents;
+}
+
+const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demo-pg-standard') RETURNING id`, [DEMO_WORKSPACE]);
+await one(`INSERT INTO price_groups (workspace_id, name, kind) VALUES ($1, 'Custom rates', 'custom') RETURNING id`, [DEMO_WORKSPACE]);
+for (const [name, , kind, cents] of SERVICES)
+  if (kind === 'client') await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD')`, [standard, svc[name], cents]);
+
+// Locations, units, rooms, hours, holidays.
+const loc: Record<string, string> = {};
+loc['Main Clinic'] = await one(`INSERT INTO locations (name, clockify_value, address, created_by) VALUES ('Main Clinic', 'Main Clinic', '100 Example Road', $1) RETURNING id`, [ownerId]);
+loc['West Clinic'] = await one(`INSERT INTO locations (name, clockify_value, address, created_by) VALUES ('West Clinic', 'West Clinic', '25 Sample Avenue', $1) RETURNING id`, [ownerId]);
+const ground = await one(`INSERT INTO location_units (location_id, name, created_by) VALUES ($1, 'Ground floor', $2) RETURNING id`, [loc['Main Clinic'], ownerId]);
+const ROOMS: [string, string | null, string, number, string[]][] = [
+  ['Main Clinic', ground, 'Room 1', 2, ['ABA']],
+  ['Main Clinic', ground, 'Room 2', 2, ['ABA']],
+  ['Main Clinic', ground, 'Gym', 3, ['OT']],
+  ['West Clinic', null, 'Room A', 2, ['ABA']],
+  ['West Clinic', null, 'Speech Room', 1, ['Speech']],
+];
+for (const [l, unit, name, cap, ds] of ROOMS)
+  await q(`INSERT INTO rooms (location_id, unit_id, name, clockify_value, capacity, discipline_ids, created_by) VALUES ($1, $2, $3, $3, $4, $5, $6) RETURNING id`, [loc[l], unit, name, cap, ds.map((d) => disc[d]), ownerId]);
+for (const l of Object.values(loc)) {
+  for (let wd = 1; wd <= 5; wd++) await q(`INSERT INTO location_hours (location_id, weekday, opens, closes) VALUES ($1, $2, '08:30', '19:00') RETURNING location_id AS id`, [l, wd]);
+  await q(`INSERT INTO location_hours (location_id, weekday, opens, closes) VALUES ($1, 6, '09:00', '14:00') RETURNING location_id AS id`, [l]);
+  for (const [md, name] of [['12-25', 'Christmas Day'], ['12-26', 'Boxing Day'], ['01-01', 'New Year’s Day']] as const)
+    await q(`INSERT INTO location_holidays (location_id, on_date, name, repeats_yearly) VALUES ($1, $2, $3, true) RETURNING location_id AS id`, [l, `${today.slice(0, 4)}-${md}`, name]);
+}
+
+// ---------------------------------------------------------------- staff
+interface StaffSeed {
+  name: string;
+  title: string;
+  location: string | null;
+  services: string[];
+  settings: string[];
+  hours: [number, number] | null;
+  /** Weekday → [start, end, location]. */
+  week: Record<number, [string, string, string | null]>;
+  status?: ['no_new_clients' | 'not_bookable', string];
+  lastDay?: string;
+  startedYearsAgo: number;
+}
+const clinicDays = (from: string, to: string, l: string | null, days = [1, 2, 3, 4, 5]) => Object.fromEntries(days.map((d) => [d, [from, to, l] as [string, string, string | null]]));
+const STAFF: StaffSeed[] = [
+  { name: 'Alex Rivera', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'ABA Direct - In home'], settings: ['clinic', 'in_home'], hours: [25, 35], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+  { name: 'Priya Shah', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic', [1, 2, 3, 4]), startedYearsAgo: 6 },
+  { name: 'Jordan Lee', title: 'Speech-Language Pathologist', location: 'West Clinic', services: ['Speech Therapy - Clinic'], settings: ['clinic'], hours: [15, 25], week: clinicDays('09:00', '16:00', 'West Clinic'), startedYearsAgo: 2 },
+  { name: 'Sam Okafor', title: 'Occupational Therapist', location: 'Main Clinic', services: ['Occupational Therapy - Clinic', 'Assessment - OT'], settings: ['clinic', 'school'], hours: [15, 25], week: clinicDays('10:00', '18:00', 'Main Clinic'), startedYearsAgo: 4 },
+  { name: 'Nina Costa', title: 'Behaviour Therapist', location: 'West Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [20, 30], week: clinicDays('12:00', '18:00', 'West Clinic', [1, 2, 3, 4]), status: ['no_new_clients', 'Caseload full until March'], startedYearsAgo: 1 },
+  { name: 'Leo Martin', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('12:00', '17:00', 'Main Clinic'), lastDay: addDays(nextMonday, 11), startedYearsAgo: 2 },
+  { name: 'Grace Kim', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - In home'], settings: ['in_home'], hours: [10, 20], week: clinicDays('14:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 1 },
+  { name: 'Omar Haddad', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - Online', 'ABA Direct - Clinic'], settings: ['online', 'clinic'], hours: [10, 20], week: clinicDays('15:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 5 },
+  { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+];
+const staff: Record<string, { id: string; user: string }> = {};
+for (const [i, s] of STAFF.entries()) {
+  const user = `demo-user-${i + 1}`;
+  const id = await one(
+    `INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, active, primary_location, job_title, clinic_start_on, career_start_year,
+                        last_day, booking_status, status_note, min_week_hours, max_week_hours, work_settings)
+     VALUES ($1, $2, $3, now(), true, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+    [DEMO_WORKSPACE, user, s.name, s.location, s.title, addDays(today, -365 * s.startedYearsAgo - 40), Number(today.slice(0, 4)) - s.startedYearsAgo - 2,
+     s.lastDay ?? null, s.status?.[0] ?? 'open', s.status?.[1] ?? null, s.hours?.[0] ?? null, s.hours?.[1] ?? null, s.settings],
+  );
+  staff[s.name] = { id, user };
+  for (const name of s.services) await q(`INSERT INTO staff_services (staff_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING staff_id AS id`, [id, svc[name], ownerId]);
+  // Priya works on two term schedules: this term, then a shorter week from next month.
+  const terms: [string | null, string | null, string | null, StaffSeed['week']][] =
+    s.name === 'Priya Shah'
+      ? [['This term', null, addDays(nextMonday, 12), s.week], ['Next term', addDays(nextMonday, 13), null, clinicDays('09:00', '15:00', 'Main Clinic', [1, 2, 3])]]
+      : [[null, null, null, s.week]];
+  for (const [label, from, to, week] of terms) {
+    const sched = await one(`INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [id, label, from, to, ownerId]);
+    for (const [wd, [a, b, l]] of Object.entries(week))
+      await q(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [id, sched, l, Number(wd), a, b, ownerId]);
+  }
+}
+
+// ---------------------------------------------------------------- clients
+const CLIENTS: [string, 'active' | 'on_hold' | 'discharged'][] = [
+  ['Ava Thompson (AT)', 'active'], ['Ben Carter (BC)', 'active'], ['Chloe Nguyen (CN)', 'active'], ['Daniel Brooks (DB)', 'active'],
+  ['Ella Fischer (EF)', 'active'], ['Finn Walsh (FW)', 'active'], ['Hana Ito (HI)', 'active'], ['Isaac Moreau (IM)', 'active'],
+  ['Jade Wilson (JW)', 'active'], ['Kai Bennett (KB)', 'active'], ['Lily Chen (LC)', 'active'], ['Mason Reid (MR)', 'active'],
+  ['Nora Patel (NP)', 'discharged'], ['Owen Clarke (OC)', 'on_hold'],
+];
+const client: Record<string, { id: string; project: string; name: string }> = {};
+for (const [i, [name, care]] of CLIENTS.entries()) {
+  const project = `demo-project-${i + 1}`;
+  const id = await one(
+    `INSERT INTO clients (workspace_id, clockify_project_id, name, price_group_id, rate_match, care_status) VALUES ($1, $2, $3, $4, 'template', $5) RETURNING id`,
+    [DEMO_WORKSPACE, project, name, standard, care],
+  );
+  client[name.slice(-3, -1)] = { id, project, name };
+}
+const C = (initials: string) => client[initials]!;
+
+// ---------------------------------------------------------------- standing sessions (the agreed weekly plan)
+type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
+const STANDING: Standing[] = [
+  ['AT', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3, 5], '09:00', 180, 'Main Clinic', 'Room 1'],
+  ['AT', 'ABA Supervision', 'Priya Shah', [3], '10:00', 60, 'Main Clinic', 'Room 1'],
+  ['BC', 'ABA Direct - Clinic', 'Alex Rivera', [2, 4], '09:00', 180, 'Main Clinic', 'Room 1'],
+  ['BC', 'Speech Therapy - Clinic', 'Jordan Lee', [1], '15:00', 60, 'West Clinic', 'Speech Room'],
+  ['CN', 'ABA Direct - Clinic', 'Nina Costa', [1, 3], '13:00', 180, 'West Clinic', 'Room A'],
+  ['DB', 'Occupational Therapy - Clinic', 'Sam Okafor', [2, 4], '16:00', 60, 'Main Clinic', 'Gym'],
+  ['EF', 'ABA Direct - In home', 'Grace Kim', [1, 2, 4], '15:00', 120, null, null],
+  ['FW', 'Speech Therapy - Clinic', 'Jordan Lee', [2, 4], '10:00', 60, 'West Clinic', 'Speech Room'],
+  ['HI', 'ABA Direct - Clinic', 'Leo Martin', [1, 2, 3, 4, 5], '13:00', 120, 'Main Clinic', 'Room 2'],
+  ['HI', 'ABA Supervision', 'Priya Shah', [2], '14:00', 60, 'Main Clinic', 'Room 2'],
+  ['IM', 'ABA Direct - Online', 'Omar Haddad', [1, 3], '16:00', 60, null, null],
+  ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
+  ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
+  ['KB', 'ABA Direct - Clinic', 'Nina Costa', [2, 4], '13:00', 180, 'West Clinic', 'Room A'],
+  ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:30', 120, 'Main Clinic', 'Room 1'],
+];
+const clientServices = new Set<string>();
+const addClientService = async (c: string, s: string) => {
+  if (clientServices.has(`${c}|${s}`)) return;
+  clientServices.add(`${c}|${s}`);
+  await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [C(c).id, svc[s], ownerId]);
+};
+const startsOn = addDays(lastMonday, -56);
+for (const [c, s, st, days, start, minutes, l, room] of STANDING) {
+  await addClientService(c, s);
+  for (const wd of days)
+    await q(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING id`, [C(c).id, svc[s], staff[st]!.id, wd, start, minutes, l, room, startsOn, ownerId]);
+}
+await addClientService('LC', 'Assessment - OT');
+await addClientService('NP', 'ABA Direct - Clinic');
+await addClientService('OC', 'Speech Therapy - Clinic');
+
+// Weekly goals (the agreed schedule).
+const GOALS: [string, string, 'hours' | 'sessions', number, number | null][] = [
+  ['AT', 'ABA Direct - Clinic', 'hours', 9, 180], ['AT', 'ABA Supervision', 'sessions', 1, 60],
+  ['BC', 'ABA Direct - Clinic', 'hours', 6, 180], ['BC', 'Speech Therapy - Clinic', 'sessions', 1, 60],
+  ['CN', 'ABA Direct - Clinic', 'hours', 9, 180], ['DB', 'Occupational Therapy - Clinic', 'sessions', 2, 60],
+  ['EF', 'ABA Direct - In home', 'hours', 6, 120], ['FW', 'Speech Therapy - Clinic', 'sessions', 2, 60],
+  ['HI', 'ABA Direct - Clinic', 'hours', 10, 120], ['JW', 'Occupational Therapy - Clinic', 'sessions', 2, 60],
+  ['KB', 'ABA Direct - Clinic', 'hours', 6, 180], ['MR', 'ABA Direct - Clinic', 'hours', 6, 120],
+];
+for (const [c, s, unit, amount, mins] of GOALS)
+  await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`, [C(c).id, svc[s], unit, amount, mins, startsOn, ownerId]);
+
+// ---------------------------------------------------------------- sessions (what Clockify would hold)
+let entryNo = 0;
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean } = {}) {
+  entryNo++;
+  const s = staff[st]!;
+  const cl = c ? C(c) : null;
+  const clockifyId = `demo-entry-${String(entryNo).padStart(5, '0')}`;
+  const tags = opts.tags ?? [];
+  const billable = opts.billable ?? service !== 'Admin Hours';
+  const rows = await q<{ id: string; s: Date; e: Date }>(
+    `SELECT gen_random_uuid() AS id, ($1::date + $2::time) AT TIME ZONE $4 AS s, ($1::date + $2::time + make_interval(mins => $3)) AT TIME ZONE $4 AS e`,
+    [date, start, minutes, TZ],
+  );
+  const { s: startAt, e: endAt } = rows[0]!;
+  const projectId = cl?.project ?? 'demo-project-internal';
+  const projectName = cl?.name ?? 'Internal';
+  const taskId = `demo-task-${svc[service]}`;
+  const raw = {
+    _id: clockifyId, userId: s.user, userName: st, projectId, projectName, taskId, taskName: service, billable, description: '',
+    tags: tags.map((name) => ({ name })), timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },
+    rate: billable ? rate[service] : 0, amount: billable ? Math.round((rate[service]! * minutes) / 60) : 0, currency: 'CAD',
+    customFields: [{ customFieldId: 'demo-location-field', value: l }, { customFieldId: 'demo-room-field', value: room }],
+  };
+  await q(
+    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, raw, source_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, 'demo') RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, raw],
+  );
+}
+// Last week and this week follow the standing plan, with a few real-life changes.
+for (const monday of [lastMonday, thisMonday]) {
+  for (const [c, s, st, days, start, minutes, l, room] of STANDING)
+    for (const wd of days) {
+      const date = dayOf(monday, wd);
+      if (monday === thisMonday && c === 'KB' && wd === 4) {
+        await entry(c, s, st, date, start, minutes, l, room, { tags: ['Cancellation - 24hr Notice (Non-Billable)'], billable: false });
+        continue;
+      }
+      await entry(c, s, st, date, start, minutes, l, room);
+    }
+  for (let wd = 1; wd <= 5; wd++) await entry(null, 'Admin Hours', 'Front Desk', dayOf(monday, wd), '09:00', 480, 'Main Clinic', null);
+}
+// A one-off assessment this week, and older sessions for a client who has since stopped.
+await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym');
+for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
+for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
+await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last
+           FROM (SELECT c.id AS client_id, s.id AS service_id, count(*)::int AS n, max(e.start_at) AS last
+                   FROM clockify_time_entries e JOIN clients c ON c.clockify_project_id = e.clockify_project_id JOIN services s ON s.name = e.task_name
+                  GROUP BY 1, 2) x
+          WHERE cs.client_id = x.client_id AND cs.service_id = x.service_id RETURNING cs.client_id AS id`);
+await q(`UPDATE staff_services ss SET session_count = x.n, last_session_at = x.last
+           FROM (SELECT st.id AS staff_id, s.id AS service_id, count(*)::int AS n, max(e.start_at) AS last
+                   FROM clockify_time_entries e JOIN staff st ON st.clockify_user_id = e.clockify_user_id JOIN services s ON s.name = e.task_name
+                  GROUP BY 1, 2) x
+          WHERE ss.staff_id = x.staff_id AND ss.service_id = x.service_id RETURNING ss.staff_id AS id`);
+
+// ---------------------------------------------------------------- time off
+const timeOff = async (st: string, kind: string, from: string, to: string, status: 'approved' | 'pending', note: string | null, hours?: [string, string]) => {
+  const id = await one(
+    `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, status, created_by, decided_by, decided_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [staff[st]!.id, kind, from, to, note, status, ownerId, status === 'approved' ? ownerId : null, status === 'approved' ? new Date() : null],
+  );
+  if (hours) await q(`INSERT INTO staff_time_off_hours (time_off_id, start_time, end_time) VALUES ($1, $2, $3) RETURNING id`, [id, hours[0], hours[1]]);
+};
+await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday, 5), 'approved', 'Family trip');
+await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
+await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
+await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
+  [C('FW').id, dayOf(nextMonday, 2), dayOf(nextMonday, 4), ownerId]);
+
+// ---------------------------------------------------------------- avoid list
+await q(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason, note, created_by, updated_by) VALUES ($1, $2, 'family_request', $3, $4, $4) RETURNING id`,
+  [staff['Omar Haddad']!.id, C('CN').id, 'Family asked for a different therapist (email to the front desk, early in the month).', ownerId]);
+
+// ---------------------------------------------------------------- next week's draft, from the standing plan
+const week = await one(`INSERT INTO schedule_weeks (week_start, status, source, created_by, updated_by) VALUES ($1, 'draft', 'standing', $2, $2) RETURNING id`, [nextMonday, ownerId]);
+const standingRows = await q<{ id: string; client_id: string; service_id: string; staff_id: string; weekday: number; start_time: string; minutes: number; location: string | null; room: string | null }>(
+  `SELECT id, client_id, service_id, staff_id, weekday, start_time::text, minutes, location, room FROM standing_sessions WHERE deleted_at IS NULL`,
+);
+const away = new Set([2, 3, 4].map((wd) => `${C('FW').id}|${dayOf(nextMonday, wd)}`));
+for (const r of standingRows) {
+  const date = dayOf(nextMonday, r.weekday);
+  if (away.has(`${r.client_id}|${date}`)) continue;
+  await q(`INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
+    [week, r.id, r.client_id, r.service_id, r.staff_id, date, r.start_time, r.minutes, r.location, r.room, ownerId]);
+}
+
+// ---------------------------------------------------------------- notice rule and new hours (step 9)
+// Priya's current term is locked; Omar sent new hours for later in the month, which clash with
+// sessions already booked then. The demo sign-in is linked to Omar, so My hours has something.
+await q(`UPDATE staff_availability_schedules SET locked_until = ends_on WHERE label = 'This term' RETURNING id`);
+await q(`UPDATE staff SET user_id = $1 WHERE id = $2 RETURNING id`, [ownerId, staff['Omar Haddad']!.id]);
+const omarFrom = addDays(nextMonday, 14);
+for (let w = 2; w <= 5; w++)
+  for (const wd of [1, 3]) await entry('IM', 'ABA Direct - Online', 'Omar Haddad', dayOf(addDays(nextMonday, 7 * (w - 1)), wd), '16:00', 60, null, null);
+const omarReq = await one(
+  `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, status, note, created_by, created_at)
+   VALUES ($1, 'Winter term', $2, 'pending', 'Evening classes start in January, so I can only work later.', $3, now() - interval '2 days') RETURNING id`,
+  [staff['Omar Haddad']!.id, omarFrom, ownerId],
+);
+for (const wd of [1, 2, 3, 4])
+  await q(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by) VALUES ($1, $2, NULL, $3, '17:00', '20:00', $4) RETURNING id`, [staff['Omar Haddad']!.id, omarReq, wd, ownerId]);
+
+// ---------------------------------------------------------------- a service to review
+await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
+
+await db.end();
+console.log(`Demo database ${dbName} is ready: ${Object.keys(staff).length} staff, ${CLIENTS.length} clients, ${entryNo} sessions. Week of ${thisMonday}.`);

@@ -150,6 +150,7 @@ describe('staff availability', () => {
       schedules: [],
       primaryLocation: null,
       knownLocations: ['brampton', 'Oakville', 'Vaughan'],
+      requests: [],
     });
   });
 
@@ -182,10 +183,12 @@ describe('staff availability', () => {
             { location: 'Vaughan', weekday: 1, start: '18:00', end: '24:00' },
             { location: 'Vaughan', weekday: 3, start: '09:00', end: '17:00' },
           ],
+          lockedUntil: null,
         },
       ],
       primaryLocation: 'Vaughan',
       knownLocations: ['brampton', 'Mississauga', 'Oakville', 'Vaughan'],
+      requests: [],
     });
     expect((await req('GET', base())).json()).toEqual(post.json());
 

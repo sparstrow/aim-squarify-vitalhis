@@ -12,6 +12,7 @@ import { AuditLogPage } from '@/pages/audit-log';
 import { TimeOffPage } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { SettingsPage } from '@/pages/settings';
+import { KnowledgePage } from '@/pages/knowledge';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
@@ -117,10 +118,17 @@ const locationsRoute = createRoute({
 });
 const rolesRoute = createRoute({ getParentRoute: () => appRoute, path: '/roles', component: RolesPage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
+const knowledgeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/knowledge',
+  // A guide id (e.g. "booking"): never a name.
+  validateSearch: z.object({ guide: z.string().regex(/^[a-z0-9-]{1,40}$/).optional().catch(undefined) }),
+  component: KnowledgePage,
+});
 const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

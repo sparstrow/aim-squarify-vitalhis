@@ -33,6 +33,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { loadHoursRequests } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
@@ -64,6 +65,7 @@ export interface TimeOffRow {
   created_at: Date;
   created_by: string | null;
   booked_sessions: number;
+  notice_days: number;
 }
 
 /** An entry's time blocks as [{ start, end }] ("HH:MM"), earliest first; [] for whole days. */
@@ -117,6 +119,7 @@ export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
        (t.ends_on - t.starts_on + 1)::int AS days,
        ${timeOffHoursSql('t')} AS hours,
        ${timeOffBookedSql(timeZone)} AS booked_sessions,
+       (t.starts_on - (t.created_at AT TIME ZONE ${sqlLiteral(timeZone)})::date)::int AS notice_days,
        t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
 export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
 
@@ -131,6 +134,7 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   days: r.days,
   hours: r.hours,
   bookedSessions: r.booked_sessions,
+  noticeDays: r.notice_days,
   note: r.note,
   createdAt: r.created_at.toISOString(),
   createdBy: r.created_by,
@@ -141,7 +145,7 @@ export async function loadTimeOff(db: DbClient, id: string, timeZone: string): P
   return rows[0]!;
 }
 
-async function loadAvailability(db: Db, ws: readonly string[], id: string): Promise<Availability> {
+async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZone: string): Promise<Availability> {
   const { rows: staffRows } = await db.query<{ primary_location: string | null }>(
     `SELECT primary_location FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
     [id, ws],
@@ -149,10 +153,11 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string): Prom
   if (!staffRows[0]) throw staffNotFound();
 
   const [scheduleRes, blockRes, knownRes] = await Promise.all([
-    db.query<{ id: string; label: string | null; starts_on: string | null; ends_on: string | null }>(
-      `SELECT id, label, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+    db.query<{ id: string; label: string | null; starts_on: string | null; ends_on: string | null; locked_until: string | null }>(
+      `SELECT id, label, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+              to_char(locked_until, 'YYYY-MM-DD') AS locked_until
          FROM staff_availability_schedules
-        WHERE staff_id = $1
+        WHERE staff_id = $1 AND status = 'approved'
         ORDER BY starts_on NULLS FIRST, created_at`,
       [id],
     ),
@@ -189,8 +194,10 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string): Prom
     startsOn: r.starts_on,
     endsOn: r.ends_on,
     blocks: blockRes.rows.filter((b) => b.schedule_id === r.id).map(({ location, weekday, start, end }) => ({ location, weekday, start, end })),
+    lockedUntil: r.locked_until,
   }));
-  return { schedules, primaryLocation: staffRows[0].primary_location, knownLocations };
+  const requests = await loadHoursRequests(db, timeZone, `h.staff_id = $2 AND h.status = 'pending'`, [ws, id]);
+  return { schedules, primaryLocation: staffRows[0].primary_location, knownLocations, requests };
 }
 
 /**
@@ -208,7 +215,7 @@ export async function loadScheduleHours(db: DbClient, staffIds: readonly string[
                      ORDER BY a.weekday, a.start_time) AS blocks
        FROM staff_availability_schedules s
        JOIN staff_availability a ON a.schedule_id = s.id
-      WHERE s.staff_id = ANY($1::uuid[])
+      WHERE s.staff_id = ANY($1::uuid[]) AND s.status = 'approved'
       GROUP BY s.id
       ORDER BY s.staff_id, s.starts_on NULLS FIRST`,
     [staffIds],
@@ -492,7 +499,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
 
   app.get('/api/staff/:id/availability', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
     const { id } = idParams.parse(req.params);
-    return loadAvailability(db, ws, id);
+    return loadAvailability(db, ws, id, config.timeZone);
   });
 
   /**
@@ -509,7 +516,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!rowCount) throw staffNotFound();
       const { rows: others } = await tx.query<{ id: string; starts_on: string | null; ends_on: string | null }>(
         `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
-           FROM staff_availability_schedules WHERE staff_id = $1`,
+           FROM staff_availability_schedules WHERE staff_id = $1 AND status = 'approved'`,
         [id],
       );
       if (scheduleId && !others.some((o) => o.id === scheduleId)) throw scheduleNotFound();
@@ -521,17 +528,16 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
 
       let sid = scheduleId;
       if (sid) {
-        await tx.query(`UPDATE staff_availability_schedules SET label = $2, starts_on = $3::date, ends_on = $4::date WHERE id = $1`, [
-          sid,
-          input.label,
-          input.startsOn,
-          input.endsOn,
-        ]);
+        await tx.query(
+          `UPDATE staff_availability_schedules SET label = $2, starts_on = $3::date, ends_on = $4::date,
+                  locked_until = CASE WHEN $5 THEN $6::date ELSE locked_until END WHERE id = $1`,
+          [sid, input.label, input.startsOn, input.endsOn, input.lockedUntil !== undefined, input.lockedUntil ?? null],
+        );
         await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [sid]);
       } else {
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, created_by) VALUES ($1, $2, $3::date, $4::date, $5) RETURNING id`,
-          [id, input.label, input.startsOn, input.endsOn, req.auth!.user.id],
+          `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, locked_until, created_by) VALUES ($1, $2, $3::date, $4::date, $5::date, $6) RETURNING id`,
+          [id, input.label, input.startsOn, input.endsOn, input.lockedUntil ?? null, req.auth!.user.id],
         );
         sid = rows[0]!.id;
       }
@@ -554,7 +560,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         );
       }
       if (input.primaryLocation !== null) {
-        const { rowCount: has } = await tx.query(`SELECT 1 FROM staff_availability WHERE staff_id = $1 AND location = $2 LIMIT 1`, [id, input.primaryLocation]);
+        const { rowCount: has } = await tx.query(
+          `SELECT 1 FROM staff_availability a JOIN staff_availability_schedules s ON s.id = a.schedule_id AND s.status = 'approved'
+            WHERE a.staff_id = $1 AND a.location = $2 LIMIT 1`,
+          [id, input.primaryLocation],
+        );
         if (!has) throw new HttpError(400, 'validation_error', 'The primary location needs hours in a schedule.');
       }
       await tx.query(`UPDATE staff SET primary_location = $2 WHERE id = $1`, [id, input.primaryLocation]);
@@ -569,7 +579,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks) },
       });
     });
-    return loadAvailability(db, ws, id);
+    return loadAvailability(db, ws, id, config.timeZone);
   }
 
   app.post('/api/staff/:id/availability/schedules', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
@@ -611,7 +621,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         metadata: { scheduleId, blocks: rows[0]!.n },
       });
     });
-    return loadAvailability(db, ws, id);
+    return loadAvailability(db, ws, id, config.timeZone);
   });
 
   app.get('/api/staff/:id/time-off', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {

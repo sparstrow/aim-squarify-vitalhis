@@ -5,6 +5,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { HOURS_HELP } from '@/components/hours/help';
+import { useState } from 'react';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SETTINGS_HELP } from '@/components/settings/help';
@@ -26,7 +29,7 @@ export function SettingsPage() {
       queryClient.setQueryData(clinicSettingsKey, next);
       // Checks and lists that depend on a switch are read again.
       void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== clinicSettingsKey[0] });
-      toast.success(next.whereTheyWork ? 'Where they work is on' : 'Where they work is off');
+      toast.success('Settings saved');
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -66,8 +69,43 @@ export function SettingsPage() {
               />
             </div>
           )}
+          {settings.data && <NoticeDays value={settings.data.noticeDays} disabled={save.isPending} onSave={(noticeDays) => save.mutate({ noticeDays })} />}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** The clinic's notice rule, saved when the field loses focus. */
+function NoticeDays({ value, disabled, onSave }: { value: number; disabled: boolean; onSave: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const n = Number(text);
+  const valid = text.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 90;
+  const commit = () => {
+    if (valid && n !== value) onSave(n);
+    else if (!valid) setText(String(value));
+  };
+  return (
+    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
+      <div className="space-y-0.5">
+        <HelpTarget help={HOURS_HELP.noticeDays}>
+          <Label htmlFor="setting-notice-days">Notice days</Label>
+        </HelpTarget>
+        <p className="text-sm text-muted-foreground">How far ahead time off and new hours should be asked for. Later requests show “Short notice”.</p>
+      </div>
+      <Input
+        id="setting-notice-days"
+        type="number"
+        min={0}
+        max={90}
+        className="w-20"
+        value={text}
+        disabled={disabled}
+        aria-invalid={!valid}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+      />
     </div>
   );
 }

@@ -72,7 +72,7 @@ const SELECT = `
          coalesce((SELECT json_agg(json_build_object('startsOn', to_char(h.starts_on, 'YYYY-MM-DD'), 'endsOn', to_char(h.ends_on, 'YYYY-MM-DD'))
                                    ORDER BY h.starts_on NULLS FIRST)
                      FROM staff_availability_schedules h
-                    WHERE h.staff_id = s.id AND EXISTS (SELECT 1 FROM staff_availability a WHERE a.schedule_id = h.id)), '[]') AS hours_schedules,
+                    WHERE h.staff_id = s.id AND h.status = 'approved' AND EXISTS (SELECT 1 FROM staff_availability a WHERE a.schedule_id = h.id)), '[]') AS hours_schedules,
          w.first_session_at, w.next_session_at,
          -- Staff found only in older history (staff:discover) have no stored sessions: their newest
          -- sighting (name_seen_at) is still their last session.

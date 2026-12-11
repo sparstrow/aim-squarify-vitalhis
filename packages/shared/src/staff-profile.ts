@@ -41,6 +41,8 @@ export const availabilityScheduleSchema = z.object({
   endsOn: z.string().nullable(),
   /** By location (nulls first), weekday, start. */
   blocks: z.array(availabilityBlockSchema),
+  /** The clinic's lock (e.g. six months): therapists can't send new hours starting before it ends. */
+  lockedUntil: z.string().nullable(),
 });
 export type AvailabilitySchedule = z.infer<typeof availabilityScheduleSchema>;
 
@@ -53,6 +55,8 @@ export const availabilitySchema = z.object({
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
+  /** New hours the person sent that wait for approval (they don't count yet). */
+  requests: z.array(z.lazy(() => hoursRequestSchema)),
 });
 export type Availability = z.infer<typeof availabilitySchema>;
 
@@ -73,22 +77,115 @@ export const availabilityScheduleInputSchema = z
     endsOn: z.iso.date().nullable(),
     blocks: z.array(availabilityBlockSchema).max(AVAILABILITY_MAX_BLOCKS),
     primaryLocation: z.string().trim().min(1).max(120).nullable(),
+    /** Left out = unchanged. */
+    lockedUntil: z.iso.date().nullable().optional(),
   })
-  .superRefine((u, ctx) => {
-    if (u.startsOn && u.endsOn && u.startsOn > u.endsOn) {
-      ctx.addIssue({ code: 'custom', message: 'The end date can’t be before the start.', path: ['endsOn'] });
-    }
-    for (const d of WEEKDAYS) {
-      const day = u.blocks.filter((b) => b.weekday === d).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
-      for (let i = 1; i < day.length; i++) {
-        if (toMinutes(day[i]!.start) < toMinutes(day[i - 1]!.end)) {
-          ctx.addIssue({ code: 'custom', message: `Hours overlap on ${WEEKDAY_LABELS[d]}.`, path: ['blocks'] });
-          break;
-        }
+  .superRefine(checkSchedule);
+export type AvailabilityScheduleInput = z.input<typeof availabilityScheduleInputSchema>;
+
+/** Dates in order, and no overlapping hours on a weekday (even at different locations). */
+function checkSchedule(u: { startsOn: string | null; endsOn: string | null; blocks: AvailabilityBlock[] }, ctx: z.RefinementCtx) {
+  if (u.startsOn && u.endsOn && u.startsOn > u.endsOn) {
+    ctx.addIssue({ code: 'custom', message: 'The end date can’t be before the start.', path: ['endsOn'] });
+  }
+  for (const d of WEEKDAYS) {
+    const day = u.blocks.filter((b) => b.weekday === d).sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
+    for (let i = 1; i < day.length; i++) {
+      if (toMinutes(day[i]!.start) < toMinutes(day[i - 1]!.end)) {
+        ctx.addIssue({ code: 'custom', message: `Hours overlap on ${WEEKDAY_LABELS[d]}.`, path: ['blocks'] });
+        break;
       }
     }
-  });
-export type AvailabilityScheduleInput = z.input<typeof availabilityScheduleInputSchema>;
+  }
+}
+
+// ─── New hours sent by a therapist (scheduling plan step 9) ───
+
+export const HOURS_REQUEST_STATUSES = ['pending', 'approved', 'declined'] as const;
+export type HoursRequestStatus = (typeof HOURS_REQUEST_STATUSES)[number];
+
+/**
+ * A schedule a therapist sent: it waits until the scheduling team approves it, then replaces their
+ * hours from its start date (to its end, if it has one). Workforce data, not PHI.
+ */
+export const hoursRequestSchema = z.object({
+  id: z.string().uuid(),
+  staff: z.object({ id: z.string().uuid(), name: z.string() }),
+  status: z.enum(HOURS_REQUEST_STATUSES),
+  label: z.string().nullable(),
+  /** YYYY-MM-DD: always set on a request. */
+  startsOn: z.string(),
+  endsOn: z.string().nullable(),
+  blocks: z.array(availabilityBlockSchema),
+  /** The therapist's short note to the team. */
+  note: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string().nullable(),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  /** Days between sending it and its first day. */
+  noticeDays: z.number().int(),
+  /** Booked sessions from its start (or today) that fall outside its hours. Count only. */
+  outsideSessions: z.number().int(),
+  /** The latest lock on hours it would replace, or null. */
+  lockedUntil: z.string().nullable(),
+});
+export type HoursRequest = z.infer<typeof hoursRequestSchema>;
+
+export const hoursRequestsSchema = z.object({
+  /** Waiting, soonest start first. */
+  pending: z.array(hoursRequestSchema),
+  /** Decided in the last TIME_OFF_DECIDED_DAYS days, newest first. */
+  decided: z.array(hoursRequestSchema),
+});
+export type HoursRequests = z.infer<typeof hoursRequestsSchema>;
+
+/** My hours: each linked staff member's approved schedules, and what they sent. */
+export const myHoursSchema = z.object({
+  staff: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      /** Approved schedules, earliest first. */
+      schedules: z.array(availabilityScheduleSchema),
+      /** The latest lock on their hours that hasn't ended, or null. */
+      lockedUntil: z.string().nullable(),
+    }),
+  ),
+  /** The clinic's notice rule, and the first day new hours can start (YYYY-MM-DD). */
+  noticeDays: z.number().int(),
+  earliestStart: z.string(),
+  /** Waiting and recently decided requests, newest first. */
+  requests: z.array(hoursRequestSchema),
+  /** Locations seen on sessions, to offer in the form. */
+  knownLocations: z.array(z.string()),
+});
+export type MyHours = z.infer<typeof myHoursSchema>;
+
+/** Send new hours: from a start date (required), optionally to an end date. */
+export const myHoursInputSchema = z
+  .object({
+    staffId: z.string().uuid().optional(),
+    label: z
+      .string()
+      .trim()
+      .max(60)
+      .nullable()
+      .transform((v) => v || null),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date().nullable(),
+    blocks: z.array(availabilityBlockSchema).min(1, 'Add the hours you can work.').max(AVAILABILITY_MAX_BLOCKS),
+    note: z
+      .string()
+      .trim()
+      .max(300)
+      .nullable()
+      .optional()
+      .transform((v) => v || null),
+  })
+  .strict()
+  .superRefine(checkSchedule);
+export type MyHoursInput = z.input<typeof myHoursInputSchema>;
 
 // ─── Which schedule applies when ───
 
@@ -184,6 +281,8 @@ export const timeOffSchema = z.object({
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
   /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
+  /** Days between asking (or adding it) and its first day: under the clinic's notice days is short notice. */
+  noticeDays: z.number().int(),
   note: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().nullable(),

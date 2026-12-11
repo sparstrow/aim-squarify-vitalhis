@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarClock, CalendarDays, House, MapPin, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CalendarDays, House, MapPin, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -17,7 +17,7 @@ import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/l
 import { useTheme } from '@/lib/theme';
 
 interface PageEntry {
-  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notifications' | '/roles' | '/settings' | '/audit-log';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -38,6 +38,7 @@ const PAGES: PageEntry[] = [
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
+  { to: '/knowledge', label: 'Knowledge center', icon: BookOpen },
 ];
 
 /**

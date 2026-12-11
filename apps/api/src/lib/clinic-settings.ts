@@ -3,8 +3,8 @@ import type { DbClient } from '../db/pool.ts';
 
 /** The clinic's feature switches (one row, made by migration 0032). */
 export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
-  const { rows } = await q.query<{ where_they_work: boolean }>(`SELECT where_they_work FROM clinic_settings WHERE id`);
-  return { whereTheyWork: rows[0]?.where_they_work ?? false };
+  const { rows } = await q.query<{ where_they_work: boolean; notice_days: number }>(`SELECT where_they_work, notice_days FROM clinic_settings WHERE id`);
+  return { whereTheyWork: rows[0]?.where_they_work ?? false, noticeDays: rows[0]?.notice_days ?? 14 };
 }
 
 /**

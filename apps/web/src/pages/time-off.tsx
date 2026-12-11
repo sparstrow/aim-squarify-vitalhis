@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
+import { HoursRequestsCard, MyHoursCard, ShortNoticeBadge } from '@/components/hours/hours';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 
@@ -44,15 +45,17 @@ export function TimeOffPage() {
         help={STAFF_HELP.timeOffPage}
         description={
           canApprove && canRequest
-            ? 'Review requests from the team, and ask for your own time off.'
+            ? 'Review time off and new hours from the team, and ask for your own.'
             : canApprove
-              ? 'Requests from therapists waiting for a decision. Approved time off shows on the calendars.'
-              : 'Ask for time off. The scheduling team approves it, then it shows on the calendars.'
+              ? 'Time off and new hours from therapists, waiting for a decision. Approved ones show on the calendars.'
+              : 'Ask for time off or send new hours. The scheduling team approves them, then they count.'
         }
       />
       <div className="grid max-w-5xl gap-4">
         {canApprove && <Requests />}
+        {canApprove && <HoursRequestsCard />}
         {canRequest && <Mine />}
+        {canRequest && <MyHoursCard />}
       </div>
     </>
   );
@@ -144,6 +147,7 @@ function RequestRow({ r, action }: { r: TimeOffRequest; action: ReactNode }) {
           <span className="text-muted-foreground">·</span>
           <span>{TIME_OFF_LABELS[r.kind]}</span>
           {r.status === 'declined' && <TimeOffStatusBadge status="declined" />}
+          <ShortNoticeBadge noticeDays={r.noticeDays} status={r.status} />
           <BookedSessionsBadge t={r} />
         </p>
         <p className="text-xs text-muted-foreground tabular-nums">{rangeText(r)}</p>

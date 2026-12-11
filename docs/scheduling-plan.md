@@ -37,7 +37,7 @@ A rule the server must refuse (not just warn) is refused in booking, standing se
 5. Step 8: clients to avoid, merged with the client preference "never with this therapist". Built.
 6. Step 7: getting around.
 7. Step 4b: load the email file (round 2).
-8. Step 9: notice rules and availability change requests.
+8. Step 9: notice rules and availability change requests. Built.
 9. Step 10: "Who can take this slot?", opened from the draft week.
 10. The rest of the client preferences (see the end).
 
@@ -309,7 +309,9 @@ Same approach as step 4, for the fields from steps 5–8:
 - Transport.
 - Clients to avoid. These get a separate review, because they are PHI.
 
-## Step 9: Notice rules and availability change requests
+## Step 9: Notice rules and availability change requests — built
+See [notice-and-new-hours](notice-and-new-hours/README.md). Built as below; "My hours" is a card on the Time off page (therapists have no profile page of their own), and requests reuse the time-off permissions (`time_off.request` / `time_off.approve`).
+
 **Purpose:**
 - Make the two-week rule visible.
 - Let therapists send new hours the same way they request time off.

@@ -21,6 +21,7 @@ import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
 import { locationRoutes } from './routes/locations.ts';
 import { timeOffRoutes } from './routes/time-off.ts';
+import { hoursRequestRoutes } from './routes/hours-requests.ts';
 import { clientGoalRoutes } from './routes/client-goals.ts';
 import { standingSessionRoutes } from './routes/standing-sessions.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
@@ -124,6 +125,7 @@ export async function buildApp({
   await app.register(staffProfileRoutes, { config, db });
   await app.register(locationRoutes, { config, db });
   await app.register(timeOffRoutes, { config, db });
+  await app.register(hoursRequestRoutes, { config, db });
   await app.register(clientGoalRoutes, { config, db });
   await app.register(standingSessionRoutes, { config, db });
   await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });

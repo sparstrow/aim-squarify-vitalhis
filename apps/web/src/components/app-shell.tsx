@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, CalendarClock, CalendarDays, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +27,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/settings' | '/audit-log';
+  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -47,6 +47,7 @@ const NAV: NavItem[] = [
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
+  { to: '/knowledge', label: 'Knowledge center', icon: BookOpen },
 ];
 
 /** Labels fade out on the collapsed rail but stay in the DOM, so links keep their accessible names. */

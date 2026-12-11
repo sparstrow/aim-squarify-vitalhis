@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarRange, Clock, Loader2, MapPin, Plus, Star, Trash2, X } from 'lucide-react';
+import { CalendarClock, CalendarRange, Clock, Loader2, MapPin, Plus, Star, Trash2, X, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import {
@@ -30,6 +30,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
+import { useCan } from '@/lib/session';
+import { WaitingHours } from '@/components/hours/hours';
+import { HOURS_HELP } from '@/components/hours/help';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
@@ -80,6 +83,7 @@ export const currentSchedule = (av: Availability | undefined) => (av ? scheduleO
 
 export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
   const queryClient = useQueryClient();
+  const canDecide = useCan('time_off.approve');
   const query = useQuery(availabilityQuery(member.id));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -178,6 +182,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
 
   return (
     <div className="space-y-4">
+      <WaitingHours requests={saved.requests} canDecide={canDecide} />
       {saved.schedules.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Schedules">
           <HelpTarget help={STAFF_HELP.schedules}>
@@ -212,6 +217,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                   </Badge>
                 )}
                 {past && <span className="text-[10.5px] text-muted-foreground">Ended</span>}
+                {s.lockedUntil && s.lockedUntil >= today && <Lock className="size-3 text-muted-foreground" aria-label={`Locked until ${s.lockedUntil}`} />}
               </button>
             );
           })}
@@ -428,12 +434,13 @@ function ScheduleDialog({
   /** Offered as "Copy hours from …" for a new schedule. */
   copyFrom: AvailabilitySchedule | undefined;
   onClose: () => void;
-  save: (d: { label: string | null; startsOn: string | null; endsOn: string | null }, copy: boolean) => Promise<void>;
+  save: (d: { label: string | null; startsOn: string | null; endsOn: string | null; lockedUntil: string | null }, copy: boolean) => Promise<void>;
 }) {
   const latestEnd = others.map((o) => o.endsOn).filter((d): d is string => !!d).sort().at(-1);
   const [label, setLabel] = useState(schedule?.label ?? '');
   const [startsOn, setStartsOn] = useState(schedule ? (schedule.startsOn ?? '') : latestEnd ? nextDay(latestEnd) : '');
   const [endsOn, setEndsOn] = useState(schedule?.endsOn ?? '');
+  const [lockedUntil, setLockedUntil] = useState(schedule?.lockedUntil ?? '');
   const [copy, setCopy] = useState(!!copyFrom?.blocks.length);
   const [pending, setPending] = useState(false);
   const range = { startsOn: startsOn || null, endsOn: endsOn || null };
@@ -445,7 +452,7 @@ function ScheduleDialog({
     if (reversed || clash) return;
     setPending(true);
     try {
-      await save({ label: label.trim() || null, ...range }, copy);
+      await save({ label: label.trim() || null, ...range, lockedUntil: lockedUntil || null }, copy);
     } catch (err) {
       toast.error((err as Error).message);
       setPending(false);
@@ -479,6 +486,12 @@ function ScheduleDialog({
               <Label htmlFor="schedule-to">Ends on</Label>
               <Input id="schedule-to" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={reversed} />
             </div>
+          </div>
+          <div className="space-y-2">
+            <HelpTarget help={HOURS_HELP.lockedUntil}>
+              <Label htmlFor="schedule-lock">Locked until (optional)</Label>
+            </HelpTarget>
+            <Input id="schedule-lock" type="date" value={lockedUntil} onChange={(e) => setLockedUntil(e.target.value)} className="w-48" />
           </div>
           <p className="text-xs text-muted-foreground" aria-live="polite">
             {reversed ? (
