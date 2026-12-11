@@ -105,7 +105,7 @@ or empty. A standing session that already has a matching session in Clockify tha
 
 **Built as:** see [scheduling-assistant](scheduling-assistant/README.md). A **Draft** switch in the toolbar and a **Draft week** bar (New draft, count, Only draft sessions, Add session, Discard). The week header shows "· N drafts"; warnings and the "Has warnings" filter arrive with step 6. Only the "Not in Clockify yet" filter is built (as **Only draft sessions**); the other filters are the views' existing ones.
 
-## Step 6: Checks on draft sessions
+## Step 6: Checks on draft sessions — built
 Every draft session is checked with the existing checks, so each later rule appears here for free:
 - hours and location (step 1),
 - time off (step 2),
@@ -120,6 +120,8 @@ Double-booking covers both other drafts in the week and sessions already in Cloc
 - the week's warning count.
 
 Time off approved after the draft was made shows straight away, for example "Aashiqui off Tue: 3 sessions need cover". Warnings never block. "Mark ready anyway" is allowed.
+
+**Built as:** see [scheduling-assistant](scheduling-assistant/README.md). Checked on every read of the week (server, `lib/draft-checks.ts`). An "N to check" button in the Draft week bar filters to them (the plan's "Has warnings" filter), and the cover note names each therapist on approved time off. The client double-booking warning counts only sessions with a different therapist (the same therapist is the therapist warning).
 
 ## Step 7: Review and publish
 - **Mark ready:** with `schedule.plan`. **Publish week:** with `schedule.publish`. Admin or Scheduler publishes.

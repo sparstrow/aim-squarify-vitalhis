@@ -252,6 +252,7 @@ export function StaffViewPage() {
   const canPlan = useCan('schedule.plan');
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [onlyCheck, setOnlyCheck] = useState(false);
   const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
   const [discipline, setDiscipline] = useState(ALL);
 
@@ -343,8 +344,15 @@ export function StaffViewPage() {
     return distinctDays.size > 1 ? data.sessions.filter((s) => dayKey(s.startAt) === targetDayKey) : data.sessions;
   }, [data, mode, query.isPlaceholderData, targetDayKey]);
   const sessionsInView = useMemo(
-    () => (!draftData?.week ? clockifyInView : onlyDrafts ? drafts : [...clockifyInView, ...drafts]),
-    [clockifyInView, draftData, onlyDrafts, drafts],
+    () =>
+      !draftData?.week
+        ? clockifyInView
+        : onlyCheck && drafts.some((d) => d.warnings?.length)
+          ? drafts.filter((d) => d.warnings?.length)
+          : onlyDrafts
+            ? drafts
+            : [...clockifyInView, ...drafts],
+    [clockifyInView, draftData, onlyDrafts, onlyCheck, drafts],
   );
 
   // Group sessions by staff id, plus an "Unknown staff" row when any session has staffId === null.
@@ -554,6 +562,8 @@ export function StaffViewPage() {
             query={draft}
             onlyDrafts={onlyDrafts}
             onOnlyDrafts={setOnlyDrafts}
+            onlyCheck={onlyCheck}
+            onOnlyCheck={setOnlyCheck}
             onAdd={() => setDraftSheet({ session: null, defaults: { date: mode === 'day' ? targetDayKey : draftWeekStart } })}
           />
         )}
@@ -575,6 +585,7 @@ export function StaffViewPage() {
                   <HelpTarget help={CALENDAR_HELP.weekSummary}>
                     {formatSessionSummary(visibleSessions)} {rangeLabel}
                     {draftOn && visibleSessions.some((s) => s.draft) && ` · ${visibleSessions.filter((s) => s.draft).length} draft`}
+                    {draftOn && visibleSessions.some((s) => s.warnings?.length) && ` · ${visibleSessions.filter((s) => s.warnings?.length).length} to check`}
                     {trimmedSearch || discipline !== ALL ? ' · filtered' : ''}
                   </HelpTarget>
                 </>

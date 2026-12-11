@@ -61,6 +61,7 @@ export function ClientViewPage() {
   const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [onlyCheck, setOnlyCheck] = useState(false);
   const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
 
   const start = weekStart(date);
@@ -77,7 +78,10 @@ export function ClientViewPage() {
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
   const drafts = useMemo(() => (draftData?.sessions ?? []).map(draftToCalendar), [draftData]);
   const withDrafts = useMemo(() => (data ? [...data.sessions, ...drafts] : undefined), [data, drafts]);
-  const viewSessions = useMemo(() => (onlyDrafts && draftData?.week ? drafts : withDrafts), [onlyDrafts, draftData, drafts, withDrafts]);
+  const viewSessions = useMemo(
+    () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? drafts.filter((d) => d.warnings?.length) : onlyDrafts ? drafts : withDrafts),
+    [onlyDrafts, onlyCheck, draftData, drafts, withDrafts],
+  );
   // Against all the client's sessions that week (drafts too), whatever the filters show.
   const goalsByClient = useGoalProgress(weekGoals.data?.goals, withDrafts, from, to);
   const agreed = useAgreedSchedule({ defaultFrom: from });
@@ -289,7 +293,7 @@ export function ClientViewPage() {
         {booking.sheet}
         {agreed.sheet}
         {draftOn && (
-          <DraftBar weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
+          <DraftBar weekStart={from} query={draft} onlyDrafts={onlyDrafts} onOnlyDrafts={setOnlyDrafts} onlyCheck={onlyCheck} onOnlyCheck={setOnlyCheck} onAdd={() => setDraftSheet({ session: null, defaults: { date: from } })} />
         )}
         <DraftSessionSheet weekStart={from} state={draftOn ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
 
@@ -307,6 +311,7 @@ export function ClientViewPage() {
               <HelpTarget help={CALENDAR_HELP.clientSummary}>
                 {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
                 {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft).length, 'draft', 'drafts')}`}
+                {draftOn && shownSessions.some((s) => s.warnings?.length) && ` · ${shownSessions.filter((s) => s.warnings?.length).length} to check`}
                 {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
                 {filtered && ' (filtered)'}
               </HelpTarget>

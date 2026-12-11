@@ -105,7 +105,7 @@ describe('draft weeks', () => {
 
   it('has no draft until one is started, and weeks start on a Monday', async () => {
     expect(await week()).toEqual({ weekStart: WEEK, week: null, sessions: [] });
-    expect((await lastAudit('schedule.week_viewed')).metadata).toEqual({ weekStart: WEEK, sessions: 0 });
+    expect((await lastAudit('schedule.week_viewed')).metadata).toEqual({ weekStart: WEEK, sessions: 0, toCheck: 0 });
     expect((await req('GET', '/api/schedule/weeks/2027-01-12', h.scheduler!)).statusCode).toBe(400);
     expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: '2027-01-12', source: 'empty' })).statusCode).toBe(400);
   });
@@ -229,5 +229,93 @@ describe('draft weeks', () => {
     expect(await standing(fromStanding.standingSessionId!)).toMatchObject({ deleted: true });
     // The Wednesday one (linked to Clockify, never drafted) is untouched.
     expect(await standing(standingWed)).toMatchObject({ ends_on: null, deleted: false });
+  });
+});
+
+describe('checks on draft sessions (step 6)', () => {
+  // 2027-03-01 is a Monday; clinic time is UTC-5 that week.
+  const W = '2027-03-01';
+  const add = async (staff: string, c: string, date: string, start: string, place: { location?: string; room?: string } = {}) => {
+    const res = await req('POST', `/api/schedule/weeks/${W}/sessions`, h.scheduler!, {
+      clientId: c,
+      serviceId: ot,
+      staffId: staff,
+      date,
+      start,
+      minutes: 60,
+      location: place.location ?? 'Brampton',
+      room: place.room ?? null,
+    });
+    expect(res.statusCode).toBe(201);
+  };
+  const entryAt = (project: string, user: string, start: string, end: string, location: string | null = null, room: string | null = null) =>
+    t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, location, room, raw, source_hash)
+       VALUES ($1, $2, $3, $4, 'OT - Clinic', $5, $6, $7, $8, '{}', 'h')`,
+      [WS, `e${++entry}`, project, user, start, end, location, room],
+    );
+  const kinds = (d: DraftWeek) => Object.fromEntries(d.sessions.map((s) => [`${s.staffName} ${s.date} ${s.start}`, s.warnings]));
+
+  beforeAll(async () => {
+    // Ann works Mon–Fri 9–5 at Brampton; Bob has no hours set.
+    const sched = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [ann])).rows[0]!.id;
+    for (const wd of [1, 2, 3, 4, 5]) {
+      await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time) VALUES ($1, $2, 'Brampton', $3, '09:00', '17:00')`, [
+        ann,
+        sched,
+        wd,
+      ]);
+    }
+    await t.db.query(`INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, status) VALUES ($1, 'vacation', '2027-03-02', '2027-03-02', 'approved')`, [ann]);
+    // Brampton may already exist (seeded by a migration); add a one-person room to it.
+    const loc =
+      (await t.db.query<{ id: string }>(`SELECT id FROM locations WHERE lower(clockify_value) = 'brampton' AND deleted_at IS NULL`)).rows[0]?.id ??
+      (await t.db.query<{ id: string }>(`INSERT INTO locations (name, clockify_value) VALUES ('Brampton', 'Brampton') RETURNING id`)).rows[0]!.id;
+    await t.db.query(`INSERT INTO rooms (location_id, name, clockify_value, capacity) VALUES ($1, 'Draft Test Room', 'Draft Test Room', 1)`, [loc]);
+    // Thursday 10:30 local: someone else with Client One; Thursday 10:00: Ann with Client Two. Monday 13:00: Bob in the test room.
+    await entryAt('p1', 'u-cat', '2027-03-04T15:30:00Z', '2027-03-04T16:30:00Z');
+    await entryAt('p2', 'u-ann', '2027-03-04T15:00:00Z', '2027-03-04T16:00:00Z');
+    await entryAt('p2', 'u-bob', '2027-03-01T18:00:00Z', '2027-03-01T19:00:00Z', 'Brampton', 'Draft Test Room');
+    expect((await req('POST', '/api/schedule/weeks', h.scheduler!, { weekStart: W, source: 'empty' })).statusCode).toBe(201);
+  });
+
+  it('warns about hours, location, time off, double-booking, room space and booking status', async () => {
+    await add(ann, client, '2027-03-01', '08:00');
+    await add(ann, client, '2027-03-01', '10:00', { location: 'Mississauga' });
+    await add(ann, client, '2027-03-01', '13:00', { room: 'Draft Test Room' });
+    await add(ann, client, '2027-03-02', '10:00');
+    await add(bob, other, '2027-03-03', '10:00');
+    await add(bob, other, '2027-03-03', '10:30');
+    await add(ann, client, '2027-03-04', '10:00');
+    await t.db.query(`UPDATE staff SET booking_status = 'no_new_clients' WHERE id = $1`, [bob]);
+    await add(bob, client, '2027-03-05', '15:00');
+    // Clean, and only the no-hours note.
+    await add(ann, client, '2027-03-05', '10:00');
+    await add(bob, other, '2027-03-06', '10:00');
+
+    const k = kinds(await week(W));
+    expect(k['Ann 2027-03-01 08:00']).toEqual([{ kind: 'outside_hours', hours: [{ start: '09:00', end: '17:00' }] }]);
+    expect(k['Ann 2027-03-01 10:00']).toEqual([{ kind: 'wrong_location', locations: ['Brampton'] }]);
+    expect(k['Ann 2027-03-01 13:00']).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    expect(k['Ann 2027-03-02 10:00']).toEqual([{ kind: 'time_off', status: 'approved', startsOn: '2027-03-02', endsOn: '2027-03-02', hours: [] }]);
+    // Bob has no hours (a note) and two overlapping drafts; he already sees Client Two, so no new-client warning.
+    expect(k['Bob 2027-03-03 10:00']).toEqual([{ kind: 'no_hours' }, { kind: 'staff_booked', drafts: 1, clockify: 0 }]);
+    expect(k['Bob 2027-03-03 10:30']).toEqual([{ kind: 'no_hours' }, { kind: 'staff_booked', drafts: 1, clockify: 0 }]);
+    expect(k['Ann 2027-03-04 10:00']).toEqual([
+      { kind: 'staff_booked', drafts: 0, clockify: 1 },
+      { kind: 'client_booked', drafts: 0, clockify: 1 },
+    ]);
+    expect(k['Bob 2027-03-05 15:00']).toEqual([{ kind: 'no_hours' }, { kind: 'new_client' }]);
+    expect(k['Ann 2027-03-05 10:00']).toEqual([]);
+    expect(k['Bob 2027-03-06 10:00']).toEqual([{ kind: 'no_hours' }]);
+    // The no-hours note isn't counted as one to check.
+    expect((await lastAudit('schedule.week_viewed')).metadata).toEqual({ weekStart: W, sessions: 10, toCheck: 8 });
+    await t.db.query(`UPDATE staff SET booking_status = 'open' WHERE id = $1`, [bob]);
+  });
+
+  it('shows time off approved after the draft was made straight away', async () => {
+    await t.db.query(`INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, status) VALUES ($1, 'sick', '2027-03-01', '2027-03-01', 'approved')`, [ann]);
+    const k = kinds(await week(W));
+    for (const at of ['08:00', '10:00', '13:00']) expect(k[`Ann 2027-03-01 ${at}`]![0]).toMatchObject({ kind: 'time_off', status: 'approved', startsOn: '2027-03-01' });
   });
 });

@@ -255,6 +255,29 @@ export type WeekStatus = (typeof WEEK_STATUSES)[number];
 /** A Monday (YYYY-MM-DD). */
 export const weekStartSchema = isoDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, { message: 'Pick a Monday.' });
 
+/**
+ * Why a draft session needs a look (step 6). Warnings only: nothing is blocked. The therapist's
+ * availability (first/last day, time off, hours, location) as in booking, then:
+ * - `no_hours`: no weekly hours set to check against (a note, not counted);
+ * - `not_bookable` / `new_client`: the therapist's booking status;
+ * - `staff_booked`: the therapist has other sessions then (other drafts, and sessions in Clockify);
+ * - `client_booked`: the client has sessions then with someone else;
+ * - `room_full`: the room has no space left then (Clockify sessions and other drafts in it).
+ */
+export const draftWarningSchema = z.union([
+  availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('no_hours') }),
+  z.object({ kind: z.literal('not_bookable') }),
+  z.object({ kind: z.literal('new_client') }),
+  z.object({ kind: z.literal('staff_booked'), drafts: z.number().int(), clockify: z.number().int() }),
+  z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
+  z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
+]);
+export type DraftWarning = z.infer<typeof draftWarningSchema>;
+
+/** Warnings that count as "to check" (everything but the no-hours note). */
+export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => w.kind !== 'no_hours');
+
 export const draftSessionSchema = z.object({
   id: z.string().uuid(),
   /** The standing session it came from; "from now on" changes go back to it. */
@@ -275,6 +298,8 @@ export const draftSessionSchema = z.object({
   endAt: z.string(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** Checked whenever the week is read, so time off approved later shows straight away. */
+  warnings: z.array(draftWarningSchema),
 });
 export type DraftSession = z.infer<typeof draftSessionSchema>;
 

@@ -1,0 +1,143 @@
+import { availabilityConflict, countConcurrent, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import type { DbClient } from '../db/pool.ts';
+import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
+import { loadLocations, norm } from '../routes/locations.ts';
+
+/**
+ * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
+ * so time off approved after the draft was made shows straight away. Warnings only; nothing blocks.
+ * Reuses the booking checks (`availabilityConflict`, room occupancy rules) with the draft's
+ * clinic-local date and time.
+ */
+
+/** What the checks need of one draft session (internal ids stay on the server). */
+export interface DraftToCheck {
+  id: string;
+  clientId: string;
+  projectId: string;
+  staffId: string;
+  workspaceId: string;
+  clockifyUserId: string | null;
+  staffStartsOn: string | null;
+  lastDay: string | null;
+  bookingStatus: BookingStatus;
+  date: string;
+  start: string;
+  minutes: number;
+  startAt: Date;
+  endAt: Date;
+  location: string | null;
+  room: string | null;
+}
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const isoWeekday = (date: string) => {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+};
+
+interface EntryRow {
+  start_at: Date;
+  end_at: Date | null;
+  workspace_id: string;
+  clockify_user_id: string;
+  clockify_project_id: string | null;
+  location: string | null;
+  room: string | null;
+}
+
+/** Warnings per draft session id. `ws`: the configured workspaces. */
+export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: readonly DraftToCheck[]): Promise<Map<string, DraftWarning[]>> {
+  const out = new Map<string, DraftWarning[]>();
+  if (!drafts.length) return out;
+  const staffIds = [...new Set(drafts.map((d) => d.staffId))];
+  const dates = drafts.map((d) => d.date).sort();
+  const from = new Date(Math.min(...drafts.map((d) => d.startAt.getTime())));
+  const to = new Date(Math.max(...drafts.map((d) => d.endAt.getTime())));
+
+  // One query at a time: q may be a transaction's client.
+  const hours = await loadScheduleHours(q, staffIds);
+  const off = await q.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+    `SELECT t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+            ${timeOffHoursSql('t')} AS hours, t.status
+       FROM staff_time_off t
+      WHERE t.staff_id = ANY($1::uuid[]) AND t.deleted_at IS NULL AND t.status <> 'declined'
+        AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
+    [staffIds, dates[0], dates[dates.length - 1]],
+  );
+  // Every Clockify entry in the week's span (any task: a therapist in admin hours is busy too).
+  const { rows: entries } = await q.query<EntryRow>(
+    `SELECT e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
+       FROM clockify_time_entries e
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
+        AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2`,
+    [ws, from, to],
+  );
+  // "No new clients": pairs (staff, client project) that have had a session, for those staff only.
+  const picky = drafts.filter((d) => d.bookingStatus === 'no_new_clients' && d.clockifyUserId);
+  const seen = new Set<string>();
+  if (picky.length) {
+    const { rows } = await q.query<{ u: string; p: string; w: string }>(
+      `SELECT DISTINCT e.clockify_user_id AS u, e.clockify_project_id AS p, e.workspace_id AS w
+         FROM clockify_time_entries e
+        WHERE e.deleted_in_source_at IS NULL AND e.clockify_user_id = ANY($1::text[]) AND e.clockify_project_id = ANY($2::text[])`,
+      [[...new Set(picky.map((d) => d.clockifyUserId!))], [...new Set(picky.map((d) => d.projectId))]],
+    );
+    for (const r of rows) seen.add(`${r.w}|${r.u}|${r.p}`);
+  }
+  const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
+
+  const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
+  const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
+
+  for (const d of drafts) {
+    const warnings: DraftWarning[] = [];
+    const s = d.startAt.getTime();
+    const e = d.endAt.getTime();
+    const schedules = hours.filter((h) => h.staffId === d.staffId);
+    const timeOff = off.rows
+      .filter((t) => t.staff_id === d.staffId)
+      .map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const span = { date: d.date, weekday: isoWeekday(d.date), startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes };
+    const conflict = availabilityConflict(schedules, timeOff, span, d.location, { startsOn: d.staffStartsOn, lastDay: d.lastDay });
+    if (conflict) warnings.push(conflict);
+    else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= d.date) && (h.endsOn === null || d.date <= h.endsOn))) {
+      warnings.push({ kind: 'no_hours' });
+    }
+
+    if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
+    else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && seen.has(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`))) {
+      warnings.push({ kind: 'new_client' });
+    }
+
+    // Double-booking: the therapist (any other session), the client (with someone else).
+    const others = drafts.filter((o) => o.id !== d.id && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
+    const live = entries.filter((x) => x.start_at.getTime() < e && entryEnd(x) > s);
+    const staffDrafts = others.filter((o) => o.staffId === d.staffId).length;
+    const staffClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId).length : 0;
+    if (staffDrafts || staffClockify) warnings.push({ kind: 'staff_booked', drafts: staffDrafts, clockify: staffClockify });
+    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId).length;
+    const clientClockify = live.filter(
+      (x) => x.workspace_id === d.workspaceId && x.clockify_project_id === d.projectId && x.clockify_user_id !== d.clockifyUserId,
+    ).length;
+    if (clientDrafts || clientClockify) warnings.push({ kind: 'client_booked', drafts: clientDrafts, clockify: clientClockify });
+
+    // Room space, as the room picker counts it: overlapping sessions sharing a therapist or client count once.
+    if (d.location && d.room) {
+      const loc = locations.find((l) => norm(l.clockifyValue) === norm(d.location!));
+      const room = loc?.rooms.find((r) => norm(r.clockifyValue) === norm(d.room!));
+      if (loc && room) {
+        const inRoom = (location: string | null, r: string | null) => !!location && !!r && norm(location) === norm(loc.clockifyValue) && norm(r) === norm(room.clockifyValue);
+        const clip = (start: number, end: number, staff: string | null, client: string | null): TimedEntry => ({ start: Math.max(s, start), end: Math.min(e, end), staff, client });
+        const here = [
+          ...live.filter((x) => x.end_at && inRoom(x.location, x.room)).map((x) => clip(x.start_at.getTime(), entryEnd(x), x.clockify_user_id, x.clockify_project_id)),
+          ...others.filter((o) => inRoom(o.location, o.room)).map((o) => clip(o.startAt.getTime(), o.endAt.getTime(), o.clockifyUserId ?? `staff:${o.staffId}`, o.projectId)),
+        ];
+        const me: TimedEntry = { start: s, end: e, staff: d.clockifyUserId ?? `staff:${d.staffId}`, client: d.projectId };
+        if (countConcurrent([...here, me], Infinity).peak > room.capacity) warnings.push({ kind: 'room_full', capacity: room.capacity });
+      }
+    }
+    out.set(d.id, warnings);
+  }
+  return out;
+}

@@ -1,6 +1,6 @@
 # Scheduling assistant
 
-Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal) and step 5 (weekly drafts in the week views). Checks on drafts and publishing come next.
+Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views) and step 6 (checks on draft sessions). Review and publishing come next.
 
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
@@ -58,6 +58,14 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
 - **Counts:** goal ticks under each client, the therapists' hours and weekly hours goal, and the week summary ("· 2 drafts") count draft sessions together with those in Clockify.
 - **Discard draft** throws the draft and its sessions away (soft delete); standing sessions and Clockify aren't changed.
 - States: loading skeleton in the bar, "No draft for this week yet", error with retry. Without `schedule.plan` the switch isn't shown.
+
+**Checks on draft sessions (step 6)**
+Every draft session is checked whenever the week is opened, so time off approved after the draft was made shows straight away. Warnings only: nothing is ever blocked.
+- **The therapist:** before their first day or after their last, time off (approved or requested), outside their hours, working at another location then, not taking sessions, and "no new clients" when they haven't had a session with this client. No weekly hours set is a muted note, not counted.
+- **Double-booking:** the therapist already has a session then (another draft, or anything in Clockify, admin hours included); the client already has a session then with someone else (draft or Clockify).
+- **Room space:** the room (from Locations) is full then, counting Clockify sessions and other drafts in it the way the room picker does (sessions sharing a therapist or client count once).
+- **Shown as:** a red outline on the draft session, the reasons in its tooltip and screen-reader label, a **To check** box at the top of its sheet, an "N to check" button in the Draft week bar (click it to show only those sessions; it switches off when none are left), "· N to check" in the week summary, and a cover note for approved time off ("Ann off: 3 sessions need cover").
+- The sheet shows the warnings as last saved; they're checked again after each save.
 
 **How progress is counted**
 - Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the discipline filter shows. Running timers don't count.
@@ -125,6 +133,8 @@ Standing sessions may overlap: overlaps are warnings, not errors.
 | `PUT /api/schedule/weeks/:weekStart/sessions/:sessionId` | `schedule.plan` | Change one, with `scope` `week` or `from_now`. `400 not_standing` for `from_now` on a session not made from a standing session. |
 | `DELETE /api/schedule/weeks/:weekStart/sessions/:sessionId?scope=` | `schedule.plan` | Remove one; `from_now` also ends (or deletes) the standing session. |
 
+`GET /api/schedule/weeks/:weekStart` and every write return each draft session with its `warnings` (see `draftWarningSchema` in `packages/shared/src/schedule.ts`), built by `apps/api/src/lib/draft-checks.ts` from the same rules as booking (`availabilityConflict`, room occupancy).
+
 Week routes return `404 no_week` for a missing draft and `409 week_not_draft` once a week has moved past draft.
 
 The `POST /api/clients/:id/goals` errors:
@@ -147,12 +157,12 @@ Writes return the refreshed agreed schedule. Shared schemas and the progress log
   - `client.standing_session_created` (standing session, service and staff ids),
   - `client.standing_session_updated` (id, changed field names),
   - `client.standing_session_deleted`.
-  - `schedule.week_viewed` (week, session count), `schedule.week_created` (week, source, session and linked counts), `schedule.week_discarded`,
+  - `schedule.week_viewed` (week, session count, how many to check), `schedule.week_created` (week, source, session and linked counts), `schedule.week_discarded`,
   - `schedule.draft_session_created`, `schedule.draft_session_updated` (id, changed field names, scope), `schedule.draft_session_deleted` (id, scope). A *from now on* change also writes the matching `client.standing_session_*` event, in the same transaction.
 
 ## Notes
-- Tests: `apps/api/test/draft-weeks.test.ts` covers access, Monday-only weeks, building from standing sessions with a Clockify match linked, copying last week (rounding, non-client work left out) and a draft, discard, add with validation, week-only moves, the from-now split and removal both ways. `apps/api/test/standing-sessions.test.ts` covers access, validation, every warning kind, clashes across clients, edit and soft delete, audit metadata, and the goal tally. `apps/api/test/client-goals.test.ts` covers access, validation, renewals, overlaps, the week list, the audit events and the progress logic; `apps/api/test/roles.test.ts` covers the defaults.
+- Tests: `apps/api/test/draft-weeks.test.ts` covers every warning kind (hours, location, time off including time off added later, double-booking in drafts and Clockify, room space, booking status, the no-hours note and the to-check count), and access, Monday-only weeks, building from standing sessions with a Clockify match linked, copying last week (rounding, non-client work left out) and a draft, discard, add with validation, week-only moves, the from-now split and removal both ways. `apps/api/test/standing-sessions.test.ts` covers access, validation, every warning kind, clashes across clients, edit and soft delete, audit metadata, and the goal tally. `apps/api/test/client-goals.test.ts` covers access, validation, renewals, overlaps, the week list, the audit events and the progress logic; `apps/api/test/roles.test.ts` covers the defaults.
 - Goal **shape preferences** ("2 h × 3 or 1 h × 6") and **client time off** are planned for the client preferences feature after the assistant.
 - *From now on* doesn't change drafts already made for later weeks; discard and restart those if needed.
-- Warnings on draft sessions (hours, time off, clashes) come in step 6; publishing to Clockify after that.
+- Mark ready and publishing to Clockify come in step 7. Client time off and preferences are a later feature.
 - Session lengths over the agreed one are only noted ("≠2 h"), never counted as a miss: the tick follows the amount.

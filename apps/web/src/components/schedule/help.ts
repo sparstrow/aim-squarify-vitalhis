@@ -50,6 +50,11 @@ export const SCHEDULE_HELP = {
     title: 'Draft session',
     body: 'One session in this week’s draft: client, service, therapist, day, time, length and place. It isn’t in Clockify yet.',
   },
+  draftChecks: {
+    title: 'To check',
+    body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
+    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save or a publish.',
+  },
   draftScope: {
     title: 'Just this week, or from now on',
     body: 'Whether the change is a one-off for this week, or the new normal.',

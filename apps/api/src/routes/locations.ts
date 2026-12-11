@@ -87,7 +87,7 @@ const toRoom = (r: RoomRow): Room => ({
 const ROOM_COLUMNS = 'id, location_id, unit_id, name, clockify_value, capacity, discipline_ids';
 
 /** Every location that isn't deleted (or just one), with its units, rooms, hours and holidays. */
-async function loadLocations(db: DbClient, onlyId?: string): Promise<Location[]> {
+export async function loadLocations(db: DbClient, onlyId?: string): Promise<Location[]> {
   const id = onlyId ?? null;
   const [locs, units, rooms, hours, holidays] = await Promise.all([
     db.query<{ id: string; name: string; clockify_value: string; address: string | null }>(

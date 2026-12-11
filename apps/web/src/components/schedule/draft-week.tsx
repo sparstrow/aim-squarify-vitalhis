@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { CalendarPlus, FilePen, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, FilePen, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DRAFT_SOURCES,
   DRAFT_SOURCE_LABELS,
   GOAL_SESSION_LENGTHS,
   draftSessionCreateSchema,
+  draftToCheck,
   draftSessionUpdateSchema,
   minutesText,
   weekDates,
   type CalendarSession,
   type DraftScope,
   type DraftSession,
+  type DraftWarning,
   type DraftSessionCreate,
   type DraftSessionUpdate,
   type DraftSource,
@@ -34,6 +36,7 @@ import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { conflictText } from '@/components/calendar/availability';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -53,7 +56,36 @@ export function useDraftWeek(weekStart: string, enabled: boolean) {
   });
 }
 
-/** A draft session as a calendar session (dashed "draft" chip). */
+const sessionsText = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`;
+
+/** One warning in plain words (step 6 checks). */
+export function draftWarningText(w: DraftWarning): string {
+  switch (w.kind) {
+    case 'no_hours':
+      return 'No hours set to check against';
+    case 'not_bookable':
+      return 'Not taking sessions';
+    case 'new_client':
+      return 'Takes no new clients, and hasn’t seen this client';
+    case 'staff_booked': {
+      const parts = [w.drafts ? `${w.drafts} in this draft` : null, w.clockify ? `${w.clockify} in Clockify` : null].filter(Boolean).join(', ');
+      return `Therapist already has a session then (${parts})`;
+    }
+    case 'client_booked': {
+      const parts = [w.drafts ? `${w.drafts} in this draft` : null, w.clockify ? `${w.clockify} in Clockify` : null].filter(Boolean).join(', ');
+      return `Client already has a session then with someone else (${parts})`;
+    }
+    case 'room_full':
+      return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
+    default:
+      return conflictText(w);
+  }
+}
+
+/** The warnings that need a look (not the no-hours note), as text. */
+export const draftIssues = (d: DraftSession) => d.warnings.filter((w) => w.kind !== 'no_hours').map(draftWarningText);
+
+/** A draft session as a calendar session (dashed "draft" chip; red outline when it has warnings). */
 export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   id: d.id,
   startAt: d.startAt,
@@ -68,6 +100,7 @@ export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   room: d.room,
   billable: false,
   draft: true,
+  warnings: draftIssues(d),
 });
 
 const MODE_KEY = 'vitalhis.calendar.draftMode';
@@ -120,12 +153,17 @@ export function DraftBar({
   query,
   onlyDrafts,
   onOnlyDrafts,
+  onlyCheck,
+  onOnlyCheck,
   onAdd,
 }: {
   weekStart: string;
   query: UseQueryResult<DraftWeek>;
   onlyDrafts: boolean;
   onOnlyDrafts: (on: boolean) => void;
+  /** Show only the draft sessions with warnings. */
+  onlyCheck: boolean;
+  onOnlyCheck: (on: boolean) => void;
   onAdd: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -133,6 +171,11 @@ export function DraftBar({
   const [discarding, setDiscarding] = useState(false);
   const onlyId = useId();
   const data = query.data?.weekStart === weekStart ? query.data : undefined;
+  const anyToCheck = !!data?.sessions.some((d) => draftToCheck(d.warnings));
+  // Nothing left to check: the "to check" filter switches itself off.
+  useEffect(() => {
+    if (data && onlyCheck && !anyToCheck) onOnlyCheck(false);
+  }, [data, onlyCheck, anyToCheck, onOnlyCheck]);
 
   const discard = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}`, { method: 'DELETE' }),
@@ -161,12 +204,37 @@ export function DraftBar({
     );
   } else {
     const n = data.sessions.length;
+    const toCheck = data.sessions.filter((d) => draftToCheck(d.warnings)).length;
+    // Approved time off that hits draft sessions: "Ann off: 3 sessions need cover".
+    const cover = new Map<string, number>();
+    for (const d of data.sessions) {
+      if (d.warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) cover.set(d.staffName, (cover.get(d.staffName) ?? 0) + 1);
+    }
     body = (
       <>
         <Badge variant="outline" className="border-dashed border-primary/70 text-primary">
           Draft
         </Badge>
         <span className="text-sm tabular-nums">{count(n, 'draft session', 'draft sessions')}</span>
+        {toCheck > 0 ? (
+          <span className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant={onlyCheck ? 'default' : 'outline'}
+              className={cn('h-7 gap-1.5 px-2 text-xs', !onlyCheck && 'border-destructive/50 text-destructive hover:text-destructive')}
+              aria-pressed={onlyCheck}
+              onClick={() => onOnlyCheck(!onlyCheck)}
+            >
+              <AlertTriangle className="size-3.5" aria-hidden="true" />
+              {toCheck} to check
+            </Button>
+            <HelpTarget help={SCHEDULE_HELP.draftChecks} label="the to-check count">
+              <span className="sr-only">To check</span>
+            </HelpTarget>
+          </span>
+        ) : (
+          n > 0 && <span className="text-xs text-muted-foreground">No warnings</span>
+        )}
         <div className="flex items-center gap-2">
           <Switch id={onlyId} checked={onlyDrafts} onCheckedChange={onOnlyDrafts} />
           <HelpTarget help={SCHEDULE_HELP.onlyDrafts}>
@@ -185,6 +253,11 @@ export function DraftBar({
             Discard draft
           </Button>
         </div>
+        {cover.size > 0 && (
+          <p className="basis-full text-xs text-destructive" role="status">
+            {[...cover].map(([name, c]) => `${name} off: ${sessionsText(c)} need${c === 1 ? 's' : ''} cover`).join(' · ')}
+          </p>
+        )}
       </>
     );
   }
@@ -444,6 +517,26 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {s && s.warnings.length > 0 && (
+          <div
+            className={cn('rounded-md border px-3 py-2 text-sm', draftToCheck(s.warnings) ? 'border-destructive/50 bg-destructive/5' : 'bg-muted/40')}
+            role="status"
+          >
+            <HelpTarget help={SCHEDULE_HELP.draftChecks}>
+              <p className={cn('font-medium', draftToCheck(s.warnings) ? 'text-destructive' : 'text-muted-foreground')}>
+                {draftToCheck(s.warnings) ? 'To check' : 'Note'}
+              </p>
+            </HelpTarget>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
+              {s.warnings.map((w) => (
+                <li key={w.kind} className={w.kind === 'no_hours' ? 'text-muted-foreground' : undefined}>
+                  {draftWarningText(w)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-muted-foreground">Checked as saved. Warnings never stop a save.</p>
+          </div>
+        )}
         {!s && (
           <div className="space-y-2">
             <Label htmlFor={`${ids}-client`}>Client</Label>

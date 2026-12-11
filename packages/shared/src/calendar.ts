@@ -56,6 +56,8 @@ export const calendarSessionSchema = z.object({
   billable: z.boolean(),
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
+  /** Draft sessions only: why it needs a look, as text (set in the browser). */
+  warnings: z.array(z.string()).optional(),
 });
 export type CalendarSession = z.infer<typeof calendarSessionSchema>;
 

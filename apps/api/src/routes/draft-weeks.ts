@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   DRAFT_SCOPES,
+  draftToCheck,
   draftSessionCreateSchema,
   draftSessionUpdateSchema,
   draftWeekCreateSchema,
@@ -10,7 +11,9 @@ import {
   type DraftSession,
   type DraftSource,
   type DraftWeek,
+  type DraftWarning,
   type DraftWeekList,
+  type BookingStatus,
   type WeekStatus,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -19,6 +22,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, nextWeekday, type AgreedClient } from '../lib/agreed-schedule.ts';
+import { checkDrafts } from '../lib/draft-checks.ts';
 
 /**
  * Scheduling assistant step 5: draft weeks. A week (Monday–Sunday) is planned here before it goes to
@@ -58,9 +62,16 @@ interface SessionRow {
   end_at: Date;
   location: string | null;
   room: string | null;
+  /** For the checks only; not returned. */
+  project_id: string;
+  workspace_id: string;
+  clockify_user_id: string | null;
+  staff_starts_on: string | null;
+  last_day: string | null;
+  booking_status: BookingStatus;
 }
 
-const toSession = (r: SessionRow): DraftSession => ({
+const toSession = (r: SessionRow, warnings: DraftWarning[]): DraftSession => ({
   id: r.id,
   standingSessionId: r.standing_session_id,
   clientId: r.client_id,
@@ -77,6 +88,7 @@ const toSession = (r: SessionRow): DraftSession => ({
   endAt: r.end_at.toISOString(),
   location: r.location,
   room: r.room,
+  warnings,
 });
 
 /** ISO weekday (1 = Monday) of a YYYY-MM-DD date. */
@@ -110,7 +122,8 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
             d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-            d.location, d.room
+            d.location, d.room, c.clockify_project_id AS project_id, st.workspace_id, st.clockify_user_id,
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
        JOIN services sv ON sv.id = d.service_id
@@ -119,12 +132,34 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
       ORDER BY d.on_date, d.start_time, lower(c.name), d.id`,
     [week.id, config.timeZone],
   );
+  const warnings = await checkDrafts(
+    q,
+    config.clockify.workspaceIds,
+    rows.map((r) => ({
+      id: r.id,
+      clientId: r.client_id,
+      projectId: r.project_id,
+      staffId: r.staff_id,
+      workspaceId: r.workspace_id,
+      clockifyUserId: r.clockify_user_id,
+      staffStartsOn: r.staff_starts_on,
+      lastDay: r.last_day,
+      bookingStatus: r.booking_status,
+      date: r.date,
+      start: r.start,
+      minutes: r.minutes,
+      startAt: r.start_at,
+      endAt: r.end_at,
+      location: r.location,
+      room: r.room,
+    })),
+  );
   return {
     week,
     payload: {
       weekStart,
       week: { status: week.status, source: week.source, createdAt: week.created_at.toISOString() },
-      sessions: rows.map(toSession),
+      sessions: rows.map((r) => toSession(r, warnings.get(r.id) ?? [])),
     },
   };
 }
@@ -206,7 +241,11 @@ export async function draftWeekRoutes(app: FastifyInstance, { config, db }: { co
     const { weekStart } = weekParams.parse(req.params);
     return withTransaction(db, async (tx) => {
       const { week, payload } = await loadWeek(tx, config, weekStart);
-      await audit(req, tx, 'schedule.week_viewed', week?.id ?? null, { weekStart, sessions: payload.sessions.length });
+      await audit(req, tx, 'schedule.week_viewed', week?.id ?? null, {
+        weekStart,
+        sessions: payload.sessions.length,
+        toCheck: payload.sessions.filter((d) => draftToCheck(d.warnings)).length,
+      });
       return payload;
     });
   });

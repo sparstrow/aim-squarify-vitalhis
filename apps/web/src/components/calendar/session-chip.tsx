@@ -58,9 +58,12 @@ export function SessionChip({
   };
   const parts = fields.map((f) => ({ f, v: text[f] })).filter((p) => p.v);
   // Booked while the therapist is away or outside their hours: a red outline, and said in the label.
-  const conflict = useSessionConflict(s);
+  // Draft sessions carry the server's checks instead (step 6): same red outline, reasons in the label.
+  const live = useSessionConflict(s);
+  const conflict = s.draft ? null : live;
+  const issues = s.draft ? (s.warnings ?? []) : conflict ? [conflictText(conflict)] : [];
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
-  const label = conflict ? `${base}. ${conflictText(conflict)}` : base;
+  const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   return (
     <button
       type="button"
@@ -79,7 +82,7 @@ export function SessionChip({
         tone.chip,
         !s.endAt && 'border-dashed',
         s.draft && 'border-2 border-dashed border-primary/70',
-        conflict && 'border-destructive ring-1 ring-destructive',
+        issues.length > 0 && 'border-destructive ring-1 ring-destructive',
         selected && 'ring-2 ring-primary',
         className,
       )}
