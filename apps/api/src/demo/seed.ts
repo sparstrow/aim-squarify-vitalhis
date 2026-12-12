@@ -171,6 +171,8 @@ const CLIENTS: [string, 'active' | 'on_hold' | 'discharged'][] = [
   ['Ella Fischer (EF)', 'active'], ['Finn Walsh (FW)', 'active'], ['Hana Ito (HI)', 'active'], ['Isaac Moreau (IM)', 'active'],
   ['Jade Wilson (JW)', 'active'], ['Kai Bennett (KB)', 'active'], ['Lily Chen (LC)', 'active'], ['Mason Reid (MR)', 'active'],
   ['Nora Patel (NP)', 'discharged'], ['Owen Clarke (OC)', 'on_hold'],
+  // New client waiting for a schedule (step 11): goals and availability, no sessions yet.
+  ['Maya Singh (MS)', 'active'],
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {
@@ -230,6 +232,15 @@ const GOALS: [string, string, 'hours' | 'sessions', number, number | null][] = [
 ];
 for (const [c, s, unit, amount, mins] of GOALS)
   await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING id`, [C(c).id, svc[s], unit, amount, mins, startsOn, ownerId]);
+
+// The new client: what the family agreed and when they can come (step 11a). No sessions yet.
+await addClientService('MS', 'ABA Direct - Clinic');
+await addClientService('MS', 'Speech Therapy - Clinic');
+await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'hours', 6, 120, $3, $4, $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], lastMonday, ownerId]);
+await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, svc['Speech Therapy - Clinic'], lastMonday, ownerId]);
+for (const [wd, from, to] of [[1, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
+  await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', 'Main Clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
+await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Family met him at the intake', $3) RETURNING id`, [C('MS').id, staff['Leo Martin']!.id, ownerId]);
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;

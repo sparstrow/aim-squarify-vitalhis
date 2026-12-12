@@ -16,6 +16,7 @@ import {
   type StandingSession,
 } from '@vitalhis/shared';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
+import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -223,6 +224,8 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
           />
         </section>
 
+        <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
+        <PreferredStaffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>
       </div>
@@ -258,7 +261,9 @@ function GoalCard({
               </Badge>
             )}
           </p>
-          <p className="text-sm">{goalText(goal)}</p>
+          <p className="text-sm">
+            <HelpTarget help={SCHEDULE_HELP.sessionShape}>{goalText(goal)}{goal.sessionMinutes === null ? ' · any length' : ''}</HelpTarget>
+          </p>
           <p className="text-xs text-muted-foreground">{goalDates(goal)}</p>
           {goal.note && <p className="text-xs text-muted-foreground italic">{goal.note}</p>}
           {standing && <StandingTally goal={goal} standing={standing} />}

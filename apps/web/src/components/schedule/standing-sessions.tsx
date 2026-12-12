@@ -18,6 +18,7 @@ import {
   type StandingSessionInput,
   type StandingWarning,
   CLIENT_EXCLUDED_TEXT,
+  OUTSIDE_AVAILABILITY_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,6 +94,8 @@ export function warningText(w: StandingWarning): string {
       return wrongSettingText(w.setting);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
+    case 'outside_availability':
+      return OUTSIDE_AVAILABILITY_TEXT;
     default:
       return conflictText(w as AvailabilityConflict);
   }

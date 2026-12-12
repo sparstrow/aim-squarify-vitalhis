@@ -213,6 +213,7 @@ export function SlotFinderPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.name}</span>
             {c.jobTitle && <span className="text-sm text-muted-foreground">{c.jobTitle}</span>}
+            {c.preferred && <Badge variant="secondary">Preferred</Badge>}
             {c.seesClient && <Badge variant="secondary">Sees this client</Badge>}
             {wantsMore && <Badge variant="secondary">Wants more hours</Badge>}
             {total > 1 && c.group !== 'cant' && (
@@ -369,7 +370,7 @@ export function SlotFinderPage() {
             {result.client ? ` · ${result.client.name}` : ''}
           </p>
 
-          {result.client && (!result.client.takesService || result.client.away.length > 0 || result.client.booked.length > 0) && (
+          {result.client && (!result.client.takesService || result.client.away.length > 0 || result.client.booked.length > 0 || result.client.outside.length > 0) && (
             <Alert>
               <AlertTitle>
                 <HelpTarget help={SLOT_FINDER_HELP.clientNotes}>About the client</HelpTarget>
@@ -380,6 +381,11 @@ export function SlotFinderPage() {
                   {result.client.away.length > 0 && (
                     <li>
                       Away {result.client.away.map((a) => `${day(a.date)} (${CLIENT_AWAY_REASON_LABELS[a.reason]})`).join(', ')}
+                    </li>
+                  )}
+                  {result.client.outside.length > 0 && (
+                    <li>
+                      Outside when they can come{result.client.outside.length < result.dates.length ? `: ${result.client.outside.map(day).join(', ')}` : ''}
                     </li>
                   )}
                   {result.client.booked.length > 0 && <li>Already has a session then: {result.client.booked.map(day).join(', ')}</li>}

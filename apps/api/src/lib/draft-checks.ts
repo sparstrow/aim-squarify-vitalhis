@@ -1,8 +1,9 @@
-import { availabilityConflict, clientAwayAt, countConcurrent, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { loadClientAvailability } from './client-availability.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -93,6 +94,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
+  const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
@@ -116,6 +118,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
+    if (clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
 
     const wrongSetting = settingMismatch(sessionSetting(d.serviceName), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });

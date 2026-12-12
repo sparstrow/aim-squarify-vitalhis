@@ -30,7 +30,7 @@ export const SLOT_FINDER_HELP = {
   },
   fits: {
     title: 'Fits',
-    body: 'Free at this time on every day asked, with nothing in the way. Best first: already sees this client, wants more hours, then the least booked.',
+    body: 'Free at this time on every day asked, with nothing in the way. Best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked.',
   },
   almost: {
     title: 'Almost fits',
@@ -46,6 +46,6 @@ export const SLOT_FINDER_HELP = {
   },
   clientNotes: {
     title: 'About the client',
-    body: 'Things about the client at this time, whoever takes the slot: time off, a session already booked then, or a service they don’t take.',
+    body: 'Things about the client at this time, whoever takes the slot: time off, outside when they can come, a session already booked then, or a service they don’t take.',
   },
 } satisfies HelpMap;

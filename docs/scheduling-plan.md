@@ -384,10 +384,10 @@ Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after
 5. **Revise:** the family asks for changes; the scheduler records them and makes the next version. Repeat.
 6. **Accept:** the accepted version becomes the client's **standing sessions** from a start date, and weekly drafts pick them up from there.
 
-### 11a. The client's availability and needs
+### 11a. The client's availability and needs (Built)
 - On the client profile (Agreed schedule tab): **When they can come**: weekly windows (weekday, from, to), each with a setting (Clinic, In-home, Online, School) and, for clinic, the location. A date range is optional ("until school ends").
 - **Preferred therapists** (optional) and the existing **therapists to avoid**.
-- **Session shape**: how the weekly goal may be split ("2 h × 3" or "1 h × 6"), from the goal's session length, with a "flexible" switch.
+- **Session shape**: how the weekly goal may be split ("2 h × 3" or "1 h × 6"), from the goal's session length, with a "flexible" switch. *As built:* no new switch; a goal with no session length already means flexible, and the goal card reads "any length".
 - This pulls *availability* and *preferred therapists* forward from "the rest of the client preferences". Once saved, booking, standing and draft checks warn on a session outside the client's availability (the four places, as every rule).
 
 ### 11b. Recommend and adjust

@@ -60,6 +60,28 @@ export const SCHEDULE_HELP = {
     body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
     note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
   },
+  sessionShape: {
+    title: 'Session shape',
+    body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
+  },
+  clientAvailability: {
+    title: 'When they can come',
+    body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
+    note: 'Once set, booking, the session form, standing sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
+  },
+  availabilitySetting: {
+    title: 'Where',
+    body: 'Where the family wants sessions in this window. Any means it doesn’t matter.',
+  },
+  availabilityDates: {
+    title: 'Dates',
+    body: 'Optional. Leave both empty for every week; set them for a window that only holds for a while, like a school term.',
+  },
+  preferredStaff: {
+    title: 'Preferred therapists',
+    body: 'Therapists the family would like, for example someone the child already knows. Recommend schedule tries them first. Someone on the client’s avoid list can’t be added.',
+    note: 'The note is for the team only. Never clinical details.',
+  },
   clientPartDay: {
     title: 'Part of the day',
     body: 'Only these hours are away, for example "no session after 3 PM". Only for a single day; leave it off for whole days.',

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   availabilityConflict,
+  clientAvailableAt,
   clientAwayAt,
   sessionSetting,
   settingMismatch,
@@ -21,6 +22,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes } from '../lib/agreed-schedule.ts';
 import { loadClientTimeOff } from '../lib/client-time-off.ts';
+import { loadClientAvailability } from '../lib/client-availability.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { excludedSql } from '../lib/exclusions.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
@@ -56,6 +58,7 @@ interface StaffRow {
   offers: boolean;
   excluded: boolean;
   sees_client: boolean;
+  preferred: boolean;
 }
 
 export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -126,7 +129,9 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
               ($4::text IS NOT NULL AND EXISTS (
                 SELECT 1 FROM clockify_time_entries e
                  WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
-                   AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client
+                   AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
+              ($3::uuid IS NOT NULL AND EXISTS (
+                SELECT 1 FROM client_preferred_staff p WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL)) AS preferred
          FROM staff st
         WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
         ORDER BY lower(st.name)`,
@@ -223,6 +228,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
         problems: list,
         bookingStatus: s.booking_status,
         seesClient: s.sees_client,
+        preferred: s.preferred,
         weekHours: round1(weekHours.get(`${s.workspace_id}|${s.clockify_user_id}|${weeks[0]}`) ?? 0),
         minWeekHours: s.min_week_hours,
         maxWeekHours: s.max_week_hours,
@@ -234,6 +240,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     const load = (c: SlotCandidate) => (c.maxWeekHours ? c.weekHours / c.maxWeekHours : c.weekHours / 40);
     candidates.sort(
       (a, b) =>
+        Number(b.preferred) - Number(a.preferred) ||
         Number(b.seesClient) - Number(a.seesClient) ||
         wantsMore(b) - wantsMore(a) ||
         b.fitsDays - a.fitsDays ||
@@ -245,6 +252,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     let clientNotes: SlotFinderResult['client'] = null;
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
+      const windows = await loadClientAvailability(db, [client.id]);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -253,6 +261,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
           const hit = clientAwayAt(away, d, startMin, endMin);
           return hit ? [{ date: d, reason: hit.reason }] : [];
         }),
+        outside: dates.filter((d) => clientAvailableAt(windows, d, isoWeekday(d), startMin, endMin) === false),
         booked: dates.filter((d) => busy.some((b) => b.d === d && b.workspace_id === client!.workspace_id && b.clockify_project_id === client!.clockify_project_id)),
       };
       await writeAudit(db, {

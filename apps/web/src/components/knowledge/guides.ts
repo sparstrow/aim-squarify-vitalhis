@@ -7,6 +7,42 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'client-availability',
+    area: 'Scheduling',
+    title: 'Set when a client can come',
+    summary:
+      'Record the weekly times a family says the client can come, where (clinic, in-home…), and the therapists they prefer. Booking, standing sessions, drafts and the Slot Finder then warn on a session outside those times.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to Agreed schedule. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
+        shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
+      },
+      {
+        text: 'Pick the day, from and to (End of day is allowed), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+      },
+      {
+        text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
+        shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
+      },
+      {
+        text: 'Under Preferred therapists, click Add, pick a therapist and, if useful, a short note for the team. Only therapists who offer one of the client’s services are listed. Someone on the client’s avoid list can’t be added.',
+        shot: { src: 'client-availability-preferred.png', caption: 'Adding a preferred therapist with a team note.' },
+      },
+      {
+        text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists come first in the Slot Finder.',
+        shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
+      },
+    ],
+    situations: [
+      { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
+      { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
+      { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
+      { when: 'The therapist you want isn’t in the Preferred list picker', shows: 'They’re already preferred, on the avoid list, not taking sessions, or don’t offer any service this client takes.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule tab isn’t shown.' },
+    ],
+  },
+  {
     id: 'slot-finder',
     area: 'Scheduling',
     title: 'Find who can take a slot',
@@ -23,7 +59,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'slot-finder-form.png', caption: 'Every Tuesday for 4 weeks, 4:30–6:30 PM, in-home ABA, for one client.' },
       },
       {
-        text: 'Read the result. Fits lists who is free with nothing in the way, best first: already sees this client, wants more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
+        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
         shot: { src: 'slot-finder-results.png', caption: 'One therapist fits all 4 weeks; one almost fits (works until 5 PM).' },
       },
       {
@@ -39,7 +75,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
       { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
-      { when: 'The client is away or already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
+      { when: 'The client is away, outside when they can come, already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },

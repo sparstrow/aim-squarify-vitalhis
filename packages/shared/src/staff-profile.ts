@@ -620,6 +620,8 @@ export const availabilityCheckSchema = z.object({
   booked: z.number().int(),
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
+  /** The new time is outside when the client can come (their availability is set and doesn't cover it). */
+  outsideAvailability: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
@@ -658,6 +660,8 @@ export const availabilityCheckManySchema = z.object({
       booked: z.number().int(),
       /** The client (projectId sent) has time off then. */
       clientAway: z.boolean(),
+      /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
+      outsideAvailability: z.boolean(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

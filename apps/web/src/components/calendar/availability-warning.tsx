@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, TriangleAlert } from 'lucide-react';
-import { CLIENT_EXCLUDED_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -45,10 +45,11 @@ export function AvailabilityWarning({
   const conflict = body ? (check.data?.conflict ?? null) : null;
   const booked = body ? (check.data?.booked ?? 0) : 0;
   const clientAway = body ? !!check.data?.clientAway : false;
+  const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!wrongSetting || excluded), [conflict, booked, clientAway, wrongSetting, excluded, onConflict]);
-  if (!conflict && !booked && !clientAway && !wrongSetting && !excluded) return null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || outside || !!wrongSetting || excluded), [conflict, booked, clientAway, outside, wrongSetting, excluded, onConflict]);
+  if (!conflict && !booked && !clientAway && !outside && !wrongSetting && !excluded) return null;
   return (
     <div className="space-y-2">
       {excluded && (
@@ -104,6 +105,13 @@ export function AvailabilityWarning({
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>Client away then</AlertTitle>
           <AlertDescription>The client has time off at this time. You can still save, for example for a make-up.</AlertDescription>
+        </Alert>
+      )}
+      {outside && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{OUTSIDE_AVAILABILITY_TEXT}</AlertTitle>
+          <AlertDescription>This time isn’t in the client’s availability on their agreed schedule. Check with the family before saving.</AlertDescription>
         </Alert>
       )}
     </div>

@@ -86,6 +86,8 @@ export const slotCandidateSchema = z.object({
   bookingStatus: z.enum(BOOKING_STATUSES),
   /** Has had a session with the chosen client. */
   seesClient: z.boolean(),
+  /** One of the chosen client's preferred therapists. */
+  preferred: z.boolean(),
   /** Booked hours in the first week (Clockify sessions), and their weekly goal. */
   weekHours: z.number(),
   minWeekHours: z.number().nullable(),
@@ -105,6 +107,8 @@ export const slotFinderResultSchema = z.object({
       away: z.array(z.object({ date: z.string(), reason: z.enum(CLIENT_AWAY_REASONS) })),
       /** Days they already have a session at this time. */
       booked: z.array(z.string()),
+      /** Days the slot is outside when they can come (their availability is set). */
+      outside: z.array(z.string()),
     })
     .nullable(),
   candidates: z.array(slotCandidateSchema),

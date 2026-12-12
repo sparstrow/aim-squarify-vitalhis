@@ -1,10 +1,11 @@
-import { availabilityConflict, clientAwayAt, sessionSetting, settingMismatch, type WorkSetting, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
+import { availabilityConflict, clientAvailableAt, clientAwayAt, sessionSetting, settingMismatch, type WorkSetting, type AgreedSchedule, type BookingStatus, type ClientGoal, type StandingSession, type StandingWarning } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
+import { loadClientAvailability } from './client-availability.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 
@@ -161,6 +162,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
   );
   const hadSession = new Set(seen.rows.map((r) => r.id));
   const away = await loadClientTimeOff(q, [client.id], today, null);
+  const windows = await loadClientAvailability(q, [client.id]);
 
   return rows.map((r) => {
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
@@ -194,6 +196,7 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient): 
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
       const off = clientAwayAt(away, checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
+      if (clientAvailableAt(windows, checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
       id: r.id,
@@ -230,9 +233,22 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     name: string;
     booking_status: BookingStatus;
     work_settings: WorkSetting[];
-  }>(`SELECT id, name, booking_status, ${workSettingsSql('work_settings')} AS work_settings FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name)`, [client.workspace_id]);
+    offers_client_service: boolean;
+  }>(
+    `SELECT st.id, st.name, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+            EXISTS (SELECT 1 FROM staff_services ss JOIN client_services cs ON cs.service_id = ss.service_id AND cs.client_id = $2 AND cs.deleted_at IS NULL
+                     WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL) AS offers_client_service
+       FROM staff st WHERE st.workspace_id = $1 AND st.deleted_at IS NULL AND st.active ORDER BY lower(st.name)`,
+    [client.workspace_id, client.id],
+  );
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);
+  const availability = await loadClientAvailability(q, [client.id]);
+  const preferred = await q.query<{ staffId: string; note: string | null }>(
+    `SELECT p.staff_id AS "staffId", p.note FROM client_preferred_staff p JOIN staff st ON st.id = p.staff_id
+      WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(st.name)`,
+    [client.id],
+  );
   return {
     clientId: client.id,
     projectId: client.clockify_project_id,
@@ -244,8 +260,11 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       name: s.name,
       bookingStatus: s.booking_status,
       workSettings: s.work_settings,
+      offersClientService: s.offers_client_service,
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),
+    availability: availability.map(({ clientId: _c, ...w }) => w),
+    preferred: preferred.rows,
   };
 }

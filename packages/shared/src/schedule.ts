@@ -139,6 +139,77 @@ export function clientAwayAt<T extends Pick<ClientTimeOff, 'startsOn' | 'endsOn'
 export const clientAwayOnAny = (entries: readonly Pick<ClientTimeOff, 'startsOn' | 'endsOn'>[], dates: readonly string[]) =>
   entries.some((t) => dates.some((d) => d >= t.startsOn && d <= t.endsOn));
 
+// ─── When the client can come, and preferred therapists (scheduling plan step 11a) ───
+
+/** "HH:MM" on a 15-minute step, or 24:00 for the end of the day. */
+const windowTime = awayTime;
+
+export const clientAvailabilitySchema = z.object({
+  id: z.string().uuid(),
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int().min(1).max(7),
+  start: z.string(),
+  end: z.string(),
+  /** Where the family wants sessions in this window (Clinic, In-home…); null = any. */
+  setting: z.enum(WORK_SETTINGS).nullable(),
+  /** For clinic: which location. */
+  location: z.string().nullable(),
+  /** Optional dates ("until school ends"); null = no limit. */
+  startsOn: isoDate.nullable(),
+  endsOn: isoDate.nullable(),
+});
+export type ClientAvailability = z.infer<typeof clientAvailabilitySchema>;
+
+export const clientAvailabilityInputSchema = z
+  .object({
+    weekday: z.number().int().min(1).max(7),
+    start: windowTime,
+    end: windowTime,
+    setting: z.enum(WORK_SETTINGS).nullish().transform((v) => v ?? null),
+    location: placeText.optional().transform((v) => v ?? null),
+    startsOn: isoDate.nullish().transform((v) => v ?? null),
+    endsOn: isoDate.nullish().transform((v) => v ?? null),
+  })
+  .refine((w) => w.start < w.end, { message: 'The end must be after the start', path: ['end'] })
+  .refine((w) => !w.startsOn || !w.endsOn || w.startsOn <= w.endsOn, { message: 'The last day can’t be before the first', path: ['endsOn'] });
+export type ClientAvailabilityInput = z.input<typeof clientAvailabilityInputSchema>;
+
+export const PREFERRED_NOTE_MAX = 200;
+export const clientPreferredStaffSchema = z.object({ staffId: z.string().uuid(), note: z.string().nullable() });
+export type ClientPreferredStaff = z.infer<typeof clientPreferredStaffSchema>;
+export const clientPreferredStaffInputSchema = z.object({
+  staffId: z.string().uuid(),
+  note: z
+    .string()
+    .trim()
+    .max(PREFERRED_NOTE_MAX)
+    .nullish()
+    .transform((v) => (v ? v : null)),
+});
+export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInputSchema>;
+
+/**
+ * Is a clinic-local span inside the client's availability? null when no window is in effect that day
+ * (none set, or all outside their dates): nothing to check. Otherwise true when one window of that
+ * weekday covers the whole span.
+ */
+export function clientAvailableAt(
+  windows: readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[],
+  date: string,
+  weekday: number,
+  startMin: number,
+  endMin: number,
+): boolean | null {
+  const live = windows.filter((w) => (!w.startsOn || w.startsOn <= date) && (!w.endsOn || date <= w.endsOn));
+  if (!live.length) return null;
+  return live.some((w) => w.weekday === weekday && hhmmMinutes(w.start) <= startMin && endMin <= hhmmMinutes(w.end));
+}
+
+/** What the app says about a session outside the client's availability. */
+export const OUTSIDE_AVAILABILITY_TEXT = 'Outside when the client can come';
+/** A session outside the times the client can come. */
+export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outside_availability') });
+
 /** A draft or standing session falls in the client's time off. */
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
@@ -166,6 +237,7 @@ export const standingWarningSchema = z.union([
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  outsideAvailabilityWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
 
@@ -227,12 +299,18 @@ export const agreedScheduleSchema = z.object({
       bookingStatus: z.enum(BOOKING_STATUSES),
       /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
       workSettings: z.array(z.enum(WORK_SETTINGS)),
+      /** Offers at least one service this client takes (the preferred-therapist picker lists only these). */
+      offersClientService: z.boolean(),
     }),
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
   timeOff: z.array(clientTimeOffSchema),
   /** Therapists on this client's avoid list: they can't be picked for a new session (never the reason). */
   excludedStaffIds: z.array(z.string().uuid()),
+  /** When the client can come (step 11a), by weekday then start. */
+  availability: z.array(clientAvailabilitySchema),
+  /** Therapists the family prefers (step 11a). */
+  preferred: z.array(clientPreferredStaffSchema),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
@@ -365,6 +443,7 @@ export const draftWarningSchema = z.union([
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  outsideAvailabilityWarningSchema,
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 

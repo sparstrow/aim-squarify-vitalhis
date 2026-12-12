@@ -12,6 +12,7 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/cli/migrate.ts",
     "db:seed:dev": "tsx --env-file-if-exists=.env src/cli/seed-dev.ts",
     "demo:seed": "tsx --env-file-if-exists=.env src/demo/seed.ts",
+    "demo:migrate": "tsx --env-file-if-exists=.env src/demo/migrate.ts",
     "demo:api": "tsx watch --env-file-if-exists=.env src/demo/server.ts",
     "user:create": "tsx --env-file-if-exists=.env src/cli/create-user.ts",
     "user:update": "tsx --env-file-if-exists=.env src/cli/update-user.ts",
