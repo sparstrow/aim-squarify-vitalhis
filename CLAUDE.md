@@ -38,6 +38,7 @@ shadcn/ui, Neutral base, Clockify blue primary (`#0287c5` light / `#03a9f4` dark
 - Client: loading, empty, error and no-access states.
 - Client: an ⓘ help button (`HelpTarget`, `apps/web/src/components/help/`) on the page title, each section or card title, and any field, filter, column or badge whose meaning isn't obvious (never inside a button, link or tab trigger: put it beside them). Each says what it is and what it's for, in a sentence or two of plain language for clinic staff. Keep the help text in one `HelpMap` per page or feature (`help.ts` next to it). Never put client names, notes or other PHI in help text.
 - Docs: a `docs/<feature>/README.md` (Overview / Data model / API / Access & audit / Notes) and an entry in `docs/README.md`.
+- Knowledge center: every feature and workflow built adds a guide to `/knowledge` or updates the one it changes (`apps/web/src/components/knowledge/guides.ts`): the steps, what the app shows in each situation, and a sharp screenshot beside each step taken in the demo clinic only (made-up people, never the dev app). How: `docs/knowledge-center/README.md`.
 
 ## Commands
 `pnpm db:up` (Docker Postgres on :15432) · `pnpm db:migrate` · `pnpm --filter @vitalhis/api db:seed:dev` · `pnpm dev` · `pnpm test` · `pnpm typecheck` · `pnpm build`
