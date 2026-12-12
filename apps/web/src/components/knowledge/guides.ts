@@ -100,7 +100,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
-        shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Monday at 3 PM.' },
+        shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Tuesday at 3 PM.' },
       },
       {
         text: 'Check Goals: a tick means the schedule gives the full weekly amount. A goal it couldn’t meet says why, for example “No therapist who offers this service is free in the times they can come”.',
