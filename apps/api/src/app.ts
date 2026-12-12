@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import type { ApiError } from '@vitalhis/shared';
@@ -85,8 +86,9 @@ export async function buildApp({
   await app.register(rateLimit, { global: false });
 
   // API responses may contain PHI: never let browsers or proxies cache them.
-  app.addHook('onSend', async (_req, reply, payload) => {
-    reply.header('cache-control', 'no-store');
+  // The web app's own files (served in production, see below) set their own caching.
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (!config.webDist || req.url.startsWith('/api')) reply.header('cache-control', 'no-store');
     return payload;
   });
 
@@ -113,9 +115,25 @@ export async function buildApp({
     return reply.code(status).send(body);
   });
 
-  app.setNotFoundHandler((_req, reply) =>
-    reply.code(404).send({ error: { code: 'not_found', message: 'Not found.' } } satisfies ApiError),
-  );
+  // Production serves the built web app from here, so the app and /api share one origin (the
+  // SameSite=Strict cookie needs that). Unknown non-API GETs get index.html: the router takes over.
+  if (config.webDist) {
+    await app.register(fastifyStatic, {
+      root: config.webDist,
+      wildcard: false,
+      index: false,
+      setHeaders: (res, filePath) => {
+        // Vite fingerprints everything under /assets, so it can be cached for good.
+        res.header('cache-control', /[\\/]assets[\\/]/.test(filePath) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+  app.setNotFoundHandler((req, reply) => {
+    if (config.webDist && req.method === 'GET' && !req.url.startsWith('/api')) {
+      return reply.header('cache-control', 'no-cache').sendFile('index.html');
+    }
+    return reply.code(404).send({ error: { code: 'not_found', message: 'Not found.' } } satisfies ApiError);
+  });
 
   await app.register(authPlugin, { config, db });
   await app.register(healthRoutes, { db });

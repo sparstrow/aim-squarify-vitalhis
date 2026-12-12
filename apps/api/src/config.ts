@@ -12,7 +12,10 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().url(),
   DATABASE_SSL: z.enum(['disable', 'verify']).default('disable'),
+  // A path to a PEM file, or the PEM itself (easier to paste into a hosting panel).
   DATABASE_SSL_CA: z.string().optional(),
+  // Production: the built web app (apps/web/dist), served by the API on the same origin. Empty in development.
+  WEB_DIST: z.string().optional(),
   WEB_ORIGIN: z.string().default('http://localhost:5173'),
   COOKIE_SECURE: bool,
   SESSION_IDLE_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
@@ -64,7 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
         e.DATABASE_SSL === 'verify'
           ? {
               rejectUnauthorized: true,
-              ...(e.DATABASE_SSL_CA ? { ca: readFileSync(e.DATABASE_SSL_CA, 'utf8') } : {}),
+              ...(e.DATABASE_SSL_CA ? { ca: readCa(e.DATABASE_SSL_CA) } : {}),
             }
           : false,
     },
@@ -101,6 +104,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       smtpUrl: e.SMTP_URL?.trim() || null,
       from: e.MAIL_FROM?.trim() || 'VitalHIS <no-reply@localhost>',
     },
+    webDist: e.WEB_DIST?.trim() || null,
     appUrl: (e.APP_URL || e.WEB_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, ''),
   };
+}
+
+/** DATABASE_SSL_CA holds either the certificate itself or a path to it. */
+function readCa(value: string): string {
+  const v = value.trim();
+  return v.startsWith('-----BEGIN') ? v.replace(/\\n/g, '\n') : readFileSync(v, 'utf8');
 }
