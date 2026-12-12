@@ -13,3 +13,7 @@ prototype/uploads/IMG_*.jpeg
 
 # Staff data for one-off imports (names, hours, time off): never in the public repo
 import/
+
+# Database certificates and local MCP config
+*.crt
+.mcp.json
