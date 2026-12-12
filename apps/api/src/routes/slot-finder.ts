@@ -1,0 +1,99 @@
+import type { FastifyInstance } from 'fastify';
+import { clientAvailableAt, clientAwayAt, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import type { Db } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+import { addDaysIso, clientTakes } from '../lib/agreed-schedule.ts';
+import { loadClientTimeOff } from '../lib/client-time-off.ts';
+import { loadClientAvailability } from '../lib/client-availability.ts';
+import { evaluateSlot, isoWeekday, toMin, type SlotClient } from '../lib/slot-finder.ts';
+
+/**
+ * Slot Finder (scheduling plan step 10): who can take this slot? Read-only. Every active therapist
+ * is checked with the booking rules (the shared `availabilityConflict`, setting, booking status,
+ * clients to avoid) plus services offered, sessions already booked then and their weekly maximum.
+ * Needs schedule.plan. When a client is chosen it reads that client's data, so the search is
+ * audited (ids and counts only).
+ */
+
+export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const ws = config.clockify.workspaceIds;
+
+  const plan = requirePermission(db, 'schedule.plan');
+
+  /** The pickers. Client names are PHI: audited with counts only. */
+  app.get('/api/slot-finder/options', { preHandler: plan }, async (req): Promise<SlotFinderOptions> => {
+    const { rows: services } = await db.query<{ id: string; name: string }>(
+      `SELECT id, name FROM services WHERE workspace_id = ANY($1::text[]) AND kind = 'client' AND active ORDER BY lower(name)`,
+      [ws],
+    );
+    const { rows: clients } = await db.query<{ id: string; name: string; projectId: string }>(
+      `SELECT id, name, clockify_project_id AS "projectId" FROM clients
+        WHERE workspace_id = ANY($1::text[]) AND deleted_at IS NULL AND NOT archived ORDER BY lower(name)`,
+      [ws],
+    );
+    const { rows: locations } = await db.query<{ name: string; value: string }>(
+      `SELECT name, clockify_value AS value FROM locations WHERE deleted_at IS NULL ORDER BY lower(name)`,
+    );
+    const { rows: weeks } = await db.query<{ w: string }>(
+      `SELECT to_char(week_start, 'YYYY-MM-DD') AS w FROM schedule_weeks WHERE status = 'draft' AND deleted_at IS NULL ORDER BY week_start`,
+    );
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'slot_finder.options_viewed',
+      outcome: 'success',
+      entityType: 'clockify_workspace',
+      entityId: ws[0] ?? null,
+      metadata: { clients: clients.length, services: services.length },
+    });
+    return { services, clients, locations, draftWeeks: weeks.map((r) => r.w) };
+  });
+
+  app.post('/api/slot-finder', { preHandler: plan }, async (req): Promise<SlotFinderResult> => {
+    const q = slotFinderQuerySchema.parse(req.body);
+    const dates = Array.from({ length: q.weeks }, (_, i) => addDaysIso(q.date, 7 * i));
+    const startMin = toMin(q.start);
+    const endMin = toMin(q.end);
+
+    let client: (SlotClient & { name: string }) | undefined;
+    if (q.clientId) {
+      ({
+        rows: [client],
+      } = await db.query(`SELECT id, name, workspace_id, clockify_project_id FROM clients WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`, [
+        q.clientId,
+        ws,
+      ]));
+      if (!client) throw new HttpError(404, 'not_found', 'This client no longer exists. Pick another.');
+    }
+    const { service, setting, candidates, busy } = await evaluateSlot(db, config, { dates, start: q.start, end: q.end, serviceId: q.serviceId, location: q.location, client });
+
+    let clientNotes: SlotFinderResult['client'] = null;
+    if (client) {
+      const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
+      const windows = await loadClientAvailability(db, [client.id]);
+      clientNotes = {
+        id: client.id,
+        name: client.name,
+        takesService: await clientTakes(db, client.id, service.id),
+        away: dates.flatMap((d) => {
+          const hit = clientAwayAt(away, d, startMin, endMin);
+          return hit ? [{ date: d, reason: hit.reason }] : [];
+        }),
+        outside: dates.filter((d) => clientAvailableAt(windows, d, isoWeekday(d), startMin, endMin) === false),
+        booked: dates.filter((d) => busy.some((b) => b.d === d && b.workspace_id === client!.workspace_id && b.clockify_project_id === client!.clockify_project_id)),
+      };
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'slot_finder.searched',
+        outcome: 'success',
+        entityType: 'client',
+        entityId: client.id,
+        metadata: { days: dates.length, fits: candidates.filter((c) => c.group === 'fits').length, almost: candidates.filter((c) => c.group === 'almost').length },
+      });
+    }
+
+    return { dates, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates };
+  });
+}

@@ -1,0 +1,862 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  CARE_STATUS_LABELS,
+  CARE_STATUSES,
+  clientBulkUpdateSchema,
+  clientCareStatusUpdateSchema,
+  clientPriceGroupUpdateSchema,
+  clientServicesUpdateSchema,
+  clientsFacetsQuerySchema,
+  clientsQuerySchema,
+  countFilterConditions,
+  filterFieldNames,
+  RATE_MATCHES,
+  type AssignSuggestedResult,
+  type ClientBulkResult,
+  type CareStatus,
+  type ClientDetail,
+  type ClientFacetOption,
+  type ClientFilterField,
+  type ClientGroupBy,
+  type ClientGroupSummary,
+  type ClientSort,
+  type ClientsFacetsResponse,
+  type ClientsResponse,
+  type PriceGroupRef,
+  type RateMatch,
+  type LinkedService,
+  type Service,
+  type ServicesResponse,
+  serviceReviewActionSchema,
+  can,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { seesMoney } from '../auth/scope.ts';
+import { HttpError } from '../lib/errors.ts';
+import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { refreshServiceState } from '../clockify/service-usage.ts';
+import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
+
+/**
+ * Clients (synced from Clockify projects) and the services each one takes (ours).
+ * Client names, and which services a client takes, are PHI: every read and change is audited.
+ */
+
+interface ClientRow {
+  id: string;
+  workspace_id: string;
+  name: string;
+  archived: boolean;
+  care_status: CareStatus;
+  services: LinkedService[];
+  price_group: PriceGroupRef | null;
+  rate_match: RateMatch;
+  suggested_price_group: PriceGroupRef | null;
+  last_session_at: Date | null;
+  next_session_at: Date | null;
+}
+
+const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+const idParams = z.object({ id: z.string().uuid() });
+const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PRICE_CHECK_REVIEW_SQL =
+  '(c.price_group_id IS NULL OR c.price_group_id IS DISTINCT FROM coalesce(c.suggested_price_group_id, c.price_group_id))';
+
+/** A service on the client that sessions added and no session uses any more. */
+const SERVICE_CHECK_REVIEW_SQL = `EXISTS (SELECT 1 FROM client_services cs
+  WHERE cs.client_id = c.id AND cs.deleted_at IS NULL AND cs.source = 'sessions' AND cs.session_count = 0)`;
+
+const RATE_MATCH_LABELS: Record<RateMatch, string> = {
+  template: 'Matches template',
+  custom: 'Custom rates',
+  ambiguous: 'Multiple templates',
+  none: 'No comparable rates',
+};
+
+function parseUuids(values: string[], field: string): { ids: string[]; hasEmpty: boolean } {
+  let hasEmpty = false;
+  const ids: string[] = [];
+  for (const v of values) {
+    if (v === '') {
+      hasEmpty = true;
+    } else if (UUID_RE.test(v)) {
+      ids.push(v);
+    } else {
+      throw invalidFilter(field);
+    }
+  }
+  return { ids, hasEmpty };
+}
+
+/** Filter on a text column holding one of `allowed`. */
+function enumField(column: string, allowed: readonly string[]): SqlFieldDef {
+  return {
+    kind: 'custom',
+    build(op, values, bind, field) {
+      if (op === 'is_empty' || op === 'is_not_empty') throw invalidFilter(field);
+      if (values.length === 0) return null;
+      const parsed = values.map((v) => {
+        const low = v.trim().toLowerCase();
+        if (!allowed.includes(low)) throw invalidFilter(field);
+        return low;
+      });
+      if (op === 'is') return `${column} = ANY(${bind(parsed)}::text[])`;
+      if (op === 'is_not') return `NOT (${column} = ANY(${bind(parsed)}::text[]))`;
+      throw invalidFilter(field);
+    },
+  };
+}
+
+function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
+  return {
+    name: { kind: 'text', expr: 'c.name' },
+    careStatus: enumField('c.care_status', CARE_STATUSES),
+    service: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        const hasAny = 'EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL)';
+        if (op === 'is_empty') return `(NOT ${hasAny})`;
+        if (op === 'is_not_empty') return hasAny;
+        if (values.length === 0) return null;
+        const { ids, hasEmpty } = parseUuids(values, field);
+        if (op === 'is') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL) OR NOT ${hasAny})`;
+          }
+          if (ids.length > 0) {
+            return `EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL)`;
+          }
+          return `(NOT ${hasAny})`;
+        }
+        if (op === 'is_not') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(${hasAny} AND NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL))`;
+          }
+          if (ids.length > 0) {
+            return `NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = ANY(${bind(ids)}::uuid[]) AND cs.deleted_at IS NULL)`;
+          }
+          return hasAny;
+        }
+        throw invalidFilter(field);
+      },
+    },
+    priceGroup: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        if (op === 'is_empty') return '(c.price_group_id IS NULL)';
+        if (op === 'is_not_empty') return '(c.price_group_id IS NOT NULL)';
+        if (values.length === 0) return null;
+        const { ids, hasEmpty } = parseUuids(values, field);
+        if (op === 'is') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(c.price_group_id = ANY(${bind(ids)}::uuid[]) OR c.price_group_id IS NULL)`;
+          }
+          if (ids.length > 0) {
+            return `c.price_group_id = ANY(${bind(ids)}::uuid[])`;
+          }
+          return '(c.price_group_id IS NULL)';
+        }
+        if (op === 'is_not') {
+          if (ids.length > 0 && hasEmpty) {
+            return `(c.price_group_id IS NOT NULL AND NOT (c.price_group_id = ANY(${bind(ids)}::uuid[])))`;
+          }
+          if (ids.length > 0) {
+            return `(c.price_group_id IS NULL OR NOT (c.price_group_id = ANY(${bind(ids)}::uuid[])))`;
+          }
+          return '(c.price_group_id IS NOT NULL)';
+        }
+        throw invalidFilter(field);
+      },
+    },
+    rateMatch: {
+      kind: 'custom',
+      build(op, values, bind, field) {
+        if (op === 'is_empty') return "(c.rate_match IS NULL OR c.rate_match = '')";
+        if (op === 'is_not_empty') return "(c.rate_match IS NOT NULL AND c.rate_match <> '')";
+        if (values.length === 0) return null;
+        const parsed = values.map((v) => {
+          const low = v.trim().toLowerCase();
+          if (!(RATE_MATCHES as readonly string[]).includes(low)) throw invalidFilter(field);
+          return low;
+        });
+        if (op === 'is') return `c.rate_match = ANY(${bind(parsed)}::text[])`;
+        if (op === 'is_not') return `NOT (c.rate_match = ANY(${bind(parsed)}::text[]))`;
+        throw invalidFilter(field);
+      },
+    },
+    priceCheck: {
+      kind: 'custom',
+      build(op, values, _bind, field) {
+        if (values.length === 0) return null;
+        for (const v of values) {
+          if (v !== 'needs_review') throw invalidFilter(field);
+        }
+        if (op === 'is') return PRICE_CHECK_REVIEW_SQL;
+        if (op === 'is_not') return `(NOT ${PRICE_CHECK_REVIEW_SQL})`;
+        throw invalidFilter(field);
+      },
+    },
+    serviceCheck: {
+      kind: 'custom',
+      build(op, values, _bind, field) {
+        if (values.length === 0) return null;
+        for (const v of values) {
+          if (v !== 'needs_review') throw invalidFilter(field);
+        }
+        if (op === 'is') return SERVICE_CHECK_REVIEW_SQL;
+        if (op === 'is_not') return `(NOT ${SERVICE_CHECK_REVIEW_SQL})`;
+        throw invalidFilter(field);
+      },
+    },
+    lastSession: { kind: 'date', expr: (bind) => `(sess.last_session_at AT TIME ZONE ${bind(timeZone)})::date` },
+    nextSession: { kind: 'date', expr: (bind) => `(sess.next_session_at AT TIME ZONE ${bind(timeZone)})::date` },
+  };
+}
+
+function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; orderExpr: string; needsPgJoin: boolean } {
+  switch (groupBy) {
+    case 'careStatus':
+      return {
+        keyExpr: 'c.care_status',
+        orderExpr: "CASE c.care_status WHEN 'active' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END",
+        needsPgJoin: false,
+      };
+    case 'priceGroup':
+      return {
+        keyExpr: 'pg.name',
+        orderExpr: 'lower(pg.name) ASC NULLS LAST, pg.name ASC NULLS LAST',
+        needsPgJoin: true,
+      };
+    case 'rateMatch':
+      return {
+        keyExpr: 'c.rate_match',
+        orderExpr: "CASE c.rate_match WHEN 'template' THEN 1 WHEN 'custom' THEN 2 WHEN 'ambiguous' THEN 3 ELSE 4 END, c.rate_match ASC",
+        needsPgJoin: false,
+      };
+    case 'archived':
+      return {
+        keyExpr: "CASE WHEN c.archived THEN 'true' ELSE 'false' END",
+        orderExpr: "CASE WHEN c.archived THEN 'true' ELSE 'false' END ASC",
+        needsPgJoin: false,
+      };
+  }
+}
+
+function sortSql(sort: ClientSort | undefined): string {
+  if (!sort) return 'lower(c.name) ASC, c.id ASC';
+  const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
+  switch (sort.key) {
+    case 'name':
+      return `lower(c.name) ${dir}, c.id ${dir}`;
+    case 'lastSession':
+      return `sess.last_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'nextSession':
+      return `sess.next_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+  }
+}
+
+const SESS_LATERAL = `
+  LEFT JOIN LATERAL (
+    SELECT max(e.start_at) FILTER (WHERE e.start_at <= now()) AS last_session_at,
+           min(e.start_at) FILTER (WHERE e.start_at > now()) AS next_session_at
+      FROM clockify_time_entries e
+     WHERE e.workspace_id = c.workspace_id
+       AND e.clockify_project_id = c.clockify_project_id
+       AND e.deleted_in_source_at IS NULL
+  ) sess ON true`;
+
+/** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
+const CLIENT_COLUMNS = `
+  c.id, c.workspace_id, c.name, c.archived, c.care_status,
+  ${linkedServicesJson('client', 'c.id')} AS services,
+  (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
+  c.rate_match,
+  (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g
+    WHERE g.id = c.suggested_price_group_id AND g.deleted_at IS NULL) AS suggested_price_group,
+  sess.last_session_at,
+  sess.next_session_at`;
+
+const toClient = (r: ClientRow) => ({
+  id: r.id,
+  workspaceId: r.workspace_id,
+  name: r.name,
+  archived: r.archived,
+  careStatus: r.care_status,
+  services: r.services,
+  priceGroup: r.price_group,
+  rateMatch: r.rate_match,
+  suggestedPriceGroup: r.suggested_price_group,
+  lastSessionAt: r.last_session_at?.toISOString() ?? null,
+  nextSessionAt: r.next_session_at?.toISOString() ?? null,
+});
+
+/** What a client looks like to someone without billing.read: no price group or rate match. */
+const NO_MONEY = { priceGroup: null, rateMatch: 'none', suggestedPriceGroup: null } as const;
+const billingOnly = () => new HttpError(403, 'billing_only', 'Price groups and rates need billing access.');
+
+/** Whether a client list request filters or groups by price group, rate match or price check. */
+function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
+  const fields = filterFieldNames(q.filter);
+  return (
+    q.priceGroup !== undefined ||
+    q.groupBy === 'priceGroup' ||
+    q.groupBy === 'rateMatch' ||
+    fields.includes('priceGroup') ||
+    fields.includes('rateMatch') ||
+    fields.includes('priceCheck')
+  );
+}
+
+export async function clientRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  app.post('/api/clients/query', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const q = clientsQuerySchema.parse(req.body);
+    const money = seesMoney(req);
+    if (!money && usesPricing(q)) throw billingOnly();
+    const effectiveTab = q.tab ?? q.status ?? 'active';
+    const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
+    const baseParams: unknown[] = [
+      config.clockify.workspaceIds,
+      q.search ? likePattern(q.search) : null,
+      q.service && q.service !== 'none' ? q.service : null,
+      q.service === 'none',
+      groupId,
+      q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
+    ];
+    const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone), baseParams.length + 1);
+    const filterParams = [...baseParams, ...compiled.params];
+    const filterFields = filterFieldNames(q.filter);
+    const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
+
+    const baseWhere = `c.deleted_at IS NULL
+        AND c.workspace_id = ANY($1::text[])
+        AND ($2::text IS NULL OR c.name ILIKE $2)
+        AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = $3 AND cs.deleted_at IS NULL))
+        AND (NOT $4::boolean OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL))
+        AND ($5::uuid IS NULL OR c.price_group_id = $5)
+        AND ($6::text IS NULL
+             OR ($6 = 'none' AND c.price_group_id IS NULL)
+             OR ($6 = 'review' AND ${PRICE_CHECK_REVIEW_SQL}))${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
+
+    const tabClause =
+      effectiveTab === 'active' ? '\n        AND NOT c.archived' : effectiveTab === 'archived' ? '\n        AND c.archived' : '';
+    const tabWhere = `${baseWhere}${tabClause}`;
+
+    const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
+    const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
+    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
+
+    const rowParams = [...filterParams, q.pageSize, (q.page - 1) * q.pageSize];
+    const limitIdx = rowParams.length - 1;
+    const offsetIdx = rowParams.length;
+
+    const { rows } = await db.query<ClientRow>(
+      `SELECT ${CLIENT_COLUMNS}
+         FROM clients c${pgJoin}${SESS_LATERAL}
+        WHERE ${tabWhere}
+        ORDER BY ${orderBy}
+        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      rowParams,
+    );
+
+    const { rows: tabRows } = await db.query<{ active: number; archived: number; all: number }>(
+      `SELECT count(*) FILTER (WHERE NOT c.archived)::int AS active,
+              count(*) FILTER (WHERE c.archived)::int AS archived,
+              count(*)::int AS all
+         FROM clients c${needsSessInWhere ? SESS_LATERAL : ''}
+        WHERE ${baseWhere}`,
+      filterParams,
+    );
+    const tabCounts = tabRows[0]!;
+    const total = tabCounts[effectiveTab];
+
+    let groups: ClientGroupSummary[] | undefined;
+    if (groupDef) {
+      const { rows: groupRows } = await db.query<{ key: string | null; count: number }>(
+        `SELECT ${groupDef.keyExpr} AS key,
+                count(*)::int AS count
+           FROM clients c${pgJoin}${needsSessInWhere ? SESS_LATERAL : ''}
+          WHERE ${tabWhere}
+          GROUP BY ${groupDef.keyExpr}
+          ORDER BY ${groupDef.orderExpr}
+          LIMIT 500`,
+        filterParams,
+      );
+      groups = groupRows.map((g) => ({ key: g.key, count: g.count }));
+    }
+
+    // Never the search text or filter values (they may be client names).
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'clients.viewed',
+      outcome: 'success',
+      entityType: 'clients',
+      metadata: {
+        count: rows.length,
+        page: q.page,
+        status: effectiveTab,
+        tab: effectiveTab,
+        groupBy: q.groupBy,
+        filterFields,
+        conditionCount: countFilterConditions(q.filter),
+        searched: !!q.search,
+        service: q.service ? (q.service === 'none' ? 'none' : 'one') : 'all',
+        priceGroup: q.priceGroup ? (groupId ? 'one' : q.priceGroup) : 'all',
+      },
+    });
+    const body: ClientsResponse = {
+      clients: money ? rows.map(toClient) : rows.map((r) => ({ ...toClient(r), ...NO_MONEY })),
+      page: q.page,
+      pageSize: q.pageSize,
+      total,
+      tabCounts,
+      ...(groups ? { groups } : {}),
+    };
+    return body;
+  });
+
+  // Services, price groups, rate match, and price check counts for the Filter dropdown.
+  // No client names returned; still requires clients.read and is audited with counts only.
+  app.post('/api/clients/facets', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const q = clientsFacetsQuerySchema.parse(req.body ?? {});
+    const tabFilter = q.tab === 'active' ? 'AND NOT c.archived' : q.tab === 'archived' ? 'AND c.archived' : '';
+    const ws = config.clockify.workspaceIds;
+
+    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows] = await Promise.all([
+      db.query<{ id: string; name: string; active: boolean; count: number }>(
+        `SELECT s.id, s.name, s.active,
+                count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL)::int AS count
+           FROM services s
+           LEFT JOIN client_services cs ON cs.service_id = s.id AND cs.deleted_at IS NULL
+           LEFT JOIN clients c ON c.id = cs.client_id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          WHERE s.workspace_id = ANY($1::text[])
+          GROUP BY s.id, s.name, s.active, s.kind
+         HAVING (s.active AND s.kind = 'client') OR count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL) > 0
+          ORDER BY count DESC, lower(s.name) ASC`,
+        [ws],
+      ),
+      db.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+            AND NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL)`,
+        [ws],
+      ),
+      db.query<{ id: string; name: string; count: number }>(
+        `SELECT g.id, g.name, count(c.id)::int AS count
+           FROM price_groups g
+           LEFT JOIN clients c ON c.price_group_id = g.id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL
+          GROUP BY g.id, g.name, g.kind
+          ORDER BY g.kind = 'custom', count DESC, lower(g.name) ASC`,
+        [ws],
+      ),
+      db.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+            AND c.price_group_id IS NULL`,
+        [ws],
+      ),
+      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number; services_review: number }>(
+        `SELECT count(*) FILTER (WHERE c.rate_match = 'template')::int AS template,
+                count(*) FILTER (WHERE c.rate_match = 'custom')::int AS custom,
+                count(*) FILTER (WHERE c.rate_match = 'ambiguous')::int AS ambiguous,
+                count(*) FILTER (WHERE c.rate_match = 'none')::int AS none,
+                count(*) FILTER (WHERE ${PRICE_CHECK_REVIEW_SQL})::int AS needs_review,
+                count(*) FILTER (WHERE ${SERVICE_CHECK_REVIEW_SQL})::int AS services_review
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
+        [ws],
+      ),
+      db.query<{ care_status: CareStatus; count: number }>(
+        `SELECT c.care_status, count(*)::int AS count
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}
+          GROUP BY c.care_status`,
+        [ws],
+      ),
+    ]);
+
+    const service: ClientFacetOption[] = [
+      ...serviceRows.rows.map((r) => ({ value: r.id, label: r.name, count: r.count, active: r.active })),
+      { value: null, label: 'No services', count: noServiceRows.rows[0]!.count },
+    ];
+    const priceGroup: ClientFacetOption[] = [
+      ...pgRows.rows.map((r) => ({ value: r.id, label: r.name, count: r.count })),
+      { value: null, label: 'Not assigned', count: noPgRows.rows[0]!.count },
+    ];
+    const r = rateRows.rows[0]!;
+    const rateMatch: ClientFacetOption[] = RATE_MATCHES.map((k) => ({
+      value: k,
+      label: RATE_MATCH_LABELS[k],
+      count: r[k],
+    }));
+    const careCounts = new Map(careRows.rows.map((x) => [x.care_status, x.count]));
+    const careStatus: ClientFacetOption[] = CARE_STATUSES.map((k) => ({
+      value: k,
+      label: CARE_STATUS_LABELS[k],
+      count: careCounts.get(k) ?? 0,
+    }));
+    const priceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.needs_review }];
+    const serviceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.services_review }];
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'clients.facets_viewed',
+      outcome: 'success',
+      entityType: 'clients',
+      metadata: { services: service.length, priceGroups: priceGroup.length },
+    });
+
+    const body: ClientsFacetsResponse = seesMoney(req)
+      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck }
+      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck };
+    return body;
+  });
+
+  // The catalogue: task names from Clockify. Not PHI, so not audited.
+  app.get('/api/services', { preHandler: requirePermission(db, 'clients.read') }, async () => {
+    const { rows } = await db.query<Service>(
+      `SELECT id, name, active, kind FROM services WHERE workspace_id = ANY($1::text[]) ORDER BY lower(name)`,
+      [config.clockify.workspaceIds],
+    );
+    const body: ServicesResponse = { services: rows };
+    return body;
+  });
+
+  // Price group names (Clockify template names, Custom rates): not PHI, so not audited.
+  app.get('/api/price-groups', { preHandler: requirePermission(db, 'billing.read') }, async () => {
+    const { rows } = await db.query<PriceGroupRef>(
+      `SELECT id, name, kind FROM price_groups WHERE workspace_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY kind = 'custom', lower(name)`,
+      [config.clockify.workspaceIds],
+    );
+    return { priceGroups: rows };
+  });
+
+  /** One client; price group, rate match and rates only with billing.read. */
+  async function loadDetail(id: string, money: boolean): Promise<ClientDetail> {
+    const d = await loadFullDetail(id);
+    return money ? d : { ...d, ...NO_MONEY, rates: [] };
+  }
+
+  async function loadFullDetail(id: string): Promise<ClientDetail> {
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string }>(
+      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c${SESS_LATERAL}
+        WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
+      [id, config.clockify.workspaceIds],
+    );
+    const r = rows[0];
+    if (!r) throw new HttpError(404, 'not_found', 'This client no longer exists. Reload the list.');
+    const scope = `workspace_id = $1 AND clockify_project_id = $2 AND deleted_in_source_at IS NULL`;
+    // Compare with the group they're on if it's a template, else the template their rates match.
+    const compareGroup =
+      r.price_group?.kind === 'template' ? r.price_group.id : r.suggested_price_group?.kind === 'template' ? r.suggested_price_group.id : null;
+    const [recent, year, rates] = await Promise.all([
+      db.query<{ id: string; start_at: Date; end_at: Date | null; duration_seconds: number | null; task_name: string | null; user_name: string | null }>(
+        `SELECT id, start_at, end_at, duration_seconds, task_name, user_name FROM clockify_time_entries
+          WHERE ${scope} AND start_at <= now() ORDER BY start_at DESC LIMIT 10`,
+        [r.workspace_id, r.clockify_project_id],
+      ),
+      db.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM clockify_time_entries WHERE ${scope} AND start_at > now() - interval '1 year' AND start_at <= now()`,
+        [r.workspace_id, r.clockify_project_id],
+      ),
+      db.query<{ service_id: string; name: string; rate_cents: number; currency: string; group_rate_cents: number | null }>(
+        `SELECT cr.service_id, s.name, cr.rate_cents, cr.currency, pr.rate_cents AS group_rate_cents
+           FROM client_rates cr
+           JOIN services s ON s.id = cr.service_id
+           LEFT JOIN price_group_rates pr ON pr.price_group_id = $2 AND pr.service_id = cr.service_id AND pr.deleted_at IS NULL
+          WHERE cr.client_id = $1 AND cr.deleted_at IS NULL AND s.kind = 'client'
+          ORDER BY lower(s.name)`,
+        [id, compareGroup],
+      ),
+    ]);
+    return {
+      ...toClient(r),
+      sessionsLastYear: year.rows[0]!.n,
+      rates: rates.rows.map((x) => ({
+        serviceId: x.service_id,
+        serviceName: x.name,
+        rateCents: x.rate_cents,
+        currency: x.currency,
+        groupRateCents: x.group_rate_cents,
+      })),
+      recentSessions: recent.rows.map((s) => ({
+        id: s.id,
+        startAt: s.start_at.toISOString(),
+        endAt: s.end_at?.toISOString() ?? null,
+        durationSeconds: s.duration_seconds,
+        serviceName: s.task_name,
+        staffName: s.user_name,
+      })),
+    };
+  }
+
+  app.get('/api/clients/:id', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const detail = await loadDetail(id, seesMoney(req));
+    await writeAudit(db, { ...auditContext(req), action: 'client.viewed', outcome: 'success', entityType: 'clients', entityId: id });
+    return detail;
+  });
+
+  /** Replaces the client's services. New picks must be active; one already taken may stay even if inactive. */
+  app.put('/api/clients/:id/services', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const wanted = [...new Set(clientServicesUpdateSchema.parse(req.body).serviceIds)];
+    const current = await loadDetail(id, seesMoney(req));
+    const had = new Set(current.services.map((s) => s.id));
+
+    const { rows: valid } = await db.query<{ id: string; active: boolean }>(
+      `SELECT id, active FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = $2`,
+      [wanted, current.workspaceId],
+    );
+    const byId = new Map(valid.map((s) => [s.id, s]));
+    if (wanted.some((s) => !byId.has(s) || (!byId.get(s)!.active && !had.has(s)))) {
+      throw new HttpError(400, 'bad_choice', 'Pick services from the list.');
+    }
+    const added = wanted.filter((s) => !had.has(s));
+    const removed = [...had].filter((s) => !wanted.includes(s));
+    if (!added.length && !removed.length) return current;
+
+    await withTransaction(db, async (tx) => {
+      if (removed.length) {
+        await tx.query(`UPDATE client_services SET deleted_at = now() WHERE client_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [
+          id,
+          removed,
+        ]);
+      }
+      if (added.length) {
+        await tx.query(
+          `INSERT INTO client_services (client_id, service_id, created_by, source)
+           SELECT $1, unnest($2::uuid[]), $3, 'user'
+           ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
+          [id, added, req.auth!.user.id],
+        );
+      }
+      // Counts for what was added; a review whose service was removed here closes as 'removed'.
+      await refreshServiceState(tx, current.workspaceId);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['services'], added: added.length, removed: removed.length },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** From a review: remove a service sessions added, or keep it as the user's. */
+  app.post('/api/clients/:id/services/:serviceId/review', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { action } = serviceReviewActionSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await reviewServiceLink(tx, req, 'client', id, serviceId, action);
+      await refreshServiceState(tx, current.workspaceId);
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Put a client on a price group (or clear it). The group must be live and in the client's workspace. */
+  app.put('/api/clients/:id/price-group', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { priceGroupId } = clientPriceGroupUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (priceGroupId) {
+      const { rowCount } = await db.query(`SELECT 1 FROM price_groups WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
+        priceGroupId,
+        current.workspaceId,
+      ]);
+      if (!rowCount) throw new HttpError(400, 'bad_choice', 'Pick a price group from the list.');
+    }
+    if ((current.priceGroup?.id ?? null) === priceGroupId) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET price_group_id = $2 WHERE id = $1`, [id, priceGroupId]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['priceGroup'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Set where the client is with the clinic: active, on hold, or discharged. */
+  app.put('/api/clients/:id/care-status', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { careStatus } = clientCareStatusUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.careStatus === careStatus) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [id, careStatus]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['careStatus'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /**
+   * Bulk edit: status, price group, and adding or removing services, for up to CLIENT_BULK_MAX clients.
+   * One transaction: a bad choice or a missing client changes nothing. Clients already as asked are left alone.
+   */
+  app.post('/api/clients/bulk-update', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { ids: rawIds, changes } = clientBulkUpdateSchema.parse(req.body);
+    if (changes.priceGroupId !== undefined && !can(req.auth!.user.permissions, 'billing.edit')) throw billingOnly();
+    const ids = [...new Set(rawIds)];
+    const serviceIds = changes.services ? [...new Set(changes.services.serviceIds)] : [];
+
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ id: string; workspace_id: string; care_status: CareStatus; price_group_id: string | null }>(
+        `SELECT id, workspace_id, care_status, price_group_id FROM clients
+          WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND workspace_id = ANY($2::text[])
+          ORDER BY id FOR UPDATE`,
+        [ids, config.clockify.workspaceIds],
+      );
+      if (rows.length !== ids.length) throw new HttpError(404, 'not_found', 'Some of these clients no longer exist. Reload the list.');
+
+      // Check choices once per workspace, so a bad pick fails the whole request.
+      for (const ws of new Set(rows.map((r) => r.workspace_id))) {
+        if (changes.priceGroupId) {
+          const { rowCount } = await tx.query(`SELECT 1 FROM price_groups WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
+            changes.priceGroupId,
+            ws,
+          ]);
+          if (!rowCount) throw new HttpError(400, 'bad_choice', 'Pick a price group from the list.');
+        }
+        if (changes.services?.mode === 'add') {
+          const { rows: ok } = await tx.query(
+            `SELECT id FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND active AND kind = 'client'`,
+            [serviceIds, ws],
+          );
+          if (ok.length !== serviceIds.length) throw new HttpError(400, 'bad_choice', 'Pick services from the list.');
+        }
+      }
+
+      const { rows: current } = await tx.query<{ client_id: string; service_id: string }>(
+        `SELECT client_id, service_id FROM client_services
+          WHERE client_id = ANY($1::uuid[]) AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+        [ids, serviceIds],
+      );
+      const has = new Set(current.map((r) => `${r.client_id}:${r.service_id}`));
+
+      let updated = 0;
+      for (const r of rows) {
+        const changed: string[] = [];
+        if (changes.careStatus !== undefined && changes.careStatus !== r.care_status) {
+          await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [r.id, changes.careStatus]);
+          changed.push('careStatus');
+        }
+        if (changes.priceGroupId !== undefined && changes.priceGroupId !== r.price_group_id) {
+          await tx.query(`UPDATE clients SET price_group_id = $2 WHERE id = $1`, [r.id, changes.priceGroupId]);
+          changed.push('priceGroup');
+        }
+        let added = 0;
+        let removed = 0;
+        if (changes.services?.mode === 'add') {
+          const missing = serviceIds.filter((s) => !has.has(`${r.id}:${s}`));
+          if (missing.length) {
+            await tx.query(
+              `INSERT INTO client_services (client_id, service_id, created_by, source)
+               SELECT $1, unnest($2::uuid[]), $3, 'user'
+               ON CONFLICT (client_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
+              [r.id, missing, req.auth!.user.id],
+            );
+            added = missing.length;
+          }
+        } else if (changes.services?.mode === 'remove') {
+          const present = serviceIds.filter((s) => has.has(`${r.id}:${s}`));
+          if (present.length) {
+            await tx.query(
+              `UPDATE client_services SET deleted_at = now() WHERE client_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+              [r.id, present],
+            );
+            removed = present.length;
+          }
+        }
+        if (added || removed) changed.push('services');
+        if (!changed.length) continue;
+        updated++;
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'client.updated',
+          outcome: 'success',
+          entityType: 'clients',
+          entityId: r.id,
+          metadata: { changed, via: 'bulk', ...(added || removed ? { added, removed } : {}) },
+        });
+      }
+
+      if (changes.services) for (const ws of new Set(rows.map((r) => r.workspace_id))) await refreshServiceState(tx, ws);
+
+      const fields = [
+        ...(changes.careStatus !== undefined ? ['careStatus'] : []),
+        ...(changes.priceGroupId !== undefined ? ['priceGroup'] : []),
+        ...(changes.services ? ['services'] : []),
+      ];
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'clients.bulk_updated',
+        outcome: 'success',
+        entityType: 'clients',
+        metadata: { requested: ids.length, updated, fields },
+      });
+      const body: ClientBulkResult = { updated, unchanged: ids.length - updated };
+      return body;
+    });
+  });
+
+  /**
+   * Every active client with no price group gets the one their Clockify rates point to (a template, or
+   * Custom rates). Clients already on a group, and those with no suggestion, are left alone.
+   */
+  app.post('/api/clients/price-groups/assign-suggested', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {
+    const assigned = await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ id: string }>(
+        `UPDATE clients c SET price_group_id = c.suggested_price_group_id
+          WHERE c.deleted_at IS NULL AND NOT c.archived AND c.workspace_id = ANY($1::text[])
+            AND c.price_group_id IS NULL AND c.suggested_price_group_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM price_groups g WHERE g.id = c.suggested_price_group_id AND g.deleted_at IS NULL)
+          RETURNING c.id`,
+        [config.clockify.workspaceIds],
+      );
+      for (const r of rows) {
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'client.updated',
+          outcome: 'success',
+          entityType: 'clients',
+          entityId: r.id,
+          metadata: { changed: ['priceGroup'], via: 'suggested' },
+        });
+      }
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'clients.price_groups_assigned',
+        outcome: 'success',
+        entityType: 'clients',
+        metadata: { assigned: rows.length },
+      });
+      return rows.length;
+    });
+    const body: AssignSuggestedResult = { assigned };
+    return body;
+  });
+}

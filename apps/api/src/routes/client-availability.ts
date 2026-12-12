@@ -1,0 +1,110 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { clientAvailabilityInputSchema, clientPreferredStaffInputSchema } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+import { findClient, loadSchedule } from '../lib/agreed-schedule.ts';
+import { isExcluded } from '../lib/exclusions.ts';
+
+/**
+ * Scheduling plan step 11a: when a client can come (weekly windows) and the therapists the family
+ * prefers, on the agreed schedule. Ours only. PHI: `schedule.plan` on every route, every change
+ * audited with ids and counts only (never a note). Each returns the whole agreed schedule.
+ */
+
+const idParams = z.object({ id: z.string().uuid() });
+const windowParams = z.object({ id: z.string().uuid(), windowId: z.string().uuid() });
+const staffParams = z.object({ id: z.string().uuid(), staffId: z.string().uuid() });
+
+export async function clientAvailabilityRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const plan = requirePermission(db, 'schedule.plan');
+  const audit = (
+    req: FastifyRequest,
+    tx: DbClient,
+    action: 'client.availability_updated' | 'client.preferred_staff_added' | 'client.preferred_staff_removed',
+    clientId: string,
+    metadata: Record<string, unknown>,
+  ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
+
+  app.post('/api/clients/:id/availability', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const w = clientAvailabilityInputSchema.parse(req.body);
+    const result = await withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, starts_on, ends_on, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+        [id, w.weekday, w.start, w.end, w.setting, w.location, w.startsOn, w.endsOn, req.auth!.user.id],
+      );
+      await audit(req, tx, 'client.availability_updated', id, { change: 'created', availabilityId: rows[0]!.id });
+      return loadSchedule(tx, config, client);
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.put('/api/clients/:id/availability/:windowId', { preHandler: plan }, async (req) => {
+    const { id, windowId } = windowParams.parse(req.params);
+    const w = clientAvailabilityInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount } = await tx.query(
+        `UPDATE client_availability
+            SET weekday = $3, start_time = $4, end_time = $5, setting = $6, location = $7, starts_on = $8, ends_on = $9, updated_by = $10
+          WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL`,
+        [windowId, id, w.weekday, w.start, w.end, w.setting, w.location, w.startsOn, w.endsOn, req.auth!.user.id],
+      );
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This time no longer exists. Reload the page.');
+      await audit(req, tx, 'client.availability_updated', id, { change: 'updated', availabilityId: windowId });
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  app.delete('/api/clients/:id/availability/:windowId', { preHandler: plan }, async (req) => {
+    const { id, windowId } = windowParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount } = await tx.query(
+        `UPDATE client_availability SET deleted_at = now(), updated_by = $3 WHERE id = $1 AND client_id = $2 AND deleted_at IS NULL`,
+        [windowId, id, req.auth!.user.id],
+      );
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This time no longer exists. Reload the page.');
+      await audit(req, tx, 'client.availability_updated', id, { change: 'deleted', availabilityId: windowId });
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** A therapist the family prefers: active, in the client's workspace, not on their avoid list. */
+  app.post('/api/clients/:id/preferred-staff', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientPreferredStaffInputSchema.parse(req.body);
+    const result = await withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND workspace_id = $2 AND active AND deleted_at IS NULL`, [
+        input.staffId,
+        client.workspace_id,
+      ]);
+      if (!found) throw new HttpError(404, 'not_found', 'This therapist isn’t available. Pick another.');
+      if (await isExcluded(tx, input.staffId, id)) throw new HttpError(409, 'client_excluded', 'This therapist is on the client’s avoid list.');
+      const { rowCount: had } = await tx.query(`SELECT 1 FROM client_preferred_staff WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [id, input.staffId]);
+      if (had) throw new HttpError(409, 'already_preferred', 'This therapist is already preferred.');
+      await tx.query(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, $3, $4)`, [id, input.staffId, input.note, req.auth!.user.id]);
+      await audit(req, tx, 'client.preferred_staff_added', id, { staffId: input.staffId, note: input.note !== null });
+      return loadSchedule(tx, config, client);
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.delete('/api/clients/:id/preferred-staff/:staffId', { preHandler: plan }, async (req) => {
+    const { id, staffId } = staffParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount } = await tx.query(`UPDATE client_preferred_staff SET deleted_at = now() WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [id, staffId]);
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This therapist is no longer preferred. Reload the page.');
+      await audit(req, tx, 'client.preferred_staff_removed', id, { staffId });
+      return loadSchedule(tx, config, client);
+    });
+  });
+}

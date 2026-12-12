@@ -1,0 +1,788 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  AVAILABILITY_MAX_SCHEDULES,
+  STAFF_RECENT_DAYS,
+  availabilityMinutes,
+  availabilityCheckManyQuerySchema,
+  availabilityCheckQuerySchema,
+  availabilityConflict,
+  workLocationAt,
+  availabilityScheduleInputSchema,
+  rangesOverlap,
+  staffDetailsUpdateSchema,
+  staffWeekHoursUpdateSchema,
+  staffWorkSettingsUpdateSchema,
+  sessionSetting,
+  settingMismatch,
+  type WorkSetting,
+  timeOffInputSchema,
+  type BookingStatus,
+  type AvailabilityCheck,
+  type AvailabilityCheckMany,
+  type TimeOffStatus,
+  type Availability,
+  type AvailabilityBlock,
+  type AvailabilitySchedule,
+  type TimeOff,
+  type TimeOffKind,
+  type TimeOffList,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+import { loadHoursRequests } from '../lib/hours-requests.ts';
+import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
+import { clinicToday, localSpan } from '../lib/clinic-time.ts';
+import { clientAwayAtSpans } from '../lib/client-time-off.ts';
+import { clientOutsideAtSpans } from '../lib/client-availability.ts';
+import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
+import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { isExcludedInClockify } from '../lib/exclusions.ts';
+
+/**
+ * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
+ * Workforce scheduling data, not PHI; mutations are audited with ids and counts only.
+ */
+
+const idParams = z.object({ id: z.string().uuid() });
+const scheduleParams = z.object({ id: z.string().uuid(), scheduleId: z.string().uuid() });
+const scheduleNotFound = () => new HttpError(404, 'not_found', 'This schedule no longer exists. Reload the page.');
+const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
+const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
+
+/** Adding, changing and removing time off on a profile: staff editors, and the scheduling team who approve it. */
+const TIME_OFF_MANAGE = ['staff.edit', 'time_off.approve'] as const;
+
+/** The day it was asked for: today when left out; never after today (clinic time). */
+function checkRequestedOn(requestedOn: string | undefined, timeZone: string): string {
+  const today = clinicToday(timeZone);
+  if (!requestedOn) return today;
+  if (requestedOn > today) throw new HttpError(400, 'requested_in_future', 'The day it was asked for can’t be after today.');
+  return requestedOn;
+}
+
+export interface TimeOffRow {
+  id: string;
+  kind: TimeOffKind;
+  status: TimeOffStatus;
+  decided_by: string | null;
+  decided_at: Date | null;
+  starts_on: string;
+  ends_on: string;
+  days: number;
+  hours: { start: string; end: string }[];
+  note: string | null;
+  created_at: Date;
+  created_by: string | null;
+  booked_sessions: number;
+  requested_on: string;
+  notice_days: number;
+}
+
+/** An entry's time blocks as [{ start, end }] ("HH:MM"), earliest first; [] for whole days. */
+export const timeOffHoursSql = (alias: string) =>
+  `coalesce((SELECT json_agg(json_build_object('start', left(h.start_time::text, 5), 'end', left(h.end_time::text, 5)) ORDER BY h.start_time)
+               FROM staff_time_off_hours h WHERE h.time_off_id = ${alias}.id), '[]'::json)`;
+
+/** Time blocks earliest first, as the database returns them. */
+const sortHours = (h: readonly { start: string; end: string }[] | undefined) => [...(h ?? [])].sort((a, b) => a.start.localeCompare(b.start)).map(({ start, end }) => ({ start, end }));
+
+/** Replace an entry's time blocks (none = the whole day). */
+export async function saveTimeOffHours(tx: DbClient, timeOffId: string, hours: readonly { start: string; end: string }[] | undefined) {
+  await tx.query(`DELETE FROM staff_time_off_hours WHERE time_off_id = $1`, [timeOffId]);
+  if (!hours?.length) return;
+  await tx.query(
+    `INSERT INTO staff_time_off_hours (time_off_id, start_time, end_time)
+     SELECT $1, u.s::time, u.e::time FROM unnest($2::text[], $3::text[]) AS u(s, e)`,
+    [timeOffId, hours.map((h) => `${h.start}:00`), hours.map((h) => `${h.end}:00`)],
+  );
+}
+
+/** A string literal for SQL (only for config values such as the clinic time zone). */
+const sqlLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
+
+/**
+ * Sessions the staff member has during time off `t` (inside its time blocks when it has any), in
+ * clinic time; 0 once it's over. A count only.
+ */
+const timeOffBookedSql = (timeZone: string) => {
+  const tz = sqlLiteral(timeZone);
+  const localStart = `(e.start_at AT TIME ZONE ${tz})`;
+  const localEnd = `(coalesce(e.end_at, e.start_at + interval '1 minute') AT TIME ZONE ${tz})`;
+  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN 0 ELSE (
+      SELECT count(*)::int
+        FROM staff st
+        JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
+       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL
+         AND ${localStart}::date BETWEEN t.starts_on AND t.ends_on
+         AND (NOT EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id)
+              OR EXISTS (SELECT 1 FROM staff_time_off_hours h
+                          WHERE h.time_off_id = t.id
+                            AND ${localStart} < ${localStart}::date + h.end_time
+                            AND ${localEnd} > ${localStart}::date + h.start_time))
+    ) END`;
+};
+
+/** The day time off t was asked for: entered by the team, else the day it was added (clinic time). */
+const requestedOnSql = (timeZone: string) => `coalesce(t.requested_on, (t.created_at AT TIME ZONE ${sqlLiteral(timeZone)})::date)`;
+
+/** Columns of staff_time_off t, with who created and decided it (users c and d joined by TIME_OFF_JOINS). */
+export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
+       to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
+       to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+       (t.ends_on - t.starts_on + 1)::int AS days,
+       ${timeOffHoursSql('t')} AS hours,
+       ${timeOffBookedSql(timeZone)} AS booked_sessions,
+       to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
+       (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
+       t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
+export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
+
+export const toTimeOff = (r: TimeOffRow): TimeOff => ({
+  id: r.id,
+  kind: r.kind,
+  status: r.status,
+  decidedBy: r.decided_by,
+  decidedAt: r.decided_at?.toISOString() ?? null,
+  startsOn: r.starts_on,
+  endsOn: r.ends_on,
+  days: r.days,
+  hours: r.hours,
+  bookedSessions: r.booked_sessions,
+  requestedOn: r.requested_on,
+  noticeDays: r.notice_days,
+  note: r.note,
+  createdAt: r.created_at.toISOString(),
+  createdBy: r.created_by,
+});
+
+export async function loadTimeOff(db: DbClient, id: string, timeZone: string): Promise<TimeOffRow> {
+  const { rows } = await db.query<TimeOffRow>(`SELECT ${timeOffColumns(timeZone)} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
+  return rows[0]!;
+}
+
+async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZone: string): Promise<Availability> {
+  const { rows: staffRows } = await db.query<{ primary_location: string | null }>(
+    `SELECT primary_location FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+    [id, ws],
+  );
+  if (!staffRows[0]) throw staffNotFound();
+
+  const [scheduleRes, blockRes, knownRes] = await Promise.all([
+    db.query<{ id: string; label: string | null; starts_on: string | null; ends_on: string | null; locked_until: string | null }>(
+      `SELECT id, label, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on,
+              to_char(locked_until, 'YYYY-MM-DD') AS locked_until
+         FROM staff_availability_schedules
+        WHERE staff_id = $1 AND status = 'approved'
+        ORDER BY starts_on NULLS FIRST, created_at`,
+      [id],
+    ),
+    db.query<AvailabilityBlock & { schedule_id: string }>(
+      `SELECT schedule_id,
+              location,
+              weekday,
+              left(start_time::text, 5) AS start,
+              left(end_time::text, 5) AS "end"
+         FROM staff_availability
+        WHERE staff_id = $1
+        ORDER BY lower(location) NULLS FIRST, location, weekday, start_time`,
+      [id],
+    ),
+    db.query<{ location: string }>(
+      `SELECT DISTINCT btrim(location) AS location
+         FROM clockify_time_entries
+        WHERE workspace_id = ANY($1::text[])
+          AND deleted_in_source_at IS NULL
+          AND start_at >= now() - interval '365 days'
+          AND location IS NOT NULL
+          AND btrim(location) <> ''`,
+      [ws],
+    ),
+  ]);
+
+  const known = new Set<string>(knownRes.rows.map((r) => r.location));
+  for (const b of blockRes.rows) if (b.location !== null) known.add(b.location);
+  const knownLocations = [...known].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
+
+  const schedules: AvailabilitySchedule[] = scheduleRes.rows.map((r) => ({
+    id: r.id,
+    label: r.label,
+    startsOn: r.starts_on,
+    endsOn: r.ends_on,
+    blocks: blockRes.rows.filter((b) => b.schedule_id === r.id).map(({ location, weekday, start, end }) => ({ location, weekday, start, end })),
+    lockedUntil: r.locked_until,
+  }));
+  const requests = await loadHoursRequests(db, timeZone, `h.staff_id = $2 AND h.status = 'pending'`, [ws, id]);
+  return { schedules, primaryLocation: staffRows[0].primary_location, knownLocations, requests };
+}
+
+/**
+ * Every schedule of these staff with its weekly hours, for the calendars and the session check.
+ * Dates as YYYY-MM-DD; a schedule with no hours is left out (nothing to mark).
+ */
+type HoursBlock = { weekday: number; start: string; end: string; location: string | null };
+export async function loadScheduleHours(db: DbClient, staffIds: readonly string[]): Promise<{ staffId: string; startsOn: string | null; endsOn: string | null; blocks: HoursBlock[] }[]> {
+  if (!staffIds.length) return [];
+  const { rows } = await db.query<{ staff_id: string; starts_on: string | null; ends_on: string | null; blocks: HoursBlock[] }>(
+    `SELECT s.staff_id,
+            to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on,
+            to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
+            json_agg(json_build_object('weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5), 'location', a.location)
+                     ORDER BY a.weekday, a.start_time) AS blocks
+       FROM staff_availability_schedules s
+       JOIN staff_availability a ON a.schedule_id = s.id
+      WHERE s.staff_id = ANY($1::uuid[]) AND s.status = 'approved'
+      GROUP BY s.id
+      ORDER BY s.staff_id, s.starts_on NULLS FIRST`,
+    [staffIds],
+  );
+  return rows.map((r) => ({ staffId: r.staff_id, startsOn: r.starts_on, endsOn: r.ends_on, blocks: r.blocks }));
+}
+
+export async function staffProfileRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const ws = config.clockify.workspaceIds;
+
+  app.get('/api/staff/:id', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    if (!rows[0]) throw staffNotFound();
+    return toStaffMember(rows[0]);
+  });
+
+  /**
+   * Header details: job title, clinic start date, career start (years of experience come from it),
+   * last day, booking status and status note (the last three kept when left out).
+   */
+  app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const d = staffDetailsUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{
+        job_title: string | null;
+        clinic_start_on: string | null;
+        career_start_year: number | null;
+        career_start_month: number | null;
+        last_day: string | null;
+        booking_status: BookingStatus;
+        status_note: string | null;
+      }>(
+        `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
+                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note
+           FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      const year = d.careerStart?.year ?? null;
+      const month = d.careerStart?.month ?? null;
+      const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
+      const bookingStatus = d.bookingStatus ?? cur.booking_status;
+      const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
+      if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
+      const changed = [
+        ...(d.jobTitle !== cur.job_title ? ['jobTitle'] : []),
+        ...(d.clinicStartOn !== cur.clinic_start_on ? ['clinicStartOn'] : []),
+        ...(year !== cur.career_start_year || month !== cur.career_start_month ? ['careerStart'] : []),
+        ...(lastDay !== cur.last_day ? ['lastDay'] : []),
+        ...(bookingStatus !== cur.booking_status ? ['bookingStatus'] : []),
+        ...(statusNote !== cur.status_note ? ['statusNote'] : []),
+      ];
+      if (!changed.length) return;
+      await tx.query(
+        `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5,
+                          last_day = $6::date, booking_status = $7, status_note = $8
+          WHERE id = $1`,
+        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote],
+      );
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
+  /**
+   * Weekly hours goal (scheduling assistant step 4): min and max hours a week, either null for no
+   * limit. Its own save on the profile Overview. Not PHI; audited with the changed field only.
+   */
+  app.put('/api/staff/:id/week-hours', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const d = staffWeekHoursUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ min_week_hours: number | null; max_week_hours: number | null }>(
+        `SELECT min_week_hours::float8 AS min_week_hours, max_week_hours::float8 AS max_week_hours
+           FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      if (cur.min_week_hours === d.minWeekHours && cur.max_week_hours === d.maxWeekHours) return;
+      await tx.query(`UPDATE staff SET min_week_hours = $2, max_week_hours = $3 WHERE id = $1`, [id, d.minWeekHours, d.maxWeekHours]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['weekHours'] },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
+  /**
+   * Where they work (scheduling plan step 5): the settings they work in (Clinic, In-home, Online,
+   * Community, School). Empty = not set, so nothing is checked. Not PHI; audited with the changed field.
+   */
+  app.put('/api/staff/:id/work-settings', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const d = staffWorkSettingsUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ work_settings: WorkSetting[] }>(
+        `SELECT work_settings FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      if (cur.work_settings.join() === d.workSettings.join()) return;
+      await tx.query(`UPDATE staff SET work_settings = $2::text[] WHERE id = $1`, [id, d.workSettings]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['workSettings'], settings: d.workSettings.length },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
+  /**
+   * The session form's warning: is the session's staff member away (time off), outside their weekly
+   * hours or at another location at the new time, and do they have another session then? Returns no
+   * names, notes or client data (a count only).
+   */
+  app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+    const q = availabilityCheckQuerySchema.parse(req.body);
+    const { rows } = await db.query<{
+      staff_id: string | null;
+      workspace_id: string;
+      clockify_user_id: string | null;
+      clockify_project_id: string | null;
+      starts_on: string | null;
+      last_day: string | null;
+      task_name: string | null;
+      tags: string[] | null;
+      work_settings: WorkSetting[] | null;
+    }>(
+      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, ${workSettingsSql('st.work_settings')} AS work_settings,
+              to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
+         FROM clockify_time_entries e
+         LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE e.id = $1 AND e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($2::text[])`,
+      [q.appointmentId, ws],
+    );
+    if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
+    const staffId = rows[0].staff_id;
+    // Their other sessions at the new time (this one left out).
+    const { rows: overlap } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM clockify_time_entries
+        WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL
+          AND start_at < $5 AND coalesce(end_at, start_at) > $4`,
+      [rows[0].workspace_id, rows[0].clockify_user_id, q.appointmentId, q.start, q.end],
+    );
+    const booked = rows[0].clockify_user_id ? overlap[0]!.n : 0;
+    const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
+    // The form's client when it sent one (it may have changed the client), else the session's own.
+    const projectId = q.projectId !== undefined ? q.projectId : rows[0].clockify_project_id;
+    const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
+    const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
+    const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    // The form's setting when it sent one (it may have changed the service), else the session's own.
+    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
+
+    const [schedules, off] = await Promise.all([
+      loadScheduleHours(db, [staffId]),
+      db.query<{ starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+        `SELECT to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+                ${timeOffHoursSql('t')} AS hours, t.status
+           FROM staff_time_off t
+          WHERE t.staff_id = $1 AND t.deleted_at IS NULL AND t.status <> 'declined' AND t.starts_on <= $2::date AND t.ends_on >= $2::date`,
+        [staffId, span.date],
+      ),
+    ]);
+    const body: AvailabilityCheck = {
+      staffId,
+      clientAway: !!clientAway,
+      outsideAvailability: !!outsideAvailability,
+      wrongSetting: settingMismatch(setting, rows[0].work_settings),
+      excluded,
+      hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
+      conflict: availabilityConflict(
+        schedules,
+        off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status })),
+        span,
+        q.location,
+        { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
+      ),
+      booked,
+    };
+    return body;
+  });
+
+  /**
+   * Booking form: for each time of a new session (or series), is the therapist inside their hours (at
+   * that location) and not away, how many sessions do they already have then, and where do their hours
+   * put them? Counts only; no names or client data.
+   */
+  app.post('/api/staff-availability/check-many', { preHandler: requirePermission(db, ['appointments.create', 'appointments.edit']) }, async (req) => {
+    const q = availabilityCheckManyQuerySchema.parse(req.body);
+    const {
+      rows: [staff],
+    } = await db.query<{
+      workspace_id: string;
+      clockify_user_id: string;
+      primary_location: string | null;
+      starts_on: string | null;
+      last_day: string | null;
+      booking_status: BookingStatus;
+      work_settings: WorkSetting[];
+    }>(
+      `SELECT workspace_id, clockify_user_id, primary_location, booking_status, ${workSettingsSql('work_settings')} AS work_settings,
+              to_char(clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(last_day, 'YYYY-MM-DD') AS last_day
+         FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [q.staffId, ws],
+    );
+    if (!staff) throw new HttpError(404, 'not_found', 'This therapist no longer exists. Reload the list.');
+
+    const spans = q.sessions.map((s) => localSpan(new Date(s.start), new Date(s.end), config.timeZone));
+    const dates = spans.map((s) => s.date).sort();
+    const [schedules, off, booked] = await Promise.all([
+      loadScheduleHours(db, [q.staffId]),
+      db.query<{ starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+        `SELECT to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+                ${timeOffHoursSql('t')} AS hours, t.status
+           FROM staff_time_off t
+          WHERE t.staff_id = $1 AND t.deleted_at IS NULL AND t.status <> 'declined' AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
+        [q.staffId, dates[0], dates[dates.length - 1]],
+      ),
+      db.query<{ booked: number }>(
+        `SELECT count(e.id)::int AS booked
+           FROM unnest($3::timestamptz[], $4::timestamptz[]) WITH ORDINALITY AS s(st, en, i)
+           LEFT JOIN clockify_time_entries e
+             ON e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL
+            AND e.start_at < s.en AND coalesce(e.end_at, e.start_at) > s.st
+          GROUP BY s.i ORDER BY s.i`,
+        [staff.workspace_id, staff.clockify_user_id, q.sessions.map((s) => s.start), q.sessions.map((s) => s.end)],
+      ),
+    ]);
+    const timeOff = off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const employment = { startsOn: staff.starts_on, lastDay: staff.last_day };
+    // No new clients: a client counts as theirs once they've had a session with them (any time).
+    let bookingNote: AvailabilityCheckMany['bookingNote'] = null;
+    if (staff.booking_status === 'not_bookable') bookingNote = 'not_bookable';
+    else if (staff.booking_status === 'no_new_clients' && q.projectId) {
+      const { rowCount } = await db.query(
+        `SELECT 1 FROM clockify_time_entries
+          WHERE workspace_id = $1 AND clockify_user_id = $2 AND clockify_project_id = $3 AND deleted_in_source_at IS NULL LIMIT 1`,
+        [staff.workspace_id, staff.clockify_user_id, q.projectId],
+      );
+      if (!rowCount) bookingNote = 'new_client';
+    }
+    const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
+    const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
+    const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
+    const body: AvailabilityCheckMany = {
+      bookingNote,
+      wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
+      excluded: !!q.projectId && (await isExcludedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
+      results: spans.map((span, i) => ({
+        conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
+        hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
+        booked: booked.rows[i]?.booked ?? 0,
+        clientAway: away[i] ?? false,
+        outsideAvailability: outside[i] ?? false,
+        onHold: held[i] ?? false,
+        workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
+      })),
+    };
+    return body;
+  });
+
+  app.get('/api/staff/:id/availability', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    return loadAvailability(db, ws, id, config.timeZone);
+  });
+
+  /**
+   * Save one schedule (its dates, label and hours) and the primary location. Locks the staff row so
+   * two saves can't create overlapping dates. `scheduleId` null adds a new schedule.
+   */
+  async function saveSchedule(req: FastifyRequest, id: string, scheduleId: string | null) {
+    const input = availabilityScheduleInputSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!rowCount) throw staffNotFound();
+      const { rows: others } = await tx.query<{ id: string; starts_on: string | null; ends_on: string | null }>(
+        `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+           FROM staff_availability_schedules WHERE staff_id = $1 AND status = 'approved'`,
+        [id],
+      );
+      if (scheduleId && !others.some((o) => o.id === scheduleId)) throw scheduleNotFound();
+      if (!scheduleId && others.length >= AVAILABILITY_MAX_SCHEDULES) {
+        throw new HttpError(400, 'too_many_schedules', `Up to ${AVAILABILITY_MAX_SCHEDULES} schedules per person. Delete an old one first.`);
+      }
+      const clash = others.some((o) => o.id !== scheduleId && rangesOverlap({ startsOn: o.starts_on, endsOn: o.ends_on }, input));
+      if (clash) throw new HttpError(409, 'schedule_overlap', 'These dates overlap another schedule. Change the dates of one of them first.');
+
+      let sid = scheduleId;
+      if (sid) {
+        await tx.query(
+          `UPDATE staff_availability_schedules SET label = $2, starts_on = $3::date, ends_on = $4::date,
+                  locked_until = CASE WHEN $5 THEN $6::date ELSE locked_until END WHERE id = $1`,
+          [sid, input.label, input.startsOn, input.endsOn, input.lockedUntil !== undefined, input.lockedUntil ?? null],
+        );
+        await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [sid]);
+      } else {
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, locked_until, created_by) VALUES ($1, $2, $3::date, $4::date, $5::date, $6) RETURNING id`,
+          [id, input.label, input.startsOn, input.endsOn, input.lockedUntil ?? null, req.auth!.user.id],
+        );
+        sid = rows[0]!.id;
+      }
+      const { blocks } = input;
+      if (blocks.length > 0) {
+        await tx.query(
+          `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
+           SELECT $1, $7, u.location, u.weekday, u.start_time::time, u.end_time::time, $6
+             FROM unnest($2::text[], $3::smallint[], $4::text[], $5::text[])
+               AS u(location, weekday, start_time, end_time)`,
+          [
+            id,
+            blocks.map((b) => b.location),
+            blocks.map((b) => b.weekday),
+            blocks.map((b) => `${b.start}:00`),
+            blocks.map((b) => `${b.end}:00`),
+            req.auth!.user.id,
+            sid,
+          ],
+        );
+      }
+      if (input.primaryLocation !== null) {
+        const { rowCount: has } = await tx.query(
+          `SELECT 1 FROM staff_availability a JOIN staff_availability_schedules s ON s.id = a.schedule_id AND s.status = 'approved'
+            WHERE a.staff_id = $1 AND a.location = $2 LIMIT 1`,
+          [id, input.primaryLocation],
+        );
+        if (!has) throw new HttpError(400, 'validation_error', 'The primary location needs hours in a schedule.');
+      }
+      await tx.query(`UPDATE staff SET primary_location = $2 WHERE id = $1`, [id, input.primaryLocation]);
+
+      const locations = new Set(blocks.map((b) => b.location).filter((l): l is string => l !== null)).size;
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: scheduleId ? 'staff.availability_updated' : 'staff.availability_schedule_added',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks) },
+      });
+    });
+    return loadAvailability(db, ws, id, config.timeZone);
+  }
+
+  app.post('/api/staff/:id/availability/schedules', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    return saveSchedule(req, id, null);
+  });
+
+  app.put('/api/staff/:id/availability/schedules/:scheduleId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, scheduleId } = scheduleParams.parse(req.params);
+    return saveSchedule(req, id, scheduleId);
+  });
+
+  /** Delete a schedule and its hours. Clears the primary location if no hours there remain. */
+  app.delete('/api/staff/:id/availability/schedules/:scheduleId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, scheduleId } = scheduleParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!rowCount) throw staffNotFound();
+      const { rows } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM staff_availability WHERE schedule_id = $1 AND staff_id = $2`, [scheduleId, id]);
+      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff_availability_schedules WHERE id = $1 AND staff_id = $2`, [scheduleId, id]);
+      if (!found) throw scheduleNotFound();
+      await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [scheduleId]);
+      await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [scheduleId]);
+      await tx.query(
+        `UPDATE staff SET primary_location = NULL
+          WHERE id = $1 AND primary_location IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM staff_availability a WHERE a.staff_id = $1 AND a.location = staff.primary_location)`,
+        [id],
+      );
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.availability_schedule_deleted',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { scheduleId, blocks: rows[0]!.n },
+      });
+    });
+    return loadAvailability(db, ws, id, config.timeZone);
+  });
+
+  app.get('/api/staff/:id/time-off', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { rowCount } = await db.query(
+      `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [id, ws],
+    );
+    if (!rowCount) throw staffNotFound();
+
+    const { rows } = await db.query<TimeOffRow>(
+      `SELECT ${timeOffColumns(config.timeZone)}
+         FROM staff_time_off t ${TIME_OFF_JOINS}
+        WHERE t.staff_id = $1 AND t.deleted_at IS NULL
+        ORDER BY t.starts_on DESC, t.ends_on DESC, t.created_at DESC, t.id`,
+      [id],
+    );
+    const body: TimeOffList = { timeOff: rows.map(toTimeOff) };
+    return body;
+  });
+
+  app.post('/api/staff/:id/time-off', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = timeOffInputSchema.parse(req.body);
+    const note = input.note ? input.note : null;
+    const requestedOn = checkRequestedOn(input.requestedOn, config.timeZone);
+    const status = input.status ?? 'approved';
+
+    const item = await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR SHARE`,
+        [id, ws],
+      );
+      if (!rowCount) throw staffNotFound();
+
+      // Entered on the profile: approved as entered, or waiting for the owner's OK (decided later).
+      const approved = status === 'approved';
+      const { rows: ins } = await tx.query<{ id: string }>(
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at, requested_on)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, CASE WHEN $8 THEN $6::uuid END, CASE WHEN $8 THEN now() END, $9::date)
+         RETURNING id`,
+        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id, status, approved, requestedOn],
+      );
+      await saveTimeOffHours(tx, ins[0]!.id, input.hours);
+      const created = await loadTimeOff(tx, ins[0]!.id, config.timeZone);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.time_off_created',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { timeOffId: created.id, kind: created.kind, days: created.days, timeBlocks: created.hours.length, status, noticeDays: created.notice_days },
+      });
+      return toTimeOff(created);
+    });
+
+    return reply.code(201).send(item);
+  });
+
+  app.put('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req) => {
+    const { id, timeOffId } = timeOffParams.parse(req.params);
+    const input = timeOffInputSchema.parse(req.body);
+    const note = input.note ? input.note : null;
+    // Left out = unchanged (the status is changed with a decision, not here).
+    const requestedOn = input.requestedOn === undefined ? undefined : checkRequestedOn(input.requestedOn, config.timeZone);
+
+    return withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR SHARE`,
+        [id, ws],
+      );
+      if (!rowCount) throw staffNotFound();
+
+      const { rows } = await tx.query<TimeOffRow>(
+        `SELECT ${timeOffColumns(config.timeZone)}
+           FROM staff_time_off t ${TIME_OFF_JOINS}
+          WHERE t.id = $1 AND t.staff_id = $2 AND t.deleted_at IS NULL
+          FOR UPDATE OF t`,
+        [timeOffId, id],
+      );
+      const cur = rows[0];
+      if (!cur) throw timeOffNotFound();
+
+      const changed = [
+        ...(input.kind !== cur.kind ? ['kind'] : []),
+        ...(input.startsOn !== cur.starts_on ? ['startsOn'] : []),
+        ...(input.endsOn !== cur.ends_on ? ['endsOn'] : []),
+        ...(JSON.stringify(sortHours(input.hours)) !== JSON.stringify(cur.hours) ? ['times'] : []),
+        ...(note !== cur.note ? ['note'] : []),
+        ...(requestedOn !== undefined && requestedOn !== cur.requested_on ? ['requestedOn'] : []),
+      ];
+      if (!changed.length) return toTimeOff(cur);
+
+      await tx.query(
+        `UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5,
+                requested_on = CASE WHEN $6::date IS NULL THEN requested_on ELSE $6::date END
+          WHERE id = $1`,
+        [timeOffId, input.kind, input.startsOn, input.endsOn, note, changed.includes('requestedOn') ? requestedOn : null],
+      );
+      if (changed.includes('times')) await saveTimeOffHours(tx, timeOffId, input.hours);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.time_off_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { timeOffId, changed },
+      });
+      return toTimeOff(await loadTimeOff(tx, timeOffId, config.timeZone));
+    });
+  });
+
+  app.delete('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req, reply) => {
+    const { id, timeOffId } = timeOffParams.parse(req.params);
+    await withTransaction(db, async (tx) => {
+      const { rowCount: staffExists } = await tx.query(
+        `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR SHARE`,
+        [id, ws],
+      );
+      if (!staffExists) throw staffNotFound();
+
+      const { rowCount } = await tx.query(
+        `UPDATE staff_time_off SET deleted_at = now() WHERE id = $1 AND staff_id = $2 AND deleted_at IS NULL`,
+        [timeOffId, id],
+      );
+      if (!rowCount) throw timeOffNotFound();
+
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.time_off_deleted',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { timeOffId },
+      });
+    });
+    return reply.code(204).send();
+  });
+}

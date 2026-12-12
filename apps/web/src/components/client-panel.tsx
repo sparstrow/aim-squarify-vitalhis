@@ -1,0 +1,388 @@
+import { useEffect, useId, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { CareStatusBadge } from '@/components/care-status';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { DetailRow, TagPicker } from '@/components/appointment-panel';
+import { SidePane } from '@/components/side-pane';
+import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
+import { ErrorState } from '@/components/states';
+import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
+import { api } from '@/lib/api';
+import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
+import { useCan } from '@/lib/session';
+import { useOpenClientProfile } from '@/lib/client-profile';
+
+export const servicesQuery = {
+  queryKey: ['services'],
+  queryFn: () => api<ServicesResponse>('/services'),
+  staleTime: 5 * 60_000,
+};
+
+export const priceGroupsQuery = {
+  queryKey: ['price-groups'],
+  queryFn: () => api<{ priceGroups: PriceGroupRef[] }>('/price-groups'),
+  staleTime: 5 * 60_000,
+};
+
+const NO_GROUP = 'none';
+const MATCH_TEXT = {
+  template: (g: string) => `Clockify rates match ${g}.`,
+  custom: () => 'Clockify rates differ from every template.',
+  ambiguous: () => 'Clockify rates match more than one template.',
+  none: () => 'No Clockify rates to compare with a template.',
+} as const;
+
+/** Which price group the client is on, what their Clockify rates say, and their rates. */
+export function PriceGroupSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('billing.edit');
+  const queryClient = useQueryClient();
+  const groups = useQuery({ ...priceGroupsQuery, enabled: canEdit });
+  const save = useMutation({
+    mutationFn: (priceGroupId: string | null) => api<ClientDetail>(`/clients/${c.id}/price-group`, { method: 'PUT', body: { priceGroupId } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['services', 'catalog'] });
+      toast.success(next.priceGroup ? `Price group set to ${next.priceGroup.name}` : 'Price group cleared');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const suggested = c.suggestedPriceGroup;
+  const mismatch = !!suggested && !!c.priceGroup && suggested.id !== c.priceGroup.id;
+  const differing = c.rates.filter((r) => r.groupRateCents !== null && r.groupRateCents !== r.rateCents);
+
+  return (
+    <section className="space-y-2">
+      <Label htmlFor={`pg-${c.id}`} className="flex items-center gap-2">
+        <Layers className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.priceGroup}>Price group</HelpTarget>
+      </Label>
+      {canEdit ? (
+        <Select
+          value={c.priceGroup?.id ?? NO_GROUP}
+          onValueChange={(v) => save.mutate(v === NO_GROUP ? null : v)}
+          disabled={!groups.data || save.isPending}
+        >
+          <SelectTrigger id={`pg-${c.id}`} className="w-full">
+            <SelectValue placeholder="Loading…" />
+          </SelectTrigger>
+          <SelectContent>
+            {groups.data?.priceGroups.map((g) => (
+              <SelectItem key={g.id} value={g.id}>
+                {g.name}
+              </SelectItem>
+            ))}
+            <SelectSeparator />
+            <SelectItem value={NO_GROUP}>Not assigned</SelectItem>
+          </SelectContent>
+        </Select>
+      ) : (
+        <p className="text-sm">{c.priceGroup?.name ?? <span className="text-muted-foreground">Not assigned</span>}</p>
+      )}
+      <p className={mismatch ? 'flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
+        {mismatch && <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />}
+        <span>
+          <HelpTarget help={CLIENTS_HELP.rateMatch} label="the Clockify rates check">
+            {MATCH_TEXT[c.rateMatch](suggested?.name ?? '')}
+          </HelpTarget>
+          {suggested && suggested.id !== c.priceGroup?.id && canEdit && (
+            <>
+              {' '}
+              <button type="button" className="font-medium text-primary hover:underline disabled:opacity-50" onClick={() => save.mutate(suggested.id)} disabled={save.isPending}>
+                Use {suggested.name}
+              </button>
+            </>
+          )}
+        </span>
+      </p>
+      {(c.priceGroup?.kind === 'custom' || differing.length > 0) && c.rates.length > 0 && (
+        <div className="rounded-md border">
+          <p className="border-b px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            {c.priceGroup?.kind === 'custom' ? 'Their rates in Clockify (per hour)' : 'Rates that differ from the group (per hour)'}
+          </p>
+          <ul className="divide-y text-sm">
+            {(c.priceGroup?.kind === 'custom' ? c.rates : differing).map((r) => (
+              <li key={r.serviceId} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
+                <span className="truncate">{r.serviceName}</span>
+                <span className="shrink-0 tabular-nums">
+                  {formatMoney(r.rateCents, r.currency)}
+                  {r.groupRateCents !== null && r.groupRateCents !== r.rateCents && (
+                    <span className="ml-1 text-xs text-muted-foreground">(group {formatMoney(r.groupRateCents, r.currency)})</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Active, on hold, or discharged. Set here only; Clockify isn't changed. */
+export function CareStatusSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (careStatus: CareStatus) => api<ClientDetail>(`/clients/${c.id}/care-status`, { method: 'PUT', body: { careStatus } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      toast.success(`Status set to ${CARE_STATUS_LABELS[next.careStatus]}`);
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  return (
+    <section className="space-y-2">
+      <Label htmlFor={`cs-${c.id}`} className="flex items-center gap-2">
+        <CircleDot className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.status} current={c.careStatus}>
+          Status
+        </HelpTarget>
+      </Label>
+      {canEdit ? (
+        <Select value={c.careStatus} onValueChange={(v) => save.mutate(v as CareStatus)} disabled={save.isPending}>
+          <SelectTrigger id={`cs-${c.id}`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CARE_STATUSES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {CARE_STATUS_LABELS[s]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <div>
+          <CareStatusBadge status={c.careStatus} />
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">Active, on hold, or stopped service. Kept in VitalHIS only.</p>
+    </section>
+  );
+}
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+export function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
+  if (!iso) return <span className="text-muted-foreground">{empty}</span>;
+  return (
+    <span>
+      {formatDate(iso)} <span className="text-muted-foreground">· {formatRelative(iso)}</span>
+    </span>
+  );
+}
+
+/** One client's details. Each fetch is an audited view, so callers share this cache entry. */
+export const clientDetailQuery = (id: string) => ({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
+
+/**
+ * The services a client takes, editable with clients.edit: `body` is the picker (or read-only badges)
+ * with the review list; `save` / `reset` / `dirty` drive the caller's buttons.
+ */
+export function useClientServicesEditor(id: string, c: ClientDetail | undefined) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const fieldId = useId();
+  const services = useQuery({ ...servicesQuery, enabled: canEdit });
+
+  const saved = useMemo(() => c?.services.map((s) => s.id) ?? [], [c]);
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => setPicked(saved), [saved]);
+  const dirty = !!c && !sameSet(picked, saved);
+
+  // Active services, plus any this client already has that went inactive (they may stay).
+  const options = useMemo(() => {
+    const all = services.data?.services ?? c?.services ?? [];
+    // Client services only; internal hours (admin, IT) aren't something a client takes.
+    return all.filter((s) => (s.active && s.kind === 'client') || saved.includes(s.id)).map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (no longer offered)` }));
+  }, [services.data, c, saved]);
+
+  const save = useMutation({
+    mutationFn: (serviceIds: string[]) => api<ClientDetail>(`/clients/${id}/services`, { method: 'PUT', body: { serviceIds } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', id], next);
+      // Refresh the list, not this detail (a refetch would log another view).
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      toast.success('Services saved');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+
+  const review = useMutation({
+    mutationFn: ({ serviceId, action }: { serviceId: string; action: ServiceReviewAction['action'] }) =>
+      api<ClientDetail>(`/clients/${id}/services/${serviceId}/review`, { method: 'POST', body: { action } }),
+    onSuccess: (next, { action }) => {
+      queryClient.setQueryData(['clients', 'detail', id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.success(action === 'remove' ? 'Service removed' : 'Service kept');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const linked = (sid: string) => c?.services.find((s) => s.id === sid);
+
+  const body = c ? (
+    <section className="space-y-2">
+      <Label htmlFor={fieldId} className="flex items-center gap-2">
+        <Stethoscope className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services taken</HelpTarget>
+      </Label>
+      {canEdit ? (
+        services.isError ? (
+          <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
+        ) : (
+          <TagPicker
+            id={fieldId}
+            value={picked}
+            options={options}
+            onChange={setPicked}
+            tagDecor={(sid) => {
+              const l = linked(sid);
+              return l
+                ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
+                : undefined;
+            }}
+            placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
+            searchPlaceholder="Search services…"
+            unknownLabel="Unknown service"
+            disabled={services.isPending || save.isPending}
+          />
+        )
+      ) : c.services.length ? (
+        <div className="flex flex-wrap gap-1">
+          {c.services.map((s) => (
+            <ServiceBadge key={s.id} service={s} className="max-w-full" />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">None picked yet.</p>
+      )}
+      <ServiceReviewList
+        services={c.services}
+        canEdit={canEdit}
+        pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
+        onReview={(serviceId, action) => review.mutate({ serviceId, action })}
+      />
+      <ServiceLegend />
+      <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
+    </section>
+  ) : null;
+
+  return { canEdit, body, dirty, saving: save.isPending, save: () => save.mutate(picked), reset: () => setPicked(saved) };
+}
+
+/** The 10 most recent sessions of a client. */
+export function RecentSessions({ c }: { c: ClientDetail }) {
+  return (
+    <section>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+        <CalendarDays className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.recentSessions}>Recent sessions</HelpTarget>
+      </h3>
+      {c.recentSessions.length ? (
+        <ul className="divide-y rounded-md border">
+          {c.recentSessions.map((s) => (
+            <li key={s.id} className="px-3 py-2 text-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{formatDate(s.startAt)}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{formatDuration(s.durationSeconds)}</span>
+              </div>
+              <p className="truncate text-xs text-muted-foreground">
+                {formatTimeRange(s.startAt, s.endAt)}
+                {s.serviceName && ` · ${s.serviceName}`}
+                {s.staffName && ` · ${s.staffName}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No sessions synced for this client.</p>
+      )}
+    </section>
+  );
+}
+
+/** Client details beside the table, with the services they take (editable here). */
+export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => void }) {
+  const canEdit = useCan('clients.edit');
+  const seesMoney = useCan('billing.read');
+  const openProfile = useOpenClientProfile();
+  const detail = useQuery(clientDetailQuery(id));
+  const c = detail.data;
+  const editor = useClientServicesEditor(id, c);
+
+  return (
+    <SidePane
+      label="Client details"
+      icon={<UserRound />}
+      title={c ? c.name : 'Client details'}
+      description={c ? (c.archived ? 'Archived in Clockify' : `${c.sessionsLastYear.toLocaleString()} sessions in the last 12 months`) : 'Loading…'}
+      onClose={onClose}
+      footer={
+        canEdit && c ? (
+          <>
+            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
+              Reset
+            </Button>
+            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Save services
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        )
+      }
+    >
+      {detail.isError ? (
+        <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
+      ) : !c ? (
+        <div className="space-y-4">
+          <Skeleton className="h-20 w-full" />
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-10 w-full" />
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(c.id)}>
+            <UserRound aria-hidden="true" />
+            View profile
+          </Button>
+
+          <CareStatusSection c={c} />
+
+          {editor.body}
+
+          <AgreedScheduleSection client={c} />
+
+          {seesMoney && <PriceGroupSection c={c} />}
+
+          <div>
+            <DetailRow icon={<History />} label="Last session">
+              <SessionDate iso={c.lastSessionAt} empty="None yet" />
+            </DetailRow>
+            <DetailRow icon={<CalendarClock />} label="Next session">
+              <SessionDate iso={c.nextSessionAt} empty="None booked" />
+            </DetailRow>
+          </div>
+
+          <RecentSessions c={c} />
+        </div>
+      )}
+    </SidePane>
+  );
+}

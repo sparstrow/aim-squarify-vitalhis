@@ -1,124 +1,87 @@
-# Services
-
-Source: `ui_kits/vitalhis_app/pages/Services.jsx` · Routes: `services`
-(catalog), `services.categories`, `services.packages`. All three are tabs
-(`SectionTabs`) on one screen under a single "Services" header; sidebar
-sub-pages jump to the matching tab and tab clicks push the matching route
-(Appointments pattern, via an `onNavigate` prop from the shell).
+# Services and price groups
 
 ## Overview
+**Services** are the task names on Clockify projects. **Prices** are Clockify task rates: they're set and changed in Clockify and shown here read-only.
 
-The bookable service catalog: individual services (with duration/price/tax/
-eligible providers), catalog categories, and bundled service packages.
+A Clockify project named **"Project Template - <name>"** is a price group's rate card, not a client. Today there are three:
+- **Brampton:** the current Brampton rates.
+- **Brampton 1.0:** the previous Brampton rates. Older clients are still on them.
+- **Mississauga.**
 
-## Screens & states
+A client project created from a template copies its task rates. A client whose rates were changed by hand goes on the single **Custom rates** group, and their own Clockify rates apply.
 
-### Catalog (`CatalogView`, default view)
+The **Services** page (`/services`) has two parts.
 
-Stat row: Total services, Active, Categories, Average price. Tabs: All + one
-per category (with per-tab counts). Search box (name/code). Table: service
-(name + code), category, duration, price, providers (count), status badge
-(Active/Inactive), row actions (edit/delete). Header actions: Export,
-"Add Service".
+**Price groups**
+- A card per group with its client count, plus a **Not assigned** card. Each card links to the Clients page filtered to that group.
+- A suggestion banner: "N clients can be assigned from their Clockify rates", with the count per group and how many can't be matched. **Assign price groups** (needs `clients.edit`, and a confirmation) puts each unassigned client on their suggested group.
+- A warning when clients are on a group their Clockify rates don't match. It links to the Clients page's **Needs review** filter.
 
-### Categories (`CategoriesView`)
+**Services table** (powered by the shared [table toolkit](../table-toolkit/README.md), evaluated client-side over `/api/services/catalog`)
+- **Status tabs:** **All** (default, active services), **Client services** (active client services), **Internal** (active internal services), and **Inactive** (`active=false`), each with live counts across the filtered set.
+- **Toolbar:** Search (`/`), **Filter** (`F`: Type and Status with counts), **Advanced** (`Shift+F`: full filter tree over service name, type, status, each template's hourly rate in dollars, sessions last week, and clients taking, with instant "Show N services" preview), active removable filter chips + Clear all, **Group by** (`G`: Discipline, Type or Status, with Collapse all / Expand all), **Display** (row density, column visibility, drag + Up/Down reordering, left/right freezing, Reset columns), **Views** (`V`: server-side saved views under `table_key = 'services'`), and the `⌘?` keyboard shortcuts button.
+- Columns: service, **discipline** (see [disciplines](../disciplines/README.md)), status (Active / Inactive), type, each template's hourly rate (— if it doesn't price the service), **sessions last week** (the previous Monday to Sunday in the clinic time zone, `CLINIC_TIME_ZONE`; the dates show under the header) and the number of clients who have it picked. Every column is sortable from its header.
+- **Status:** a service is Inactive when no active task on a non-archived Clockify project has that name any more. Today that is only the three `_TEST…` tasks from testing.
+- **Type** is **Client service** or **Internal**. Internal means staff time that isn't charged to clients but is paid to the therapist, such as Admin Hours, IT Assistance and Lead IT Hours. With `services.edit` the type is a select that saves on change.
+- Internal services aren't offered in a client's services multi-select.
+- **Bulk edit:** with `services.edit`, a checkbox column (header checkbox selects every row shown, group header checkboxes select the group, and `X` / `Shift+X` toggle selection from the keyboard). **Edit services** opens a dialog to set the discipline and/or type of all selected services at once.
+- Only the table rows scroll; the price group cards and toolbar stay put.
 
-Card grid: colored icon tile, name, service count, description, row actions.
-"Add Category" opens `CategoryModal` (name, description, color swatch picker
-from `CATEGORY_COLORS`, which reuses the appointment-type palette).
+States: loading, no services yet, error with retry, no matches, and no access.
 
-### Packages (`PackagesView`)
+## How a client's Clockify rates are matched
+On each sync, each client's active task rates are compared with each template's. Only services both of them price are compared. Extra tasks, such as the old "Cancellation Fee - Regular", are ignored.
+- **template:** every shared rate equals exactly one template's. That template is suggested.
+- **custom:** shared rates exist but differ from every template. Custom rates is suggested.
+- **ambiguous:** more than one template matches. Nothing is suggested.
+- **none:** no comparable rates. Nothing is suggested.
 
-Card grid: package name, status badge, description, chip list of included
-services, sessions count, price. "Add Package" opens `PackageModal`.
+The sync never changes which group a client is on. Only someone with `clients.edit` does, through the client's pane or **Assign price groups**.
 
-## Data model (`svcStore` in `Services.jsx` + `data.jsx` seed)
+At the first sync (Dec 2026) the counts were:
 
-**Service** (`SERVICES`):
-```
-{ id, name, code, category (categoryId), type (→ appointment-type color: consultation|treatment|followup|assessment|group),
-  duration (minutes), price, taxable (bool), status: active|inactive,
-  providers: staffName[], description,
-  allowLineDiscount (bool, default true), allowInvoiceDiscount (bool, default true) }
-```
+| Result | Clients |
+|---|---|
+| Brampton | 125 |
+| Brampton 1.0 | 115 |
+| Mississauga | 56 |
+| Custom rates | 5 |
+| No comparable rates | 2 |
 
-The two `allow*Discount` flags feed the Discounts engine: a service that turns
-either off can never receive that discount type, regardless of any active
-discount rule (most-restrictive-wins with the rate card's own flags — see
-`docs/rates` and `docs/discounts`). `price` here is the **base price** (Layer 0);
-location pricing can replace it per tier/branch and client rate cards adjust
-the result (see `docs/rates`).
+## Data model (`apps/api/migrations/0006_price_groups.sql`)
+- `services.kind`: `client` (default) or `internal`.
+- `price_groups`: `workspace_id`, `name`, `kind`, `clockify_project_id`, timestamps and `deleted_at`. Not PHI.
+  - `kind` is `template` (with `clockify_project_id`) or `custom`. There is one custom group per workspace, named "Custom rates".
+  - A template project that disappears or is archived in Clockify gets `deleted_at`.
+- `price_group_rates`: `(price_group_id, service_id)`, `rate_cents` per hour and `currency`. Synced from the template's active tasks.
+- `client_rates`: the same shape per client, from the client's project. Treated as PHI.
+  - Rows that disappear get `deleted_at` and come back if the rate returns.
+- `clients.price_group_id` (ours), `clients.rate_match` and `clients.suggested_price_group_id` (from the sync).
 
-**Category** (`SERVICE_CATEGORIES`): `{ id, name, color, desc }`.
+## Sync
+This runs in the Clockify sync, inside the same transaction as clients and sessions, from the same project list:
+- template projects become price groups and are not clients;
+- the Custom rates group is created if it's missing;
+- template and client rates are upserted, and rows not seen are soft-deleted;
+- each client's `rate_match` and suggestion are recomputed.
 
-**Package** (`SERVICE_PACKAGES`): `{ id, name, services: serviceId[], sessions, price, status: active|inactive, description }`.
+Rates with no amount, such as the template's Floater Session, are skipped.
 
-## Interactions & business rules
+## API
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, disciplines: [{ id, name, serviceCount }], services: [{ id, name, active, kind, disciplineId, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
+| PATCH | `/api/services/:id` | `services.edit` | Body `{ kind?: 'client' \| 'internal', disciplineId?: uuid \| null }` (at least one). Returns `{ id, kind, disciplineId }`. |
+| POST | `/api/services/bulk-update` | `services.edit` | Body `{ ids: uuid[] (1–200), kind?, disciplineId? }` (at least one change). Returns `{ updated, unchanged }`. 404 if any id is unknown (nothing changes). |
+| GET | `/api/services` | `clients.read` | The catalogue for the clients multi-select: `{ id, name, active, kind }`. |
 
-- Deleting a **category** detaches it from any services (sets their
-  `category` to `''`) rather than deleting the services.
-- Deleting a **service** removes it from any package's `services` list.
-- A service's `providers` list (by staff name, not id) is what should
-  ultimately drive who can be booked for it in the Appointment drawer —
-  today the drawer doesn't cross-check this (see `appointments/README.md`).
-- The providers picker in the New/Edit service drawer reads the full
-  practitioner roster (`STAFF_MEMBERS`/`stfStore`, role `rl-pract`), not a
-  fixed 4-person list — it previously read a stale `window.STAFF` summary
-  array that never reflected roster growth.
-- It uses the shared `MultiSelect` combobox (`LocationKit.jsx`), not a wall
-  of toggle chips — a chip-per-practitioner layout stops scaling well past
-  ~10-15 people and breaks down completely at 100+. `MultiSelect` shows a
-  closed trigger with a search-filtered dropdown (search appears once options
-  exceed its threshold) and selected providers as removable pills below the
-  trigger, so the control's size no longer depends on roster size. Same
-  component the waitlist drawer uses for preferred providers/services
-  (`ClientsKit.jsx`).
+The client endpoints for price groups (`/api/price-groups`, `PUT /api/clients/:id/price-group`, `POST /api/clients/price-groups/assign-suggested`) are in [clients](../clients/README.md#api).
 
-## Persistence
+## Access & audit
+- **Roles:** owner and admin have `services.read` and `services.edit`. Staff have neither.
+- **Audited:** changing a service's type (`service.updated`, `{ changed: ['kind'], kind }`, plus `via: 'bulk'` from a bulk edit), and one `services.bulk_updated` per bulk edit (`{ requested, updated, kind }`). Price group changes on clients are audited as described in [clients](../clients/README.md#access--audit).
 
-`localStorage` key **`vitalhis_services_v1`** — `{ services, categories,
-packages }`, seeded from `data.jsx`.
-
-## Backend / build notes
-
-- `providers` should be a real staff-id relation, not a name string (same
-  class of issue as Staff↔Appointments — see `staff/README.md`).
-- Tax handling (`taxable` boolean) is now backed by a real **Tax rules** model
-  under Rates — `taxRateFor(service)` resolves the effective rate (see
-  `docs/rates`). The boolean stays as the on/off switch; the rate itself comes
-  from the dated rules.
-- Package pricing here is a flat bundle price; if packages need to track
-  session consumption per client, that's a new relation between Clients and
-  Packages not yet modeled anywhere.
-
-## Record numbering (Jul 2026 — docs/record-numbering)
-
-- `displayNo` = `SVC-001` / `PKG-001` on services and packages — global
-  master-record numbers; the existing `code` (CONS-01) stays as the SKU.
-  Surfaced as a dedicated **Service No.** column in the catalog table
-  (`no` sort key, monospace) with the SKU `code` on the row's secondary line,
-  and on package cards; catalog search matches it; global ⌘K search covers both.
-
-## Price-change flow on Edit service (PricingHistoryKit.jsx)
-
-On **Edit service** the Price field is read-only (formatted current price with
-a pencil icon) — never a free textbox, so users can't casually retype a price
-without understanding which booked sessions it affects. The pencil opens
-`PriceScheduleForm` — the **same dialog** used by the Pricing › Price list
-drawer, keeping the two flows synchronized — asking (1) the new price,
-(2) a required start date + optional end date (DS DateField), (3) how booked
-sessions are handled — "New bookings only" (booked sessions keep their booked
-price) or "Also reprice booked, uninvoiced sessions" (invoiced sessions are
-never changed — credit notes only), (4) discount-permission toggles for the
-period, and (5) an optional reason recorded in the audit log; a live
-plain-language recap (`PhSummary`) appears above the footer. Confirming
-applies `applyPriceChange` to the form's draft `priceHistory`; the change is
-committed only when the drawer's **Save changes** is clicked (cancelling the
-drawer discards it). A future-dated change leaves the flat `price` untouched
-until its start date, and a "$X scheduled from date" hint shows under the
-Price field. **New service** creation keeps a plain price input (no history
-yet). Full history + scheduled-change management lives on the **Pricing ›
-Price list** page. Both the regular update and a dedicated price-change entry
-(old → new, effective date, scope, reason) are written to the audit log.
-`PriceChangeDialog` (the old save-time interstitial) remains for programmatic
-price diffs but is no longer wired to Edit service.
+## Notes / not yet built
+- Rates can't be edited here. Change them in Clockify: on the template for a group, or on the client's project for Custom rates.
+- **Internal hours tracking is next:** hours logged against internal services, per therapist, for pay. Today internal services are only labelled.
+- Duplicate or old task names in Clockify (for example "Late Pick up" and "Late Pick-up") show as separate services until they're renamed there. As of Dec 2026 neither has ever been used on a time entry. "Late Pick up" only sits on three projects: "Not Available", "ST Hours" and "Test Client".

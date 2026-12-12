@@ -1,0 +1,117 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
+export const SCHEDULE_HELP = {
+  agreedSchedule: {
+    title: 'Agreed schedule',
+    body: 'What was agreed with the family when the client started: how much therapy they get each week, and the regular weekly sessions that deliver it. Weekly drafts will be built from it.',
+    note: 'Kept in VitalHIS only. Needs the “Plan schedules” permission.',
+  },
+  weeklyGoals: {
+    title: 'Weekly goals',
+    body: 'The amount of each service agreed with the family, in hours or sessions a week, and the session length (e.g. 6 h as 2 h × 3). The week views tick each goal against what is booked that week.',
+    note: 'To change a goal from a date (a renewal), add a new goal from that date: the old one ends the day before.',
+  },
+  standingSessions: {
+    title: 'Standing sessions',
+    body: 'The regular weekly sessions that deliver the goal: day, time, therapist, length and place. Each week’s draft will start from these, so a week only needs fixing for time off and cancellations.',
+    note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other standing sessions. Problems are warnings; they never stop a save.',
+  },
+  tally: {
+    title: 'Standing sessions vs. goal',
+    body: 'What the standing sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
+  },
+  draftMode: {
+    title: 'Draft',
+    body: 'Shows this week’s draft on top of what’s already in Clockify, so the week can be planned before it’s booked. Draft sessions have a dashed blue outline; click one to change or remove it.',
+    note: 'Only people who can plan schedules see drafts. Therapists never do.',
+  },
+  draftWeek: {
+    title: 'Draft week',
+    body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the standing sessions, then fix the week for time off, cancellations and make-ups.',
+    note: 'Goal ticks and therapists’ hours count draft sessions together with those already in Clockify.',
+  },
+  newDraft: {
+    title: 'New draft',
+    body: 'Where the week’s draft starts from. Usually the standing sessions; you can also copy last week’s sessions from Clockify, copy another draft, or start empty.',
+    options: [
+      { value: 'standing', label: 'From standing sessions', desc: 'Each client’s regular weekly sessions in effect that week.' },
+      { value: 'last_week', label: 'Copy of last week', desc: 'Last week’s client sessions in Clockify, moved a week later.' },
+      { value: 'draft', label: 'Copy of an earlier draft', desc: 'Another draft week’s sessions, on the same days and times.' },
+      { value: 'empty', label: 'Empty', desc: 'Nothing to start with.' },
+    ],
+    note: 'A session that’s already in Clockify that week (same client, therapist, service and start, e.g. from a weekly series) isn’t drafted again.',
+  },
+  onlyDrafts: {
+    title: 'Only draft sessions',
+    body: 'Hides the sessions already in Clockify, so only what’s still to be booked shows.',
+  },
+  draftSession: {
+    title: 'Draft session',
+    body: 'One session in this week’s draft: client, service, therapist, day, time, length and place. It isn’t in Clockify yet.',
+  },
+  draftChecks: {
+    title: 'To check',
+    body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
+    note: 'Checked every time the week is opened, so time off approved later shows straight away. Click the count to show only those sessions. Warnings never stop a save or a publish.',
+  },
+  clientTimeOff: {
+    title: 'Time off',
+    body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
+    note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
+  },
+  sessionShape: {
+    title: 'Session shape',
+    body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
+  },
+  clientAvailability: {
+    title: 'When they can come',
+    body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
+    note: 'Once set, booking, the session form, standing sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
+  },
+  availabilitySetting: {
+    title: 'Where',
+    body: 'Where the family wants sessions in this window. Any means it doesn’t matter.',
+  },
+  availabilityDates: {
+    title: 'Dates',
+    body: 'Optional. Leave both empty for every week; set them for a window that only holds for a while, like a school term.',
+  },
+  preferredStaff: {
+    title: 'Preferred therapists',
+    body: 'Therapists the family would like, for example someone the child already knows. Recommend schedule tries them first. Someone on the client’s avoid list can’t be added.',
+    note: 'The note is for the team only. Never clinical details.',
+  },
+  clientPartDay: {
+    title: 'Part of the day',
+    body: 'Only these hours are away, for example "no session after 3 PM". Only for a single day; leave it off for whole days.',
+  },
+  clientAwayReason: {
+    title: 'Reason',
+    body: 'Why the client is away, in broad terms. Shown to the scheduling team only; the calendar just says Away.',
+    note: 'Never write clinical details in the note.',
+  },
+  weekStatus: {
+    title: 'Week status',
+    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
+    note: 'Sessions added to a published week stay drafts until they’re published on their own. Published sessions are changed from the calendar’s session details, like any other.',
+  },
+  publishError: {
+    title: 'Not published',
+    body: 'The last publish couldn’t create this session in Clockify, for the reason shown. The rest of the week was published.',
+    note: 'Publishing again only creates what’s still missing, so nothing is booked twice.',
+  },
+  draftScope: {
+    title: 'Just this week, or from now on',
+    body: 'Whether the change is a one-off for this week, or the new normal.',
+    options: [
+      { value: 'week', label: 'Just this week', desc: 'Only the draft changes, for example cover for time off or a make-up session.' },
+      { value: 'from_now', label: 'From now on', desc: 'The client’s standing session changes too, from this day on. Earlier weeks keep the old one.' },
+    ],
+    note: 'Drafts already made for later weeks aren’t changed.',
+  },
+  toCheck: {
+    title: 'To check',
+    body: 'How many standing sessions have a warning, such as outside the therapist’s hours or clashing with another standing session. Open each card to see why.',
+  },
+} satisfies HelpMap;

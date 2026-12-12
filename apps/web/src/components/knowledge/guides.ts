@@ -1,0 +1,381 @@
+import type { Guide } from './types';
+
+/**
+ * Knowledge center guides. Each new feature adds one (or updates one), with a screenshot beside
+ * each step where it helps. Screenshots come from the demo clinic only (apps/api/src/demo, made-up
+ * people), taken at an 800px-wide view so they stay sharp. Images live in public/knowledge/.
+ */
+export const GUIDES: Guide[] = [
+  {
+    id: 'accept-schedule',
+    area: 'Scheduling',
+    title: 'Accept a schedule',
+    summary:
+      'When the family says yes, accept the proposed schedule with a start date. The app checks every session again for that date, then makes the client’s standing sessions in one step.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'propose-schedule', text: 'The schedule must be marked as proposed: you can only accept a proposal that has been offered to the family.' },
+    ],
+    steps: [
+      {
+        text: 'Open the client’s Proposal tab while the schedule is proposed and click Accept.',
+        shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
+      },
+      {
+        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then, because time off or bookings may have changed. A red line says what no longer fits.',
+        shot: { src: 'proposal-accept.png', caption: 'Checked again from the start date: everything still fits.' },
+      },
+      {
+        text: 'Click Accept and make standing sessions. Each session becomes a standing session from the start date, the holds end and the proposal is Accepted. Nothing goes to Clockify now: the weekly draft includes them from that week, and they’re published with it.',
+        shot: { src: 'proposal-accepted.png', caption: 'Accepted: the sessions are now standing sessions on the Agreed schedule.' },
+      },
+    ],
+    situations: [
+      { when: 'A session no longer fits on the start date', shows: 'It’s listed in red with the reason. Accepting asks first; fix the standing session afterwards, or record changes instead.' },
+      { when: 'The start date is in the past', shows: '“Pick a date from today on”, and Accept is greyed out.' },
+      { when: 'A therapist is now on the client’s avoid list', shows: 'Accepting is refused with that reason. Make a new version with someone else.' },
+      { when: 'The schedule is accepted', shows: 'The client leaves Needs a schedule and is listed as Accepted. The Proposal tab offers Start a new proposal.' },
+    ],
+  },
+  {
+    id: 'propose-schedule',
+    area: 'Scheduling',
+    title: 'Propose and revise a schedule',
+    summary:
+      'Offer the family the schedule you built, hold the therapists’ times while they decide, record what they said, and make a new version when they ask for changes. Every version stays, with its reply.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'recommend-schedule', text: 'Start a proposal and fill it with sessions: a therapist on every session, and a draft schedule to offer.' },
+    ],
+    steps: [
+      {
+        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
+        shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
+      },
+      {
+        text: 'When every session has a therapist, click Mark as proposed as you offer the schedule to the family. This version is frozen and can’t be changed any more.',
+        shot: { src: 'proposal-ready.png', caption: 'A draft ready to propose: both goals met, a therapist on every session.' },
+      },
+      {
+        text: 'Copy or print the Summary to send and pass it to the family your usual way: it lists the days, times, services and therapists’ first names. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
+        shot: { src: 'proposal-proposed.png', caption: 'Proposed: on hold for 14 days, with the summary ready to copy.' },
+      },
+      {
+        text: 'While a schedule is proposed, anyone booking those therapists at those times for another client sees “On hold for a proposal”, in the Slot Finder, other proposals and the booking form. It’s a warning: they can still book.',
+        shot: { src: 'proposal-hold.png', caption: 'Slot Finder for another client: the therapist on the proposal is On hold.' },
+      },
+      {
+        text: 'When the family answers, click Record the reply. Pick Changes requested, tick the sessions they can’t do and write what they asked for; or pick Declined. Recording the reply ends the hold.',
+        shot: { src: 'proposal-reply.png', caption: 'Changes requested: Wednesday doesn’t work for them.' },
+      },
+      {
+        text: 'Click Make version 2. It copies version 1 so you only change what they asked for; their note is shown above and the sessions they can’t do stay red until you change them. Adjust, then mark it as proposed again. Earlier versions stay under Earlier versions, read-only, with the reply.',
+        shot: { src: 'proposal-version2.png', caption: 'Version 2: their note above, and Wednesday still marked in red.' },
+      },
+    ],
+    situations: [
+      { when: 'A session has no therapist', shows: 'Mark as proposed is greyed out and says how many sessions still need one.' },
+      { when: 'A hold has two days or less left', shows: '“Hold ends soon” on the Schedule Proposals page. Follow up with the family, or the times are freed for others when it ends.' },
+      { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
+      { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
+      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Proposal tab isn’t shown.' },
+    ],
+  },
+  {
+    id: 'recommend-schedule',
+    area: 'Scheduling',
+    title: 'Recommend a schedule for a new client',
+    summary:
+      'Start a proposal on a new client’s profile and let the app build a weekly schedule from their goals and the times they can come, checking every slot like the Slot Finder. Then change any session, with the checks re-run each time.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
+      { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
+    ],
+    steps: [
+      {
+        text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
+        shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
+      },
+      {
+        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
+        shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Tuesday at 3 PM.' },
+      },
+      {
+        text: 'Check Goals: a tick means the schedule gives the full weekly amount. A goal it couldn’t meet says why, for example “No therapist who offers this service is free in the times they can come”.',
+      },
+      {
+        text: 'Click a session to change it: the day, times, service, therapist or location. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
+        shot: { src: 'proposal-session.png', caption: 'Changing a session: one therapist fits, one almost fits (works until 5 PM).' },
+      },
+      {
+        text: 'A session with something in the way gets a red outline and a warning sign; the count above the week says how many need a look. Open it to see what, and fix it or pick someone else. Use Add session for an extra one, and Remove in the session to take one out.',
+        shot: { src: 'proposal-issue.png', caption: 'Moved to Friday: the therapist asked for that day off.' },
+      },
+    ],
+    situations: [
+      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Agreed schedule tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
+      { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
+      { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
+      { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
+      { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Proposal tab isn’t shown.' },
+    ],
+  },
+  {
+    id: 'client-availability',
+    area: 'Scheduling',
+    title: 'Set when a client can come',
+    summary:
+      'Record the weekly times a family says the client can come, where (clinic, in-home…), and the therapists they prefer. Booking, standing sessions, drafts and the Slot Finder then warn on a session outside those times.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to Agreed schedule. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
+        shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
+      },
+      {
+        text: 'Pick the day, from and to (End of day is allowed), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+      },
+      {
+        text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
+        shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
+      },
+      {
+        text: 'Under Preferred therapists, click Add, pick a therapist and, if useful, a short note for the team. Only therapists who offer one of the client’s services are listed. Someone on the client’s avoid list can’t be added.',
+        shot: { src: 'client-availability-preferred.png', caption: 'Adding a preferred therapist with a team note.' },
+      },
+      {
+        text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists come first in the Slot Finder.',
+        shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
+      },
+    ],
+    situations: [
+      { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
+      { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
+      { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
+      { when: 'The therapist you want isn’t in the Preferred list picker', shows: 'They’re already preferred, on the avoid list, not taking sessions, or don’t offer any service this client takes.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule tab isn’t shown.' },
+    ],
+  },
+  {
+    id: 'slot-finder',
+    area: 'Scheduling',
+    title: 'Find who can take a slot',
+    summary:
+      'The Slot Finder checks every active therapist against a day, time and service (and, if you pick one, a client), then lists who fits, who almost fits and why, and who can’t. Book or add to a draft from the result.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: the Slot Finder only suggests people who work then and offer the service.' },
+    ],
+    steps: [
+      {
+        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
+        shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
+      },
+      {
+        text: 'Fill in the slot: the day, Repeat (just this day, or every week for 4 to 26 weeks), start and end, and the service. Pick a location to check where their hours are, or leave Any. Add the client to check their therapists to avoid and their own time off. Click Find who can take it.',
+        shot: { src: 'slot-finder-form.png', caption: 'Every Tuesday for 4 weeks, 4:30–6:30 PM, in-home ABA, for one client.' },
+      },
+      {
+        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
+        shot: { src: 'slot-finder-results.png', caption: 'One therapist fits all 4 weeks; one almost fits (works until 5 PM).' },
+      },
+      {
+        text: 'Click Show on Can’t to see who’s ruled out and why: doesn’t offer the service, not bookable, can’t be booked with this client, or several things in the way.',
+        shot: { src: 'slot-finder-cant.png', caption: 'Can’t, with every reason for each therapist.' },
+      },
+      {
+        text: 'Click Book on the therapist you want. The booking form opens with the therapist, client, service, day, time and (for a weekly slot) the weekly series filled in. Check it and click Book. Nothing is booked until you do.',
+        shot: { src: 'slot-finder-book.png', caption: 'The booking form, filled in from the Slot Finder.' },
+      },
+      { text: 'Planning a draft week instead? With a client picked, Add to draft puts the session in that week’s draft (when the week has one). You can change it in the Staff or Client view before publishing.' },
+    ],
+    situations: [
+      { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
+      { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
+      { when: 'The client is away, outside when they can come, already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
+      { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
+      { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
+      { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
+      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'time-off-requests',
+    area: 'Staff',
+    title: 'Ask for and approve time off',
+    summary:
+      'Therapists ask for days (or part of a day) away on the Time off page. The scheduling team approves or declines each request; approved time off shows on the calendars and warns when booking.',
+    who: 'Therapists ask · Scheduling team, admins and owners approve',
+    steps: [
+      {
+        text: 'Therapist: open Time off in the sidebar. Under My time off, click Request time off.',
+        shot: { src: 'my-time-off.png', caption: 'My time off, with the Request time off button.' },
+      },
+      {
+        text: 'Pick the type (Vacation, Sick leave, Personal, Training, Other) and the first and last day. For one day, turn on Part of the day to give the hours. Add a short note if it helps, but never health details. Click Send request.',
+        shot: { src: 'request-time-off-dialog.png', caption: 'Request time off: type, first and last day, and an optional note.' },
+      },
+      {
+        text: 'The request shows under My time off as “Waiting for approval”. Until it’s decided you can withdraw it.',
+        shot: { src: 'my-time-off-waiting.png', caption: 'A request waiting for approval. The amber badge counts sessions already booked on those days.' },
+      },
+      {
+        text: 'Scheduling team: the number next to Time off in the sidebar counts everything waiting (time off and new hours).',
+        shot: { src: 'sidebar-count.png', caption: 'The sidebar count on Time off.' },
+      },
+      {
+        text: 'Open Time off. Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
+        shot: { src: 'time-off-requests.png', caption: 'Requests waiting: two sent at short notice, one with sessions booked on those days.' },
+      },
+      { text: 'Move or cancel any sessions booked during approved time off. The calendars show the time off.' },
+    ],
+    situations: [
+      { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
+      { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. Approving doesn’t move them; reassign or cancel them yourself.' },
+      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar.' },
+      { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
+      { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
+    ],
+  },
+  {
+    id: 'time-off-owner-approval',
+    area: 'Staff',
+    title: 'Enter a time-off request for the owner’s OK',
+    summary:
+      'When a therapist asks for time off by email or in person, enter it on their profile with the day they asked. It waits while you check with the owner, shows on the calendars as requested, and you approve or decline it when you hear back.',
+    who: 'Scheduling team, admins and owners',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and the Time off tab. In Now and upcoming, click Add time off.',
+        shot: { src: 'owner-ok-tab.png', caption: 'The Time off tab, with Add time off.' },
+      },
+      {
+        text: 'Pick the type and the first and last day. In Asked on, enter the day they asked, for example the date of their email (today if they asked today). Leave Owner’s approval on Waiting for approval, or pick Already approved if the owner has said yes. If it was asked too late, the form says “Short notice”. Click Add time off.',
+        shot: { src: 'owner-ok-form.png', caption: 'Add time off: the day it was asked for, waiting for the owner, with a short-notice warning.' },
+      },
+      {
+        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts next to Time off in the sidebar.',
+        shot: { src: 'owner-ok-waiting.png', caption: 'A request waiting for the owner, sent at short notice.' },
+      },
+      {
+        text: 'While it waits, the calendars mark those days in amber, “Time off requested”. You can still book them, but check with the team first.',
+        shot: { src: 'owner-ok-calendar.png', caption: 'Staff view: an amber dashed “Time off requested” next to approved time off in red.' },
+      },
+      {
+        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
+        shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
+      },
+    ],
+    situations: [
+      { when: 'It was asked fewer days ahead than the clinic’s notice days (usually 14)', shows: 'A red “Short notice (5 days)” badge on the row, and a warning in the form. A reminder only: you can still approve it.' },
+      { when: 'It was asked weeks ago but you enter it today', shows: 'Set Asked on to the real date: the notice is counted from it, so there’s no warning.' },
+      { when: 'Asked on is after today', shows: '“The day it was asked for can’t be after today.” The button stays off.' },
+      { when: 'The owner says no', shows: 'Decline: it’s kept under Past and declined with who declined it, and no longer shows on the calendars.' },
+      { when: 'You book a session on a day with a request waiting', shows: 'The session form says “Therapist asked for this day off… check with the team before booking”. You can still save.' },
+    ],
+  },
+  {
+    id: 'notice-rule',
+    area: 'Admin',
+    title: 'Set the notice rule',
+    summary:
+      'The clinic asks for two weeks’ notice for time off and new hours. The number of days is a clinic setting: requests sent later are marked “Short notice”, and new hours can’t start sooner.',
+    who: 'Owners and admins',
+    steps: [
+      { text: 'Open Settings in the sidebar.', shot: { src: 'settings-page.png', caption: 'The Settings page.' } },
+      {
+        text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Click outside the box or press Enter: “Settings saved” confirms it.',
+        shot: { src: 'settings-notice.png', caption: 'Notice days, set to 14.' },
+      },
+    ],
+    situations: [
+      { when: 'A time-off request comes in with less notice', shows: 'A red “Short notice” badge on the request, for the scheduling team only. Therapists can still send it.' },
+      { when: 'A therapist sends new hours', shows: 'The start date can’t be earlier than today plus the notice days. The form shows the earliest start; the server refuses earlier ones.' },
+      { when: 'You type a number outside 0–90', shows: 'The box goes back to the saved number. Nothing is saved.' },
+    ],
+  },
+  {
+    id: 'send-new-hours',
+    area: 'Staff',
+    title: 'Send new hours (therapists)',
+    summary:
+      'When your availability changes (a new term, school, a second job), send your new weekly hours from a date. They wait for the scheduling team and only count once approved.',
+    who: 'Therapists (accounts linked to their name)',
+    prereqs: [
+      { guide: 'notice-rule', text: 'The clinic’s notice days decide the earliest start date you can pick.' },
+    ],
+    steps: [
+      {
+        text: 'Open Time off in the sidebar and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
+        shot: { src: 'my-hours.png', caption: 'My hours: your current hours, and the Send new hours button.' },
+      },
+      {
+        text: 'Pick the start date. The earliest allowed date is shown under it: today plus the clinic’s notice days, or the day after your hours are locked until. Add an end date only if the hours are for a while (a term, exams), and a name if you like.',
+        shot: { src: 'hours-dates.png', caption: 'Start date, optional end date and name, with the earliest start below.' },
+      },
+      {
+        text: 'If the date is too soon, it turns red and says the earliest start. Pick a later date.',
+        shot: { src: 'hours-too-soon.png', caption: 'A start date inside the notice period.' },
+      },
+      {
+        text: 'Tick each day you can work and set the times and the location. Untick days you can’t work.',
+        shot: { src: 'hours-weekly.png', caption: 'Weekly hours: Monday to Thursday, 5 to 8 pm.' },
+      },
+      {
+        text: 'Add a short note for the team if it helps, check the hours a week, then click Send for approval.',
+        shot: { src: 'hours-send.png', caption: 'The note, the weekly total and Send for approval.' },
+      },
+      {
+        text: 'Your hours show under Sent as “Waiting for approval”. Withdraw them if you need to change something, then send again.',
+        shot: { src: 'my-hours-sent.png', caption: 'New hours sent and waiting. The amber badge counts booked sessions that fall outside them.' },
+      },
+    ],
+    situations: [
+      { when: 'The start date is too soon', shows: 'The date turns red with “The earliest start is …”, and Send stays off. The server also refuses it.' },
+      { when: 'Your hours are locked', shows: 'A “Locked until …” badge on My hours. New hours can only start the day after.' },
+      { when: 'You already sent new hours that are waiting', shows: 'Send new hours is greyed out. Withdraw the waiting ones first.' },
+      { when: 'The team approves them', shows: 'They show as “Approved” under Sent, and become your hours from the start date.' },
+      { when: 'The team declines them', shows: 'They show as “Declined”. Your hours stay as they were; talk to the scheduling team.' },
+    ],
+  },
+  {
+    id: 'approve-new-hours',
+    area: 'Staff',
+    title: 'Approve new hours and lock hours',
+    summary:
+      'New hours from therapists wait on the Time off page (and on their profile’s Availability tab). Approving replaces their hours from the first day; you can also lock hours so they can’t be changed for a while.',
+    who: 'Scheduling team, admins and owners',
+    prereqs: [
+      { guide: 'send-new-hours', text: 'A therapist has to send their new hours first: there is nothing to approve until they do.' },
+    ],
+    steps: [
+      {
+        text: 'Open Time off. The New hours card lists what therapists sent, soonest first. Read the hours, the dates and the note, and check the badges: short notice, booked sessions outside the new hours, and any lock.',
+        shot: { src: 'new-hours-card.png', caption: 'New hours waiting, with the booked sessions they would leave out.' },
+      },
+      {
+        text: 'You can also decide from the therapist’s profile: the Availability tab shows the same request above their current schedule.',
+        shot: { src: 'profile-waiting.png', caption: 'A staff profile’s Availability tab with new hours waiting.' },
+      },
+      { text: 'Click Approve to make them count, or Decline to keep the current hours. Then move the sessions that no longer fit (the badge counted them) on the calendar.' },
+      {
+        text: 'To lock hours: open the staff profile, Availability tab, pick the schedule and click Edit dates.',
+        shot: { src: 'schedule-locked.png', caption: 'A locked schedule shows a lock on its chip.' },
+      },
+      {
+        text: 'Set Locked until and click Save dates. Until then the therapist can’t send new hours that start inside this schedule.',
+        shot: { src: 'lock-dialog.png', caption: 'Schedule dates with Locked until.' },
+      },
+    ],
+    situations: [
+      { when: 'New hours are waiting', shows: 'They don’t count for booking, checks or the calendars yet. The profile’s Availability tab shows them in an amber “Waiting for approval” card.' },
+      { when: 'Booked sessions fall outside the new hours', shows: 'An amber “6 booked sessions outside the new hours” badge.' },
+      { when: 'You approve hours with an end date inside current hours', shows: 'The current schedule is split: it stops the day before, and carries on the day after the new hours end.' },
+      { when: 'You approve hours with no end date', shows: 'The current schedule ends the day before the new hours start. Later schedules inside the new dates are replaced.' },
+      { when: 'A schedule is locked', shows: 'A lock icon on its chip on the Availability tab. Therapists can’t send new hours starting before the date; you can still change them.' },
+    ],
+  },
+];

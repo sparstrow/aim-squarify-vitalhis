@@ -1,0 +1,75 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for the Clients page, the client details pane and the client profile. */
+export const CLIENTS_HELP = {
+  clients: {
+    title: 'Clients',
+    body: 'Everyone the clinic sees, with their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
+    note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
+  },
+  status: {
+    title: 'Status',
+    body: 'Where the client is in care. It’s set here by hand and doesn’t change anything in Clockify.',
+    options: [
+      { value: 'active', label: 'Active', desc: 'Currently receiving therapy.' },
+      { value: 'on_hold', label: 'On hold', desc: 'Paused for now, expected to come back.' },
+      { value: 'discharged', label: 'Stopped service', desc: 'No longer receiving therapy.' },
+    ],
+    note: 'Separate from “Archived in Clockify”, which follows the client’s project in Clockify. Needs the “Edit clients” permission to change.',
+  },
+  priceGroup: {
+    title: 'Price group',
+    body: 'Which set of hourly rates the client is billed from: one of the price groups on the Services page, or Custom rates for a client whose rates were changed by hand.',
+    note: 'Rates themselves are set in Clockify. Only people with billing access see or change price groups.',
+  },
+  rateMatch: {
+    title: 'Clockify rates check',
+    body: 'Compares the client’s rates in Clockify with each price group’s. A warning means their rates match a different group than the one they’re on.',
+    note: 'Use the “Use …” shortcut to move them to the matching group, or leave them if the difference is intended.',
+  },
+  servicesTaken: {
+    title: 'Services taken',
+    body: 'The therapy services this client receives, such as ABA or Speech. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them.',
+    note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
+  },
+  serviceSymbols: {
+    title: 'Where a service came from',
+    body: 'The small symbol on each service shows how it got on the list: added by a person, added by a person and used in sessions, or added automatically from Clockify sessions. An amber warning means it needs review.',
+    note: 'Hover a service to see how many sessions use it and when the last one was.',
+  },
+  serviceReview: {
+    title: 'Services that need review',
+    body: 'Clockify sessions added these services, but no session uses them any more. A session was probably logged under the wrong service and then corrected or deleted. Remove takes it off the client; Keep confirms they really take it.',
+    note: 'Needs the “Edit clients” permission. Open notifications list the same items.',
+  },
+  archived: {
+    title: 'Archived in Clockify',
+    body: 'The client’s project is archived in Clockify. They show under the Archived tab here instead of Active.',
+    note: 'Archive or restore the project in Clockify; this app doesn’t change it.',
+  },
+  lastSession: {
+    title: 'Last session',
+    body: 'The date of the client’s most recent past session, from Clockify.',
+  },
+  nextSession: {
+    title: 'Next session',
+    body: 'The date of the client’s next booked session, from Clockify. “None booked” means nothing is scheduled ahead.',
+  },
+  sessionsLastYear: {
+    title: 'Sessions in the last 12 months',
+    body: 'How many sessions Clockify has for this client over the past year. A quick sense of how active they are.',
+  },
+  recentSessions: {
+    title: 'Recent sessions',
+    body: 'The client’s 10 latest sessions with date, time, length, service and therapist. Open the schedule for the full picture.',
+  },
+  bulkEdit: {
+    title: 'Edit several clients',
+    body: 'Change status, price group or services taken for all the selected clients at once. Anything left on “No change” is untouched.',
+    note: 'Clients that already match are skipped. Clockify isn’t changed.',
+  },
+  bulkServices: {
+    title: 'Add or remove services',
+    body: 'Add services to every selected client, or remove services from every selected client. The services each client already has are kept.',
+  },
+} satisfies HelpMap;

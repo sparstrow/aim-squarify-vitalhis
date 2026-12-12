@@ -1,0 +1,208 @@
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { BookOpen, ImageOff, Search } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { EmptyState, PageHeader } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { GUIDES } from '@/components/knowledge/guides';
+import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
+import { GUIDE_AREAS, type Guide, type GuideShot } from '@/components/knowledge/types';
+import { cn } from '@/lib/utils';
+
+/**
+ * Knowledge center: how-to guides for each part of the app, with screenshots from the demo clinic.
+ * Static content in the web bundle (components/knowledge/guides.ts, public/knowledge/): no PHI.
+ */
+export function KnowledgePage() {
+  const { guide: selected } = useSearch({ from: '/app/knowledge' });
+  const navigate = useNavigate({ from: '/knowledge' });
+  const [query, setQuery] = useState('');
+
+  const matches = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return GUIDES;
+    return GUIDES.filter((g) => {
+      const text = [g.title, g.summary, g.area, ...g.steps.map((s) => s.text), ...g.situations.flatMap((s) => [s.when, s.shows])].join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [query]);
+  const guide = GUIDES.find((g) => g.id === selected) ?? matches[0] ?? GUIDES[0]!;
+  const open = (id: string) => {
+    void navigate({ search: { guide: id }, replace: true });
+    // The app's main panel is the scroller, not the window.
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Knowledge center" description="How to use VitalHIS, step by step, and what the app shows you along the way." help={KNOWLEDGE_HELP.page} />
+      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <nav aria-label="Guides" className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+          <div className="space-y-1.5">
+            <HelpTarget help={KNOWLEDGE_HELP.search}>
+              <label htmlFor="guide-search" className="text-sm font-medium">
+                Search guides
+              </label>
+            </HelpTarget>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input id="guide-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" className="pl-8" />
+            </div>
+          </div>
+          {!matches.length ? (
+            <p className="text-sm text-muted-foreground">No guide matches “{query}”. Try fewer words.</p>
+          ) : (
+            GUIDE_AREAS.map((area) => {
+              const inArea = matches.filter((g) => g.area === area);
+              if (!inArea.length) return null;
+              return (
+                <div key={area} className="space-y-1">
+                  <h2 className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{area}</h2>
+                  <ul>
+                    {inArea.map((g) => (
+                      <li key={g.id}>
+                        <button
+                          type="button"
+                          onClick={() => open(g.id)}
+                          aria-current={g.id === guide.id ? 'page' : undefined}
+                          className={cn(
+                            'w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent',
+                            g.id === guide.id && 'bg-accent font-medium',
+                          )}
+                        >
+                          {g.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })
+          )}
+        </nav>
+        {GUIDES.length ? <GuideView guide={guide} onOpen={open} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />}
+      </div>
+    </div>
+  );
+}
+
+function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => void }) {
+  const [zoom, setZoom] = useState<GuideShot | null>(null);
+  // A prerequisite whose guide id doesn't exist keeps its text but loses the link, so a typo never breaks the page.
+  const prereqs = (guide.prereqs ?? []).map((p) => ({ text: p.text, target: GUIDES.find((g) => g.id === p.guide) }));
+  return (
+    <article className="min-w-0 space-y-6" aria-labelledby="guide-title">
+      <header className="space-y-2">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{guide.area}</p>
+        <h2 id="guide-title" className="text-xl font-semibold tracking-tight">
+          {guide.title}
+        </h2>
+        <p className="max-w-3xl text-muted-foreground">{guide.summary}</p>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <HelpTarget help={KNOWLEDGE_HELP.who}>
+            <span className="text-muted-foreground">Who</span>
+          </HelpTarget>
+          <Badge variant="secondary">{guide.who}</Badge>
+        </div>
+      </header>
+
+      {prereqs.length > 0 && (
+        <section className="space-y-3" aria-labelledby="guide-prereqs">
+          <h3 id="guide-prereqs" className="text-base font-semibold">
+            <HelpTarget help={KNOWLEDGE_HELP.prereqs}>Before you start</HelpTarget>
+          </h3>
+          <ul className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+            {prereqs.map((p, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <span>{p.text}</span>
+                {p.target && (
+                  <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpen(p.target!.id)}>
+                    Open: {p.target.title}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="space-y-3" aria-labelledby="guide-steps">
+        <h3 id="guide-steps" className="text-base font-semibold">
+          <HelpTarget help={KNOWLEDGE_HELP.steps}>Steps</HelpTarget>
+        </h3>
+        <ol className="space-y-3">
+          {guide.steps.map((step, i) => (
+            <li
+              key={i}
+              className={cn('grid gap-4 rounded-xl border bg-card p-4', step.shot && 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start')}
+            >
+              <div className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <p className="pt-0.5 text-sm">
+                  <span className="sr-only">Step {i + 1}: </span>
+                  {step.text}
+                </p>
+              </div>
+              {step.shot && (
+                <figure className="min-w-0 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setZoom(step.shot!)}
+                    className="block max-w-full overflow-hidden rounded-lg border bg-muted/30 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    aria-label={`See larger: ${step.shot.caption}`}
+                  >
+                    <Shot src={step.shot.src} alt={step.shot.caption} />
+                  </button>
+                  <figcaption className="text-xs text-muted-foreground">{step.shot.caption}</figcaption>
+                </figure>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            <HelpTarget help={KNOWLEDGE_HELP.situations}>What you’ll see</HelpTarget>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <dl className="divide-y text-sm">
+            {guide.situations.map((s, i) => (
+              <div key={i} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
+                <dt className="font-medium">{s.when}</dt>
+                <dd className="text-muted-foreground">{s.shows}</dd>
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!zoom} onOpenChange={(o) => !o && setZoom(null)}>
+        <DialogContent className="max-h-[95vh] overflow-auto sm:max-w-[min(95vw,1600px)]">
+          <DialogTitle className="text-base">{guide.title}</DialogTitle>
+          <DialogDescription>{zoom?.caption}</DialogDescription>
+          {zoom && <Shot src={zoom.src} alt={zoom.caption} />}
+        </DialogContent>
+      </Dialog>
+    </article>
+  );
+}
+
+function Shot({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed)
+    return (
+      <div className="flex aspect-video items-center justify-center gap-2 text-sm text-muted-foreground">
+        <ImageOff className="size-4" aria-hidden="true" /> Screenshot not found
+      </div>
+    );
+  return <img src={`/knowledge/${src}`} alt={alt} loading="lazy" className="block h-auto max-w-full" onError={() => setFailed(true)} />;
+}

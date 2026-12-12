@@ -1,0 +1,226 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for staff profiles, availability, time off and app access. */
+export const STAFF_HELP = {
+  staffList: {
+    title: 'Staff',
+    body: 'Everyone who logs sessions in Clockify, with the services they offer and their app access. Click a person for a quick look; double-click to open their profile with hours, time off and details.',
+    note: 'Names follow Clockify. Whether someone is active is set here.',
+  },
+  timeOffPage: {
+    title: 'Time off',
+    body: 'Therapists ask for time off here, and the scheduling team approves or declines it. Approved time off shows on the calendars and warns when booking sessions then.',
+    note: 'Time off added on a staff profile is approved straight away.',
+  },
+  profile: {
+    title: 'Staff profile',
+    body: 'Everything about one team member: their details, the sessions they’re booked for, the hours they can work, the services they offer, time off and app access.',
+    note: 'Anyone who can see staff can open it; changing it needs permission to edit staff.',
+  },
+  hoursBadge: {
+    title: 'Hours badge',
+    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. Add another schedule to clear it.',
+    note: 'Only shown for active staff who have had hours set.',
+  },
+  clinicStart: {
+    title: 'At the clinic',
+    body: 'How long they have worked at the clinic, from the date they joined. That date is also their first day with clients: sessions before it are flagged.',
+  },
+  experience: {
+    title: 'Experience',
+    body: 'Years since their career started, worked out from the career start date, so it goes up on its own each year.',
+  },
+  appAccount: {
+    title: 'App account',
+    body: 'The VitalHIS sign-in linked to this person. A linked account with the Staff role sees only this person’s sessions.',
+    note: 'Link or unlink it from the Staff list.',
+  },
+  locations: {
+    title: 'Locations',
+    body: 'The places they have weekly hours at, with the primary location first. Edit them on the Availability tab.',
+  },
+  details: {
+    title: 'Edit details',
+    body: 'Job title, when they joined, career start, last day, booking status and a note for the team. These show at the top of the profile and drive warnings on the calendars and the booking form.',
+  },
+  joined: {
+    title: 'Joined the clinic',
+    body: 'Their first day with clients. Sessions before this date are flagged on the calendars and in the booking list. A date in the future shows a “Starts …” badge.',
+  },
+  lastDay: {
+    title: 'Last day',
+    body: 'Set this only if they’re leaving. After this date the calendars show their days as “Left”, and sessions booked for them are flagged.',
+    note: 'Can’t be before the day they joined.',
+  },
+  whereTheyWork: {
+    title: 'Where they work',
+    body: 'The settings this person works in, and the locations their hours are at. Booking, the session form and the calendars warn when a session is in a setting they don’t work in.',
+    note: 'Settings are edited here; locations come from their hours on the Availability tab.',
+  },
+  workSettings: {
+    title: 'Settings',
+    body: 'Clinic, In-home, Online, Community or School. A session’s setting comes from its service name (for example “ABA Direct - In home”) or a Community or School tag. A session in a setting that isn’t ticked here gets a warning and a red outline.',
+    note: 'With none ticked, nothing is checked. It’s a warning only: booking is never blocked.',
+  },
+  weekHours: {
+    title: 'Weekly hours goal',
+    body: 'The least and the most hours a week this person should be booked for, for example 20–30 h. Their booked hours this week are shown against it here and under their name in the Staff week view: a tick inside the range, “under” below it and “over” above it.',
+    note: 'Leave either end empty for no limit. It’s a guide only: booking is never blocked. Changing it needs permission to edit staff.',
+  },
+  booking: {
+    title: 'Booking',
+    body: 'Whether this person can be booked for sessions.',
+    options: [
+      { value: 'open', label: 'Open', desc: 'Can be booked with any client.' },
+      { value: 'no_new_clients', label: 'No new clients', desc: 'Keeps their current clients. Booking a client they have never seen shows a warning.' },
+      { value: 'not_bookable', label: 'Not bookable', desc: 'Doesn’t take sessions (e.g. supervisors). Left out of the booking form’s therapist list unless you search by name.' },
+    ],
+  },
+  statusNote: {
+    title: 'Status note',
+    body: 'A short note for the team, shown under their job title, such as when a hand-over is due.',
+    note: 'Never add health details. It isn’t recorded in the audit log.',
+  },
+  experienceInput: {
+    title: 'Experience',
+    body: 'Enter either the year (and month, if known) their career started, or their years of experience. Either way the start is stored, so the years keep counting up on their own.',
+  },
+  schedules: {
+    title: 'Dated schedules',
+    body: 'A set of weekly hours that applies between two dates. Use a new schedule when hours change for a term or season. Schedules for one person can’t overlap in dates; an empty date means no limit.',
+    note: 'CURRENT marks the one that covers today.',
+  },
+  hoursCard: {
+    title: 'Hours by location',
+    body: 'One card per location, plus “Any location” for hours not tied to a place. Hours can’t overlap on the same day, even at different locations. A session at a place the hours don’t name is flagged “Works at … then”.',
+  },
+  primaryLocation: {
+    title: 'Primary location',
+    body: 'Their main place of work. When booking a session for them, the location is filled in from their hours that day, or from this one if the hours don’t say. A person has one primary location, and it must have hours.',
+  },
+  anyLocation: {
+    title: 'Any location',
+    body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
+  },
+  scheduleDates: {
+    title: 'Schedule dates',
+    body: 'The first and last day these hours apply to. Leave a date empty for no limit. The dates can’t overlap another schedule for the same person.',
+  },
+  sameHoursOn: {
+    title: 'Same hours on',
+    body: 'Copy the hours you’re entering to other days of the week at the same time.',
+  },
+  addLocation: {
+    title: 'Add a location',
+    body: 'Locations come from the location field on Clockify sessions from the last year. Pick “Any location” for hours that aren’t tied to one place.',
+  },
+  services: {
+    title: 'Services offered',
+    body: 'The client services this person provides. Pick them in the list and press Save services.',
+    note: 'Only people who can edit staff can change it.',
+  },
+  upcomingTimeOff: {
+    title: 'Upcoming time off',
+    body: 'Approved time off that’s coming up, and requests still waiting for a decision.',
+  },
+  thisWeek: {
+    title: 'This week',
+    body: 'Their sessions this week from Clockify, by day. Open the Schedule tab for the full calendar.',
+  },
+  availablePerWeek: {
+    title: 'Available per week',
+    body: 'Total weekly hours in the schedule that applies today. It’s what they can work, not what’s booked.',
+  },
+  timeOffWaiting: {
+    title: 'Waiting for approval',
+    body: 'Time off that hasn’t been approved yet: requests therapists sent, and ones the scheduling team added while they check with the owner. Approve it when the owner says yes, or decline it when they say no. Until then it shows on the calendars as an amber dashed “Time off requested”, so you can check before booking those days.',
+    note: 'Only the scheduling team (and owners and admins) can decide.',
+  },
+  timeOffUpcoming: {
+    title: 'Now and upcoming',
+    body: 'Approved time off that is happening now or still to come. These show on the calendars as “Time off”.',
+  },
+  timeOffPast: {
+    title: 'Past and declined',
+    body: 'Approved time off that has finished, and requests that were declined. Declined requests don’t show on the calendars.',
+  },
+  timeOffStatus: {
+    title: 'Waiting for approval',
+    body: '“Waiting for approval” means the request hasn’t been decided yet. “Declined” means it was turned down and doesn’t show on the calendars. Approved time off has no badge.',
+  },
+  bookedSessions: {
+    title: 'Sessions booked then',
+    body: 'How many of this person’s sessions in Clockify fall during this time off (only inside the time blocks, for part of a day). Move or cancel them before approving. It’s a count only; open the calendar to see them.',
+    note: 'Not shown on declined time off.',
+  },
+  awayNow: {
+    title: 'Away now',
+    body: 'Approved time off that covers today. For part of a day, it shows only while the current time is inside one of the time blocks.',
+  },
+  timeOffType: {
+    title: 'Type',
+    body: 'Why they’re away: vacation, sick leave, personal, training or other. Calendars only show that the person is away, not the type.',
+  },
+  partOfDay: {
+    title: 'Part of the day',
+    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; use “End of day” as the last To. Up to 8 blocks that can’t overlap.',
+  },
+  shortNotice: {
+    title: 'Short notice',
+    body: 'It was asked for fewer days before its first day than the clinic’s notice days (Settings, usually 14). Counted from the Asked on date. A reminder only: it can still be approved.',
+  },
+  requestedOn: {
+    title: 'Asked on',
+    body: 'The day the therapist asked for this time off, for example the date of their email. The notice is counted from it, so enter the real date when you add it later. It can’t be after today.',
+  },
+  ownerApproval: {
+    title: 'Owner’s approval',
+    body: '“Waiting for approval” while you check with the owner: it shows on the calendars as requested, and you approve or decline it here later. “Already approved” when the owner has said yes.',
+  },
+  timeOffNote: {
+    title: 'Note',
+    body: 'A short message for the clinic, such as who is covering. It shows on the entry in the list.',
+    note: 'Never add health details. It isn’t recorded in the audit log.',
+  },
+  access: {
+    title: 'App access',
+    body: 'Lets this person sign in to VitalHIS. Invite them by email and choose a role; the role decides what they can see and change. You can change the role or turn the account off at any time.',
+    note: 'Only owners and admins can see or change access.',
+  },
+  accessRole: {
+    title: 'Role',
+    body: 'What this account can see and do in VitalHIS. “What each role can do” lists the details.',
+    note: 'Only an owner can change an Owner account, and you can’t change your own.',
+  },
+  accessStatus: {
+    title: 'Account status',
+    body: '“Active” can sign in. “Turned off” can’t sign in but keeps its history and can be turned back on.',
+  },
+  inviteRole: {
+    title: 'Access',
+    body: 'The role this person gets when they accept the invite. It decides what they can see and change. You can change it later.',
+  },
+  paneSessions: {
+    title: 'Recent and upcoming sessions',
+    body: 'The next few booked sessions and the latest ones synced from Clockify, with client and service.',
+    note: 'Viewing these is recorded in the audit log.',
+  },
+  requests: {
+    title: 'Requests',
+    body: 'Time off requested by therapists. Approve one to put it on the calendars, or decline it. The therapist sees the decision on their own Time off page.',
+    note: 'The count in the sidebar shows how many are waiting. Only the scheduling team (and owners and admins) can decide.',
+  },
+  decided: {
+    title: 'Decided recently',
+    body: 'Requests approved or declined in the last 60 days, with who decided. Older ones drop off this list.',
+  },
+  myTimeOff: {
+    title: 'My time off',
+    body: 'Your own time off requests. A request waits for the scheduling team; you can withdraw it until it’s decided. Once approved it shows on the calendars.',
+    note: 'Your account has to be linked to your name on the Staff page.',
+  },
+  requestFor: {
+    title: 'For',
+    body: 'Which of your linked Clockify names the request is for. Choose it if you have more than one.',
+  },
+} satisfies HelpMap;

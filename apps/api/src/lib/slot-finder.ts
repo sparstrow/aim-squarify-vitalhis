@@ -1,0 +1,246 @@
+import {
+  availabilityConflict,
+  sessionSetting,
+  settingMismatch,
+  slotGroup,
+  type BookingStatus,
+  type SlotCandidate,
+  type SlotProblem,
+  type TimeOffStatus,
+  type WorkSetting,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import type { DbClient } from '../db/pool.ts';
+import { HttpError } from './errors.ts';
+import { addDaysIso } from './agreed-schedule.ts';
+import { clinicToday } from './clinic-time.ts';
+import { workSettingsSql } from './clinic-settings.ts';
+import { excludedSql } from './exclusions.ts';
+import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
+
+/**
+ * Who can take a slot (scheduling plan step 10): every active therapist checked with the booking
+ * rules, services offered, sessions already booked then and their weekly maximum, best first.
+ * Used by the Slot Finder and by Recommend schedule (step 11b). Reads only; callers audit.
+ */
+
+export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+export const isoWeekday = (date: string) => {
+  const d = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+};
+const weekOf = (date: string) => addDaysIso(date, 1 - isoWeekday(date));
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+interface StaffRow {
+  id: string;
+  name: string;
+  job_title: string | null;
+  workspace_id: string;
+  clockify_user_id: string;
+  booking_status: BookingStatus;
+  work_settings: WorkSetting[];
+  starts_on: string | null;
+  last_day: string | null;
+  min_week_hours: number | null;
+  max_week_hours: number | null;
+  offers: boolean;
+  excluded: boolean;
+  sees_client: boolean;
+  preferred: boolean;
+}
+
+export interface SlotClient {
+  id: string;
+  workspace_id: string;
+  clockify_project_id: string;
+}
+
+export interface SlotQuery {
+  dates: string[];
+  start: string;
+  end: string;
+  serviceId: string;
+  location: string | null;
+  client?: SlotClient;
+}
+
+export interface SlotEvaluation {
+  service: { id: string; name: string };
+  setting: WorkSetting | null;
+  candidates: SlotCandidate[];
+  /** Sessions already booked at the slot on each day (any client). */
+  busy: { workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; d: string }[];
+}
+
+export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation> {
+  const ws = config.clockify.workspaceIds;
+  const tz = config.timeZone;
+  const { dates, client } = q;
+  const startMin = toMin(q.start);
+  const endMin = toMin(q.end);
+  const slotHours = (endMin - startMin) / 60;
+
+  const {
+    rows: [service],
+  } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
+  if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
+  const setting = sessionSetting(service.name);
+
+  const { rows: staff } = await db.query<StaffRow>(
+    `SELECT st.id, st.name, st.job_title, st.workspace_id, st.clockify_user_id, st.booking_status,
+            ${workSettingsSql('st.work_settings')} AS work_settings,
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
+            st.min_week_hours::float8 AS min_week_hours, st.max_week_hours::float8 AS max_week_hours,
+            EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = st.id AND ss.service_id = $2 AND ss.deleted_at IS NULL) AS offers,
+            ($3::uuid IS NOT NULL AND ${excludedSql('st.id', '$3::uuid')}) AS excluded,
+            ($4::text IS NOT NULL AND EXISTS (
+              SELECT 1 FROM clockify_time_entries e
+               WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
+                 AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
+            ($3::uuid IS NOT NULL AND EXISTS (
+              SELECT 1 FROM client_preferred_staff p WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL)) AS preferred
+       FROM staff st
+      WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
+      ORDER BY lower(st.name)`,
+    [ws, q.serviceId, client?.id ?? null, client?.clockify_project_id ?? null],
+  );
+  const ids = staff.map((s) => s.id);
+
+  // One query at a time (the pool is shared with the other routes).
+  const schedules = await loadScheduleHours(db, ids);
+  const { rows: off } = await db.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
+    `SELECT t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
+            ${timeOffHoursSql('t')} AS hours, t.status
+       FROM staff_time_off t
+      WHERE t.staff_id = ANY($1::uuid[]) AND t.deleted_at IS NULL AND t.status <> 'declined'
+        AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
+    [ids, dates[0], dates[dates.length - 1]],
+  );
+  // Sessions already booked at the slot on each day (any client, any task).
+  const { rows: busy } = await db.query<{ workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; d: string }>(
+    `SELECT e.workspace_id, e.clockify_user_id, e.clockify_project_id, to_char(s.d, 'YYYY-MM-DD') AS d
+       FROM unnest($2::date[]) AS s(d)
+       JOIN clockify_time_entries e
+         ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
+        AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) AND coalesce(e.end_at, e.start_at) > ((s.d + $3::time) AT TIME ZONE $5)`,
+    [ws, dates, q.start, q.end, tz],
+  );
+  // Booked hours per therapist per week (Monday-start, clinic time).
+  const weeks = [...new Set(dates.map(weekOf))];
+  const { rows: weekly } = await db.query<{ workspace_id: string; clockify_user_id: string; week: string; hours: number }>(
+    `SELECT e.workspace_id, e.clockify_user_id, to_char(date_trunc('week', e.start_at AT TIME ZONE $4), 'YYYY-MM-DD') AS week,
+            (sum(extract(epoch FROM e.end_at - e.start_at)) / 3600)::float8 AS hours
+       FROM clockify_time_entries e
+      WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
+        AND e.start_at >= ($2::date::timestamp AT TIME ZONE $4) AND e.start_at < (($3::date + 7)::timestamp AT TIME ZONE $4)
+      GROUP BY 1, 2, 3`,
+    [ws, weeks[0], weeks[weeks.length - 1], tz],
+  );
+  const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
+  // Other clients' standing sessions: weekly commitments, even in weeks not drafted or synced yet.
+  const { rows: standing } = await db.query<{ staff_id: string; weekday: number; starts_on: string; ends_on: string | null }>(
+    `SELECT staff_id, weekday, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+       FROM standing_sessions
+      WHERE deleted_at IS NULL AND staff_id = ANY($1::uuid[]) AND weekday = ANY($2::int[])
+        AND extract(epoch FROM start_time) / 60 < $4 AND extract(epoch FROM start_time) / 60 + minutes > $3
+        AND ($5::uuid IS NULL OR client_id <> $5::uuid)`,
+    [ids, [...new Set(dates.map(isoWeekday))], toMin(q.start), q.end === '24:00' ? 1440 : toMin(q.end), client?.id ?? null],
+  );
+  // Slots held for another client's proposed schedule (weekly, until the hold ends).
+  const { rows: held } = await db.query<{ staff_id: string; weekday: number }>(
+    `SELECT DISTINCT ps.staff_id, ps.weekday
+       FROM schedule_proposal_sessions ps
+       JOIN schedule_proposal_versions v ON v.id = ps.version_id AND v.status = 'proposed'
+       JOIN schedule_proposals p ON p.id = v.proposal_id AND p.status = 'proposed' AND p.deleted_at IS NULL AND p.hold_until >= $5::date
+      WHERE ps.deleted_at IS NULL AND ps.staff_id = ANY($1::uuid[]) AND ps.weekday = ANY($2::int[])
+        AND ps.start_time < $4::time AND ps.end_time > $3::time AND ($6::uuid IS NULL OR p.client_id <> $6::uuid)`,
+    [ids, [...new Set(dates.map(isoWeekday))], q.start, q.end === '24:00' ? '23:59:59' : q.end, clinicToday(tz), client?.id ?? null],
+  );
+
+  const candidates: SlotCandidate[] = staff.map((s) => {
+    const mine = schedules.filter((h) => h.staffId === s.id);
+    const timeOff = off.filter((t) => t.staff_id === s.id).map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
+    const problems = new Map<string, SlotProblem>();
+    const add = (p: SlotProblem, date?: string) => {
+      const had = problems.get(p.kind);
+      if (had) {
+        if (date && !had.dates.includes(date)) had.dates.push(date);
+      } else problems.set(p.kind, { ...p, dates: date ? [date] : [] });
+    };
+    if (!s.offers) add({ kind: 'no_service', dates: [] });
+    if (s.booking_status === 'not_bookable') add({ kind: 'not_bookable', dates: [] });
+    if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
+    if (s.excluded) add({ kind: 'excluded', dates: [] });
+    const wrong = settingMismatch(setting, s.work_settings);
+    if (wrong) add({ kind: 'wrong_setting', dates: [], setting: wrong });
+
+    let fitsDays = 0;
+    for (const date of dates) {
+      let ok = true;
+      const span = { date, weekday: isoWeekday(date), startMin, endMin };
+      const c = availabilityConflict(mine, timeOff, span, q.location, { startsOn: s.starts_on, lastDay: s.last_day });
+      if (c) {
+        ok = false;
+        if (c.kind === 'not_employed') add({ kind: 'not_employed', dates: [], when: c.when, date: c.date }, date);
+        else if (c.kind === 'time_off') add({ kind: 'time_off', dates: [], date: c.startsOn, status: c.status }, date);
+        else if (c.kind === 'outside_hours') add({ kind: 'outside_hours', dates: [], hours: c.hours }, date);
+        else add({ kind: 'wrong_location', dates: [], locations: c.locations }, date);
+      } else if (!mine.some((h) => (h.startsOn === null || h.startsOn <= date) && (h.endsOn === null || date <= h.endsOn))) {
+        ok = false;
+        add({ kind: 'no_hours', dates: [] }, date);
+      }
+      if (
+        busy.some((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id) ||
+        standing.some((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on))
+      ) {
+        ok = false;
+        add({ kind: 'booked', dates: [] }, date);
+      }
+      const booked = weekHours.get(`${s.workspace_id}|${s.clockify_user_id}|${weekOf(date)}`) ?? 0;
+      if (s.max_week_hours !== null && booked + slotHours > s.max_week_hours) {
+        ok = false;
+        const had = problems.get('over_max');
+        if (!had) add({ kind: 'over_max', dates: [], weekHours: round1(booked + slotHours), max: s.max_week_hours }, date);
+        else add(had, date);
+      }
+      if (held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
+        ok = false;
+        add({ kind: 'on_hold', dates: [] }, date);
+      }
+      if (ok) fitsDays++;
+    }
+    const list = [...problems.values()];
+    // Problems about the person (not a day) mean no day fits.
+    if (list.some((p) => !p.dates.length)) fitsDays = 0;
+    return {
+      staffId: s.id,
+      name: s.name,
+      jobTitle: s.job_title,
+      group: slotGroup(list),
+      fitsDays,
+      problems: list,
+      bookingStatus: s.booking_status,
+      seesClient: s.sees_client,
+      preferred: s.preferred,
+      weekHours: round1(weekHours.get(`${s.workspace_id}|${s.clockify_user_id}|${weeks[0]}`) ?? 0),
+      minWeekHours: s.min_week_hours,
+      maxWeekHours: s.max_week_hours,
+    };
+  });
+
+  // Best first: sees this client, wants more hours (under their minimum), fits more days, fewest hours booked.
+  const wantsMore = (c: SlotCandidate) => (c.minWeekHours !== null && c.weekHours < c.minWeekHours ? 1 : 0);
+  const load = (c: SlotCandidate) => (c.maxWeekHours ? c.weekHours / c.maxWeekHours : c.weekHours / 40);
+  candidates.sort(
+    (a, b) =>
+      Number(b.preferred) - Number(a.preferred) ||
+      Number(b.seesClient) - Number(a.seesClient) ||
+      wantsMore(b) - wantsMore(a) ||
+      b.fitsDays - a.fitsDays ||
+      a.problems.length - b.problems.length ||
+      load(a) - load(b) ||
+      a.name.localeCompare(b.name),
+  );
+  return { service, setting, candidates, busy };
+}

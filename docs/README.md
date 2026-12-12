@@ -1,65 +1,33 @@
-# VitalHIS — Feature Documentation
+# VitalHIS functional spec
 
-This folder documents the functionality built so far in the VitalHIS prototype
-(`ui_kits/vitalhis_app/`), one subfolder per page/feature area. It exists so the
-product can be exported and handed to a backend/implementation team with a
-clear record of every screen, data model, interaction, and known gap — without
-having to re-derive it from the prototype's React source.
+One folder per feature. Each README covers: Overview, Data model, API, Access & audit, Notes.
 
-**This documentation is kept in sync with the code.** Per `CLAUDE.md`, any
-turn that adds or changes a design/feature must update the matching doc (or
-add a new subfolder) in the same turn.
+| Feature | Status | Doc |
+|---|---|---|
+| Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
+| Deployment: Supabase database, Coolify hosting | Built | [deployment](deployment/README.md) |
+| Appointments: Clockify sync, table, edit, bulk edit, delete (one from the details pane, or in bulk), booking new sessions (one or a weekly series, saved to Clockify) | Built | [appointments](appointments/README.md) |
+| Clients: client profile (`/clients/profile`, tabs Overview, Schedule, Agreed schedule, Services, Billing; no client id in the URL), synced from Clockify projects, services taken (multi-select), status (active / on hold / stopped service), bulk edit | Built | [clients](clients/README.md) |
+| Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
+| Disciplines: ABA, Speech, OT and others as categories for services; group, filter and bulk-set on the Services page | Built | [disciplines](disciplines/README.md) |
+| Calendar: read-only Schedule (day / week / month / agenda), Staff view and Client view of Clockify sessions, coloured by discipline | Built | [calendar](calendar/README.md) |
+| Staff: found from Clockify sessions (limited members included), renames followed by user id, active list import, bulk active/inactive, linking app accounts so Staff-role users see their own sessions, services offered (filled from the report with clients' services taken) | Built | [staff](staff/README.md) |
+| Staff profile: `/staff/:id` with Overview, Schedule (their sessions by day / week / month / agenda), Availability (weekly hours per location, in dated schedules such as this term and next, with an "hours end" badge on the Staff page), Services, Time off and Access tabs; header with job title, years at the clinic and years of experience; last day, booking status (Open / No new clients / Not bookable) and a status note, with "Left" days on the calendars and booking warnings | Built | [staff-profile](staff-profile/README.md) |
+| Time off (whole days or part of a day): therapists request their own, or the scheduling team enters a request on the profile with the day it was asked for, waiting for the owner's OK; approve or decline (`/time-off`, sidebar count, profile); "Short notice" under the notice days; unavailable hours and approved time off in red on the calendars, requests waiting in amber; session form warns when the therapist isn't available | Built | [time-off](time-off/README.md) |
+| Locations: `/locations` with Location → Unit → Room, capacity in sessions at once (assistants, supervisors and dyads count once), weekly hours and holidays, weekly usage per room and day, and linking to Clockify's Location and Room no. fields | Built | [locations](locations/README.md) |
+| Notifications and service reviews: where each service came from, sync adds services from sessions, "needs review" when no session uses one, bell, notifications page with history | Built | [notifications](notifications/README.md) |
+| Access: roles (Owner, Admin, Accountant, Scheduler, Therapist), invites by email from a staff profile that link the new account, role changes and turning accounts off, dollar values only with billing access, a **Roles & access** page where owners and admins tick what each role can do (with a live create/read/update/delete summary) | Built | [access](access/README.md) |
+| App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
+| Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built | [table-toolkit](table-toolkit/README.md) |
+| Scheduling assistant: Scheduling permissions (plan / publish, for Admin and Scheduler), clients' agreed schedules (weekly goals in hours or sessions, with session length) with ticks under each client in the Client view and a Goals filter, standing weekly sessions per client, checked against the therapist's hours, location, last day, booking status and clashes, each therapist's weekly hours goal (min–max) under their name in the Staff week view, weekly drafts in the Staff and Client week views (from standing sessions, last week or another draft; just this week or from now on), and checks on every draft session (hours, location, time off, double-booking, room space, booking status) with a to-check count and cover notes, then mark ready and publish the week to Clockify (retries never book twice; failures stay as drafts) ([plan](scheduling-assistant-plan.md)) | Built (v1, steps 1–7) | [scheduling-assistant](scheduling-assistant/README.md) |
+| Client time off: days or part of a day a client is away, on the agreed schedule; new drafts leave those sessions out, goals read Away, the Client view shows Away, and booking, standing and draft checks warn | Built | [client-time-off](client-time-off/README.md) |
+| Clients to avoid / therapists to avoid: pairs that must never be booked together, edited from the staff or client profile; booking, standing and draft sessions and publishing refuse them, calendars outline sessions already booked | Built | [clients-to-avoid](clients-to-avoid/README.md) |
+| Notice rule and new hours: notice days on Settings ("Short notice" on time-off requests), therapists send new weekly hours from a date (My hours on the Time off page) that count only once approved, and locked schedules | Built | [notice-and-new-hours](notice-and-new-hours/README.md) |
+| Slot Finder: `/slot-finder`, who can take a slot (one day or weekly): every active therapist checked against hours, time off, location, setting, booking status, services, clients to avoid, sessions already booked and their weekly maximum, grouped Fits / Almost fits / Can't with the reason; Book or Add to draft | Built | [slot-finder](slot-finder/README.md) |
+| Knowledge center: step-by-step guides with screenshots from a demo clinic of made-up people (`/knowledge`) | Built | [knowledge-center](knowledge-center/README.md) |
+| Settings: clinic-wide switches that turn features on or off (owners and admins); Where they work is off by default | Built | [settings](settings/README.md) |
+| Where they work: the settings each therapist works in (Clinic, In-home, Online, Community, School) on the profile; booking, the session form, calendars, standing and draft sessions warn on a session in another setting | Built | [where-they-work](where-they-work/README.md) |
+| Schedule Proposals (step 11): 11a built: each client's weekly times they can come (day, from–to, where, location, optional dates) and preferred therapists on the Agreed schedule; booking, the session form, standing sessions, drafts and the Slot Finder warn on a session outside them, and the Slot Finder lists preferred therapists first. 11b built: a Proposal tab on the client profile: Recommend schedule (goals split by session length, placed inside the client's times, each slot checked with the Slot Finder over 4 weeks, one therapist per service where possible), a week grid with each session's checks, and change / add / remove sessions. 11c built: mark as proposed (slots held for a clinic-set number of days, "On hold for a proposal" in the Slot Finder, proposals and booking), a copyable summary, record the reply (changes requested with can't-do ticks, or declined), new versions with history, withdraw, and a Schedule Proposals page with status filters. 11d built: accept with a start date (checks re-run for it), making the client's standing sessions in one step | Built | [schedule-proposals](schedule-proposals/README.md) |
+| Scheduling plan (therapist limits and client time off): steps 1–3, client time off, where they work, clients to avoid and notice rules / new hours built; the email-file import is on hold; Slot Finder (step 10) built; next caseload, travel and Schedule Proposals | Planned | [scheduling-plan](scheduling-plan.md) |
 
-## Index
-
-| Folder | Covers |
-| --- | --- |
-| [`dashboard/`](dashboard/README.md) | Home / overview screen |
-| [`calendar/`](calendar/README.md) | Schedule (Day/Week/Month/Agenda) + Floor view |
-| [`appointments/`](appointments/README.md) | New Appointment / Edit / Detail drawers, booking logic |
-| [`clients/`](clients/README.md) | Client directory, profile, segments, intake, waitlist |
-| [`client-availability/`](client-availability/README.md) | **BUILT** — client profile Schedule tab (weekly windows, location/service/provider-scoped rules, away periods, booking preferences) + its org settings + booking-time enforcement |
-| [`staff/`](staff/README.md) | Staff directory, profile, roles & permissions, schedules, time off, access/security |
-| [`locations/`](locations/README.md) | Branch → Building → Floor → Room hierarchy + floor-plan editor |
-| [`services/`](services/README.md) | Service catalog, categories, packages |
-| [`rates/`](rates/README.md) | Price list, rate cards, tax rules + the pricing engine |
-| [`invoices/`](invoices/README.md) | Invoice list (static demo — not yet wired up) |
-| [`discounts/`](discounts/README.md) | Line & invoice discounts, coupons, referrals |
-| [`forms/`](forms/README.md) | Form builder, field types, templates, submissions |
-| [`navigation-shell/`](navigation-shell/README.md) | Sidebar, header, mobile shell, routing/IA |
-| [`tabs/`](tabs/README.md) | **BUILT** — browser-style multi-tab workspace strip above the desktop shell |
-| [`auth-onboarding/`](auth-onboarding/README.md) | Sign in / create account, 4-step onboarding wizard |
-| [`settings/`](settings/README.md) | Org-level organization settings — grouped two-pane shell; General (terminology) + Team built, 20 placeholder categories across 8 groups |
-| [`configuration/`](configuration/README.md) | **BUILT** — fixed-field value lists (appointment status/type, client status): locked system defaults + full CRUD on custom values |
-| [`audit-log/`](audit-log/README.md) | Central HIPAA audit trail (Settings → Security & data) — action tabs, filters, diffs, retention, CSV export |
-| [`record-numbering/`](record-numbering/README.md) | **BUILT** — human-readable record numbers (`MRN-`, `INV-…`, etc.) on every entity + global ⌘K record search + location-visibility scope; spe
-| [`keyboard-shortcuts/`](keyboard-shortcuts/README.md) | **BUILT** — app-wide keyboard shortcuts, the `?` reference overlay, and the `window.SHORTCUTS` single-source-of-truth registry that keeps it current |
-| [`boot-loader/`](boot-loader/README.md) | **BUILT** — static app-shell skeleton shown in `index.html` until React mounts, masking the in-browser Babel transpile wait |
-
-## How to read these docs
-
-Each page's `README.md` follows the same shape:
-
-1. **Overview** — what the screen/feature is for.
-2. **Screens & states** — the views, tabs, modes it supports.
-3. **Data model** — the fields/entities it reads and writes, taken directly
-   from `data.jsx` and each feature's `*Kit.jsx` store.
-4. **Interactions & business rules** — what the user can do, and any logic
-   worth carrying into a real backend (conflict detection, access grants,
-   segment rules, etc.).
-5. **Persistence** — the `localStorage` key the prototype uses to fake
-   durability (prototype-only; a real backend replaces this with an API).
-6. **Backend / build notes** — gaps, stubs, and things a backend implementer
-   needs to design for that aren't visible just from clicking the prototype.
-
-## Source map
-
-The design system's app UI kit lives at `ui_kits/vitalhis_app/`:
-
-- `index.html` — app shell, screen router (`SCREEN_MAP`), theme + platform state
-- `shared.jsx` — Icon, Badge, Avatar, Button, StatCard, PageHeader, Tabs, SectionTabs, etc.
-- `data.jsx` — all demo data (appointments, clients, staff, locations, services, forms)
-- `Navigation.jsx` — desktop `Sidebar` + `AppHeader` + `SubNav`, and the full IA (`NAV_SECTIONS`/`SUBNAV`)
-- `MobileShell.jsx` — phone shell (top bar, bottom tabs, drawer, "More" sheet)
-- `pages/*.jsx` — one file (or kit + screen split) per feature area
-- `auth.html` + `AuthScreens.jsx` + `Onboarding.jsx` — signed-out experience
+The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

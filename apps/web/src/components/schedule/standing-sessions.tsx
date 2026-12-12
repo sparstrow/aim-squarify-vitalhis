@@ -1,0 +1,506 @@
+import { useCallback, useId, useState, type FormEvent } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  CLIENT_AWAY_REASON_LABELS,
+  GOAL_SESSION_LENGTHS,
+  WEEKDAYS,
+  goalProgress,
+  minutesText,
+  standingMinutesInWeek,
+  standingSessionInputSchema,
+  type AgreedSchedule,
+  type AvailabilityConflict,
+  type ClientGoal,
+  type StandingSession,
+  type StandingSessionInput,
+  type StandingWarning,
+  CLIENT_EXCLUDED_TEXT,
+  OUTSIDE_AVAILABILITY_TEXT,
+} from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { conflictText, wrongSettingText } from '@/components/calendar/availability';
+import { PlacePicker } from '@/components/locations/place-picker';
+import { progressText } from '@/components/schedule/goal-progress';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
+
+/**
+ * Standing weekly sessions (scheduling assistant step 3): how a client's agreed schedule is normally
+ * booked. Kept in VitalHIS only; each week's draft will be built from them. Checked on their next date
+ * against the therapist's hours, location, first and last day, booking status and other standing
+ * sessions. Warnings only.
+ */
+
+const isoToday = () => format(new Date(), 'yyyy-MM-dd');
+const dateOf = (iso: string) => new Date(`${iso}T00:00:00`);
+const shortDate = (iso: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(dateOf(iso));
+const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
+const dayShort = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2024, 0, w));
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const clock = (m: number) =>
+  new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(2024, 0, 1, Math.floor(m / 60), m % 60));
+export const standingTimeText = (s: Pick<StandingSession, 'start' | 'minutes'>) => `${clock(toMin(s.start))} – ${clock(toMin(s.start) + s.minutes)}`;
+
+/** Monday..Sunday (YYYY-MM-DD) of the week containing a date. */
+export function weekOf(iso: string): [string, string] {
+  const d = dateOf(iso);
+  const back = (d.getDay() + 6) % 7;
+  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  return [format(mon, 'yyyy-MM-dd'), format(sun, 'yyyy-MM-dd')];
+}
+
+/** The first date on or after `from` on an ISO weekday. */
+function nextOn(from: string, weekday: number): Date {
+  const d = dateOf(from);
+  const iso = d.getDay() === 0 ? 7 : d.getDay();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + ((weekday - iso + 7) % 7));
+}
+
+export function warningText(w: StandingWarning): string {
+  switch (w.kind) {
+    case 'last_day':
+      return `Runs past their last day (${shortDate(w.date)})`;
+    case 'not_bookable':
+      return 'Not taking sessions';
+    case 'new_client':
+      return 'Takes no new clients';
+    case 'therapist_clash':
+      return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
+    case 'client_clash':
+      return 'Client has another standing session then';
+    case 'no_hours':
+      return 'No hours set to check against';
+    case 'client_away':
+      return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
+    case 'wrong_setting':
+      return wrongSettingText(w.setting);
+    case 'client_excluded':
+      return CLIENT_EXCLUDED_TEXT;
+    case 'outside_availability':
+      return OUTSIDE_AVAILABILITY_TEXT;
+    default:
+      return conflictText(w as AvailabilityConflict);
+  }
+}
+
+/** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
+export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+  const today = isoToday();
+  const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
+  const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
+  if (!minutes.length) return <p className="text-xs text-muted-foreground">No standing sessions for this yet.</p>;
+  const p = goalProgress(goal, minutes);
+  return (
+    <p
+      className={cn(
+        'flex items-center gap-1 text-xs',
+        p.status === 'met' ? 'text-emerald-700 dark:text-emerald-400' : p.status === 'over' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground',
+      )}
+    >
+      {p.status === 'met' && <Check className="size-3.5" aria-hidden="true" />}
+      <HelpTarget help={SCHEDULE_HELP.tally}>
+        Standing sessions give {progressText(p, goal.unit)}
+        {p.status === 'over' && ' (over)'}
+        {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
+      </HelpTarget>
+    </p>
+  );
+}
+
+const isPast = (s: StandingSession, on: string) => s.endsOn !== null && s.endsOn < on;
+
+export function StandingList({
+  schedule,
+  onEdit,
+  onDelete,
+  deletingId,
+}: {
+  schedule: AgreedSchedule;
+  onEdit: (s: StandingSession) => void;
+  onDelete: (s: StandingSession) => void;
+  deletingId: string | null;
+}) {
+  const [showPast, setShowPast] = useState(false);
+  const on = isoToday();
+  const current = schedule.standing.filter((s) => !isPast(s, on));
+  const past = schedule.standing.filter((s) => isPast(s, on));
+  const card = (s: StandingSession) => (
+    <StandingCard key={s.id} s={s} onEdit={() => onEdit(s)} onDelete={() => onDelete(s)} deleting={deletingId === s.id} today={on} />
+  );
+  return (
+    <div className="space-y-2">
+      {current.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+          No standing sessions yet. Add how the goal is normally booked, one weekly session at a time.
+        </p>
+      ) : (
+        <ul className="space-y-2">{current.map(card)}</ul>
+      )}
+      {past.length > 0 && (
+        <>
+          <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
+            {showPast ? 'Hide' : 'Show'} ended standing sessions ({past.length})
+          </Button>
+          {showPast && <ul className="space-y-2 opacity-75">{past.map(card)}</ul>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function StandingCard({
+  s,
+  onEdit,
+  onDelete,
+  deleting,
+  today,
+}: {
+  s: StandingSession;
+  onEdit: () => void;
+  onDelete: () => void;
+  deleting: boolean;
+  today: string;
+}) {
+  const place = [s.location, s.room].filter(Boolean).join(' · ');
+  const notes = s.warnings.filter((w) => w.kind === 'no_hours');
+  const problems = s.warnings.filter((w) => w.kind !== 'no_hours');
+  const dates = s.endsOn ? `${shortDate(s.startsOn)} – ${shortDate(s.endsOn)}` : s.startsOn > today ? `From ${shortDate(s.startsOn)}` : null;
+  return (
+    <li className={cn('rounded-lg border p-3', problems.length && 'border-amber-500/50')}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <p className="text-sm font-medium">
+            {dayShort(s.weekday)} {standingTimeText(s)}
+            <span className="font-normal text-muted-foreground"> · {minutesText(s.minutes)}</span>
+          </p>
+          <p className="text-sm">
+            {s.serviceName} <span className="text-muted-foreground">with</span> {s.staffName}
+          </p>
+          {place && <p className="text-xs text-muted-foreground">{place}</p>}
+          {dates && <p className="text-xs text-muted-foreground">{dates}</p>}
+          {problems.map((w, i) => (
+            <p key={i} className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+              {warningText(w)}
+            </p>
+          ))}
+          {notes.map((w, i) => (
+            <p key={`n${i}`} className="text-xs text-muted-foreground">
+              {warningText(w)}
+            </p>
+          ))}
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${dayName(s.weekday)} standing session`}>
+            <Pencil aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-destructive"
+            disabled={deleting}
+            onClick={() => window.confirm('Remove this standing session? Use an end date instead if the schedule just changed.') && onDelete()}
+            aria-label={`Remove the ${dayName(s.weekday)} standing session`}
+          >
+            {deleting ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function StandingForm({
+  clientId,
+  schedule,
+  standing,
+  onSaved,
+  onDone,
+}: {
+  clientId: string;
+  schedule: AgreedSchedule;
+  standing: StandingSession | null;
+  onSaved: (next: AgreedSchedule) => void;
+  onDone: () => void;
+}) {
+  const ids = useId();
+  const queryClient = useQueryClient();
+  // A row's service or therapist may no longer be on offer; keep it selectable while editing that row.
+  const services =
+    standing && !schedule.services.some((s) => s.id === standing.serviceId)
+      ? [...schedule.services, { id: standing.serviceId, name: standing.serviceName }]
+      : schedule.services;
+  const staff =
+    standing && !schedule.staff.some((s) => s.id === standing.staffId)
+      ? [
+          ...schedule.staff,
+          {
+            id: standing.staffId,
+            name: standing.staffName,
+            bookingStatus: 'open' as const,
+          },
+        ]
+      : schedule.staff;
+  const [serviceId, setServiceId] = useState(standing?.serviceId ?? (services.length === 1 ? services[0]!.id : ''));
+  const [staffId, setStaffId] = useState(standing?.staffId ?? '');
+  const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
+  const [start, setStart] = useState(standing?.start ?? '09:00');
+  const [minutes, setMinutes] = useState(String(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60));
+  const [location, setLocation] = useState(standing?.location ?? '');
+  const [room, setRoom] = useState(standing?.room ?? '');
+  const [startsOn, setStartsOn] = useState(standing?.startsOn ?? isoToday());
+  const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
+
+  const body: StandingSessionInput = {
+    serviceId,
+    staffId,
+    weekday: Number(weekday),
+    start,
+    minutes: Number(minutes),
+    location: location.trim() || null,
+    room: room.trim() || null,
+    startsOn,
+    endsOn: endsOn || null,
+  };
+  const check = standingSessionInputSchema.safeParse(body);
+  const issue = (k: string) => (!check.success ? check.error.issues.find((i) => i.path[0] === k)?.message : undefined);
+  const startBad = start !== '' && issue('start');
+  const lengthBad = issue('minutes');
+  const datesBad = issue('endsOn');
+
+  // The room picker shows space on the next date this session falls on.
+  const today = isoToday();
+  const day = startsOn ? nextOn(startsOn > today ? startsOn : today, Number(weekday)) : null;
+  const first =
+    day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
+  const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
+  const ignoreBlocked = useCallback(() => {}, []);
+
+  const save = useMutation({
+    mutationFn: () =>
+      standing
+        ? api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${standing.id}`, { method: 'PUT', body })
+        : api<AgreedSchedule>(`/clients/${clientId}/standing-sessions`, {
+            method: 'POST',
+            body,
+          }),
+    onSuccess: (next) => {
+      onSaved(next);
+      void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
+      toast.success(standing ? 'Standing session saved' : 'Standing session added');
+      onDone();
+    },
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (check.success && !save.isPending) save.mutate();
+  };
+  const lengths = [
+    ...new Set([
+      ...GOAL_SESSION_LENGTHS,
+      ...(standing ? [standing.minutes] : []),
+      ...schedule.goals.flatMap((g) => (g.sessionMinutes ? [g.sessionMinutes] : [])),
+    ]),
+  ].sort((a, b) => a - b);
+  const notBookable = staff.filter((s) => s.bookingStatus === 'not_bookable');
+  // Clients to avoid: can't be picked (the server refuses); one already on this row stays.
+  const avoid = new Set(schedule.excludedStaffIds.filter((id) => id !== standing?.staffId));
+
+  return (
+    <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <h3 className="flex items-center gap-2 text-sm font-medium">
+          <Repeat className="size-4 text-primary" aria-hidden="true" />
+          {standing ? 'Edit standing session' : 'New standing session'}
+        </h3>
+
+        <div className="space-y-2">
+          <Label htmlFor={`${ids}-service`}>Service</Label>
+          <Select
+            value={serviceId}
+            onValueChange={(id) => {
+              setServiceId(id);
+              // A new one takes the agreed session length of that service's current goal.
+              const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
+              if (!standing && agreed) setMinutes(String(agreed));
+            }}
+          >
+            <SelectTrigger id={`${ids}-service`} className="w-full">
+              <SelectValue placeholder="Pick a service" />
+            </SelectTrigger>
+            <SelectContent>
+              {services.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+          <Select value={staffId} onValueChange={setStaffId}>
+            <SelectTrigger id={`${ids}-staff`} className="w-full">
+              <SelectValue placeholder="Pick a therapist" />
+            </SelectTrigger>
+            <SelectContent>
+              {staff
+                .filter((s) => s.bookingStatus !== 'not_bookable')
+                .map((s) => (
+                  <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
+                    {s.name}
+                    {avoid.has(s.id) ? (
+                      <span className="text-muted-foreground"> · can’t be booked with this client</span>
+                    ) : (
+                      s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
+                    )}
+                  </SelectItem>
+                ))}
+              {notBookable.map((s) => (
+                <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
+                  {s.name} <span className="text-muted-foreground"> · {avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-day`}>Day</Label>
+            <Select value={weekday} onValueChange={setWeekday}>
+              <SelectTrigger id={`${ids}-day`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {WEEKDAYS.map((w) => (
+                  <SelectItem key={w} value={String(w)}>
+                    {dayName(w)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-start`}>Start</Label>
+            <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-length`}>Length</Label>
+            <Select value={minutes} onValueChange={setMinutes}>
+              <SelectTrigger id={`${ids}-length`} className="w-full" aria-invalid={!!lengthBad || undefined}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {lengths.map((m) => (
+                  <SelectItem key={m} value={String(m)}>
+                    {minutesText(m)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {(startBad || lengthBad) && <p className="text-xs text-destructive">{startBad || lengthBad}</p>}
+
+        <PlacePicker
+          idPrefix={ids}
+          staffId={staffId || null}
+          location={location}
+          room={room}
+          start={first}
+          end={firstEnd}
+          projectId={schedule.projectId}
+          service={services.find((s) => s.id === serviceId)?.name ?? null}
+          onChange={(patch) => {
+            if (patch.location !== undefined) setLocation(patch.location);
+            if (patch.room !== undefined) setRoom(patch.room);
+          }}
+          onBlocked={ignoreBlocked}
+        />
+        {first && (
+          <p className="-mt-3 text-xs text-muted-foreground">
+            Room space shown for the next one,{' '}
+            {new Intl.DateTimeFormat(undefined, {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+            }).format(first)}
+            .
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-4">
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-from`}>From</Label>
+            <Input id={`${ids}-from`} type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={`${ids}-until`}>Until (optional)</Label>
+            <Input
+              id={`${ids}-until`}
+              type="date"
+              value={endsOn}
+              min={startsOn || undefined}
+              onChange={(e) => setEndsOn(e.target.value)}
+              className="w-44"
+              aria-invalid={!!datesBad || undefined}
+            />
+          </div>
+        </div>
+        {datesBad && <p className="text-xs text-destructive">{datesBad}</p>}
+
+        <p className="text-xs text-muted-foreground">
+          Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other standing
+          sessions.
+        </p>
+        {save.isError && (
+          <p className="text-sm text-destructive" role="alert">
+            {save.error.message}
+          </p>
+        )}
+      </div>
+      <div className="flex justify-end gap-2 border-t p-4">
+        <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!check.success || save.isPending}>
+          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          {standing ? 'Save' : 'Add standing session'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Count of standing sessions with warnings, for a badge. */
+export function StandingWarningsBadge({ standing }: { standing: readonly StandingSession[] }) {
+  const n = standing.filter((s) => s.warnings.some((w) => w.kind !== 'no_hours')).length;
+  if (!n) return null;
+  return (
+    <HelpTarget help={SCHEDULE_HELP.toCheck} label={`${n} to check`}>
+      <Badge variant="outline" className="border-amber-500/50 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-400">
+        {n} to check
+      </Badge>
+    </HelpTarget>
+  );
+}

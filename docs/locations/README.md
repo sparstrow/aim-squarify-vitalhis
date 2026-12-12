@@ -1,242 +1,142 @@
 # Locations
 
-Source: `ui_kits/vitalhis_app/pages/Locations.jsx`, `LocationKit.jsx`,
-`LocationFloorEditor.jsx` · Routes: `locations` (browse), `locations.floors`,
-`locations.rooms`.
-
 ## Overview
+The clinic's places at `/locations` (sidebar **Locations**, or the command palette): **Location → Unit (optional) → Room**. It also covers each location's opening hours and holidays, and how full each place got in a week.
 
-Manages the clinic's physical footprint as a **Branch → Building → Floor →
-Room** hierarchy, including an interactive floor-plan designer, and shows
-which staff have access to each location/floor/room.
+**Layout** (after the prototype's Locations page):
+- A **Structure** tree on the left (wide screens only): All locations, then each location, with its units when selected.
+- A breadcrumb above the content.
+- The selection is in the URL: `?location=<id>&unit=<id>&tab=hours`. These are settings ids, not PHI.
 
-## Screens & states
+**All locations**
+- One card per location:
+  - Address, or its hours.
+  - A mini-map of its rooms: tiles sized by capacity, coloured by first discipline.
+  - Unit, room and capacity counts.
+  - This week's sessions and busiest moment.
+- An **In Clockify** card lists every value used in the Location and Room no. fields in the last year. It shows the session count for each value and what it links to, or **Not linked**.
+- An unlinked room value at a known location has **Add as room**.
 
-### Browse (`LocationsScreen`, default `route="overview"`)
+**A location.** Shows:
+- Stats: rooms, capacity, sessions this week, and the busiest moment against capacity (red when over).
 
-A sticky **Ribbon** shows a breadcrumb (All Locations → Branch → Building →
-Floor) and contextual actions (Add branch/building/floor, or Edit layout at
-the floor level), a layout switch (Split / Cards / Stack), Export, and a
-density toggle. Below it, `FocusContent` renders based on how deep the
-breadcrumb is:
+It has two tabs:
 
-- **All branches**: card grid, one per branch (type, city/region, building/
-  floor/room counts, active/inactive badge, manager name). "Add branch" tile.
-- **Branch selected**: stat row (buildings, floors, rooms, staff-with-access,
-  branch code) + an **Overview** / **Hours & Holidays** tab split
-  (`SectionTabs`, see below) + either a **Cards** grid of buildings or a
-  **Stack** view (`BuildingStack`) — a vertical cross-section of a building's
-  floors with a room-type-mix mini-bar per floor, ordered ground-up. "Add
-  building" tile.
-- **Building selected**: an Overview / Hours & Holidays tab split, same as
-  Branch; Overview shows a card grid of floors (room count, total capacity,
-  mini floor-plan thumbnail) and "Add floor" tile.
-- **Floor selected**: floor-plan preview (`FitPlan`, auto-scaled to its
-  container) + "Edit layout" button; a room list (icon, number+name, type,
-  capacity, avatar stack of staff with access, status badge); and a
-  **"Staff with access"** card (everyone whose `locationAccess` grants reach
-  this floor).
+**Overview**
+- Week navigation.
+- A bar per day: most sessions at once, with a dashed capacity line.
+- Unit cards with mini-maps. Click one to open that unit.
+- The rooms table:
+  - Room, Unit, Clockify Room no., For (disciplines) and Capacity.
+  - Sessions this week.
+  - Busiest moment: "peak / capacity", red with minutes over capacity when exceeded.
+- A line under the table counts the sessions with no (or an unknown) room.
 
-Layout persists across sessions (`vitalhis_loc_layout` in localStorage). The
-**split** layout adds a left `Tree` (Branch → Building → Floor → Room,
-expand/collapse) alongside the same focus content; not offered on mobile.
+**Hours & holidays**
+- One opening span per weekday, on 15-minute steps.
+- Holidays, each with a name, a date and "Every year".
+- Edited as a draft and saved together. Leaving with unsaved changes asks first.
 
-### Flat views — Floors / Rooms / Hours & Holidays (`locations.floors`, `locations.rooms`, `locations.hours`)
+**A unit.** The same Overview, limited to its rooms. It has Rename and Remove; removing a unit keeps its rooms directly under the location.
 
-Cross-branch card grid of every floor (`AllFloors`) or a flat table of every
-room with its full location breadcrumb (`AllRooms`) — either drills back into
-the Browse view at that node. **`AllHours`** (new) lists every branch with a
-one-line hours/holiday summary ("5 days/week · 8:00 AM–6:00 PM · 4 holidays")
-and, indented under it, any building with a custom-hours override; "Manage"
-on either jumps into that branch's/building's Hours & Holidays tab directly
-(`sel.tab = 'hours'`).
+**Starting data** (migration 0017; the Clockify values are defaults, editable):
 
-### Hours & Holidays tab (`HoursHolidaysPanel`, on Branch/Building detail)
+| Location | Unit | Room | Capacity | For | Clockify Room no. |
+|---|---|---|---|---|---|
+| Mississauga | none | Little Learners Room | 3 | ABA, Speech | `Little Learners` |
+| Mississauga | none | Advanced Learners Room | 4 | ABA, Speech | `Advanced Learners` |
+| Mississauga | none | Sensory Motor Room | 2 | OT | `Sensory Motor` |
+| Brampton | Unit 212 | Speech Therapy Room | 2 | Speech | `212 Speech` |
+| Brampton | Unit 212 | Room 1 | 2 | ABA | `212 Room 1` |
+| Brampton | Unit 212 | Room 2 | 2 | ABA, Speech | `212 Room 2` |
+| Brampton | Unit 212 | OT space | 2 | OT | `212 OT` |
+| Brampton | Unit 215 | Rooms 1–7 | 2 each | ABA, Speech | `215 Room 1` … `215 Room 7` |
 
-- **Branch scope**: owns the default **weekly hours** grid (`WeeklyHoursEditor`
-  — Mon→Sun, each day toggled open/closed with a start/end time when open;
-  "Sunday closed" is just a closed day in this grid, not a holiday) and the
-  branch-wide **holidays & closures** list (`HolidaysEditor` — name, date,
-  "repeats yearly" toggle; add/remove). Holidays apply to every building at
-  that branch, including ones with custom hours.
-- **Building scope**: a segmented **Inherit branch / Custom hours** toggle;
-  inheriting shows (and disables) the branch's grid for reference, "Custom
-  hours" unlocks its own independent weekly grid (`building.hoursOverride`)
-  that replaces the branch default wholesale for every floor/room in that
-  building. No holidays editor at building scope — holidays are branch-wide
-  only (see Data model below).
+### Capacity: what counts as one session
+Capacity is **sessions at once**.
+- A child with their therapist is one session.
+- A third person in the room (a therapist assistant or a supervisor) doesn't add one. Their time entry shares the child, so it is part of the same session.
+- A **dyad** (one therapist, two children) is one session. The entries share the therapist.
 
-### Floor-plan editor (`LocationFloorEditor`)
+So time entries that **overlap and share a staff member or a client** are one session (`countConcurrent` in `packages/shared/src/locations.ts`). The busiest moment is the most such sessions running at the same time. Back-to-back entries (one ends as the next starts) don't overlap.
 
-A full-screen canvas editor opened from "Edit layout":
+Only sessions count: not deleted in Clockify, finished, and not on an internal (non-client) task.
 
-- **Tools**: Select vs Draw (keyboard `V`/`R`); a palette of room-type presets
-  draggable onto the canvas (`ROOM_PRESETS`); in Draw mode, click-drag draws a
-  rectangle of the chosen type.
-- **Canvas**: grid-snapped rooms (`snap`/`clamp` to grid + floor bounds),
-  move/resize (8 handles, rotation-aware math) and rotate (15° steps) via
-  handles; keyboard Delete/Backspace to remove, Cmd/Ctrl+D to duplicate.
-- **Inspector** (docked or floating): with nothing selected, shows a floor
-  summary (room count, total ft², breakdown by type); with a room selected,
-  edits name, number, capacity, type, status (available/in-use/maintenance),
-  shape (rect/L), rotation (0°/90°), services offered, equipment (free text),
-  plus Duplicate/Delete.
-- Zoom controls, grid toggle, snap toggle. Autosaves on every change (calls
-  `onCommit(rooms)` back to the parent, which persists to `locStore`).
+### Linking to Clockify
+- A location's **Clockify value** is what sessions carry in Clockify's **Location** field (e.g. `Brampton`).
+- A room's is what they carry in **Room no.**, unique within its location.
+- Matching ignores case and extra spaces.
+- Renaming a value here doesn't change sessions in Clockify: they keep the old value until edited there.
+- Today every session has a Location, or none. Room no. isn't filled in on sessions yet, so room usage stays at 0 until staff start entering it.
 
-### Add modal
+### Picking a room when editing a session
+In the session edit form (Calendar, Appointments), **Location** is a dropdown of the locations here. Choosing one clears Room.
 
-A single modal (`AddModal`) whose fields change by `kind`: Branch (name,
-code, type, city, province), Building (name, code, description), Floor (name,
-level number, plan size preset: Small/Medium/Large), Room (name, number,
-type — actual room creation typically happens via the floor editor instead).
+**Room** lists that location's rooms:
+- Only rooms for the service's discipline (and rooms for any discipline). The hint under it says how many others are hidden.
+- Grouped by unit.
+- Each shows its space **at the session's time**, updating as date, time, client or service change:
+  - "2 of 3 free".
+  - "Joins a session here": the child or the therapist is already in that room then (an assistant, supervisor or dyad), so no extra space is needed.
+  - **Full**: shown, but it can't be picked.
+- If the chosen room becomes full after a time change, the form says so and Save is off.
 
-## Data model (`data.jsx`: `LOCATION_TREE`, `LocationKit.jsx`: taxonomy/access/hours helpers)
+The API checks the same thing on save:
+- Saving a session into a full room is refused with 409 `room_full`, audited as a failed `appointment.updated`. This covers bulk edit too.
+- The check only runs when the time, client, location or room changes, so a session already over capacity can still have its tags edited.
 
-```
-Branch:   { id, name, code, type, status, street, city, region, postal, country,
-            phone, email, manager, timezone,
-            hours: DayHours[7],       // weekly grid, Mon→Sun, branch default
-            holidays: Holiday[],      // full-day closures, branch-wide
-            buildings: Building[] }
-Building: { id, name, code, desc, hoursOverride: DayHours[7] | null,  // null = inherit branch
-            floors: Floor[] }
-Floor:    { id, name, level, gw, gh, rooms: Room[] }   // gw/gh = canvas plan size
-Room:     { id, number, name, type, x, y, w, h, rotation, shape: 'rect'|'L',
-            capacity, status: available|in-use|maintenance,
-            services: string[], equipment: string[] }
-DayHours: { on: boolean, start: 'HH:MM', end: 'HH:MM' }   // on:false = closed that day
-Holiday:  { id, name, date: 'YYYY-MM-DD', recurring: boolean }  // recurring = same month+day every year
-```
+Accounts without `locations.read` keep the free-text Location and Room fields.
 
-**Hours resolution helpers** (`LocationKit.jsx`, also consumed by Calendar —
-see `calendar/README.md`):
-- `locEffectiveHours(branch, building)` — the weekly grid actually in effect
-  (building's `hoursOverride` wins wholesale if set, else the branch default;
-  pass `building: null` for the branch's own default).
-- `locIsOpen(branch, building, date)` — checks holidays first, then the
-  effective weekly grid for that date's day-of-week; returns
-  `{ open, reason: 'holiday'|'closed', holiday? }` or `{ open: true, start, end }`.
-- `locHoursSpanMinutes(hours)` — overall min-open/max-close across the week,
-  for sizing a calendar's hour gutter to real hours instead of a constant.
-- `locHoursRangeLabel(hours)` / `locFmtHM`/`locFmtHolDate` — display formatting
-  (used by the `AllHours` summary cards).
+## Data model
+Migration `0017_locations.sql`. Not PHI.
 
-**Room types** (`ROOM_TYPES`): consultation, exam, treatment, office, waiting,
-lab, reception, storage, restroom — each with a label, color, and icon.
-`roomMetrics(room)` estimates real-world sqft from canvas units (24 units ≈ 1 ft).
+- `locations`:
+  - `id`, `name`, `clockify_value`, `address`.
+  - `created_by`, timestamps, `deleted_at`.
+  - Name and Clockify value are unique (case-insensitive) among live rows.
+- `location_units`:
+  - `id`, `location_id`, `name` (unique per location).
+  - Timestamps, `deleted_at`.
+- `rooms`:
+  - `id`, `location_id`, `unit_id` (nullable), `name`.
+  - `clockify_value`, unique per location.
+  - `capacity`, 1–20.
+  - `discipline_ids uuid[]`: empty means any. Checked against `disciplines` by the API.
+  - Timestamps, `deleted_at`.
+- `location_hours`: `(location_id, weekday 1–7)` primary key, `opens < closes`. Replaced as a whole.
+- `location_holidays`: `(location_id, on_date)` primary key, `name`, `repeats_yearly`. Replaced as a whole.
 
-**Location access grants** (also documented in `staff/README.md`, defined
-here in `LocationKit.jsx` since Locations and Staff both consume it):
-```
-{ mode: 'all' | 'custom', branches: id[], floors: id[], rooms: id[] }
-```
-Tri-state helpers (`locAccessBranchState`/`FloorState`/`RoomState` →
-`'full'|'partial'|'none'`) and toggle functions (`locToggleBranch/Floor/Room`)
-implement "unchecking a child of a fully-granted parent splits the grant down
-to unaffected siblings" — the same idiom as nested folder sharing. This is
-the single access model shared by: the Staff profile's Locations tab, the
-Locations page's "staff with access" views, and the Appointment drawer's
-room-filtering (see `appointments/README.md`).
+Permissions `locations.read` and `locations.edit` are added to `role_permissions`:
+- Owner and Admin: both.
+- Accountant and Scheduler: read.
 
-**Shared `Select` control** (`LocationKit.jsx`, exposed on `window.Select` —
-used by every dropdown across the whole app, not just Locations): its option
-list is portalled to `document.body` so it can escape scroll containers and
-animation-created stacking contexts. `useSelectOutside`'s document-level
-`mousedown` listener closes the dropdown on any click outside the trigger —
-it now explicitly excludes clicks inside the portalled list (`data-select-drop`
-via `closest()`). Without that exclusion, the outside-click handler fired (and
-unmounted the portal) on `mousedown`, before the option's own `onClick` could
-run, so clicking an option never actually changed the field's value. Any new
-portalled dropdown/menu should follow the same pattern.
+## API
+Shapes are in `packages/shared/src/locations.ts`.
 
-## Interactions & business rules
+| Method & path | Permission | Does |
+|---|---|---|
+| `GET /api/locations` | `locations.read` | Locations with units, rooms, hours and holidays. Disciplines. Clockify Location / Room no. values from the last year with session counts and their match, plus sessions without a Location |
+| `POST /api/locations` | `locations.edit` | Add a location (201). 409 `duplicate_name` / `duplicate_value` |
+| `PUT /api/locations/:id` | `locations.edit` | Change name, Clockify value, address |
+| `DELETE /api/locations/:id` | `locations.edit` | Soft-delete it with its units and rooms (204) |
+| `PUT /api/locations/:id/hours` | `locations.edit` | Replace weekly hours and holidays. 400 if a weekday or holiday date repeats, or opening isn't before closing |
+| `POST / PUT / DELETE /api/locations/:id/units[/:unitId]` | `locations.edit` | Add, rename, remove a unit. Removing keeps its rooms, without a unit |
+| `POST / PUT / DELETE /api/locations/:id/rooms[/:roomId]` | `locations.edit` | Add, change, remove a room. 400 `invalid_unit` / `invalid_discipline`, 409 `duplicate_value`, up to 100 rooms per location |
+| `POST /api/locations/room-availability` | `appointments.edit` or `appointments.create` | For a session being edited (`appointmentId`) or booked for a therapist (`staffId`; exactly one of the two), with `start`, `end`, `location`, `projectId`, `service` name: every room at that location with capacity, sessions already in it at once during that time, `joins`, `full`, and whether it fits the service's discipline. The session itself is left out of the counts |
+| `GET /api/locations/usage?from=&to=` | `locations.read` | Per location: total sessions, peak, when it was first reached, and minutes over capacity. The same per room, plus sessions without a room, and sessions and peak per day. Dates in clinic time, up to 31 days |
 
-- Room floor-plan geometry (x/y/w/h/rotation) is authored visually and is
-  the same geometry rendered by Floor view's spatial map (see
-  `calendar/README.md`) — the two features share `LOCATION_TREE`.
-- Only **Branch (Location) / Floor / Room** are grantable access levels —
-  "Building" is deliberately not a grain, per product decision noted in code.
-- **Hours cascade**: Branch sets default weekly hours; a Building may
-  inherit (default) or override wholesale — there's no per-floor/per-room
-  override, by the same "keep the grain small" decision as access grants.
-  **Holidays** live at Branch level only and apply to every building
-  underneath, including ones with custom hours — a building can't remove or
-  add its own holiday on top of the branch's list in this prototype.
-- Calendar (Schedule, Floor view, Staff view, Client view) all read these
-  hours/holidays live via `locIsOpen`/`locEffectiveHours`/`locHoursSpanMinutes`
-  — see `calendar/README.md` for exactly what each view does with them
-  (closed-day shading, hour-span sizing, booking validation).
+## Access & audit
+- Reads of the settings aren't audited: no person is named.
+- Changes are audited inside their transaction:
+  - `location.created` / `updated` (`changed` fields) / `deleted` (`rooms`, `units` counts).
+  - `location.hours_updated` (`openDays`, `holidays`).
+  - `location_unit.created` / `updated` / `deleted` (`roomsMoved`).
+  - `room.created` / `updated` (`changed`, `capacity`) / `deleted`.
+- `GET /api/locations/usage` reads session data, so it writes `locations.usage_viewed` with the range and counts only.
+- `POST /api/locations/room-availability` writes `rooms.availability_viewed`, with the session id (or staff id when booking), location id, and counts of rooms and full rooms.
+- Nothing returned names a client or staff member.
 
-## Per-location settings — inherit/override (2026-07-18)
-
-Source: `pages/LocationSettings.jsx` (`LocationSettingsPanel`), mounted as the
-**Settings** tab on a branch (`BranchDetail` in `Locations.jsx`, tabs Overview ·
-Hours & Holidays · Settings). Fully functional and dynamic — renders for every
-branch in the location tree.
-
-- **Model:** each setting inherits the practice default (spec `LOCSET_GROUPS`
-  mirrors `SettingsCatalog.jsx` values) until explicitly overridden for that
-  branch. Groups: Scheduling, Online booking, Client notifications,
-  Cancellation policy.
-- **Row states:** inherited → dimmed non-interactive control + "Inherited from
-  Practice settings" + an **Override** button; overridden → tinted row,
-  OVERRIDDEN badge, live editable control (toggle / select / segmented / time),
-  **Reset** reverts to inherit.
-- **Header card:** explains inheritance, shows the branch's override count and
-  a **Reset all**. Per-group "N overridden" chips.
-- **Persistence:** `vitalhis_location_settings_v1` →
-  `{ [branchId]: { [settingKey]: localValue } }`; key present ⇔ overridden.
-- **Backend notes:** store per-location values sparsely (only overrides);
-  effective value = location override ?? practice default, so changing a
-  practice default propagates to all non-overriding locations. Operating hours
-  stay in the Hours & Holidays tab (branch/building hours model), not here.
-  **Location-based service pricing** follows the same inherit/override principle
-  but lives under Rates › Location pricing (tiers + absolute per-branch prices)
-  — see `docs/rates`, not this panel.
-
-## Persistence
-
-`localStorage` key **`vitalhis_loc_tree_v1`** (the whole tree, including
-hours/holidays) and **`vitalhis_loc_layout`** (Split/Cards/Stack preference),
-seeded from `data.jsx`'s `LOCATION_TREE`.
-
-**Schema-migration guard**: `locStore.load()` validates that every branch in
-the cached tree has array-shaped `hours`/`holidays` (the shape the Hours &
-Holidays feature introduced — branch `hours` used to be a plain display
-string like `"Mon–Fri · 8:00–18:00"`). If a stale pre-feature cache is found,
-it's discarded in favor of a fresh tree from `data.jsx` rather than silently
-making every day read as closed everywhere hours are checked. This is a
-making-the-demo-not-lie safeguard, not a real migration system — a real
-backend needs a proper schema version, not a shape sniff.
-
-## Backend / build notes
-
-- Room `status` (available/in-use/maintenance) is set manually in the editor
-  today; a real system should derive "in-use" live from the appointments
-  booked into that room (as Floor view already visually implies) rather than
-  storing it as an independent, editable field.
-- The Add modal's Room fields exist but room *creation* really happens via
-  the floor editor's draw/preset-drag tools — worth deciding on one canonical
-  room-creation path.
-- Access grants need real enforcement server-side (not just UI filtering) —
-  e.g. the Appointment drawer's room list is currently a client-side filter
-  only.
-- Hours/holidays are edited and read from the same client-side `locStore`
-  copy everything else in Locations uses — no server round-trip, no
-  optimistic-update/conflict story if two admins edit the same branch's hours
-  at once.
-- The multi-location booking sequencing note from the original feature
-  discussion still applies: the Appointment drawer is hard-scoped to one
-  branch (`AppointmentForm.jsx`'s `APPT_BRANCH_ID`), so per-location hours
-  only fully matters once a real build lets a booking pick its branch.
-
-## Record numbering (Jul 2026 — docs/record-numbering)
-
-- Branches get `BR-001`…, rooms `RM-0001`… via
-  `RecordNo.assignLocationNos(tree)` (idempotent walk — also applied to
-  locStore-loaded trees by the global search). Short codes (DTC, room "101")
-  stay for display/segments. Reachable via ⌘K; list-row surfacing deferred.
-- Location-visibility scope (Settings → Team) documented in
-  docs/settings/README.md — centralized data + RBAC scope filter, NOT
-  per-branch workspaces (see docs/record-numbering §4 for the rationale).
+## Notes
+- No floor-plan editor: the mini-maps are drawn from capacity, not drawn by hand.
+- Room disciplines decide which rooms the session form offers. The API doesn't refuse a room for another discipline.
+- Holidays don't yet affect the Calendar or Availability.

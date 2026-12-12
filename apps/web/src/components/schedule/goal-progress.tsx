@@ -1,0 +1,128 @@
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Check, CircleDashed, Plane, Plus, TriangleAlert } from 'lucide-react';
+import {
+  goalProgress,
+  goalsInWeek,
+  goalText,
+  minutesText,
+  serviceKey,
+  type CalendarSession,
+  type ClientGoal,
+  type GoalProgress,
+  type WeekGoalsResponse,
+} from '@vitalhis/shared';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+
+/** A client's goal in the shown week, with what is booked against it. */
+export interface ClientGoalProgress {
+  goal: ClientGoal;
+  progress: GoalProgress;
+}
+
+/** Every client's goals in effect in a week (from / to: YYYY-MM-DD, inclusive). Needs schedule.plan. */
+export function useWeekGoals(from: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['week-goals', from],
+    queryFn: () => api<WeekGoalsResponse>('/schedule/goals/week', { method: 'POST', body: { weekStart: from } }),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/**
+ * Progress per client: each goal in effect that week against the client's finished sessions of that
+ * service (matched by service name). Running timers have no end yet and don't count.
+ */
+export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessions: readonly CalendarSession[] | undefined, from: string, to: string) {
+  return useMemo(() => {
+    const out = new Map<string, ClientGoalProgress[]>();
+    if (!goals) return out;
+    const minutes = new Map<string, number[]>();
+    for (const s of sessions ?? []) {
+      if (!s.clientId || !s.serviceName || !s.endAt) continue;
+      const key = `${s.clientId}:${serviceKey(s.serviceName)}`;
+      const m = Math.round((new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 60_000);
+      minutes.set(key, [...(minutes.get(key) ?? []), m]);
+    }
+    for (const [key, goal] of goalsInWeek(goals, from, to)) {
+      const list = out.get(goal.clientId) ?? [];
+      list.push({ goal, progress: goalProgress(goal, minutes.get(key) ?? []) });
+      out.set(goal.clientId, list);
+    }
+    for (const list of out.values()) list.sort((a, b) => a.goal.serviceName.localeCompare(b.goal.serviceName));
+    return out;
+  }, [goals, sessions, from, to]);
+}
+
+const num = (n: number) => +n.toFixed(2);
+
+export function progressText(p: GoalProgress, unit: ClientGoal['unit']): string {
+  return unit === 'hours' ? `${num(p.booked)} of ${num(p.target)} h` : `${p.booked} of ${p.target}`;
+}
+
+const STATUS_TEXT = { met: 'Goal met', short: 'Short of the goal', over: 'Over the goal' } as const;
+
+/**
+ * Under a client's name in the week view: one line per goal with a tick, or "Add goal". Opens the
+ * agreed schedule. `away`: the client has time off this week, so a short goal reads "Away".
+ */
+export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalProgress[]; onOpen: () => void; away?: boolean }) {
+  if (!items.length) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Plus className="size-3" aria-hidden="true" />
+        Add goal
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="mt-1 block w-full space-y-0.5 rounded text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      aria-label="Open the agreed schedule"
+    >
+      {items.map(({ goal, progress }) => {
+        const isAway = away && progress.status === 'short';
+        return (
+        <span
+          key={goal.id}
+          className="flex items-center gap-1 text-[11px] leading-4"
+          title={`${goal.serviceName}: ${goalText(goal)}. ${isAway ? `Client away part of this week; ${progressText(progress, goal.unit)} booked` : STATUS_TEXT[progress.status]}${progress.lengthDiffers && goal.sessionMinutes ? `; some sessions aren’t ${minutesText(goal.sessionMinutes)}` : ''}.`}
+        >
+          {isAway ? (
+            <Plane className="size-3 shrink-0 text-muted-foreground" aria-label="Client away this week" />
+          ) : progress.status === 'met' ? (
+            <Check className="size-3 shrink-0 text-primary" aria-label={STATUS_TEXT.met} />
+          ) : progress.status === 'over' ? (
+            <TriangleAlert className="size-3 shrink-0 text-amber-700 dark:text-warning" aria-label={STATUS_TEXT.over} />
+          ) : (
+            <CircleDashed className="size-3 shrink-0 text-muted-foreground" aria-label={STATUS_TEXT.short} />
+          )}
+          <span className="min-w-0 flex-1 truncate">{goal.serviceName}</span>
+          <span
+            className={cn(
+              'shrink-0 tabular-nums',
+              progress.status === 'met' && 'text-foreground',
+              progress.status === 'over' && 'text-amber-800 dark:text-warning',
+            )}
+          >
+            {isAway ? 'Away' : progressText(progress, goal.unit)}
+          </span>
+          {progress.lengthDiffers && goal.sessionMinutes !== null && (
+            <span className="shrink-0 text-amber-800 dark:text-warning" aria-label={`Some sessions aren’t ${minutesText(goal.sessionMinutes)}`}>
+              ≠{minutesText(goal.sessionMinutes)}
+            </span>
+          )}
+        </span>
+        );
+      })}
+    </button>
+  );
+}

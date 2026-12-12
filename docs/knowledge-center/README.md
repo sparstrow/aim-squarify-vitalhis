@@ -1,0 +1,27 @@
+# Knowledge center
+
+## Overview
+`/knowledge` (sidebar and command palette, everyone signed in): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
+
+**Every feature adds or updates a guide** when it's built, with screenshots from the demo clinic.
+
+## The demo clinic (screenshots)
+Screenshots never come from real data: the repo is public and the images ship in the web bundle. They're taken in a demo copy of the app:
+- `pnpm --filter @vitalhis/api demo:seed` rebuilds the `<dev database>_demo` database (local only) with a made-up clinic: 9 staff, 14 clients, two weeks of sessions, a draft for next week, time off, an avoid-list entry, a locked schedule and waiting new hours. Dates follow the week it runs in. The sign-in is the dev owner from `apps/api/.env`, with the same password as the dev app (its hash is copied from the dev database). It is linked to one demo therapist, for My hours.
+- Launch configs `demo-api` (port 3002, `src/demo/server.ts`: the API with a Clockify stand-in that reads and writes the demo database only) and `demo-web` (`vite --mode demo`, http://demo.localhost:5174, its own host so its cookie never mixes with the dev app's).
+- Images go in `apps/web/public/knowledge/`, guides in `apps/web/src/components/knowledge/guides.ts`. Each step can carry its own screenshot (`shot`), shown beside the step.
+- Prerequisites: a guide can set `prereqs: [{ guide?, text }]`, shown as **Before you start** between the summary and the steps. `text` says in one plain sentence what must be done first and why; `guide` is another guide's `id` and adds an "Open" link (an unknown id just drops the link). Leave `guide` out when no guide covers it. Add prereqs only when the feature truly depends on something done elsewhere first.
+- Keep screenshots sharp: take them at an 800px-wide viewport with the sidebar collapsed (the browser tool captures at most 800px across, so that's 1:1), crop each to the card or form the step is about, and save as PNG. The page never stretches an image beyond its own size.
+- Rebuilding the demo signs everyone out of it; to undo a change made while taking screenshots, reverse it in the app instead.
+
+## Data model
+None: static content in the web bundle.
+
+## API
+None.
+
+## Access & audit
+Open to everyone signed in; it shows no data. Guides name made-up people only and contain no PHI.
+
+## Notes
+- A missing image shows "Screenshot not found" instead of breaking the page; a search with no match says so.

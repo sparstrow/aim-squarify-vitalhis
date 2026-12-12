@@ -1,0 +1,721 @@
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  ChevronsUpDown,
+  Clock,
+  DoorOpen,
+  Lock,
+  MapPin,
+  Pencil,
+  ReceiptText,
+  Tag,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { sessionSetting, type AppointmentDetail, type AppointmentFilterOptions, type AppointmentUpdate, type EditOptions, type NamedOption, type ServiceOptions } from '@vitalhis/shared';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { ErrorState } from '@/components/states';
+import { api, ApiRequestError } from '@/lib/api';
+import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
+import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
+import { useCan } from '@/lib/session';
+import { SidePane } from '@/components/side-pane';
+import { PlacePicker } from '@/components/locations/place-picker';
+import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { cn } from '@/lib/utils';
+import type { HelpEntry } from '@/components/help/types';
+import { HelpTarget } from '@/components/help/help-target';
+import { APPOINTMENTS_HELP } from '@/components/appointments-help';
+
+const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+export const NO_SERVICE = '__none__';
+
+// ─── Form state (local time; the browser is expected to be in the clinic's time zone) ───
+
+interface FormState {
+  clientId: string;
+  serviceId: string | null;
+  date: string; // yyyy-mm-dd
+  startTime: string; // HH:mm
+  durationMinutes: number;
+  billable: boolean;
+  tagIds: string[];
+  location: string;
+  room: string;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function toForm(a: AppointmentDetail): FormState {
+  const start = new Date(a.startAt);
+  const end = a.endAt ? new Date(a.endAt) : new Date(start.getTime() + 3_600_000);
+  return {
+    clientId: a.projectId ?? '',
+    serviceId: a.taskId,
+    date: toInputDate(start),
+    startTime: hhmmOf(start),
+    durationMinutes: Math.max(1, Math.round((end.getTime() - start.getTime()) / 60_000)),
+    billable: a.billable,
+    tagIds: a.tagIds,
+    location: a.location ?? '',
+    room: a.room ?? '',
+  };
+}
+
+function startOf(f: FormState): Date | null {
+  const day = fromInputDate(f.date);
+  const m = /^(\d{2}):(\d{2})$/.exec(f.startTime);
+  if (!day || !m) return null;
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2]));
+}
+
+function toUpdate(f: FormState): AppointmentUpdate | null {
+  const start = startOf(f);
+  if (!start || !f.clientId) return null;
+  return {
+    projectId: f.clientId,
+    taskId: f.serviceId,
+    start: start.toISOString(),
+    end: new Date(start.getTime() + f.durationMinutes * 60_000).toISOString(),
+    billable: f.billable,
+    tagIds: f.tagIds,
+    location: f.location.trim() || null,
+    room: f.room.trim() || null,
+  };
+}
+
+const sameForm = (a: FormState, b: FormState) => JSON.stringify({ ...a, tagIds: [...a.tagIds].sort() }) === JSON.stringify({ ...b, tagIds: [...b.tagIds].sort() });
+
+export const minutesOf = (hhmm: string) => {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+export const hhmmOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+/** Duration implied by a new end time; an end at or before the start means the next day. */
+export function durationTo(startTime: string, endTime: string): number | null {
+  const s = minutesOf(startTime);
+  const e = minutesOf(endTime);
+  if (s === null || e === null) return null;
+  return (e - s + 1440) % 1440 || 1440;
+}
+
+export function durationChoices(current: number): number[] {
+  const list = Array.from({ length: 16 }, (_, i) => (i + 1) * 15); // 15 min ... 4 h
+  for (const extra of [300, 360, 420, 480]) list.push(extra);
+  if (!list.includes(current)) list.push(current);
+  return list.sort((a, b) => a - b);
+}
+
+// ─── Small pieces ───
+
+export function DetailRow({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 border-b py-3 last:border-b-0">
+      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border text-muted-foreground [&>svg]:size-4" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          {help ? <HelpTarget help={help} label={label}>{label}</HelpTarget> : label}
+        </p>
+        <div className="mt-0.5 text-sm">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+const NotSet = () => <span className="text-muted-foreground">Not set</span>;
+
+function SessionCard({ a }: { a: AppointmentDetail }) {
+  return (
+    <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 text-lg leading-tight font-semibold break-words">{a.clientName ?? 'No client'}</p>
+        {a.serviceName && (
+          <Badge variant="outline" className="max-w-40 shrink-0 border-transparent bg-primary/10 text-primary" title={a.serviceName}>
+            <span className="truncate">{a.serviceName}</span>
+          </Badge>
+        )}
+      </div>
+      <div className="mt-3 flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-sm">
+        <span className="flex items-center gap-2 font-medium tabular-nums">
+          <Clock className="size-4 text-primary" aria-hidden="true" />
+          {formatTimeRange(a.startAt, a.endAt)}
+        </span>
+        <span className="text-muted-foreground">{formatDuration(a.durationSeconds)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Searchable single choice (clients can number in the hundreds). */
+export function Combobox(props: {
+  id: string;
+  value: string;
+  options: NamedOption[];
+  /** Options listed (under their heading) only once something is typed in the search. */
+  hidden?: { heading: string; options: NamedOption[] };
+  placeholder: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const selected = props.options.find((o) => o.id === props.value) ?? props.hidden?.options.find((o) => o.id === props.value);
+  const item = (o: NamedOption) => (
+    <CommandItem
+      key={o.id}
+      value={`${o.name} ${o.id}`}
+      onSelect={() => {
+        props.onChange(o.id);
+        setOpen(false);
+      }}
+    >
+      <Check className={cn(o.id === props.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+      <span className="truncate">{o.name}</span>
+    </CommandItem>
+  );
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (!o) setSearch('');
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+          <span className={cn('truncate', !selected && 'text-muted-foreground')}>{selected?.name ?? props.placeholder}</span>
+          <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+        <Command>
+          <CommandInput placeholder="Search…" value={search} onValueChange={setSearch} />
+          <CommandList>
+            <CommandEmpty>No match.</CommandEmpty>
+            <CommandGroup>{props.options.map(item)}</CommandGroup>
+            {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** A multi-select: a searchable list, with the picks shown as removable badges. */
+export function TagPicker(props: {
+  id: string;
+  value: string[];
+  options: NamedOption[];
+  onChange: (ids: string[]) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  unknownLabel?: string;
+  disabled?: boolean;
+  /** Optional symbol and hover text per picked badge (e.g. where a service came from). */
+  tagDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const toggle = (id: string) => props.onChange(props.value.includes(id) ? props.value.filter((x) => x !== id) : [...props.value, id]);
+  const name = (id: string) => props.options.find((o) => o.id === id)?.name ?? props.unknownLabel ?? 'Unknown tag';
+  return (
+    <div className="space-y-2">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+            <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Add tags')}</span>
+            <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
+          <Command>
+            <CommandInput placeholder={props.searchPlaceholder ?? 'Search tags…'} />
+            <CommandList>
+              <CommandEmpty>No match.</CommandEmpty>
+              <CommandGroup>
+                {props.options.map((o) => (
+                  <CommandItem key={o.id} value={`${o.name} ${o.id}`} onSelect={() => toggle(o.id)}>
+                    <Check className={cn(props.value.includes(o.id) ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+                    <span className="truncate">{o.name}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {props.value.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {props.value.map((id) => {
+            const decor = props.tagDecor?.(id);
+            return (
+            <Badge key={id} variant="secondary" className={cn('max-w-full gap-1 pr-1 font-normal', decor?.className)} title={decor?.title}>
+              {decor?.icon}
+              <span className="truncate">{name(id)}</span>
+              <button type="button" onClick={() => toggle(id)} disabled={props.disabled} className="rounded-sm hover:bg-foreground/10 disabled:pointer-events-none" aria-label={`Remove ${name(id)}`}>
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            </Badge>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Edit form ───
+
+function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
+  const queryClient = useQueryClient();
+  const ids = useId();
+  const initial = useMemo(() => toForm(a), [a]);
+  const [form, setForm] = useState<FormState>(initial);
+  const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+  const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const dirty = !sameForm(form, initial);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const options = useQuery({
+    queryKey: ['appointment-edit-options', a.workspaceId],
+    queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(a.workspaceId)}`),
+    staleTime: 5 * 60_000,
+  });
+  const services = useQuery({
+    queryKey: ['appointment-services', a.workspaceId, form.clientId],
+    queryFn: () =>
+      api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}`),
+    enabled: !!form.clientId,
+    staleTime: 5 * 60_000,
+  });
+  // Suggestions for location / room: values already used on synced sessions.
+  const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
+
+  const save = useMutation({
+    mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['appointments', 'detail', a.id], saved);
+      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      toast.success('Saved to Clockify.');
+      onDone(saved);
+    },
+  });
+
+  const start = startOf(form);
+  const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
+  const update = toUpdate(form);
+  const err = save.error instanceof ApiRequestError ? save.error : null;
+  const today = toInputDate(new Date());
+  const yesterday = toInputDate(addDays(new Date(), -1));
+
+  if (options.isError) return <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />;
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (update && dirty && !roomBlocked) save.mutate(update);
+      }}
+    >
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
+        <SessionCard a={a} />
+
+        {err && (
+          <Alert variant="destructive">
+            <AlertTriangle aria-hidden="true" />
+            <AlertTitle>{err.code === 'changed_in_clockify' ? 'Changed in Clockify' : 'Not saved'}</AlertTitle>
+            <AlertDescription>
+              {err.message}
+              {err.code === 'changed_in_clockify' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => {
+                    void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+                    onDone();
+                  }}
+                >
+                  Reload this session
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor={`${ids}-client`}>
+            Client <span className="text-destructive">*</span>
+          </Label>
+          {options.isPending ? (
+            <Skeleton className="h-9 w-full" />
+          ) : (
+            <Combobox
+              id={`${ids}-client`}
+              value={form.clientId}
+              options={options.data!.clients}
+              placeholder="Pick a client"
+              onChange={(clientId) => set({ clientId, serviceId: clientId === form.clientId ? form.serviceId : null })}
+            />
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor={`${ids}-service`}>Service</Label>
+          {services.isPending && form.clientId ? (
+            <Skeleton className="h-9 w-full" />
+          ) : (
+            <Select value={form.serviceId ?? NO_SERVICE} onValueChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}>
+              <SelectTrigger id={`${ids}-service`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_SERVICE}>
+                  <span className="text-muted-foreground">No service</span>
+                </SelectItem>
+                {(services.data?.services ?? []).map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between">
+            <Label htmlFor={`${ids}-date`}>Date</Label>
+            {start && <span className="text-xs font-medium text-primary">{longDate.format(start)}</span>}
+          </div>
+          <div className="flex gap-2">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button id={`${ids}-date`} variant="outline" className="flex-1 justify-start font-normal">
+                  <CalendarDays className="text-muted-foreground" aria-hidden="true" />
+                  {form.date}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <Calendar
+                  mode="single"
+                  selected={fromInputDate(form.date) ?? undefined}
+                  defaultMonth={fromInputDate(form.date) ?? undefined}
+                  weekStartsOn={(firstDayOfWeek() % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6}
+                  onSelect={(d) => d && set({ date: toInputDate(d) })}
+                />
+              </PopoverContent>
+            </Popover>
+            <Button type="button" variant={form.date === yesterday ? 'secondary' : 'outline'} onClick={() => set({ date: yesterday })}>
+              Yesterday
+            </Button>
+            <Button type="button" variant={form.date === today ? 'secondary' : 'outline'} onClick={() => set({ date: today })}>
+              Today
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor={`${ids}-start`}>Start</Label>
+            <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${ids}-end`}>End</Label>
+            <Input
+              id={`${ids}-end`}
+              type="time"
+              step={60}
+              value={end ? hhmmOf(end) : ''}
+              disabled={!start}
+              onChange={(e) => {
+                const durationMinutes = durationTo(form.startTime, e.target.value);
+                if (durationMinutes !== null) set({ durationMinutes });
+              }}
+              required
+            />
+            {end && start && end.getDate() !== start.getDate() && <p className="text-xs text-muted-foreground">Next day</p>}
+          </div>
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
+              <Label htmlFor={`${ids}-duration`}>Duration</Label>
+            </HelpTarget>
+            <Select value={String(form.durationMinutes)} onValueChange={(v) => set({ durationMinutes: Number(v) })}>
+              <SelectTrigger id={`${ids}-duration`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {durationChoices(form.durationMinutes).map((m) => (
+                  <SelectItem key={m} value={String(m)}>
+                    {formatDuration(m * 60)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <AvailabilityWarning
+          appointmentId={a.id}
+          start={start}
+          end={end}
+          location={form.location}
+          // The form's setting once its lists are loaded (the service or tags may have changed); until then the session's own.
+          setting={
+            options.data
+              ? sessionSetting(
+                  services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null),
+                  options.data.tags.filter((t) => form.tagIds.includes(t.id)).map((t) => t.name),
+                )
+              : undefined
+          }
+          // The form's client: moving the session to a client on the avoid list is refused.
+          projectId={form.clientId || null}
+          onConflict={setUnavailable}
+        />
+
+        <PlacePicker
+          idPrefix={ids}
+          appointmentId={a.id}
+          location={form.location}
+          room={form.room}
+          start={start}
+          end={end}
+          projectId={form.clientId || null}
+          service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null)}
+          onChange={set}
+          onBlocked={setRoomBlocked}
+          suggestions={filterOptions}
+        />
+
+        <div className="space-y-1.5">
+          <HelpTarget help={APPOINTMENTS_HELP.tags}>
+            <Label htmlFor={`${ids}-tags`}>Tags</Label>
+          </HelpTarget>
+          {options.isPending ? <Skeleton className="h-9 w-full" /> : <TagPicker id={`${ids}-tags`} value={form.tagIds} options={options.data!.tags} onChange={(tagIds) => set({ tagIds })} />}
+        </div>
+
+        <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
+          <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+            <ReceiptText className="size-4" />
+          </span>
+          <span className="flex-1">
+            <span className="block text-sm font-medium">Billable</span>
+            <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
+          </span>
+          <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} />
+        </label>
+
+        <p className="text-xs text-muted-foreground">Staff and notes stay as they are in Clockify.</p>
+      </div>
+
+      <SheetFooter className="flex-row items-center gap-2 border-t">
+        <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+          <span className={cn('size-1.5 rounded-full', dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+          {!update ? 'Pick a client, date and time' : dirty ? 'Unsaved changes' : 'No changes'}
+        </span>
+        <Button type="button" variant="outline" onClick={() => onDone()} disabled={save.isPending}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
+          <Check aria-hidden="true" />
+          {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
+        </Button>
+      </SheetFooter>
+    </form>
+  );
+}
+
+// ─── Viewing (inline pane) and editing (slide-over) ───
+
+const detailQuery = (id: string | null) => ({
+  queryKey: ['appointments', 'detail', id],
+  queryFn: () => api<AppointmentDetail>(`/appointments/${id}`),
+  enabled: !!id,
+});
+
+/** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
+export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
+  const canEdit = useCan('appointments.edit');
+  const canDelete = useCan('appointments.delete');
+  const [deleting, setDeleting] = useState(false);
+  const detail = useQuery(detailQuery(id));
+  const a = detail.data;
+
+  return (
+    <SidePane
+      label="Appointment details"
+      icon={<CalendarDays />}
+      title="Appointment details"
+      description={a ? longDate.format(new Date(a.startAt)) : 'Loading…'}
+      onClose={onClose}
+      footer={
+        <>
+          {canDelete && (
+            <Button
+              variant="ghost"
+              className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setDeleting(true)}
+              disabled={!a || a.locked}
+              title={a?.locked ? 'Locked in Clockify, so it can’t be deleted' : undefined}
+            >
+              <Trash2 aria-hidden="true" />
+              Delete
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          {canEdit && (
+            <Button onClick={onEdit} disabled={!a || a.locked}>
+              <Pencil aria-hidden="true" />
+              Edit
+            </Button>
+          )}
+        </>
+      }
+    >
+      {detail.isError ? (
+        <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
+      ) : !a ? (
+        <div className="space-y-4">
+          <Skeleton className="h-28 w-full" />
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-12 w-full" />
+          ))}
+        </div>
+      ) : (
+        <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
+          <SessionCard a={a} />
+          {a.locked && (
+            <Alert className="mt-4">
+              <Lock aria-hidden="true" />
+              <AlertTitle>Locked in Clockify</AlertTitle>
+              <AlertDescription>This session is approved or in a locked period, so it can’t be edited or deleted.</AlertDescription>
+            </Alert>
+          )}
+          <div className="mt-4">
+            <DetailRow icon={<CalendarDays />} label="Date">
+              {longDate.format(new Date(a.startAt))}
+            </DetailRow>
+            <DetailRow icon={<UserRound />} label="Staff">
+              {a.staffName ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<MapPin />} label="Location">
+              {a.location ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<DoorOpen />} label="Room">
+              {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>
+              {a.billable ? (
+                <span className="flex items-center gap-2">
+                  <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
+                    Billable
+                  </Badge>
+                  {a.amountCents !== null && <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>}
+                </span>
+              ) : (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  Non-billable
+                </Badge>
+              )}
+            </DetailRow>
+            <DetailRow icon={<Tag />} label="Tags">
+              {a.tags.length ? (
+                <span className="flex flex-wrap gap-1">
+                  {a.tags.map((t) => (
+                    <Badge key={t} variant="secondary" className="font-normal">
+                      {t}
+                    </Badge>
+                  ))}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">None</span>
+              )}
+            </DetailRow>
+          </div>
+        </div>
+      )}
+      {a && canDelete && (
+        <DeleteSessionDialog
+          a={a}
+          open={deleting}
+          onClose={(deleted) => {
+            setDeleting(false);
+            if (deleted) onClose();
+          }}
+        />
+      )}
+    </SidePane>
+  );
+}
+
+/** The edit form, sliding over the page. Saves to Clockify. */
+export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => setDirty(false), [id, open]);
+  const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
+  const a = detail.data;
+
+  const requestClose = () => {
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    onClose();
+  };
+
+  return (
+    <Sheet open={open && !!id} onOpenChange={(o) => !o && requestClose()}>
+      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md" aria-describedby={undefined}>
+        <SheetHeader className="flex-row items-center gap-3 pr-12">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+            <Pencil className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <HelpTarget help={APPOINTMENTS_HELP.editSession}>
+              <SheetTitle>Edit appointment</SheetTitle>
+            </HelpTarget>
+            <SheetDescription>Changes are saved to Clockify.</SheetDescription>
+          </div>
+        </SheetHeader>
+        {detail.isError ? (
+          <div className="p-4">
+            <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
+          </div>
+        ) : !a ? (
+          <div className="space-y-4 p-4">
+            <Skeleton className="h-28 w-full" />
+            {Array.from({ length: 5 }, (_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : (
+          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}

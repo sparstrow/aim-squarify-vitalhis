@@ -1,0 +1,576 @@
+import { z } from 'zod';
+import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
+import { availabilityCheckSchema } from './staff-profile.ts';
+
+/**
+ * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
+ * with the family when they start. Stored here only, never in Clockify. PHI (ties a client to
+ * services and amounts), so every read and write is audited and needs `schedule.plan`.
+ *
+ * A goal is an amount per week in hours or in sessions, plus (optionally) the agreed session length:
+ * "6 h a week in 2 h sessions" or "2 sessions a week of 45 min". Goals have dates so a renewal can
+ * change one without losing the old; one client's goals for a service never overlap in dates.
+ */
+
+export const GOAL_UNITS = ['hours', 'sessions'] as const;
+export type GoalUnit = (typeof GOAL_UNITS)[number];
+export const GOAL_NOTE_MAX = 200;
+/** Session lengths offered in the form (minutes). */
+export const GOAL_SESSION_LENGTHS = [30, 45, 60, 90, 120, 150, 180, 240] as const;
+
+const isoDate = z.iso.date();
+
+export const clientGoalSchema = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  serviceId: z.string().uuid(),
+  serviceName: z.string(),
+  unit: z.enum(GOAL_UNITS),
+  /** Hours (in quarter hours) or sessions a week. */
+  amount: z.number(),
+  /** Agreed length of each session; null = flexible. */
+  sessionMinutes: z.number().int().nullable(),
+  /** Inclusive dates; endsOn null = ongoing. */
+  startsOn: isoDate,
+  endsOn: isoDate.nullable(),
+  note: z.string().nullable(),
+});
+export type ClientGoal = z.infer<typeof clientGoalSchema>;
+
+export const clientGoalInputSchema = z
+  .object({
+    serviceId: z.string().uuid(),
+    unit: z.enum(GOAL_UNITS),
+    amount: z.number().positive(),
+    sessionMinutes: z.number().int().min(5).max(720).nullable(),
+    startsOn: isoDate,
+    endsOn: isoDate.nullable(),
+    note: z
+      .string()
+      .trim()
+      .max(GOAL_NOTE_MAX)
+      .nullable()
+      .transform((v) => (v ? v : null)),
+  })
+  .refine((g) => (g.unit === 'hours' ? g.amount <= 80 && Number.isInteger(g.amount * 4) : g.amount <= 40 && Number.isInteger(g.amount)), {
+    message: 'Hours go in quarter hours up to 80; sessions are whole numbers up to 40',
+    path: ['amount'],
+  })
+  .refine((g) => !g.endsOn || g.endsOn >= g.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] });
+export type ClientGoalInput = z.input<typeof clientGoalInputSchema>;
+
+// ─── Standing weekly sessions (step 3): how the agreement is normally booked ───
+
+/** "HH:MM", 24-hour, on 5-minute steps (clinic-local time). */
+const startTime = z.string().regex(/^([01]\d|2[0-3]):[0-5][05]$/, 'Use HH:MM on a 5-minute step.');
+const hhmmMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const placeText = z
+  .string()
+  .trim()
+  .max(120)
+  .nullable()
+  .transform((v) => (v ? v : null));
+
+// ─── Client time off: days, or part of one day, a client is away ───
+
+export const CLIENT_AWAY_REASONS = ['vacation', 'sick', 'school', 'other'] as const;
+export type ClientAwayReason = (typeof CLIENT_AWAY_REASONS)[number];
+export const CLIENT_AWAY_REASON_LABELS: Record<ClientAwayReason, string> = {
+  vacation: 'Vacation',
+  sick: 'Sick',
+  school: 'School / activity',
+  other: 'Other',
+};
+export const CLIENT_TIME_OFF_NOTE_MAX = 200;
+
+/** "HH:MM" on a 15-minute step, or 24:00 for "to the end of the day". */
+const awayTime = z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use HH:MM on a 15-minute step.');
+
+export const clientTimeOffSchema = z.object({
+  id: z.string().uuid(),
+  /** Inclusive dates. */
+  startsOn: isoDate,
+  endsOn: isoDate,
+  /** Part of the day (one day only); both null = the whole day(s). */
+  start: z.string().nullable(),
+  end: z.string().nullable(),
+  reason: z.enum(CLIENT_AWAY_REASONS),
+  note: z.string().nullable(),
+});
+export type ClientTimeOff = z.infer<typeof clientTimeOffSchema>;
+
+export const clientTimeOffInputSchema = z
+  .object({
+    startsOn: isoDate,
+    endsOn: isoDate,
+    start: awayTime.nullish().transform((v) => v ?? null),
+    end: awayTime.nullish().transform((v) => v ?? null),
+    reason: z.enum(CLIENT_AWAY_REASONS),
+    note: z
+      .string()
+      .trim()
+      .max(CLIENT_TIME_OFF_NOTE_MAX)
+      .nullish()
+      .transform((v) => (v ? v : null)),
+  })
+  .refine((t) => t.startsOn <= t.endsOn, { message: 'The last day can’t be before the first', path: ['endsOn'] })
+  .refine((t) => (t.start === null) === (t.end === null), { message: 'Set both times, or neither for the whole day', path: ['end'] })
+  .refine((t) => t.start === null || t.startsOn === t.endsOn, { message: 'Times only go with a single day', path: ['start'] })
+  .refine((t) => t.start === null || t.end === null || t.start < t.end, { message: 'The end must be after the start', path: ['end'] });
+export type ClientTimeOffInput = z.input<typeof clientTimeOffInputSchema>;
+
+/** Away dates without the reason or note: what everyone who sees sessions gets (the calendar's "Away"). */
+export const clientAwaySchema = z.object({ clientId: z.string().uuid(), startsOn: isoDate, endsOn: isoDate, start: z.string().nullable(), end: z.string().nullable() });
+export type ClientAway = z.infer<typeof clientAwaySchema>;
+
+/**
+ * The time off that covers a clinic-local date and time span (minutes from midnight), or undefined.
+ * A whole-day entry covers every minute of its days; a part-day one only overlapping times.
+ */
+export function clientAwayAt<T extends Pick<ClientTimeOff, 'startsOn' | 'endsOn' | 'start' | 'end'>>(entries: readonly T[], date: string, startMin: number, endMin: number): T | undefined {
+  return entries.find((t) => {
+    if (date < t.startsOn || date > t.endsOn) return false;
+    if (t.start === null || t.end === null) return true;
+    return hhmmMinutes(t.start) < endMin && startMin < hhmmMinutes(t.end);
+  });
+}
+
+/** Does any time off touch one of these dates (whole or part day)? */
+export const clientAwayOnAny = (entries: readonly Pick<ClientTimeOff, 'startsOn' | 'endsOn'>[], dates: readonly string[]) =>
+  entries.some((t) => dates.some((d) => d >= t.startsOn && d <= t.endsOn));
+
+// ─── When the client can come, and preferred therapists (scheduling plan step 11a) ───
+
+/** "HH:MM" on a 15-minute step, or 24:00 for the end of the day. */
+const windowTime = awayTime;
+
+export const clientAvailabilitySchema = z.object({
+  id: z.string().uuid(),
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int().min(1).max(7),
+  start: z.string(),
+  end: z.string(),
+  /** Where the family wants sessions in this window (Clinic, In-home…); null = any. */
+  setting: z.enum(WORK_SETTINGS).nullable(),
+  /** For clinic: which location. */
+  location: z.string().nullable(),
+  /** Optional dates ("until school ends"); null = no limit. */
+  startsOn: isoDate.nullable(),
+  endsOn: isoDate.nullable(),
+});
+export type ClientAvailability = z.infer<typeof clientAvailabilitySchema>;
+
+export const clientAvailabilityInputSchema = z
+  .object({
+    weekday: z.number().int().min(1).max(7),
+    start: windowTime,
+    end: windowTime,
+    setting: z.enum(WORK_SETTINGS).nullish().transform((v) => v ?? null),
+    location: placeText.optional().transform((v) => v ?? null),
+    startsOn: isoDate.nullish().transform((v) => v ?? null),
+    endsOn: isoDate.nullish().transform((v) => v ?? null),
+  })
+  .refine((w) => w.start < w.end, { message: 'The end must be after the start', path: ['end'] })
+  .refine((w) => !w.startsOn || !w.endsOn || w.startsOn <= w.endsOn, { message: 'The last day can’t be before the first', path: ['endsOn'] });
+export type ClientAvailabilityInput = z.input<typeof clientAvailabilityInputSchema>;
+
+export const PREFERRED_NOTE_MAX = 200;
+export const clientPreferredStaffSchema = z.object({ staffId: z.string().uuid(), note: z.string().nullable() });
+export type ClientPreferredStaff = z.infer<typeof clientPreferredStaffSchema>;
+export const clientPreferredStaffInputSchema = z.object({
+  staffId: z.string().uuid(),
+  note: z
+    .string()
+    .trim()
+    .max(PREFERRED_NOTE_MAX)
+    .nullish()
+    .transform((v) => (v ? v : null)),
+});
+export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInputSchema>;
+
+/**
+ * Is a clinic-local span inside the client's availability? null when no window is in effect that day
+ * (none set, or all outside their dates): nothing to check. Otherwise true when one window of that
+ * weekday covers the whole span.
+ */
+export function clientAvailableAt(
+  windows: readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[],
+  date: string,
+  weekday: number,
+  startMin: number,
+  endMin: number,
+): boolean | null {
+  const live = windows.filter((w) => (!w.startsOn || w.startsOn <= date) && (!w.endsOn || date <= w.endsOn));
+  if (!live.length) return null;
+  return live.some((w) => w.weekday === weekday && hhmmMinutes(w.start) <= startMin && endMin <= hhmmMinutes(w.end));
+}
+
+/** What the app says about a session outside the client's availability. */
+export const OUTSIDE_AVAILABILITY_TEXT = 'Outside when the client can come';
+/** A session outside the times the client can come. */
+export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outside_availability') });
+
+/** A draft or standing session falls in the client's time off. */
+export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
+export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
+/** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
+export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
+
+/**
+ * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
+ * The availability kinds are those of the booking checks; then:
+ * - last_day: it runs past the therapist's last day (date);
+ * - not_bookable / new_client: the therapist's booking status (takes no sessions / no new clients and
+ *   has had no session with this client);
+ * - therapist_clash / client_clash: other standing sessions at the same weekday and time (count);
+ * - no_hours: no weekly hours set for that date, so hours and location weren't checked (a note).
+ */
+export const standingWarningSchema = z.union([
+  availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('last_day'), date: z.string() }),
+  z.object({ kind: z.literal('not_bookable') }),
+  z.object({ kind: z.literal('new_client') }),
+  z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
+  z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
+  z.object({ kind: z.literal('no_hours') }),
+  clientAwayWarningSchema,
+  wrongSettingWarningSchema,
+  clientExcludedWarningSchema,
+  outsideAvailabilityWarningSchema,
+]);
+export type StandingWarning = z.infer<typeof standingWarningSchema>;
+
+export const standingSessionSchema = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  serviceId: z.string().uuid(),
+  serviceName: z.string(),
+  staffId: z.string().uuid(),
+  staffName: z.string(),
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int().min(1).max(7),
+  /** Clinic-local "HH:MM". */
+  start: z.string(),
+  minutes: z.number().int(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+  startsOn: isoDate,
+  endsOn: isoDate.nullable(),
+  /** The date the checks ran on (its next date from today), or null when it has ended. */
+  checkedOn: isoDate.nullable(),
+  warnings: z.array(standingWarningSchema),
+});
+export type StandingSession = z.infer<typeof standingSessionSchema>;
+
+export const standingSessionInputSchema = z
+  .object({
+    serviceId: z.string().uuid(),
+    staffId: z.string().uuid(),
+    weekday: z.number().int().min(1).max(7),
+    start: startTime,
+    minutes: z.number().int().min(5).max(720).multipleOf(5),
+    location: placeText,
+    room: placeText,
+    startsOn: isoDate,
+    endsOn: isoDate.nullable(),
+  })
+  .refine((s) => hhmmMinutes(s.start) + s.minutes <= 24 * 60, { message: 'The session must end by midnight', path: ['minutes'] })
+  .refine((s) => !s.endsOn || s.endsOn >= s.startsOn, { message: 'The end date is before the start date', path: ['endsOn'] })
+  .refine((s) => !s.room || !!s.location, { message: 'Pick a location for the room', path: ['room'] });
+export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
+
+/** GET /api/clients/:id/agreed-schedule. */
+export const agreedScheduleSchema = z.object({
+  clientId: z.string().uuid(),
+  /** The client's Clockify project (for the room picker's checks). */
+  projectId: z.string(),
+  /** Services the client takes (client services only): the ones a goal or standing session can be for. */
+  services: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
+  /** Every goal, current and past, by service then start date (newest first). */
+  goals: z.array(clientGoalSchema),
+  /** Every standing session, current and past, by weekday then start time. */
+  standing: z.array(standingSessionSchema),
+  /** Therapists a standing session can be with: active staff in the client's workspace, by name. */
+  staff: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      bookingStatus: z.enum(BOOKING_STATUSES),
+      /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
+      workSettings: z.array(z.enum(WORK_SETTINGS)),
+      /** Offers at least one service this client takes (the preferred-therapist picker lists only these). */
+      offersClientService: z.boolean(),
+    }),
+  ),
+  /** Time off that hasn't ended yet (clinic today), by first day. */
+  timeOff: z.array(clientTimeOffSchema),
+  /** Therapists on this client's avoid list: they can't be picked for a new session (never the reason). */
+  excludedStaffIds: z.array(z.string().uuid()),
+  /** When the client can come (step 11a), by weekday then start. */
+  availability: z.array(clientAvailabilitySchema),
+  /** Therapists the family prefers (step 11a). */
+  preferred: z.array(clientPreferredStaffSchema),
+});
+export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
+
+/** POST /api/schedule/goals/week: the goals in effect in one week (Monday), for every client. */
+export const weekGoalsQuerySchema = z.object({ weekStart: isoDate });
+export type WeekGoalsQuery = z.infer<typeof weekGoalsQuerySchema>;
+export const weekGoalsResponseSchema = z.object({ goals: z.array(clientGoalSchema) });
+export type WeekGoalsResponse = z.infer<typeof weekGoalsResponseSchema>;
+
+// ─── Progress against a goal ───
+
+/** Sessions within this many minutes of the target count as on target (Clockify times drift a little). */
+export const GOAL_TOLERANCE_MINUTES = 5;
+
+export type GoalStatus = 'met' | 'short' | 'over';
+
+export interface GoalProgress {
+  status: GoalStatus;
+  /** Booked so far in the goal's unit (hours or sessions). */
+  booked: number;
+  target: number;
+  sessions: number;
+  minutes: number;
+  /** A session length was agreed and at least one session differs from it. */
+  lengthDiffers: boolean;
+}
+
+/** Progress of one goal from the week's sessions of that client and service (minutes each). */
+export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[]): GoalProgress {
+  const minutes = sessionMinutes.reduce((a, b) => a + b, 0);
+  const sessions = sessionMinutes.length;
+  let status: GoalStatus;
+  if (goal.unit === 'hours') {
+    const diff = minutes - goal.amount * 60;
+    status = Math.abs(diff) <= GOAL_TOLERANCE_MINUTES ? 'met' : diff < 0 ? 'short' : 'over';
+  } else {
+    status = sessions === goal.amount ? 'met' : sessions < goal.amount ? 'short' : 'over';
+  }
+  const lengthDiffers = goal.sessionMinutes !== null && sessionMinutes.some((m) => Math.abs(m - goal.sessionMinutes!) > GOAL_TOLERANCE_MINUTES);
+  return { status, booked: goal.unit === 'hours' ? minutes / 60 : sessions, target: goal.amount, sessions, minutes, lengthDiffers };
+}
+
+/** "45 min", "2 h", "1.5 h". */
+export function minutesText(m: number): string {
+  return m < 60 ? `${m} min` : `${+(m / 60).toFixed(2)} h`;
+}
+
+/** "6 h a week · 2 h sessions" or "2 sessions a week · 45 min". */
+export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>): string {
+  const amount = goal.unit === 'hours' ? `${+goal.amount.toFixed(2)} h a week` : `${goal.amount} ${goal.amount === 1 ? 'session' : 'sessions'} a week`;
+  if (goal.sessionMinutes === null) return amount;
+  if (goal.unit === 'hours') {
+    const per = (goal.amount * 60) / goal.sessionMinutes;
+    const count = Number.isInteger(per) ? ` (${per} a week)` : '';
+    return `${amount} · ${minutesText(goal.sessionMinutes)} sessions${count}`;
+  }
+  return `${amount} · ${minutesText(goal.sessionMinutes)} each`;
+}
+
+/** Same service name: whitespace collapsed, case ignored (sessions carry the Clockify task name). */
+export const serviceKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The goal in effect for each client and service in a week (from..to inclusive, YYYY-MM-DD): if a goal
+ * changes mid-week, the one that started last wins. Keyed `${clientId}:${serviceKey(serviceName)}`.
+ */
+export function goalsInWeek(goals: readonly ClientGoal[], from: string, to: string): Map<string, ClientGoal> {
+  const out = new Map<string, ClientGoal>();
+  for (const g of goals) {
+    if (g.startsOn > to || (g.endsOn !== null && g.endsOn < from)) continue;
+    const key = `${g.clientId}:${serviceKey(g.serviceName)}`;
+    const had = out.get(key);
+    if (!had || g.startsOn > had.startsOn) out.set(key, g);
+  }
+  return out;
+}
+
+/**
+ * The standing sessions that apply in the week from..to (YYYY-MM-DD, inclusive) for a service: those
+ * whose dates overlap the week. Their lengths, for `goalProgress`.
+ */
+export function standingMinutesInWeek(
+  standing: readonly Pick<StandingSession, 'serviceId' | 'minutes' | 'startsOn' | 'endsOn'>[],
+  serviceId: string,
+  from: string,
+  to: string,
+): number[] {
+  return standing.filter((s) => s.serviceId === serviceId && s.startsOn <= to && (s.endsOn === null || s.endsOn >= from)).map((s) => s.minutes);
+}
+
+// ─── Step 5: weekly drafts ───
+
+/**
+ * A draft week (Monday–Sunday), planned in VitalHIS before it goes to Clockify. Built from standing
+ * sessions (default), a copy of last week's Clockify sessions, a copy of another draft, or empty.
+ * Draft → Ready → Published (steps 6–7). PHI: `schedule.plan`, every read and write audited. Never
+ * shown to therapists.
+ */
+export const DRAFT_SOURCES = ['standing', 'last_week', 'draft', 'empty'] as const;
+export type DraftSource = (typeof DRAFT_SOURCES)[number];
+export const DRAFT_SOURCE_LABELS: Record<DraftSource, string> = {
+  standing: 'From standing sessions',
+  last_week: 'Copy of last week in Clockify',
+  draft: 'Copy of an earlier draft',
+  empty: 'Empty',
+};
+export const WEEK_STATUSES = ['draft', 'ready', 'published'] as const;
+export type WeekStatus = (typeof WEEK_STATUSES)[number];
+
+/** A Monday (YYYY-MM-DD). */
+export const weekStartSchema = isoDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, { message: 'Pick a Monday.' });
+
+/**
+ * Why a draft session needs a look (step 6). Warnings only: nothing is blocked. The therapist's
+ * availability (first/last day, time off, hours, location) as in booking, then:
+ * - `no_hours`: no weekly hours set to check against (a note, not counted);
+ * - `not_bookable` / `new_client`: the therapist's booking status;
+ * - `staff_booked`: the therapist has other sessions then (other drafts, and sessions in Clockify);
+ * - `client_booked`: the client has sessions then with someone else;
+ * - `room_full`: the room has no space left then (Clockify sessions and other drafts in it).
+ */
+export const draftWarningSchema = z.union([
+  availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('no_hours') }),
+  z.object({ kind: z.literal('not_bookable') }),
+  z.object({ kind: z.literal('new_client') }),
+  z.object({ kind: z.literal('staff_booked'), drafts: z.number().int(), clockify: z.number().int() }),
+  z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
+  z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
+  clientAwayWarningSchema,
+  wrongSettingWarningSchema,
+  clientExcludedWarningSchema,
+  outsideAvailabilityWarningSchema,
+]);
+export type DraftWarning = z.infer<typeof draftWarningSchema>;
+
+/** Warnings that count as "to check" (everything but the no-hours note). */
+export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => w.kind !== 'no_hours');
+
+export const draftSessionSchema = z.object({
+  id: z.string().uuid(),
+  /** The standing session it came from; "from now on" changes go back to it. */
+  standingSessionId: z.string().uuid().nullable(),
+  clientId: z.string().uuid(),
+  clientName: z.string(),
+  serviceId: z.string().uuid(),
+  serviceName: z.string(),
+  disciplineId: z.string().uuid().nullable(),
+  staffId: z.string().uuid(),
+  staffName: z.string(),
+  /** Clinic-local date and start time, and length. */
+  date: isoDate,
+  start: z.string(),
+  minutes: z.number().int(),
+  /** The same moment as an instant (ISO), for the calendars. */
+  startAt: z.string(),
+  endAt: z.string(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+  /** Checked whenever the week is read, so time off approved later shows straight away. Empty once published. */
+  warnings: z.array(draftWarningSchema),
+  /** Created in Clockify (step 7): it now shows as a real session, and changes go through the session form. */
+  published: z.boolean(),
+  /** Why the last publish couldn't create it (a code from PUBLISH_ERRORS), or null. */
+  publishError: z.string().nullable(),
+});
+export type DraftSession = z.infer<typeof draftSessionSchema>;
+
+/** GET /api/schedule/weeks/:weekStart (and the result of every change). */
+export const draftWeekSchema = z.object({
+  weekStart: isoDate,
+  week: z
+    .object({
+      status: z.enum(WEEK_STATUSES),
+      source: z.enum(DRAFT_SOURCES),
+      createdAt: z.string(),
+      readyAt: z.string().nullable(),
+      publishedAt: z.string().nullable(),
+    })
+    .nullable(),
+  /** By date then start time. */
+  sessions: z.array(draftSessionSchema),
+  /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
+  linked: z.number().int().optional(),
+  /** Only when just created: sessions left out because the client has time off then. */
+  away: z.number().int().optional(),
+});
+export type DraftWeek = z.infer<typeof draftWeekSchema>;
+
+/** Why a draft session couldn't be published, in plain words. */
+export const PUBLISH_ERRORS = {
+  client_not_in_clockify: 'This client’s project isn’t active in Clockify.',
+  service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
+  already_linked: 'A matching session in Clockify is already linked to another draft.',
+  client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
+  locked: 'Clockify refused it: the date is locked.',
+  plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
+  unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',
+  clockify_failed: 'Clockify couldn’t create it. Try again.',
+} as const;
+export type PublishError = keyof typeof PUBLISH_ERRORS;
+export const publishErrorText = (code: string | null) => (code ? ((PUBLISH_ERRORS as Record<string, string>)[code] ?? PUBLISH_ERRORS.clockify_failed) : null);
+
+/** POST /api/schedule/weeks/:weekStart/publish: what happened, and the week as it is now. */
+export const draftPublishResultSchema = draftWeekSchema.extend({
+  /** Created in Clockify by this publish. */
+  created: z.number().int(),
+  /** Matched to a session already in Clockify (same therapist, client and times) instead of creating it again. */
+  matched: z.number().int(),
+  failed: z.number().int(),
+  /** Failures by reason. */
+  errors: z.array(z.object({ code: z.string(), count: z.number().int() })),
+});
+export type DraftPublishResult = z.infer<typeof draftPublishResultSchema>;
+
+/** GET /api/schedule/weeks: the draft weeks there are (for "Copy of an earlier draft"). Counts only. */
+export const draftWeekListSchema = z.object({
+  weeks: z.array(z.object({ weekStart: isoDate, status: z.enum(WEEK_STATUSES), sessions: z.number().int() })),
+});
+export type DraftWeekList = z.infer<typeof draftWeekListSchema>;
+
+export const draftWeekCreateSchema = z
+  .object({
+    weekStart: weekStartSchema,
+    source: z.enum(DRAFT_SOURCES),
+    /** With source 'draft': the draft week to copy. */
+    copyFrom: weekStartSchema.optional(),
+  })
+  .refine((d) => d.source !== 'draft' || (!!d.copyFrom && d.copyFrom !== d.weekStart), { message: 'Pick the draft to copy.', path: ['copyFrom'] });
+export type DraftWeekCreate = z.input<typeof draftWeekCreateSchema>;
+
+/** Just this week (the draft only) or from now on (the standing session too, from this date). */
+export const DRAFT_SCOPES = ['week', 'from_now'] as const;
+export type DraftScope = (typeof DRAFT_SCOPES)[number];
+
+const draftFields = {
+  serviceId: z.string().uuid(),
+  staffId: z.string().uuid(),
+  date: isoDate,
+  start: startTime,
+  minutes: z.number().int().min(5).max(720).multipleOf(5),
+  location: placeText,
+  room: placeText,
+};
+const draftRefines = <T extends z.ZodType<{ start: string; minutes: number; room: string | null; location: string | null }>>(s: T) =>
+  s
+    .refine((d) => hhmmMinutes(d.start) + d.minutes <= 24 * 60, { message: 'The session must end by midnight', path: ['minutes'] })
+    .refine((d) => !d.room || !!d.location, { message: 'Pick a location for the room', path: ['room'] });
+
+export const draftSessionCreateSchema = draftRefines(z.object({ clientId: z.string().uuid(), ...draftFields }));
+export type DraftSessionCreate = z.input<typeof draftSessionCreateSchema>;
+
+export const draftSessionUpdateSchema = draftRefines(z.object({ ...draftFields, scope: z.enum(DRAFT_SCOPES) }));
+export type DraftSessionUpdate = z.input<typeof draftSessionUpdateSchema>;
+
+/** The 7 dates (YYYY-MM-DD) of the week starting on a Monday. */
+export function weekDates(weekStart: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${weekStart}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toISOString().slice(0, 10);
+  });
+}
