@@ -38,10 +38,11 @@ A rule the server must refuse (not just warn) is refused in booking, standing se
 6. Step 7: getting around.
 7. Step 4b: load the email file (round 2).
 8. Step 9: notice rules and availability change requests. Built.
-9. Step 10: "Who can take this slot?", opened from the draft week.
-10. The rest of the client preferences (see the end).
+9. Step 10: **Slot Finder**, its own page: who can take this slot.
+10. Step 11: **Schedule Proposals**, its own page: a schedule for a new client, proposed, revised until accepted, then saved as standing sessions.
+11. The rest of the client preferences (see the end).
 
-Each step ships on its own, gets tried in the browser, and is committed before the next one starts. "Who can take this slot?" uses everything before it.
+Each step ships on its own, gets tried in the browser, and is committed before the next one starts. The Slot Finder uses everything before it, and Schedule Proposals use the Slot Finder. A rule that isn't built yet (caseload, travel) joins the Slot Finder when it lands.
 
 Rules for every step (CLAUDE.md):
 - Zod-validated route, permission check, and audit event (ids and counts only).
@@ -337,38 +338,97 @@ See [notice-and-new-hours](notice-and-new-hours/README.md). Built as below; "My 
 
 **Booking:** a time-off request inside the notice window also shows its "sessions booked then" count; a new schedule waiting for approval shows how many booked sessions fall outside its hours.
 
-## Step 10: "Who can take this slot?"
-**Purpose:** answer "who's free Tuesday 4:30–6:30 for in-home ABA in Brampton?" in one screen, instead of an email thread.
+## Step 10: Slot Finder
+**What it is:** its own page, **Slot Finder** (sidebar, Calendar section, for anyone with `schedule.plan`). It answers "who's free Tuesday 4:30–6:30 for in-home ABA in Brampton?" in one screen, instead of an email thread. One question: *who can take this slot?*
 
-**Inputs:** date (or "every Tuesday from Jan 5"), time, location, setting, service, and optionally a client.
+**Inputs** (a form across the top, kept while you change one thing at a time):
+- day: one date, or weekly ("every Tuesday from Jan 5", optionally until a date);
+- start and end time;
+- service (which also gives the discipline);
+- setting and location;
+- optionally a client (adds that client's checks: therapists to avoid, client time off, clashes with their other sessions).
 
-**Result:** therapists ranked by fit, each with reasons:
-- ✓ hours (step 1)
+**Result:** therapists ranked by fit, each with ticks and crosses for every check, the same rule functions as `check-many`:
+- ✓ hours, from the approved schedule for that date (steps 1 and 9)
 - ✓ not away (step 2)
-- ✓ active and bookable (step 3)
+- ✓ active, bookable, takes new clients if the client is new (step 3)
 - ✓ setting and location (step 5)
-- ✓ under max, with "wants more" first (step 6)
-- ✓ travel buffer (step 7)
-- ✓ not excluded for that client (step 8)
-- ✓ offers the service (existing services offered)
-- ✓ not already booked
+- ✓ under their weekly maximum, with "wants more hours" first (step 6, the hours half)
+- ✓ travel buffer (step 7, once built)
+- ✓ not on the client's avoid list (step 8)
+- ✓ offers the service
+- ✓ not already booked, and the room has space
+- for a weekly slot: on how many of the coming weeks it fits ("fits 7 of 8 weeks: away Jan 19")
 
-People who almost fit are listed too, with the reason they don't ("Not after 5 PM").
+Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after 5 PM", "At their 30 h maximum", "Away Jan 19") and **Can't** (collapsed). Ranking within Fits: offers the service in that setting, already sees this client, under their hours goal, fewest other changes.
 
-**Real example:** Ahmed was asked about a 6–7 PM in-home OT slot and has no evening availability. Allaine stops at 5 PM, and Siya is at her cap. The finder would show all three greyed out with those reasons, and list Lara as *Full*.
+**Real example:** Ahmed was asked about a 6–7 PM in-home OT slot and has no evening availability. Allaine stops at 5 PM, and Siya is at her cap. The finder shows all three under Almost fits with those reasons, and lists Lara as Fits.
 
-**Where it shows:** a new **Find a therapist** page (Calendar section), with a "Find someone" link from an empty slot in the Staff day view, and **in draft mode** from an empty cell or a short goal in the Client view ("Who can take this?").
+**Opened from:** the sidebar; "Find someone" on an empty slot in the Staff day view; and in draft mode, an empty cell or a short goal in the Client view ("Who can take this?"). Each opens the page with the form filled in. The form isn't kept in the URL when a client is chosen (no client ids in URLs).
 
-**Booking:** each result has **Book**, which opens the booking form filled in (therapist, client, service, time, and the series, e.g. "every Tuesday from Jan 5"). The finder ranks with the same checks as `check-many`. In draft mode, **Add to draft** puts the session in the week's draft instead.
+**Actions on a result:** **Book** opens the booking form filled in (therapist, client, service, time, weekly series). In draft mode, **Add to draft** puts it in that week's draft. Nothing is booked from the finder itself.
 
-**Later, if wanted:** auto-fill: short goals filled with proposed draft sessions to accept or reject.
+**Server:** `POST /api/slot-finder` (`schedule.plan`), Zod body, read-only. Audit `slot_finder.searched` with counts only, and the client id when one is chosen (it reads that client's data).
+
+**Knowledge center:** a *Find who can take a slot* guide.
+
+## Step 11: Schedule Proposals (a schedule for a new client)
+**What it is:** its own page, **Schedule Proposals** (sidebar, Clients section, `schedule.plan`), plus a **Proposal** tab on the client profile. It takes a new client from "created" to "booked every week":
+
+1. **Needs:** the client exists, with their agreed schedule (weekly goals per service, already built) and, new here, their **availability**.
+2. **Recommend:** the app builds a recommended weekly schedule from the goals, the availability and the Slot Finder.
+3. **Adjust:** the scheduler changes sessions and therapists, with the checks live.
+4. **Propose:** the schedule is sent to the family (outside the app) and marked *Proposed*.
+5. **Revise:** the family asks for changes; the scheduler records them and makes the next version. Repeat.
+6. **Accept:** the accepted version becomes the client's **standing sessions** from a start date, and weekly drafts pick them up from there.
+
+### 11a. The client's availability and needs
+- On the client profile (Agreed schedule tab): **When they can come**: weekly windows (weekday, from, to), each with a setting (Clinic, In-home, Online, School) and, for clinic, the location. A date range is optional ("until school ends").
+- **Preferred therapists** (optional) and the existing **therapists to avoid**.
+- **Session shape**: how the weekly goal may be split ("2 h × 3" or "1 h × 6"), from the goal's session length, with a "flexible" switch.
+- This pulls *availability* and *preferred therapists* forward from "the rest of the client preferences". Once saved, booking, standing and draft checks warn on a session outside the client's availability (the four places, as every rule).
+
+### 11b. Recommend and adjust
+- **Recommend schedule** turns each service's weekly goal into sessions (by the session shape) placed inside the client's windows, then asks the Slot Finder for each one. It prefers:
+  1. one therapist per service, and as few therapists as possible overall (continuity for the child);
+  2. preferred therapists, then therapists under their hours goal;
+  3. the same time on each day, and days spread across the week;
+  4. the client's preferred setting and location.
+- The result is a week grid (days across, hours down) with each proposed session as a card: time, service, therapist, setting, its checks, and "2 other fits". A summary shows each goal met or short ("ABA 6 of 6 h", "OT 1 of 2 sessions: no OT therapist free on Thursday").
+- Adjust: drag a session to another time, change its therapist from the ranked list (the Slot Finder for that slot), add or remove a session. Checks re-run on each change.
+- **Alternatives:** up to two other full schedules ("fewest therapists", "earliest start") to compare.
+
+### 11c. Propose, record changes, propose again
+- **Mark as proposed** saves the schedule as **version 1** (frozen), with the date. A printable / copyable summary (days, times, services, therapist first names) is made for the scheduler to send; the app sends nothing itself.
+- **Holds:** while a version is *Proposed*, its slots are **on hold** for that therapist: the Slot Finder, other proposals and booking show "On hold for a proposal" (a warning, not a block). Holds end when the proposal is accepted, declined or withdrawn, or after **14 days** (a clinic setting), with a notification to the scheduler before it ends.
+- **Record the reply:** *Accepted*, *Changes requested* (with what they asked for: a short note, plus ticks on the sessions they can't do) or *Declined*.
+- **Changes requested** → **Make version 2**: a copy of version 1 to adjust, with the asked-for changes shown beside it. Then propose again. Every version stays, read-only, with its reply, so the history is in one place instead of an email thread.
+- Statuses, shown on the page as a list with filters: *Needs a schedule* · *Drafting* · *Proposed* (with days left on the hold) · *Changes requested* · *Accepted* · *Declined*.
+
+### 11d. Accept: standing sessions
+- **Accept** asks for the **start date** (the first week), re-runs every check for that date (things may have changed since it was proposed) and shows anything that no longer fits before saving.
+- It then, in one transaction, creates the client's **standing sessions** from that date (one per accepted session, as if entered on the profile), sets the client's agreed schedule goals if they changed, ends the holds, and marks the proposal *Accepted*.
+- From then on it's the ordinary standing sessions: weekly drafts include them from the start date and they're published to Clockify with the week. Nothing goes to Clockify at acceptance itself.
+
+### Data model
+- `client_availability`: client, weekday, start, end, setting, location, optional dates, timestamps, soft delete.
+- `client_preferred_staff`: client, staff, note.
+- `schedule_proposals`: client, status, current version, hold-until, created/updated by, timestamps, soft delete.
+- `schedule_proposal_versions`: proposal, number, status (`drafting` / `proposed` / `accepted` / `changes_requested` / `declined` / `withdrawn`), proposed at/by, reply at/by, reply note (≤1000), start date (on accept).
+- `schedule_proposal_sessions`: version, weekday, start, end, service, staff, setting, location, and "can't do" from the reply.
+
+### Access and audit
+Proposals are PHI (a client's schedule and the family's replies). Every route checks `schedule.plan`. Audit events with ids and counts only: `proposal.created`, `proposal.recommended` (sessions, goals met), `proposal.proposed` (version, sessions), `proposal.reply_recorded` (version, reply, sessions marked), `proposal.accepted` (version, standing sessions created, start date), `proposal.withdrawn`, `client.availability_updated`. The reply note never goes in the audit log or in notifications.
+
+### Build order
+11a → 11b → 11c → 11d, each shipped, browser-checked and committed on its own, each with its tests, docs (`docs/schedule-proposals/README.md`) and Knowledge center guide (*Set a client's availability*, *Recommend a schedule*, *Propose and revise a schedule*, *Accept a schedule*), with demo-clinic data for a new client waiting for a schedule.
+
+**Not in step 11:** sending the proposal to the family from the app (email or portal), and a family-facing view.
 
 ## After: the rest of the client preferences
-From the scheduling assistant plan, each becomes a check (all four places above), a note under the client's name, or a finder filter:
-- **Availability:** the days and times the client can come.
-- **Preferred therapists**, and **this therapist only**: if that therapist is away, the session is left out of the draft for the week instead of reassigned.
+From the scheduling assistant plan, each becomes a check (all four places above), a note under the client's name, or a finder filter. *Availability*, *preferred therapists* and *session shape* are built in step 11a.
+- **This therapist only**: if that therapist is away, the session is left out of the draft for the week instead of reassigned.
 - **Needs a second therapist** to assist: one session with two people, each with their own Clockify entry.
-- **Session shape preferences**, where the agreement allows flexibility ("2 h × 3 or 1 h × 6").
 
 ---
 
