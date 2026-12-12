@@ -662,6 +662,8 @@ export const availabilityCheckManySchema = z.object({
       clientAway: z.boolean(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
       outsideAvailability: z.boolean(),
+      /** The therapist's time is held for another client's proposed schedule (a warning). */
+      onHold: z.boolean(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

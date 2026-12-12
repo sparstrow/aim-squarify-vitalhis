@@ -47,6 +47,8 @@ export const proposalSessionSchema = z.object({
   clash: z.object({ staff: z.boolean(), client: z.boolean() }),
   /** Other therapists who fit this slot with nothing in the way. */
   otherFits: z.number().int(),
+  /** Ticked from the family's reply: they can't do this one. */
+  cantDo: z.boolean(),
 });
 export type ProposalSession = z.infer<typeof proposalSessionSchema>;
 
@@ -74,16 +76,70 @@ export const scheduleProposalSchema = z.object({
     status: z.enum(PROPOSAL_STATUSES),
     /** The first Monday the checks run over (for PROPOSAL_CHECK_WEEKS weeks). */
     weekOf: isoDate,
+    /** The family's reply to this version, once recorded (team only). */
+    replyNote: z.string().nullable(),
   }),
   sessions: z.array(proposalSessionSchema),
   goals: z.array(proposalGoalSchema),
   /** The client's availability is set (Recommend needs it). */
   hasAvailability: z.boolean(),
+  /** While proposed: the last day its slots are held for the therapists. */
+  holdUntil: isoDate.nullable(),
+  /** Earlier versions, newest first, read-only, each with the family's reply. */
+  history: z.array(
+    z.object({
+      number: z.number().int(),
+      status: z.enum(PROPOSAL_STATUSES),
+      proposedAt: z.string().nullable(),
+      replyAt: z.string().nullable(),
+      /** What the family asked for (team only). */
+      replyNote: z.string().nullable(),
+      sessions: z.array(
+        z.object({ weekday: z.number().int(), start: z.string(), end: z.string(), serviceName: z.string(), staffName: z.string().nullable(), cantDo: z.boolean() }),
+      ),
+    }),
+  ),
 });
 export type ScheduleProposal = z.infer<typeof scheduleProposalSchema>;
 
 export const clientProposalResponseSchema = z.object({ proposal: scheduleProposalSchema.nullable() });
 export type ClientProposalResponse = z.infer<typeof clientProposalResponseSchema>;
+
+export const PROPOSAL_REPLY_NOTE_MAX = 1000;
+/** Recording the family's reply. Accepting is its own step (start date, standing sessions). */
+export const proposalReplySchema = z.object({
+  reply: z.enum(['changes_requested', 'declined']),
+  note: z
+    .string()
+    .trim()
+    .max(PROPOSAL_REPLY_NOTE_MAX)
+    .nullable()
+    .default(null)
+    .transform((v) => v || null),
+  /** Sessions they can't do. */
+  cantDo: z.array(z.string().uuid()).max(100).default([]),
+});
+export type ProposalReply = z.input<typeof proposalReplySchema>;
+
+/** Status on the proposals page: a client still waiting for a schedule has none yet. */
+export const PROPOSAL_LIST_STATUSES = ['needs_schedule', ...PROPOSAL_STATUSES] as const;
+export type ProposalListStatus = (typeof PROPOSAL_LIST_STATUSES)[number];
+export const PROPOSAL_LIST_STATUS_LABELS: Record<ProposalListStatus, string> = { needs_schedule: 'Needs a schedule', ...PROPOSAL_STATUS_LABELS };
+
+export const proposalListItemSchema = z.object({
+  clientId: z.string().uuid(),
+  clientName: z.string(),
+  status: z.enum(PROPOSAL_LIST_STATUSES),
+  proposalId: z.string().uuid().nullable(),
+  version: z.number().int().nullable(),
+  sessions: z.number().int(),
+  holdUntil: isoDate.nullable(),
+  /** When the proposal last changed (or null). */
+  updatedAt: z.string().nullable(),
+});
+export type ProposalListItem = z.infer<typeof proposalListItemSchema>;
+export const proposalListSchema = z.object({ items: z.array(proposalListItemSchema) });
+export type ProposalList = z.infer<typeof proposalListSchema>;
 
 export const proposalCreateSchema = z.object({
   /** The Monday to plan against; default: next Monday. */

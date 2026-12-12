@@ -44,6 +44,8 @@ export const SLOT_PROBLEMS = [
   'wrong_location',
   'booked',
   'over_max',
+  /** Held for another client's proposed schedule (Schedule Proposals): a warning, not a block. */
+  'on_hold',
 ] as const;
 export type SlotProblemKind = (typeof SLOT_PROBLEMS)[number];
 

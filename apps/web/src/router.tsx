@@ -14,6 +14,7 @@ import { RolesPage } from '@/pages/roles';
 import { SettingsPage } from '@/pages/settings';
 import { KnowledgePage } from '@/pages/knowledge';
 import { SlotFinderPage } from '@/pages/slot-finder';
+import { ScheduleProposalsPage } from '@/pages/schedule-proposals';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
@@ -127,10 +128,11 @@ const knowledgeRoute = createRoute({
   component: KnowledgePage,
 });
 const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/slot-finder', component: SlotFinderPage });
+const proposalsRoute = createRoute({ getParentRoute: () => appRoute, path: '/schedule-proposals', component: ScheduleProposalsPage });
 const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

@@ -23,7 +23,12 @@ export async function clinicSettingsRoutes(app: FastifyInstance, { db }: { db: D
       const next: ClinicSettings = { ...cur, ...body };
       const changed = (Object.keys(next) as (keyof ClinicSettings)[]).filter((k) => next[k] !== cur[k]);
       if (changed.length === 0) return cur;
-      await tx.query(`UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, updated_at = now(), updated_by = $3 WHERE id`, [next.whereTheyWork, next.noticeDays, req.auth!.user.id]);
+      await tx.query(`UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, proposal_hold_days = $3, updated_at = now(), updated_by = $4 WHERE id`, [
+        next.whereTheyWork,
+        next.noticeDays,
+        next.proposalHoldDays,
+        req.auth!.user.id,
+      ]);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'settings.updated',

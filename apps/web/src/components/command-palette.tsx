@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarClock, CalendarDays, CalendarSearch, House, MapPin, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -17,7 +17,7 @@ import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/l
 import { useTheme } from '@/lib/theme';
 
 interface PageEntry {
-  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/slot-finder' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -30,6 +30,7 @@ const PAGES: PageEntry[] = [
   { to: '/calendar/clients', label: 'Calendar: Client view', icon: Users, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
+  { to: '/schedule-proposals', label: 'Schedule Proposals', icon: CalendarCheck2, permission: 'schedule.plan' },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },

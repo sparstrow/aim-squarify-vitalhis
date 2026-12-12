@@ -9,6 +9,8 @@ export const clinicSettingsSchema = z.object({
    * inside it show "Short notice"; therapists' new hours can't start sooner.
    */
   noticeDays: z.number().int().min(0).max(90),
+  /** Days a proposed schedule holds its slots for the therapists (Schedule Proposals). */
+  proposalHoldDays: z.number().int().min(1).max(60),
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 

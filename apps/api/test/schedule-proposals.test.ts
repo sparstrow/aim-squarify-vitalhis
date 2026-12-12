@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ClientProposalResponse, ScheduleProposal } from '@vitalhis/shared';
+import type { ClientProposalResponse, ProposalList, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
+import { clinicToday } from '../src/lib/clinic-time.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -162,5 +163,120 @@ describe('schedule proposals: recommend and adjust', () => {
     ]);
     expect(p.goals.find((g) => g.serviceName === 'OT - Clinic')).toMatchObject({ planned: 4, met: false, note: 'Placed 2 of 3: no therapist is free for the rest in the times they can come.' });
     await t.db.query(`UPDATE staff SET last_day = NULL WHERE id = $1`, [id.Ann]);
+  });
+});
+
+describe('schedule proposals: propose, reply, versions', () => {
+  let other: string;
+  const addDays = (iso: string, n: number) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  beforeAll(async () => {
+    other = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p2', 'Other Client') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [other, svc['OT - Clinic']]);
+    await t.db.query(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'sessions', 1, 60, '2027-01-01')`, [other, svc['OT - Clinic']]);
+    const res = await req('GET', `/api/clients/${client}/proposal`, h.scheduler!);
+    proposal = (res.json() as ClientProposalResponse).proposal!;
+  });
+
+  it('needs a therapist on every session to propose', async () => {
+    const res = await req('POST', `/api/proposals/${proposal.id}/sessions`, h.scheduler!, { weekday: 5, start: '14:00', end: '15:00', serviceId: svc['OT - Clinic'] });
+    const open = (res.json() as ClientProposalResponse).proposal!.sessions.find((s) => s.staffId === null)!;
+    const bad = await req('POST', `/api/proposals/${proposal.id}/propose`, h.scheduler!);
+    expect(bad.statusCode).toBe(409);
+    expect(bad.json().error.code).toBe('missing_therapist');
+    await req('DELETE', `/api/proposals/${proposal.id}/sessions/${open.id}`, h.scheduler!);
+  });
+
+  it('proposes: frozen, slots held for the hold days', async () => {
+    expect((await req('POST', `/api/proposals/${proposal.id}/propose`, h.staff!)).statusCode).toBe(403);
+    const res = await req('POST', `/api/proposals/${proposal.id}/propose`, h.scheduler!);
+    expect(res.statusCode).toBe(200);
+    proposal = (res.json() as ClientProposalResponse).proposal!;
+    expect(proposal).toMatchObject({ status: 'proposed', version: { number: 1, status: 'proposed' }, holdUntil: addDays(clinicToday('America/Toronto'), 14) });
+    expect(await lastAudit('proposal.proposed')).toEqual({ version: 1, sessions: proposal.sessions.length, holdDays: 14 });
+    const s = proposal.sessions[0]!;
+    const frozen = await req('PUT', `/api/proposals/${proposal.id}/sessions/${s.id}`, h.scheduler!, { weekday: 4, start: s.start, end: s.end, serviceId: s.serviceId, staffId: s.staffId });
+    expect(frozen.statusCode).toBe(409);
+    expect((await req('POST', `/api/proposals/${proposal.id}/recommend`, h.scheduler!)).statusCode).toBe(409);
+  });
+
+  it('holds the slots for other clients: Slot Finder and booking warn', async () => {
+    const mon = proposal.sessions.find((s) => s.weekday === 1 && s.serviceName === 'OT - Clinic')!;
+    const find = async (clientId: string) =>
+      (
+        await req('POST', '/api/slot-finder', h.scheduler!, { date: WEEK, start: mon.start, end: mon.end, serviceId: svc['OT - Clinic'], clientId })
+      ).json() as SlotFinderResult;
+    const forOther = (await find(other)).candidates.find((c) => c.staffId === mon.staffId)!;
+    expect(forOther.problems.map((p) => p.kind)).toEqual(['on_hold']);
+    expect(forOther.group).toBe('almost');
+    expect((await find(client)).candidates.find((c) => c.staffId === mon.staffId)!.group).toBe('fits');
+    // Booking form: Monday at the same time (Toronto is UTC-4 in April).
+    const hour = Number(mon.start.slice(0, 2)) + 4;
+    const sessions = [{ start: `2027-04-12T${hour}:00:00Z`, end: `2027-04-12T${hour + 1}:00:00Z` }];
+    const check = async (projectId: string) =>
+      (await req('POST', '/api/staff-availability/check-many', h.scheduler!, { staffId: mon.staffId, projectId, sessions })).json().results[0].onHold;
+    expect(await check('p2')).toBe(true);
+    expect(await check('p1')).toBe(false);
+  });
+
+  it('records changes requested: the note stays out of the audit log, the hold ends', async () => {
+    const cant = proposal.sessions[0]!;
+    expect((await req('POST', `/api/proposals/${proposal.id}/reply`, h.scheduler!, { reply: 'accepted' })).statusCode).toBe(400);
+    const res = await req('POST', `/api/proposals/${proposal.id}/reply`, h.scheduler!, { reply: 'changes_requested', note: 'Mondays are hard', cantDo: [cant.id] });
+    expect(res.statusCode).toBe(200);
+    proposal = (res.json() as ClientProposalResponse).proposal!;
+    expect(proposal).toMatchObject({ status: 'changes_requested', version: { status: 'changes_requested' }, holdUntil: null });
+    expect(proposal.sessions.find((s) => s.id === cant.id)!.cantDo).toBe(true);
+    const meta = await lastAudit('proposal.reply_recorded');
+    expect(meta).toEqual({ version: 1, reply: 'changes_requested', sessionsMarked: 1, note: true });
+    expect(JSON.stringify(meta)).not.toContain('Mondays');
+    expect((await req('POST', `/api/proposals/${proposal.id}/reply`, h.scheduler!, { reply: 'declined' })).statusCode).toBe(409);
+  });
+
+  it('makes version 2 from version 1, keeping the history', async () => {
+    const res = await req('POST', `/api/proposals/${proposal.id}/versions`, h.scheduler!);
+    expect(res.statusCode).toBe(201);
+    proposal = (res.json() as ClientProposalResponse).proposal!;
+    expect(proposal).toMatchObject({ status: 'drafting', version: { number: 2, status: 'drafting' } });
+    expect(proposal.history).toHaveLength(1);
+    expect(proposal.history[0]).toMatchObject({ number: 1, status: 'changes_requested', replyNote: 'Mondays are hard' });
+    expect(proposal.history[0]!.sessions.filter((s) => s.cantDo)).toHaveLength(1);
+    const flagged = proposal.sessions.find((s) => s.cantDo)!;
+    expect(flagged).toBeTruthy();
+    expect(await lastAudit('proposal.version_created')).toEqual({ version: 2 });
+    // Changing it clears the flag.
+    const put = await req('PUT', `/api/proposals/${proposal.id}/sessions/${flagged.id}`, h.scheduler!, {
+      weekday: 2,
+      start: flagged.start,
+      end: flagged.end,
+      serviceId: flagged.serviceId,
+      staffId: flagged.staffId,
+    });
+    expect((put.json() as ClientProposalResponse).proposal!.sessions.find((s) => s.id === flagged.id)!.cantDo).toBe(false);
+  });
+
+  it('lists proposals and clients waiting for a schedule', async () => {
+    const res = await req('GET', '/api/schedule-proposals', h.scheduler!);
+    expect(res.statusCode).toBe(200);
+    const items = (res.json() as ProposalList).items;
+    expect(items.map((i) => [i.clientName, i.status, i.version])).toEqual([
+      ['New Client', 'drafting', 2],
+      ['Other Client', 'needs_schedule', null],
+    ]);
+    expect(await lastAudit('proposal.list_viewed')).toEqual({ items: 2 });
+    expect((await req('GET', '/api/schedule-proposals', h.staff!)).statusCode).toBe(403);
+  });
+
+  it('withdraws; a new proposal can then be started', async () => {
+    const res = await req('POST', `/api/proposals/${proposal.id}/withdraw`, h.scheduler!);
+    expect(res.json()).toEqual({ proposal: null });
+    expect(await lastAudit('proposal.withdrawn')).toEqual({ version: 2 });
+    const items = ((await req('GET', '/api/schedule-proposals', h.scheduler!)).json() as ProposalList).items;
+    expect(items.find((i) => i.clientName === 'New Client')!.status).toBe('withdrawn');
+    expect((await req('POST', `/api/clients/${client}/proposal`, h.scheduler!, {})).statusCode).toBe(201);
   });
 });

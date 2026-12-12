@@ -93,6 +93,8 @@ export function problemText(p: SlotProblem, total: number): string {
       return `Already booked then${which}`;
     case 'over_max':
       return `Would be ${hours(p.weekHours ?? 0)}, max ${hours(p.max ?? 0)} a week${which}`;
+    case 'on_hold':
+      return `On hold for a proposal${which}`;
   }
 }
 

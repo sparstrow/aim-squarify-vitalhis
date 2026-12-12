@@ -13,6 +13,7 @@ import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
+import { clinicToday } from './clinic-time.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
@@ -137,6 +138,16 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ws, weeks[0], weeks[weeks.length - 1], tz],
   );
   const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
+  // Slots held for another client's proposed schedule (weekly, until the hold ends).
+  const { rows: held } = await db.query<{ staff_id: string; weekday: number }>(
+    `SELECT DISTINCT ps.staff_id, ps.weekday
+       FROM schedule_proposal_sessions ps
+       JOIN schedule_proposal_versions v ON v.id = ps.version_id AND v.status = 'proposed'
+       JOIN schedule_proposals p ON p.id = v.proposal_id AND p.status = 'proposed' AND p.deleted_at IS NULL AND p.hold_until >= $5::date
+      WHERE ps.deleted_at IS NULL AND ps.staff_id = ANY($1::uuid[]) AND ps.weekday = ANY($2::int[])
+        AND ps.start_time < $4::time AND ps.end_time > $3::time AND ($6::uuid IS NULL OR p.client_id <> $6::uuid)`,
+    [ids, [...new Set(dates.map(isoWeekday))], q.start, q.end === '24:00' ? '23:59:59' : q.end, clinicToday(tz), client?.id ?? null],
+  );
 
   const candidates: SlotCandidate[] = staff.map((s) => {
     const mine = schedules.filter((h) => h.staffId === s.id);
@@ -180,6 +191,10 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         const had = problems.get('over_max');
         if (!had) add({ kind: 'over_max', dates: [], weekHours: round1(booked + slotHours), max: s.max_week_hours }, date);
         else add(had, date);
+      }
+      if (held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
+        ok = false;
+        add({ kind: 'on_hold', dates: [] }, date);
       }
       if (ok) fitsDays++;
     }

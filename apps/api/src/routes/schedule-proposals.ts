@@ -1,6 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { nextMonday, proposalCreateSchema, proposalSessionInputSchema, sessionSetting, type ClientProposalResponse } from '@vitalhis/shared';
+import {
+  nextMonday,
+  proposalCreateSchema,
+  proposalReplySchema,
+  proposalSessionInputSchema,
+  sessionSetting,
+  type ClientProposalResponse,
+  type ProposalList,
+  type ProposalListStatus,
+} from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -8,6 +17,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
+import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 
 /**
@@ -19,7 +29,15 @@ import { findOpenProposal, findProposal, loadProposalView, recommend } from '../
 const idParams = z.object({ id: z.string().uuid() });
 const sessionParams = z.object({ id: z.string().uuid(), sessionId: z.string().uuid() });
 
-type ProposalAction = 'proposal.viewed' | 'proposal.created' | 'proposal.recommended' | 'proposal.session_changed';
+type ProposalAction =
+  | 'proposal.viewed'
+  | 'proposal.created'
+  | 'proposal.recommended'
+  | 'proposal.session_changed'
+  | 'proposal.proposed'
+  | 'proposal.reply_recorded'
+  | 'proposal.version_created'
+  | 'proposal.withdrawn';
 
 export async function scheduleProposalRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
@@ -122,7 +140,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       drafting(p);
       const setting = await checkSession(tx, client, s);
       const { rowCount } = await tx.query(
-        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9
+        `UPDATE schedule_proposal_sessions SET weekday = $3, start_time = $4, end_time = $5, service_id = $6, staff_id = $7, setting = $8, location = $9, cant_do = false
           WHERE id = $1 AND version_id = $2 AND deleted_at IS NULL`,
         [sessionId, p.version_id, s.weekday, s.start, s.end, s.serviceId, s.staffId, setting, s.location],
       );
@@ -145,5 +163,151 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       await audit(req, tx, 'proposal.session_changed', p.id, { change: 'removed', sessionId });
       return { proposal: await loadProposalView(tx, config, client, p) };
     });
+  });
+
+  // ─── 11c: propose, reply, versions ───
+
+  /** Freeze the drafting version as proposed, and hold its slots for the therapists. */
+  app.post('/api/proposals/:id/propose', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
+    const { id } = idParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const { proposal: p, client } = await findProposal(tx, config, id, true);
+      drafting(p);
+      const { rows } = await tx.query<{ n: number; open: number }>(
+        `SELECT count(*)::int AS n, count(*) FILTER (WHERE staff_id IS NULL)::int AS open FROM schedule_proposal_sessions WHERE version_id = $1 AND deleted_at IS NULL`,
+        [p.version_id],
+      );
+      if (!rows[0]!.n) throw new HttpError(409, 'no_sessions', 'Add at least one session before proposing.');
+      if (rows[0]!.open) throw new HttpError(409, 'missing_therapist', 'Pick a therapist for every session before proposing.');
+      const { proposalHoldDays } = await loadClinicSettings(tx);
+      const holdUntil = addDaysIso(clinicToday(config.timeZone), proposalHoldDays);
+      await tx.query(`UPDATE schedule_proposal_versions SET status = 'proposed', proposed_at = now(), proposed_by = $2 WHERE id = $1`, [p.version_id, req.auth!.user.id]);
+      await tx.query(`UPDATE schedule_proposals SET status = 'proposed', hold_until = $2, updated_by = $3 WHERE id = $1`, [p.id, holdUntil, req.auth!.user.id]);
+      await audit(req, tx, 'proposal.proposed', p.id, { version: p.number, sessions: rows[0]!.n, holdDays: proposalHoldDays });
+      return { proposal: await loadProposalView(tx, config, client, (await findOpenProposal(tx, client.id))!) };
+    });
+  });
+
+  /** The family's reply: changes requested (with the sessions they can't do) or declined. Ends the hold. */
+  app.post('/api/proposals/:id/reply', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
+    const { id } = idParams.parse(req.params);
+    const body = proposalReplySchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const { proposal: p, client } = await findProposal(tx, config, id, true);
+      if (p.version_status !== 'proposed') throw new HttpError(409, 'not_proposed', 'This version isn’t waiting for a reply. Reload the page.');
+      const marked = body.cantDo.length
+        ? (
+            await tx.query(`UPDATE schedule_proposal_sessions SET cant_do = true WHERE version_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`, [
+              p.version_id,
+              body.cantDo,
+            ])
+          ).rowCount
+        : 0;
+      await tx.query(`UPDATE schedule_proposal_versions SET status = $2, reply_at = now(), reply_by = $3, reply_note = $4 WHERE id = $1`, [
+        p.version_id,
+        body.reply,
+        req.auth!.user.id,
+        body.note,
+      ]);
+      await tx.query(`UPDATE schedule_proposals SET status = $2, hold_until = NULL, updated_by = $3 WHERE id = $1`, [p.id, body.reply, req.auth!.user.id]);
+      // The note is the family's words: never in the audit log.
+      await audit(req, tx, 'proposal.reply_recorded', p.id, { version: p.number, reply: body.reply, sessionsMarked: marked ?? 0, note: !!body.note });
+      const open = await findOpenProposal(tx, client.id);
+      return { proposal: open ? await loadProposalView(tx, config, client, open) : null };
+    });
+  });
+
+  /** After changes were requested: a new drafting version, a copy of the last one to adjust. */
+  app.post('/api/proposals/:id/versions', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const result = await withTransaction(db, async (tx) => {
+      const { proposal: p, client } = await findProposal(tx, config, id, true);
+      if (p.status !== 'changes_requested') throw new HttpError(409, 'not_changes_requested', 'A new version can be made once the family asks for changes.');
+      const weekOf = nextMonday(addDaysIso(clinicToday(config.timeZone), 1));
+      const {
+        rows: [v],
+      } = await tx.query<{ id: string }>(
+        `INSERT INTO schedule_proposal_versions (proposal_id, number, week_of, created_by) VALUES ($1, $2, $3, $4) RETURNING id`,
+        [p.id, p.number + 1, weekOf, req.auth!.user.id],
+      );
+      // Sessions they couldn't do keep the flag until they're changed.
+      await tx.query(
+        `INSERT INTO schedule_proposal_sessions (version_id, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do)
+         SELECT $2, weekday, start_time, end_time, service_id, staff_id, setting, location, cant_do
+           FROM schedule_proposal_sessions WHERE version_id = $1 AND deleted_at IS NULL`,
+        [p.version_id, v!.id],
+      );
+      await tx.query(`UPDATE schedule_proposals SET status = 'drafting', updated_by = $2 WHERE id = $1`, [p.id, req.auth!.user.id]);
+      await audit(req, tx, 'proposal.version_created', p.id, { version: p.number + 1 });
+      return { proposal: await loadProposalView(tx, config, client, (await findOpenProposal(tx, client.id))!) };
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.post('/api/proposals/:id/withdraw', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
+    const { id } = idParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const { proposal: p } = await findProposal(tx, config, id, true);
+      await tx.query(`UPDATE schedule_proposal_versions SET status = 'withdrawn' WHERE id = $1 AND status IN ('drafting', 'proposed')`, [p.version_id]);
+      await tx.query(`UPDATE schedule_proposals SET status = 'withdrawn', hold_until = NULL, updated_by = $2 WHERE id = $1`, [p.id, req.auth!.user.id]);
+      await audit(req, tx, 'proposal.withdrawn', p.id, { version: p.number });
+      return { proposal: null };
+    });
+  });
+
+  /**
+   * The proposals page: every client with a proposal (its latest), and active clients waiting for a
+   * schedule (a weekly goal that hasn't ended, no standing sessions, no proposal).
+   */
+  app.get('/api/schedule-proposals', { preHandler: plan }, async (req): Promise<ProposalList> => {
+    const ws = config.clockify.workspaceIds;
+    const today = clinicToday(config.timeZone);
+    const { rows } = await db.query<{
+      client_id: string;
+      name: string;
+      proposal_id: string | null;
+      status: string | null;
+      number: number | null;
+      sessions: number;
+      hold_until: string | null;
+      updated_at: Date | null;
+    }>(
+      `SELECT c.id AS client_id, c.name, p.id AS proposal_id, p.status, v.number,
+              coalesce((SELECT count(*)::int FROM schedule_proposal_sessions ps WHERE ps.version_id = v.id AND ps.deleted_at IS NULL), 0) AS sessions,
+              to_char(p.hold_until, 'YYYY-MM-DD') AS hold_until, p.updated_at
+         FROM clients c
+         LEFT JOIN LATERAL (
+           SELECT * FROM schedule_proposals sp WHERE sp.client_id = c.id AND sp.deleted_at IS NULL ORDER BY sp.created_at DESC LIMIT 1
+         ) p ON true
+         LEFT JOIN LATERAL (
+           SELECT * FROM schedule_proposal_versions sv WHERE sv.proposal_id = p.id ORDER BY sv.number DESC LIMIT 1
+         ) v ON true
+        WHERE c.workspace_id = ANY($1::text[]) AND c.deleted_at IS NULL
+          AND (p.id IS NOT NULL OR (
+                c.care_status = 'active' AND NOT c.archived
+            AND EXISTS (SELECT 1 FROM client_goals g WHERE g.client_id = c.id AND g.deleted_at IS NULL AND (g.ends_on IS NULL OR g.ends_on >= $2::date))
+            AND NOT EXISTS (SELECT 1 FROM standing_sessions s WHERE s.client_id = c.id AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date))))
+        ORDER BY lower(c.name)`,
+      [ws, today],
+    );
+    const items = rows.map((r) => ({
+      clientId: r.client_id,
+      clientName: r.name,
+      status: (r.status ?? 'needs_schedule') as ProposalListStatus,
+      proposalId: r.proposal_id,
+      version: r.number,
+      sessions: r.sessions,
+      holdUntil: r.status === 'proposed' ? r.hold_until : null,
+      updatedAt: r.updated_at?.toISOString() ?? null,
+    }));
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'proposal.list_viewed',
+      outcome: 'success',
+      entityType: 'clockify_workspace',
+      entityId: ws[0] ?? null,
+      metadata: { items: items.length },
+    });
+    return { items };
   });
 }

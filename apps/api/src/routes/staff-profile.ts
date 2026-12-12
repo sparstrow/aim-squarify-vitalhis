@@ -38,6 +38,7 @@ import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './sta
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
+import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
 
@@ -503,6 +504,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     }
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
+    const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const body: AvailabilityCheckMany = {
       bookingNote,
       wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
@@ -513,6 +515,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         booked: booked.rows[i]?.booked ?? 0,
         clientAway: away[i] ?? false,
         outsideAvailability: outside[i] ?? false,
+        onHold: held[i] ?? false,
         workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
       })),
     };

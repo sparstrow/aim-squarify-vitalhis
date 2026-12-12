@@ -14,6 +14,7 @@ import {
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
+import { clinicToday } from './clinic-time.ts';
 import { GOAL_SELECT, addDaysIso, toGoal, type AgreedClient, type GoalRow } from './agreed-schedule.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
 import { loadClientAvailability } from './client-availability.ts';
@@ -39,6 +40,8 @@ interface ProposalRow {
   version_status: ProposalStatus;
   week_of: string;
   notes: { serviceId: string; note: string }[];
+  hold_until: string | null;
+  reply_note: string | null;
 }
 
 interface SessionRow {
@@ -52,13 +55,14 @@ interface SessionRow {
   staff_name: string | null;
   setting: WorkSetting | null;
   location: string | null;
+  cant_do: boolean;
 }
 
 /** The client's open proposal (drafting, proposed or changes requested), latest version. */
 export async function findOpenProposal(q: DbClient, clientId: string, lock = false): Promise<ProposalRow | null> {
   const { rows } = await q.query<ProposalRow>(
     `SELECT p.id, p.client_id, p.status, v.id AS version_id, v.number, v.status AS version_status,
-            to_char(v.week_of, 'YYYY-MM-DD') AS week_of, v.notes
+            to_char(v.week_of, 'YYYY-MM-DD') AS week_of, v.notes, to_char(p.hold_until, 'YYYY-MM-DD') AS hold_until, v.reply_note
        FROM schedule_proposals p
        JOIN LATERAL (SELECT * FROM schedule_proposal_versions WHERE proposal_id = p.id ORDER BY number DESC LIMIT 1) v ON true
       WHERE p.client_id = $1 AND p.deleted_at IS NULL AND p.status IN ('drafting', 'proposed', 'changes_requested')${lock ? ' FOR UPDATE OF p' : ''}`,
@@ -98,7 +102,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
   const { rows } = await q.query<SessionRow>(
     `SELECT ps.id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start,
             CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end,
-            ps.service_id, s.name AS service_name, ps.staff_id, st.name AS staff_name, ps.setting, ps.location
+            ps.service_id, s.name AS service_name, ps.staff_id, st.name AS staff_name, ps.setting, ps.location, ps.cant_do
        FROM schedule_proposal_sessions ps
        JOIN services s ON s.id = ps.service_id
        LEFT JOIN staff st ON st.id = ps.staff_id
@@ -135,18 +139,40 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
         client: rows.some((_, j) => j !== i && overlaps(spans[i]!, spans[j]!)),
       },
       otherFits: ev.candidates.filter((c) => c.group === 'fits' && c.staffId !== r.staff_id).length,
+      cantDo: r.cant_do,
     });
   }
 
   const goals = await loadWeekGoals(q, client.id, p.week_of);
+  const { rows: versions } = await q.query<{ id: string; number: number; status: ProposalStatus; proposed_at: Date | null; reply_at: Date | null; reply_note: string | null }>(
+    `SELECT id, number, status, proposed_at, reply_at, reply_note FROM schedule_proposal_versions WHERE proposal_id = $1 AND number < $2 ORDER BY number DESC`,
+    [p.id, p.number],
+  );
+  const { rows: old } = await q.query<{ version_id: string; weekday: number; start: string; end: string; service_name: string; staff_name: string | null; cant_do: boolean }>(
+    `SELECT ps.version_id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start, to_char(ps.end_time, 'HH24:MI') AS end, s.name AS service_name, st.name AS staff_name, ps.cant_do
+       FROM schedule_proposal_sessions ps JOIN services s ON s.id = ps.service_id LEFT JOIN staff st ON st.id = ps.staff_id
+      WHERE ps.version_id = ANY($1::uuid[]) AND ps.deleted_at IS NULL ORDER BY ps.weekday, ps.start_time`,
+    [versions.map((v) => v.id)],
+  );
   return {
     id: p.id,
     clientId: client.id,
     status: p.status,
-    version: { id: p.version_id, number: p.number, status: p.version_status, weekOf: p.week_of },
+    version: { id: p.version_id, number: p.number, status: p.version_status, weekOf: p.week_of, replyNote: p.reply_note },
     sessions,
     goals: goals.map((g) => goalSummary(g, rows, p.notes)),
     hasAvailability: windows.length > 0,
+    holdUntil: p.status === 'proposed' ? p.hold_until : null,
+    history: versions.map((v) => ({
+      number: v.number,
+      status: v.status,
+      proposedAt: v.proposed_at?.toISOString() ?? null,
+      replyAt: v.reply_at?.toISOString() ?? null,
+      replyNote: v.reply_note,
+      sessions: old
+        .filter((o) => o.version_id === v.id)
+        .map((o) => ({ weekday: o.weekday, start: o.start, end: o.end, serviceName: o.service_name, staffName: o.staff_name, cantDo: o.cant_do })),
+    })),
   };
 }
 
@@ -312,4 +338,28 @@ export async function recommend(
   }
   placed.sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
   return { sessions: placed, notes };
+}
+
+/**
+ * For the booking form: is the therapist's time held for another client's proposed schedule? A
+ * proposal holds its slots weekly until its hold ends. The client's own proposal doesn't count.
+ */
+export async function staffHeldAtSpans(
+  q: DbClient,
+  config: Config,
+  staffId: string,
+  projectId: string | null | undefined,
+  spans: readonly { weekday: number; startMin: number; endMin: number }[],
+): Promise<boolean[]> {
+  if (!spans.length) return [];
+  const { rows } = await q.query<{ weekday: number; start: string; end: string }>(
+    `SELECT ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start, to_char(ps.end_time, 'HH24:MI') AS end
+       FROM schedule_proposal_sessions ps
+       JOIN schedule_proposal_versions v ON v.id = ps.version_id AND v.status = 'proposed'
+       JOIN schedule_proposals p ON p.id = v.proposal_id AND p.status = 'proposed' AND p.deleted_at IS NULL AND p.hold_until >= $2::date
+       JOIN clients c ON c.id = p.client_id
+      WHERE ps.deleted_at IS NULL AND ps.staff_id = $1 AND ($3::text IS NULL OR c.clockify_project_id <> $3)`,
+    [staffId, clinicToday(config.timeZone), projectId ?? null],
+  );
+  return spans.map((s) => rows.some((r) => r.weekday === s.weekday && toMin(r.start) < s.endMin && s.startMin < toMin(r.end)));
 }

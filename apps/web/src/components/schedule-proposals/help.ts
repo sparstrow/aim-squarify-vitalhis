@@ -2,6 +2,41 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for Schedule Proposals (a weekly schedule for a new client). */
 export const PROPOSAL_HELP = {
+  page: {
+    title: 'Schedule Proposals',
+    body: 'Every new client’s weekly schedule, from waiting for one to accepted. Click a client to open their Proposal tab.',
+    note: 'A client is listed as Needs a schedule once they have a weekly goal and no standing sessions.',
+  },
+  statuses: {
+    title: 'Statuses',
+    body: 'Needs a schedule: no proposal yet. Drafting: being built. Proposed: sent to the family, slots on hold. Changes requested: the family asked for changes; make a new version. Accepted, Declined, Withdrawn: done.',
+  },
+  hold: {
+    title: 'On hold',
+    body: 'While a schedule is proposed, its therapists’ times are held for this client: the Slot Finder, other proposals and booking say “On hold for a proposal”. It’s a warning, not a block.',
+    note: 'The hold ends when you record the reply or withdraw, or after the hold days set in Settings.',
+  },
+  summary: {
+    title: 'Summary to send',
+    body: 'The days, times, services and therapists’ first names, to paste into an email or print. The app sends nothing itself.',
+  },
+  reply: {
+    title: 'Record the reply',
+    body: 'What the family said. Changes requested: write what they asked for and tick the sessions they can’t do, then make a new version. Declined: the proposal ends.',
+    note: 'The note is for the team only and never goes in the audit log.',
+  },
+  holdEnds: {
+    title: 'Hold ends soon',
+    body: 'A proposed schedule whose hold ends in two days or less. Follow up with the family, or the therapists’ times are freed for others.',
+  },
+  holdDays: {
+    title: 'Proposal hold days',
+    body: 'How many days a proposed schedule keeps its therapists’ times on hold for the client while the family decides. Other bookings at those times get an “On hold for a proposal” warning.',
+  },
+  history: {
+    title: 'Earlier versions',
+    body: 'Every version that was proposed, read-only, with the family’s reply and the sessions they couldn’t do.',
+  },
   proposal: {
     title: 'Proposal',
     body: 'A weekly schedule to offer a new client’s family: which days and times, which service and which therapist. Build it here, then propose it to the family.',
