@@ -258,8 +258,9 @@ const isoDate = z.iso.date();
 export const TIME_OFF_MAX_BLOCKS = 8;
 
 /**
- * Entered on a profile (staff.edit): approved straight away. Requested by the therapist
- * (time_off.request): pending until someone with time_off.approve approves or declines it.
+ * Requested by the therapist (time_off.request), or entered on a profile as waiting for the
+ * owner's OK: pending until someone with time_off.approve approves or declines it. Entered on a
+ * profile as already approved: approved straight away.
  */
 export const TIME_OFF_STATUSES = ['pending', 'approved', 'declined'] as const;
 export type TimeOffStatus = (typeof TIME_OFF_STATUSES)[number];
@@ -281,7 +282,9 @@ export const timeOffSchema = z.object({
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
   /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
-  /** Days between asking (or adding it) and its first day: under the clinic's notice days is short notice. */
+  /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */
+  requestedOn: z.string(),
+  /** Days between asking (requestedOn) and its first day: under the clinic's notice days is short notice. */
   noticeDays: z.number().int(),
   note: z.string().nullable(),
   createdAt: z.string(),
@@ -322,9 +325,20 @@ const checkTimeOff = (t: TimeOffFields, ctx: z.RefinementCtx) => {
     }
 };
 
-/** Create or replace one entry. The note is optional and short: never put health details in it. */
-export const timeOffInputSchema = z.object(timeOffFields).superRefine(checkTimeOff);
+/**
+ * Create or replace one entry on a profile. The note is optional and short: never put health
+ * details in it. `requestedOn`: the day the therapist asked (often by email), not after today;
+ * left out = today. `status` only counts when adding: `pending` while the owner hasn't said yes,
+ * `approved` (the default) when they already have. Change it later with a decision.
+ */
+export const timeOffInputSchema = z
+  .object({ ...timeOffFields, requestedOn: isoDate.optional(), status: z.enum(['pending', 'approved']).optional() })
+  .superRefine(checkTimeOff);
 export type TimeOffInput = z.infer<typeof timeOffInputSchema>;
+
+/** Whole days from asking to the first day ("2026-12-01" → "2026-12-15" = 14). */
+export const noticeDaysBetween = (requestedOn: string, startsOn: string) =>
+  Math.round((Date.parse(`${startsOn}T00:00:00Z`) - Date.parse(`${requestedOn}T00:00:00Z`)) / 86_400_000);
 
 // ─── Time off requests (therapists ask; the scheduling team approves) ───
 

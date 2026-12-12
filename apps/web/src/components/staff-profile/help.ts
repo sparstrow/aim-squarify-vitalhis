@@ -133,7 +133,7 @@ export const STAFF_HELP = {
   },
   timeOffWaiting: {
     title: 'Waiting for approval',
-    body: 'Requests the therapist made that nobody has decided yet. A scheduler approves or declines each one. Waiting requests show on calendars as a dashed outline, “Time off requested”.',
+    body: 'Time off that hasn’t been approved yet: requests therapists sent, and ones the scheduling team added while they check with the owner. Approve it when the owner says yes, or decline it when they say no. Until then it shows on the calendars as an amber dashed “Time off requested”, so you can check before booking those days.',
     note: 'Only the scheduling team (and owners and admins) can decide.',
   },
   timeOffUpcoming: {
@@ -164,6 +164,18 @@ export const STAFF_HELP = {
   partOfDay: {
     title: 'Part of the day',
     body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; use “End of day” as the last To. Up to 8 blocks that can’t overlap.',
+  },
+  shortNotice: {
+    title: 'Short notice',
+    body: 'It was asked for fewer days before its first day than the clinic’s notice days (Settings, usually 14). Counted from the Asked on date. A reminder only: it can still be approved.',
+  },
+  requestedOn: {
+    title: 'Asked on',
+    body: 'The day the therapist asked for this time off, for example the date of their email. The notice is counted from it, so enter the real date when you add it later. It can’t be after today.',
+  },
+  ownerApproval: {
+    title: 'Owner’s approval',
+    body: '“Waiting for approval” while you check with the owner: it shows on the calendars as requested, and you approve or decline it here later. “Already approved” when the owner has said yes.',
   },
   timeOffNote: {
     title: 'Note',

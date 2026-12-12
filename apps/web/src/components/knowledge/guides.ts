@@ -45,6 +45,43 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'time-off-owner-approval',
+    area: 'Staff',
+    title: 'Enter a time-off request for the owner’s OK',
+    summary:
+      'When a therapist asks for time off by email or in person, enter it on their profile with the day they asked. It waits while you check with the owner, shows on the calendars as requested, and you approve or decline it when you hear back.',
+    who: 'Scheduling team, admins and owners',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and the Time off tab. In Now and upcoming, click Add time off.',
+        shot: { src: 'owner-ok-tab.png', caption: 'The Time off tab, with Add time off.' },
+      },
+      {
+        text: 'Pick the type and the first and last day. In Asked on, enter the day they asked, for example the date of their email (today if they asked today). Leave Owner’s approval on Waiting for approval, or pick Already approved if the owner has said yes. If it was asked too late, the form says “Short notice”. Click Add time off.',
+        shot: { src: 'owner-ok-form.png', caption: 'Add time off: the day it was asked for, waiting for the owner, with a short-notice warning.' },
+      },
+      {
+        text: 'The request waits under Waiting for approval, with its badges: short notice, and sessions already booked on those days. It also counts next to Time off in the sidebar.',
+        shot: { src: 'owner-ok-waiting.png', caption: 'A request waiting for the owner, sent at short notice.' },
+      },
+      {
+        text: 'While it waits, the calendars mark those days in amber, “Time off requested”. You can still book them, but check with the team first.',
+        shot: { src: 'owner-ok-calendar.png', caption: 'Staff view: an amber dashed “Time off requested” next to approved time off in red.' },
+      },
+      {
+        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
+        shot: { src: 'owner-ok-approved.png', caption: 'Approved: listed under Now and upcoming, with the day it was asked.' },
+      },
+    ],
+    situations: [
+      { when: 'It was asked fewer days ahead than the clinic’s notice days (usually 14)', shows: 'A red “Short notice (5 days)” badge on the row, and a warning in the form. A reminder only: you can still approve it.' },
+      { when: 'It was asked weeks ago but you enter it today', shows: 'Set Asked on to the real date: the notice is counted from it, so there’s no warning.' },
+      { when: 'Asked on is after today', shows: '“The day it was asked for can’t be after today.” The button stays off.' },
+      { when: 'The owner says no', shows: 'Decline: it’s kept under Past and declined with who declined it, and no longer shows on the calendars.' },
+      { when: 'You book a session on a day with a request waiting', shows: 'The session form says “Therapist asked for this day off… check with the team before booking”. You can still save.' },
+    ],
+  },
+  {
     id: 'notice-rule',
     area: 'Admin',
     title: 'Set the notice rule',

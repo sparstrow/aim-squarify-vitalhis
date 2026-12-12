@@ -76,7 +76,9 @@ export function AvailabilityWarning({
           </AlertTitle>
           <AlertDescription>
             {conflict.kind === 'time_off'
-              ? `${conflictText(conflict)}${conflict.startsOn !== conflict.endsOn ? ` (${conflict.startsOn} to ${conflict.endsOn})` : ''}. You can still save if the session really happened.`
+              ? `${conflictText(conflict)}${conflict.startsOn !== conflict.endsOn ? ` (${conflict.startsOn} to ${conflict.endsOn})` : ''}. ${
+                  conflict.status === 'pending' ? 'It’s still waiting for approval: check with the team before booking.' : 'You can still save if the session really happened.'
+                }`
               : `${conflictText(conflict)}. You can still save if the session really happened.`}
           </AlertDescription>
         </Alert>

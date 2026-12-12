@@ -4,7 +4,7 @@ import type { CalendarResponse, CalendarSession, ClientAway } from '@vitalhis/sh
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
-import { TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
+import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
 
 export interface MatrixRow {
   id: string;
@@ -158,12 +158,13 @@ function MatrixCell({
         'group/cell flex min-w-0 flex-col gap-1 border-b border-l p-1',
         onAdd && 'cursor-pointer hover:bg-muted/40',
         isToday(day) && 'bg-primary/[0.03]',
-        (off || status?.dayOff || awayAllDay) && 'bg-unavailable',
+        (off?.status === 'approved' || status?.dayOff || awayAllDay) && 'bg-unavailable',
+        off?.status === 'pending' && 'bg-warning/[0.06]',
         off?.status === 'approved' && 'bg-destructive/10',
       )}
     >
       {off && (
-        <span className={cn('block rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : 'border border-dashed border-destructive/60 text-destructive')}>
+        <span className={cn('block rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : PENDING_OFF_CHIP)}>
           {TIME_OFF_TEXT[off.status]}
         </span>
       )}
@@ -176,7 +177,7 @@ function MatrixCell({
       {status?.partOff.map((t) => (
         <span
           key={`${t.hours[0]?.start}-${t.status}`}
-          className={cn('block truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : 'border border-dashed border-destructive/60 text-destructive')}
+          className={cn('block truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : PENDING_OFF_CHIP)}
         >
           {partOffText(t)}
         </span>

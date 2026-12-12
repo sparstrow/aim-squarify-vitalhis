@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClockifyClient, ProjectForSync } from '../src/clockify/client.ts';
 import { runClockifySync } from '../src/clockify/sync.ts';
 import { createUser } from '../src/users/create.ts';
+import { clinicToday } from '../src/lib/clinic-time.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
 
 const WS = 'ws-timeoff';
@@ -269,6 +270,77 @@ describe('time off requests', () => {
     expect(res.json()).toMatchObject({ status: 'approved', decidedBy: OWNER.name });
     const list = (await req('GET', '/api/time-off/requests', scheduler)).json();
     expect(list.decided.some((x: { id: string }) => x.id === res.json().id)).toBe(false);
+  });
+});
+
+describe('time off entered on a profile as a request (asked on, notice, owner approval)', () => {
+  const add = (body: Record<string, unknown>, as = scheduler) =>
+    req('POST', `/api/staff/${benId}/time-off`, as, { kind: 'vacation', startsOn: '2030-04-15', endsOn: '2030-04-19', ...body });
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  /** The clinic's today, n days on. */
+  const day = (n: number) => iso(Date.parse(`${clinicToday('America/Toronto')}T00:00:00Z`) + n * DAY);
+
+  it('the scheduling team adds a request waiting for the owner; it shows on calendars as pending', async () => {
+    const res = await add({ status: 'pending' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ status: 'pending', decidedBy: null, decidedAt: null, createdBy: SCHEDULER.name, requestedOn: day(0) });
+    const id = res.json().id;
+    expect((await lastAudit('staff.time_off_created'))?.metadata).toMatchObject({ timeOffId: id, status: 'pending', days: 5 });
+    // It waits with the therapists' own requests (nav count and Requests list).
+    const list = (await req('GET', '/api/time-off/requests', scheduler)).json();
+    expect(list.pending.map((x: { id: string }) => x.id)).toContain(id);
+    // The calendar carries it as pending, so it shows while booking.
+    const cal = await req('POST', '/api/calendar/query', scheduler, { from: '2030-04-14T00:00:00Z', to: '2030-04-21T00:00:00Z', view: 'staff' });
+    expect(cal.json().timeOff).toContainEqual(expect.objectContaining({ staffId: benId, startsOn: '2030-04-15', status: 'pending' }));
+    // The owner said yes: approved, with who and when.
+    const ok = await req('POST', `/api/time-off/${id}/decision`, scheduler, { decision: 'approved' });
+    expect(ok.json()).toMatchObject({ status: 'approved', decidedBy: SCHEDULER.name });
+    await req('DELETE', `/api/staff/${benId}/time-off/${id}`, scheduler);
+  });
+
+  it('the owner said no: the request is declined and leaves the calendar', async () => {
+    const id = (await add({ status: 'pending' })).json().id;
+    const no = await req('POST', `/api/time-off/${id}/decision`, scheduler, { decision: 'declined' });
+    expect(no.json()).toMatchObject({ status: 'declined', decidedBy: SCHEDULER.name });
+    expect(await lastAudit('staff.time_off_declined')).toEqual({ entity_id: benId, metadata: { timeOffId: id, days: 5 } });
+    const cal = await req('POST', '/api/calendar/query', scheduler, { from: '2030-04-14T00:00:00Z', to: '2030-04-21T00:00:00Z', view: 'staff' });
+    expect(cal.json().timeOff.some((x: { startsOn: string }) => x.startsOn === '2030-04-15')).toBe(false);
+    await req('DELETE', `/api/staff/${benId}/time-off/${id}`, scheduler);
+  });
+
+  it('notice comes from the day it was asked for, which can be changed later', async () => {
+    const today = day(0);
+    // Asked weeks ago by email, entered today: plenty of notice.
+    const past = day(-30);
+    const start = day(10);
+    const res = await add({ startsOn: start, endsOn: start, requestedOn: past });
+    expect(res.json()).toMatchObject({ requestedOn: past, noticeDays: 40, status: 'approved' });
+    // Left out: asked today, so 10 days' notice (short against 14).
+    const short = await add({ startsOn: start, endsOn: start });
+    expect(short.json()).toMatchObject({ requestedOn: today, noticeDays: 10 });
+    // Correcting the asked-on date updates the notice and audits only that it changed.
+    const fixed = await req('PUT', `/api/staff/${benId}/time-off/${short.json().id}`, scheduler, { kind: 'vacation', startsOn: start, endsOn: start, requestedOn: past });
+    expect(fixed.json()).toMatchObject({ requestedOn: past, noticeDays: 40 });
+    expect((await lastAudit('staff.time_off_updated'))?.metadata).toEqual({ timeOffId: short.json().id, changed: ['requestedOn'] });
+    // Left out on edit: unchanged.
+    const kept = await req('PUT', `/api/staff/${benId}/time-off/${short.json().id}`, scheduler, { kind: 'personal', startsOn: start, endsOn: start });
+    expect(kept.json()).toMatchObject({ requestedOn: past, kind: 'personal' });
+    // Never after today; never a bad date or status.
+    const future = await add({ requestedOn: day(2) });
+    expect(future.statusCode).toBe(400);
+    expect(future.json().error.code).toBe('requested_in_future');
+    expect((await add({ requestedOn: '2030-02-30' })).statusCode).toBe(400);
+    expect((await add({ status: 'declined' })).statusCode).toBe(400);
+    // Therapists' own requests are asked on the day they send them.
+    const mine = await req('POST', '/api/time-off/mine', staff, { kind: 'personal', startsOn: start, endsOn: start, requestedOn: past });
+    expect(mine.json()).toMatchObject({ requestedOn: today, noticeDays: 10 });
+    for (const id of [res.json().id, short.json().id]) await req('DELETE', `/api/staff/${benId}/time-off/${id}`, scheduler);
+    await req('DELETE', `/api/time-off/mine/${mine.json().id}`, staff);
+  });
+
+  it('only staff editors and the scheduling team manage profile time off', async () => {
+    expect((await add({}, accountant)).statusCode).toBe(403);
+    expect((await add({}, staff)).statusCode).toBe(403);
   });
 });
 

@@ -285,7 +285,7 @@ describe('staff time off', () => {
     expect(createAudit).toEqual({
       entity_type: 'staff',
       entity_id: anaId,
-      metadata: { timeOffId: firstId, kind: 'vacation', days: 5, timeBlocks: 0 },
+      metadata: { timeOffId: firstId, kind: 'vacation', days: 5, timeBlocks: 0, status: 'approved', noticeDays: expect.any(Number) },
     });
     expect(JSON.stringify(createAudit.metadata)).not.toContain(secretNote);
 
@@ -430,14 +430,15 @@ describe('permissions and auth', () => {
     expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, staff, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
     expect((await req('DELETE', `/api/staff/${anaId}/time-off/${created.id}`, staff)).statusCode).toBe(403);
 
-    // Scheduler (staff.read, no staff.edit) -> 200 on reads, 403 on writes
+    // Scheduler (staff.read and time_off.approve, no staff.edit) -> 200 on reads, 403 on other
+    // writes; time off they may manage (a bad body is 400 and a missing entry 404, not 403).
     expect((await req('GET', `/api/staff/${anaId}`, scheduler)).statusCode).toBe(200);
     expect((await req('GET', `/api/staff/${anaId}/availability`, scheduler)).statusCode).toBe(200);
     expect((await req('GET', `/api/staff/${anaId}/time-off`, scheduler)).statusCode).toBe(200);
     expect((await req('POST', `/api/staff/${anaId}/availability/schedules`, scheduler, EMPTY_SCHEDULE)).statusCode).toBe(403);
-    expect((await req('POST', `/api/staff/${anaId}/time-off`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
-    expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, scheduler, { kind: 'other', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(403);
-    expect((await req('DELETE', `/api/staff/${anaId}/time-off/${created.id}`, scheduler)).statusCode).toBe(403);
+    expect((await req('POST', `/api/staff/${anaId}/time-off`, scheduler, { kind: 'nope', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/time-off/${created.id}`, scheduler, { kind: 'nope', startsOn: '2026-10-02', endsOn: '2026-10-02' })).statusCode).toBe(400);
+    expect((await req('DELETE', `/api/staff/${anaId}/time-off/00000000-0000-4000-8000-000000000000`, scheduler)).statusCode).toBe(404);
 
     // Missing CSRF header -> 403
     const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;

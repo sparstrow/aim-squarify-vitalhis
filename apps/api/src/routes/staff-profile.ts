@@ -35,7 +35,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { loadHoursRequests } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
-import { localSpan } from '../lib/clinic-time.ts';
+import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
@@ -51,6 +51,17 @@ const scheduleNotFound = () => new HttpError(404, 'not_found', 'This schedule no
 const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
 const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
 
+/** Adding, changing and removing time off on a profile: staff editors, and the scheduling team who approve it. */
+const TIME_OFF_MANAGE = ['staff.edit', 'time_off.approve'] as const;
+
+/** The day it was asked for: today when left out; never after today (clinic time). */
+function checkRequestedOn(requestedOn: string | undefined, timeZone: string): string {
+  const today = clinicToday(timeZone);
+  if (!requestedOn) return today;
+  if (requestedOn > today) throw new HttpError(400, 'requested_in_future', 'The day it was asked for can’t be after today.');
+  return requestedOn;
+}
+
 export interface TimeOffRow {
   id: string;
   kind: TimeOffKind;
@@ -65,6 +76,7 @@ export interface TimeOffRow {
   created_at: Date;
   created_by: string | null;
   booked_sessions: number;
+  requested_on: string;
   notice_days: number;
 }
 
@@ -112,6 +124,9 @@ const timeOffBookedSql = (timeZone: string) => {
     ) END`;
 };
 
+/** The day time off t was asked for: entered by the team, else the day it was added (clinic time). */
+const requestedOnSql = (timeZone: string) => `coalesce(t.requested_on, (t.created_at AT TIME ZONE ${sqlLiteral(timeZone)})::date)`;
+
 /** Columns of staff_time_off t, with who created and decided it (users c and d joined by TIME_OFF_JOINS). */
 export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
        to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
@@ -119,7 +134,8 @@ export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
        (t.ends_on - t.starts_on + 1)::int AS days,
        ${timeOffHoursSql('t')} AS hours,
        ${timeOffBookedSql(timeZone)} AS booked_sessions,
-       (t.starts_on - (t.created_at AT TIME ZONE ${sqlLiteral(timeZone)})::date)::int AS notice_days,
+       to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
+       (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
        t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
 export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
 
@@ -134,6 +150,7 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   days: r.days,
   hours: r.hours,
   bookedSessions: r.booked_sessions,
+  requestedOn: r.requested_on,
   noticeDays: r.notice_days,
   note: r.note,
   createdAt: r.created_at.toISOString(),
@@ -643,10 +660,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return body;
   });
 
-  app.post('/api/staff/:id/time-off', { preHandler: requirePermission(db, 'staff.edit') }, async (req, reply) => {
+  app.post('/api/staff/:id/time-off', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const input = timeOffInputSchema.parse(req.body);
     const note = input.note ? input.note : null;
+    const requestedOn = checkRequestedOn(input.requestedOn, config.timeZone);
+    const status = input.status ?? 'approved';
 
     const item = await withTransaction(db, async (tx) => {
       const { rowCount } = await tx.query(
@@ -655,12 +674,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       );
       if (!rowCount) throw staffNotFound();
 
-      // Entered on the profile by someone who may edit staff: approved as entered.
+      // Entered on the profile: approved as entered, or waiting for the owner's OK (decided later).
+      const approved = status === 'approved';
       const { rows: ins } = await tx.query<{ id: string }>(
-        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6, 'approved', $6, now())
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at, requested_on)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, CASE WHEN $8 THEN $6::uuid END, CASE WHEN $8 THEN now() END, $9::date)
          RETURNING id`,
-        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id],
+        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id, status, approved, requestedOn],
       );
       await saveTimeOffHours(tx, ins[0]!.id, input.hours);
       const created = await loadTimeOff(tx, ins[0]!.id, config.timeZone);
@@ -670,7 +690,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { timeOffId: created.id, kind: created.kind, days: created.days, timeBlocks: created.hours.length },
+        metadata: { timeOffId: created.id, kind: created.kind, days: created.days, timeBlocks: created.hours.length, status, noticeDays: created.notice_days },
       });
       return toTimeOff(created);
     });
@@ -678,10 +698,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return reply.code(201).send(item);
   });
 
-  app.put('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+  app.put('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req) => {
     const { id, timeOffId } = timeOffParams.parse(req.params);
     const input = timeOffInputSchema.parse(req.body);
     const note = input.note ? input.note : null;
+    // Left out = unchanged (the status is changed with a decision, not here).
+    const requestedOn = input.requestedOn === undefined ? undefined : checkRequestedOn(input.requestedOn, config.timeZone);
 
     return withTransaction(db, async (tx) => {
       const { rowCount } = await tx.query(
@@ -706,12 +728,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         ...(input.endsOn !== cur.ends_on ? ['endsOn'] : []),
         ...(JSON.stringify(sortHours(input.hours)) !== JSON.stringify(cur.hours) ? ['times'] : []),
         ...(note !== cur.note ? ['note'] : []),
+        ...(requestedOn !== undefined && requestedOn !== cur.requested_on ? ['requestedOn'] : []),
       ];
       if (!changed.length) return toTimeOff(cur);
 
       await tx.query(
-        `UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5 WHERE id = $1`,
-        [timeOffId, input.kind, input.startsOn, input.endsOn, note],
+        `UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5,
+                requested_on = CASE WHEN $6::date IS NULL THEN requested_on ELSE $6::date END
+          WHERE id = $1`,
+        [timeOffId, input.kind, input.startsOn, input.endsOn, note, changed.includes('requestedOn') ? requestedOn : null],
       );
       if (changed.includes('times')) await saveTimeOffHours(tx, timeOffId, input.hours);
       await writeAudit(tx, {
@@ -726,7 +751,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     });
   });
 
-  app.delete('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, 'staff.edit') }, async (req, reply) => {
+  app.delete('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req, reply) => {
     const { id, timeOffId } = timeOffParams.parse(req.params);
     await withTransaction(db, async (tx) => {
       const { rowCount: staffExists } = await tx.query(

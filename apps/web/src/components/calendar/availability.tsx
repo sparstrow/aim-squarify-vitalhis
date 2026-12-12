@@ -130,6 +130,13 @@ export function dayStatus(av: StaffAvailability | undefined, day: Date): DayStat
   return { timeOff, partOff, unavailable, dayOff: open.length === 0, away: null };
 }
 
+/**
+ * Time off still waiting for approval is amber and dashed, apart from approved time off (solid
+ * red): the scheduler can still book those days, after checking with the team.
+ */
+export const PENDING_OFF_CHIP = 'border border-dashed border-warning/70 bg-warning/10 text-warning';
+export const PENDING_OFF_AREA = 'border-dashed border-warning/70 bg-warning/[0.06]';
+
 export const TIME_OFF_TEXT: Record<AvailabilityTimeOff['status'], string> = { approved: 'Time off', pending: 'Time off requested', declined: 'Declined' };
 
 const fmtTime = (hhmm: string) => {
@@ -170,9 +177,9 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
     const pending = status.timeOff.status === 'pending';
     return (
       <div
-        className={cn('pointer-events-none absolute inset-0 border-x-2 bg-unavailable', pending ? 'border-dashed border-destructive/50' : 'border-destructive/60 bg-destructive/10')}
+        className={cn('pointer-events-none absolute inset-0 border-x-2', pending ? PENDING_OFF_AREA : 'border-destructive/60 bg-unavailable bg-destructive/10')}
       >
-        <span className="mx-auto mt-8 block w-fit rounded-full bg-destructive px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-sm">
+        <span className={cn('mx-auto mt-8 block w-fit rounded-full px-2 py-0.5 text-[10.5px] font-semibold shadow-sm', pending ? `${PENDING_OFF_CHIP} bg-background/90` : 'bg-destructive text-white')}>
           {TIME_OFF_TEXT[status.timeOff.status]}
         </span>
       </div>
@@ -203,15 +210,15 @@ export function UnavailableOverlay({ staffId, day, startHour, endHour, hourHeigh
             <div
               key={`${h.start}-${h.end}-${t.status}`}
               className={cn(
-                'pointer-events-none absolute inset-x-0 border-y-2 bg-unavailable',
-                pending ? 'border-dashed border-destructive/50' : 'border-destructive/60 bg-destructive/10',
+                'pointer-events-none absolute inset-x-0 border-y-2',
+                pending ? PENDING_OFF_AREA : 'border-destructive/60 bg-unavailable bg-destructive/10',
               )}
               style={{ top: px(a), height: px(b) - px(a) }}
             >
               <span
                 className={cn(
                   'mx-auto mt-1 block w-fit max-w-[calc(100%-8px)] truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold shadow-sm',
-                  pending ? 'border border-dashed border-destructive/60 bg-background/90 text-destructive' : 'bg-destructive text-white',
+                  pending ? `${PENDING_OFF_CHIP} bg-background/90` : 'bg-destructive text-white',
                 )}
               >
                 {partOffText({ ...t, hours: [h] })}
@@ -244,6 +251,10 @@ export function AvailabilityLegend({ className }: { className?: string }) {
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm bg-destructive/60" aria-hidden="true" />
         <HelpTarget help={CALENDAR_HELP.timeOff}>Time off</HelpTarget>
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className="size-2.5 rounded-sm border border-dashed border-warning bg-warning/15" aria-hidden="true" />
+        <HelpTarget help={CALENDAR_HELP.timeOffRequested}>Time off requested</HelpTarget>
       </li>
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm ring-2 ring-destructive" aria-hidden="true" />

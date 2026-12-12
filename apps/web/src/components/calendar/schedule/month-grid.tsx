@@ -3,7 +3,7 @@ import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
-import { TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
+import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
 
 const MAX_CHIPS = 3;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -59,7 +59,8 @@ export function MonthGrid({
                 className={cn(
                   'flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0',
                   !inMonth && 'bg-muted/30',
-                  (off || status?.dayOff) && 'bg-unavailable',
+                  (off?.status === 'approved' || status?.dayOff) && 'bg-unavailable',
+                  off?.status === 'pending' && 'bg-warning/[0.06]',
                   off?.status === 'approved' && 'bg-destructive/10',
                 )}
               >
@@ -77,7 +78,7 @@ export function MonthGrid({
                   {format(d, 'd')}
                 </button>
                 {off ? (
-                  <span className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : 'border border-dashed border-destructive/60 text-destructive')}>
+                  <span className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : PENDING_OFF_CHIP)}>
                     {TIME_OFF_TEXT[off.status]}
                   </span>
                 ) : (
@@ -86,7 +87,7 @@ export function MonthGrid({
                 {status?.partOff.map((t) => (
                   <span
                     key={`${t.hours[0]?.start}-${t.status}`}
-                    className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : 'border border-dashed border-destructive/60 text-destructive')}
+                    className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', t.status === 'approved' ? 'bg-destructive/15 text-destructive' : PENDING_OFF_CHIP)}
                   >
                     {partOffText(t)}
                   </span>

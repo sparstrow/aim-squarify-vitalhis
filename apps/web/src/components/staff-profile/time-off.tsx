@@ -1,13 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   TIME_OFF_KINDS,
   TIME_OFF_LABELS,
   TIME_OFF_MAX_BLOCKS,
   TIME_OFF_STATUS_LABELS,
+  noticeDaysBetween,
   timeOffInputSchema,
   type StaffMember,
   type TimeOff,
@@ -29,16 +30,20 @@ import { Switch } from '@/components/ui/switch';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
 import type { HelpEntry } from '@/components/help/types';
 
 /**
- * Time off tab of a staff profile: vacation, sick leave and so on, by date. Owners and admins
- * (staff.edit) add, change and remove entries, approved as entered; removing keeps the record (soft
- * delete). Therapists' own requests (Time off page) show here as waiting, and the scheduling team
- * (time_off.approve) can approve or decline them in place. The note is never written to the audit log.
+ * Time off tab of a staff profile: vacation, sick leave and so on, by date. Staff editors and the
+ * scheduling team (staff.edit or time_off.approve) add, change and remove entries; removing keeps
+ * the record (soft delete). An entry is added as already approved, or as a request waiting for the
+ * owner's OK, with the day it was asked for (therapists often ask by email): under the clinic's
+ * notice days it shows "Short notice". Therapists' own requests (Time off page) show here as
+ * waiting too, and the scheduling team approves or declines them in place. The note is never
+ * written to the audit log.
  */
 
 export const timeOffQuery = (staffId: string) => ({
@@ -114,6 +119,19 @@ export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' |
   );
 }
 
+/** "Short notice (5 days)": asked fewer days ahead than the clinic's notice days. Not on declined or finished time off. */
+export function NoticeBadge({ t }: { t: Pick<TimeOff, 'noticeDays' | 'status' | 'endsOn'> }) {
+  const rule = useClinicSettings().data?.noticeDays ?? 14;
+  if (!rule || t.noticeDays >= rule || t.status === 'declined' || t.endsOn < todayIso()) return null;
+  return (
+    <HelpTarget help={STAFF_HELP.shortNotice} reveal="hover" label="short notice">
+      <Badge variant="outline" className="border-destructive/40 bg-destructive/10 px-1.5 py-0 text-[10px] font-medium text-destructive">
+        Short notice ({Math.max(t.noticeDays, 0)} {t.noticeDays === 1 ? 'day' : 'days'})
+      </Badge>
+    </HelpTarget>
+  );
+}
+
 /** Waiting / Declined; approved entries need no badge. */
 export function TimeOffStatusBadge({ status }: { status: TimeOffStatus }) {
   if (status === 'approved') return null;
@@ -157,9 +175,11 @@ export function DecisionButtons({ entry, label }: { entry: Pick<TimeOff, 'id'>; 
   );
 }
 
-export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMember; canEdit: boolean }) {
   const query = useQuery(timeOffQuery(member.id));
   const canApprove = useCan('time_off.approve');
+  // The scheduling team manages time off without editing the rest of the profile.
+  const canEdit = canEditStaff || canApprove;
   const [editing, setEditing] = useState<TimeOff | 'new' | null>(null);
   const [removing, setRemoving] = useState<TimeOff | null>(null);
 
@@ -204,7 +224,8 @@ export function TimeOffTab({ member, canEdit }: { member: StaffMember; canEdit: 
         <TimeOffDialog
           entry={editing === 'new' ? null : editing}
           title={editing === 'new' ? `Add time off for ${member.name}` : 'Edit time off'}
-          description={editing === 'new' ? 'Days away from work, first and last day included. Approved as you add it.' : 'Days away from work, first and last day included.'}
+          description="Days away from work, first and last day included."
+          request={editing === 'new' ? 'new' : 'edit'}
           submitLabel={editing === 'new' ? 'Add time off' : 'Save'}
           save={(body) =>
             editing === 'new'
@@ -270,6 +291,7 @@ function Section({
                           <TimeOffStatusBadge status={t.status} />
                         </HelpTarget>
                       )}
+                      <NoticeBadge t={t} />
                       {!!t.bookedSessions && t.status !== 'declined' && (
                         <HelpTarget help={STAFF_HELP.bookedSessions} reveal="hover">
                           <BookedSessionsBadge t={t} />
@@ -284,12 +306,13 @@ function Section({
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground tabular-nums">{rangeText(t)}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">Asked {fmt(t.requestedOn)}</p>
                     {t.note && (
                       <p className="mt-0.5 truncate text-xs text-muted-foreground" title={t.note}>
                         {t.note}
                       </p>
                     )}
-                    {t.status === 'pending' && t.createdBy && <p className="mt-0.5 text-xs text-muted-foreground">Requested by {t.createdBy}</p>}
+                    {t.status === 'pending' && t.createdBy && <p className="mt-0.5 text-xs text-muted-foreground">Added by {t.createdBy}</p>}
                     {t.status === 'declined' && t.decidedBy && <p className="mt-0.5 text-xs text-muted-foreground">Declined by {t.decidedBy}</p>}
                   </div>
                   {t.status === 'pending' && canApprove && <DecisionButtons entry={t} label={label} />}
@@ -331,15 +354,21 @@ export function TimeOffDialog({
   save: saveFn,
   savedMessage,
   onClose,
+  request,
   children,
 }: {
-  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours' | 'note'> | null;
+  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours' | 'note' | 'requestedOn'> | null;
   title: string;
   description: string;
   submitLabel: string;
   save: (body: TimeOffInput) => Promise<unknown>;
   savedMessage: string;
   onClose: () => void;
+  /**
+   * Entered by the team on a profile: the day it was asked for, and (when adding) whether the
+   * owner already approved it. Left out: a therapist's own request, asked today.
+   */
+  request?: 'new' | 'edit';
   /** Extra fields above the type (e.g. which staff member). */
   children?: ReactNode;
 }) {
@@ -348,6 +377,11 @@ export function TimeOffDialog({
   const [startsOn, setStartsOn] = useState(entry?.startsOn ?? todayIso());
   const [endsOn, setEndsOn] = useState(entry?.endsOn ?? todayIso());
   const [note, setNote] = useState(entry?.note ?? '');
+  const [requestedOn, setRequestedOn] = useState(entry?.requestedOn ?? todayIso());
+  const [status, setStatus] = useState<'pending' | 'approved'>('pending');
+  const rule = useClinicSettings().data?.noticeDays ?? 14;
+  const asked = request ? requestedOn : todayIso();
+  const notice = asked ? noticeDaysBetween(asked, startsOn) : null;
   /** Part of the day (only for a single day): one or more time blocks, e.g. "off after 2 PM" is 14:00 – 24:00. */
   const [partDay, setPartDay] = useState(!!entry?.hours.length);
   const [blocks, setBlocks] = useState<{ start: string; end: string }[]>(entry?.hours.length ? entry.hours : [{ start: '14:00', end: '24:00' }]);
@@ -361,8 +395,11 @@ export function TimeOffDialog({
     endsOn,
     hours: withTimes ? [...blocks].sort((a, b) => a.start.localeCompare(b.start)) : [],
     note: note.trim() || null,
+    ...(request ? { requestedOn } : {}),
+    ...(request === 'new' ? { status } : {}),
   };
   const check = timeOffInputSchema.safeParse(body);
+  const askedLate = !!request && requestedOn > todayIso();
   const save = useMutation({
     mutationFn: () => saveFn(body),
     onSuccess: async () => {
@@ -373,7 +410,7 @@ export function TimeOffDialog({
   });
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (check.success && !save.isPending) save.mutate();
+    if (check.success && !askedLate && !save.isPending) save.mutate();
   };
 
   return (
@@ -420,6 +457,41 @@ export function TimeOffDialog({
               <Input id="timeoff-to" type="date" value={endsOn} min={startsOn} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={!check.success && endsOn < startsOn} />
             </div>
           </div>
+          {request && (
+            <div className={cn('grid gap-3', request === 'new' && 'grid-cols-2')}>
+              <div className="space-y-2">
+                <Label htmlFor="timeoff-asked">
+                  <HelpTarget help={STAFF_HELP.requestedOn}>Asked on</HelpTarget>
+                </Label>
+                <Input id="timeoff-asked" type="date" value={requestedOn} max={todayIso()} onChange={(e) => setRequestedOn(e.target.value)} aria-invalid={askedLate} />
+              </div>
+              {request === 'new' && (
+                <div className="space-y-2">
+                  <Label htmlFor="timeoff-approval">
+                    <HelpTarget help={STAFF_HELP.ownerApproval}>Owner’s approval</HelpTarget>
+                  </Label>
+                  <Select value={status} onValueChange={(v) => setStatus(v as 'pending' | 'approved')}>
+                    <SelectTrigger id="timeoff-approval" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pending">Waiting for approval</SelectItem>
+                      <SelectItem value="approved">Already approved</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          )}
+          {rule > 0 && notice !== null && requestedOn && notice < rule && (
+            <p role="status" className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Short notice: {notice < 0 ? 'asked after the first day' : `asked ${notice} ${notice === 1 ? 'day' : 'days'} before the first day`}. The clinic asks for {rule} days.
+                {request ? ' If they asked earlier (by email, say), change Asked on.' : ' The team may not be able to approve it.'}
+              </span>
+            </p>
+          )}
           {oneDay && (
             <div className="space-y-3 rounded-md border px-3 py-2.5">
               <label className="flex items-center justify-between gap-3 text-sm">
@@ -501,16 +573,16 @@ export function TimeOffDialog({
               For the clinic, e.g. “covering: Sam”. Don’t add health details.
             </p>
           </div>
-          {(!check.success || save.isError) && (
+          {(!check.success || askedLate || save.isError) && (
             <p role="alert" className="text-sm text-destructive">
-              {save.isError ? save.error.message : check.error?.issues[0]?.message}
+              {save.isError ? save.error.message : askedLate ? 'The day it was asked for can’t be after today.' : check.error?.issues[0]?.message}
             </p>
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!check.success || save.isPending}>
+            <Button type="submit" disabled={!check.success || askedLate || save.isPending}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {submitLabel}
             </Button>

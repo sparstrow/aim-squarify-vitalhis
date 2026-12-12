@@ -51,7 +51,11 @@ export const CALENDAR_HELP = {
   },
   timeOff: {
     title: 'Time off',
-    body: 'A red band is time off the therapist has been approved for. A dashed band is a request still waiting for approval.',
+    body: 'A red band is time off the therapist has been approved for. Don’t book them then.',
+  },
+  timeOffRequested: {
+    title: 'Time off requested',
+    body: 'An amber dashed mark is time off that is still waiting for approval. You can still book those days, but check with the team first: if it’s approved, the sessions will need cover.',
   },
   bookedUnavailable: {
     title: 'Booked when unavailable',
