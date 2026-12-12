@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, CalendarClock, CalendarDays, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +27,7 @@ import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/slot-finder' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -39,6 +39,7 @@ const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
+  { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },

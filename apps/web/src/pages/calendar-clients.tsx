@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { addDays, addWeeks, format, subWeeks } from 'date-fns';
-import { Link2Off, TriangleAlert, Users } from 'lucide-react';
+import { CalendarSearch, Link2Off, TriangleAlert, Users } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession, type ClientAway } from '@vitalhis/shared';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
@@ -59,6 +61,7 @@ export function ClientViewPage() {
   const canPlan = useCan('schedule.plan');
   const canOpenClient = useCan('clients.read');
   const [goalFilter, setGoalFilter] = useState<GoalFilter>('all');
+  const navigate = useNavigate();
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
@@ -164,6 +167,20 @@ export function ClientViewPage() {
             <>
               {sub(list, c.careStatus === 'active' ? undefined : c.careStatus)}
               {goalsOn && <GoalLines items={items} away={awayByClient.has(c.id)} onOpen={() => agreed.open({ id: c.id, name: c.name })} />}
+              {goalsOn && items.some((i) => i.progress.status !== 'met') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // The client goes in memory, never the URL.
+                    setSlotFinderPrefill({ date: from, clientId: c.id });
+                    void navigate({ to: '/slot-finder' });
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <CalendarSearch className="size-3" aria-hidden="true" />
+                  Find a therapist
+                </button>
+              )}
             </>
           ),
           sessions: list,
@@ -173,7 +190,7 @@ export function ClientViewPage() {
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // A client with a goal this week stays listed with no sessions: that's the one to book.
     return onlyWithSessions || own ? all.filter((r) => r.sessions.length || r.away?.length || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open]);
+  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, navigate]);
 
   if (!allowed) return <NoAccess />;
 

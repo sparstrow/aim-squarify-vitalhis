@@ -59,6 +59,11 @@ export interface CreateDefaults {
   /** yyyy-mm-dd and HH:mm, e.g. from an empty slot. */
   date?: string;
   startTime?: string;
+  /** From the Slot Finder: the session's length, and a weekly series of this many sessions. */
+  durationMinutes?: number;
+  repeatWeeks?: number;
+  /** Picked once the client's services load, when one has this name. */
+  serviceName?: string;
 }
 
 interface Form {
@@ -92,11 +97,11 @@ function initialForm(d: CreateDefaults): Form {
     serviceId: null,
     date,
     startTime: d.startTime ?? nextHour(),
-    durationMinutes: 60,
-    repeat: false,
+    durationMinutes: d.durationMinutes ?? 60,
+    repeat: (d.repeatWeeks ?? 1) > 1,
     weekdays: [fromInputDate(date)?.getDay() ?? 1],
     endMode: 'count',
-    count: 10,
+    count: d.repeatWeeks && d.repeatWeeks > 1 ? d.repeatWeeks : 10,
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
     location: '',
     room: '',
@@ -160,6 +165,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  // From the Slot Finder: pick its service once the client's services are known.
+  useEffect(() => {
+    if (!defaults.serviceName || form.serviceId || !services.data) return;
+    const match = services.data.services.find((x) => x.name === defaults.serviceName);
+    if (match) setForm((f) => (f.serviceId ? f : { ...f, serviceId: match.id }));
+  }, [defaults.serviceName, form.serviceId, services.data]);
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
   const all = occurrences(form);

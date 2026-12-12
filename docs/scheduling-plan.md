@@ -38,7 +38,7 @@ A rule the server must refuse (not just warn) is refused in booking, standing se
 6. Step 7: getting around.
 7. Step 4b: load the email file (round 2).
 8. Step 9: notice rules and availability change requests. Built.
-9. Step 10: **Slot Finder**, its own page: who can take this slot.
+9. Step 10: **Slot Finder**, its own page: who can take this slot. Built ([slot-finder](slot-finder/README.md)).
 10. Step 11: **Schedule Proposals**, its own page: a schedule for a new client, proposed, revised until accepted, then saved as standing sessions.
 11. The rest of the client preferences (see the end).
 
@@ -339,6 +339,8 @@ See [notice-and-new-hours](notice-and-new-hours/README.md). Built as below; "My 
 **Booking:** a time-off request inside the notice window also shows its "sessions booked then" count; a new schedule waiting for approval shows how many booked sessions fall outside its hours.
 
 ## Step 10: Slot Finder
+**Built** ([slot-finder](slot-finder/README.md)). As built: Find someone is a button in the Staff calendar toolbar (not on an empty slot), and room space is left to the booking form and drafts.
+
 **What it is:** its own page, **Slot Finder** (sidebar, Calendar section, for anyone with `schedule.plan`). It answers "who's free Tuesday 4:30–6:30 for in-home ABA in Brampton?" in one screen, instead of an email thread. One question: *who can take this slot?*
 
 **Inputs** (a form across the top, kept while you change one thing at a time):

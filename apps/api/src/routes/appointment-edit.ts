@@ -211,7 +211,7 @@ export async function appointmentEditRoutes(
   });
 
   app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
-    const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[a-zA-Z0-9]{1,64}$/) }).parse(req.query);
+    const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
     const body: ServiceOptions = { services: await tasks(q.workspaceId, q.clientId) };
     return body;

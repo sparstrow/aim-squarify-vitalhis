@@ -63,6 +63,8 @@ export const AUDIT_ACTIONS = [
   'staff.hours_withdrawn',
   'staff.hours_approved',
   'staff.hours_declined',
+  'slot_finder.searched',
+  'slot_finder.options_viewed',
   'staff.time_off_withdrawn',
   'staff.time_off_approved',
   'staff.time_off_declined',

@@ -76,6 +76,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'staff.hours_withdrawn': 'Withdrew new hours',
   'staff.hours_approved': 'Approved new hours',
   'staff.hours_declined': 'Declined new hours',
+  'slot_finder.searched': 'Searched the Slot Finder for a client',
+  'slot_finder.options_viewed': 'Opened the Slot Finder',
   'staff.time_off_withdrawn': 'Withdrew a time off request',
   'staff.time_off_approved': 'Approved time off',
   'staff.time_off_declined': 'Declined time off',

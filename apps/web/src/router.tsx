@@ -13,6 +13,7 @@ import { TimeOffPage } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { SettingsPage } from '@/pages/settings';
 import { KnowledgePage } from '@/pages/knowledge';
+import { SlotFinderPage } from '@/pages/slot-finder';
 import { AppointmentsPage } from '@/pages/appointments';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
@@ -125,10 +126,11 @@ const knowledgeRoute = createRoute({
   validateSearch: z.object({ guide: z.string().regex(/^[a-z0-9-]{1,40}$/).optional().catch(undefined) }),
   component: KnowledgePage,
 });
+const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/slot-finder', component: SlotFinderPage });
 const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

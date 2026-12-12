@@ -34,6 +34,7 @@ import { accessRoutes } from './routes/access.ts';
 import { rolesRoutes } from './routes/roles.ts';
 import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
+import { slotFinderRoutes } from './routes/slot-finder.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
 export async function buildApp({
@@ -136,6 +137,7 @@ export async function buildApp({
   await app.register(rolesRoutes, { db });
   await app.register(clinicSettingsRoutes, { db });
   await app.register(exclusionRoutes, { config, db });
+  await app.register(slotFinderRoutes, { config, db });
   await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
 
   return app;

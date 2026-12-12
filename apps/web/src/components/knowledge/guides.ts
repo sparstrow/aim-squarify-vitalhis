@@ -7,6 +7,46 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'slot-finder',
+    area: 'Scheduling',
+    title: 'Find who can take a slot',
+    summary:
+      'The Slot Finder checks every active therapist against a day, time and service (and, if you pick one, a client), then lists who fits, who almost fits and why, and who can’t. Book or add to a draft from the result.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
+        shot: { src: 'slot-finder-from-client-view.png', caption: 'Find a therapist under a client short of their goal (6 of 9 h).' },
+      },
+      {
+        text: 'Fill in the slot: the day, Repeat (just this day, or every week for 4 to 26 weeks), start and end, and the service. Pick a location to check where their hours are, or leave Any. Add the client to check their therapists to avoid and their own time off. Click Find who can take it.',
+        shot: { src: 'slot-finder-form.png', caption: 'Every Tuesday for 4 weeks, 4:30–6:30 PM, in-home ABA, for one client.' },
+      },
+      {
+        text: 'Read the result. Fits lists who is free with nothing in the way, best first: already sees this client, wants more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
+        shot: { src: 'slot-finder-results.png', caption: 'One therapist fits all 4 weeks; one almost fits (works until 5 PM).' },
+      },
+      {
+        text: 'Click Show on Can’t to see who’s ruled out and why: doesn’t offer the service, not bookable, can’t be booked with this client, or several things in the way.',
+        shot: { src: 'slot-finder-cant.png', caption: 'Can’t, with every reason for each therapist.' },
+      },
+      {
+        text: 'Click Book on the therapist you want. The booking form opens with the therapist, client, service, day, time and (for a weekly slot) the weekly series filled in. Check it and click Book. Nothing is booked until you do.',
+        shot: { src: 'slot-finder-book.png', caption: 'The booking form, filled in from the Slot Finder.' },
+      },
+      { text: 'Planning a draft week instead? With a client picked, Add to draft puts the session in that week’s draft (when the week has one). You can change it in the Staff or Client view before publishing.' },
+    ],
+    situations: [
+      { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
+      { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
+      { when: 'The client is away or already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
+      { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
+      { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
+      { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
+      { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
     id: 'time-off-requests',
     area: 'Staff',
     title: 'Ask for and approve time off',

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { addDays, format, startOfDay } from 'date-fns';
-import { AlertTriangle, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
+import { AlertTriangle, CalendarSearch, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
 import {
   APPOINTMENT_READ_PERMISSIONS,
@@ -306,6 +308,7 @@ export function StaffViewPage() {
   const trimmedSearch = search.trim();
   const searchNeedle = trimmedSearch.toLowerCase();
   const targetDayKey = dayKey(date);
+  const navigate = useNavigate();
 
   // Draft mode (schedule.plan): the week's draft sessions with those in Clockify; in Day mode, that day's.
   const draftWeekStart = format(weekStart(date), 'yyyy-MM-dd');
@@ -552,6 +555,20 @@ export function StaffViewPage() {
             <span className="sr-only">Discipline filter</span>
           </HelpTarget>
           {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+          {canPlan && !isOwn && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={() => {
+                setSlotFinderPrefill({ date: targetDayKey });
+                void navigate({ to: '/slot-finder' });
+              }}
+            >
+              <CalendarSearch aria-hidden="true" />
+              Find someone
+            </Button>
+          )}
           <ModeToggle value={mode} onChange={setMode} />
           {booking.button}
         </CalendarToolbar>
