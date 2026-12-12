@@ -463,7 +463,7 @@ export function TimeOffDialog({
                 <Label htmlFor="timeoff-asked">
                   <HelpTarget help={STAFF_HELP.requestedOn}>Asked on</HelpTarget>
                 </Label>
-                <Input id="timeoff-asked" type="date" value={requestedOn} max={todayIso()} onChange={(e) => setRequestedOn(e.target.value)} aria-invalid={askedLate} />
+                <Input id="timeoff-asked" aria-label="Asked on" type="date" value={requestedOn} max={todayIso()} onChange={(e) => setRequestedOn(e.target.value)} aria-invalid={askedLate} />
               </div>
               {request === 'new' && (
                 <div className="space-y-2">
@@ -471,7 +471,7 @@ export function TimeOffDialog({
                     <HelpTarget help={STAFF_HELP.ownerApproval}>Owner’s approval</HelpTarget>
                   </Label>
                   <Select value={status} onValueChange={(v) => setStatus(v as 'pending' | 'approved')}>
-                    <SelectTrigger id="timeoff-approval" className="w-full">
+                    <SelectTrigger id="timeoff-approval" aria-label="Owner’s approval" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

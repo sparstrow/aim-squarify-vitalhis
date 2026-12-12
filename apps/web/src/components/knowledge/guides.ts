@@ -70,7 +70,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
-        shot: { src: 'owner-ok-approved.png', caption: 'Approved: listed under Now and upcoming, with the day it was asked.' },
+        shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
       },
     ],
     situations: [
