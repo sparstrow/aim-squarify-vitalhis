@@ -15,6 +15,10 @@ export const KNOWLEDGE_HELP = {
     title: 'Who can do this',
     body: 'The roles that see this part of the app by default. Owners and admins can change what each role can do on Roles & access.',
   },
+  prereqs: {
+    title: 'Before you start',
+    body: 'What needs to be done first for this guide to work. Click a link to open the guide that explains it.',
+  },
   steps: {
     title: 'Steps',
     body: 'What to click, in order, to get the job done. Where a step has a screenshot, it’s beside the step: click it to see it larger.',

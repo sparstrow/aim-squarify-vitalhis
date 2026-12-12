@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { BookOpen, ImageOff, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -30,7 +31,11 @@ export function KnowledgePage() {
     });
   }, [query]);
   const guide = GUIDES.find((g) => g.id === selected) ?? matches[0] ?? GUIDES[0]!;
-  const open = (id: string) => void navigate({ search: { guide: id }, replace: true });
+  const open = (id: string) => {
+    void navigate({ search: { guide: id }, replace: true });
+    // The app's main panel is the scroller, not the window.
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  };
 
   return (
     <div className="space-y-6">
@@ -79,14 +84,16 @@ export function KnowledgePage() {
             })
           )}
         </nav>
-        {GUIDES.length ? <GuideView guide={guide} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />}
+        {GUIDES.length ? <GuideView guide={guide} onOpen={open} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />}
       </div>
     </div>
   );
 }
 
-function GuideView({ guide }: { guide: Guide }) {
+function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => void }) {
   const [zoom, setZoom] = useState<GuideShot | null>(null);
+  // A prerequisite whose guide id doesn't exist keeps its text but loses the link, so a typo never breaks the page.
+  const prereqs = (guide.prereqs ?? []).map((p) => ({ text: p.text, target: GUIDES.find((g) => g.id === p.guide) }));
   return (
     <article className="min-w-0 space-y-6" aria-labelledby="guide-title">
       <header className="space-y-2">
@@ -102,6 +109,26 @@ function GuideView({ guide }: { guide: Guide }) {
           <Badge variant="secondary">{guide.who}</Badge>
         </div>
       </header>
+
+      {prereqs.length > 0 && (
+        <section className="space-y-3" aria-labelledby="guide-prereqs">
+          <h3 id="guide-prereqs" className="text-base font-semibold">
+            <HelpTarget help={KNOWLEDGE_HELP.prereqs}>Before you start</HelpTarget>
+          </h3>
+          <ul className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+            {prereqs.map((p, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <span>{p.text}</span>
+                {p.target && (
+                  <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onOpen(p.target!.id)}>
+                    Open: {p.target.title}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-3" aria-labelledby="guide-steps">
         <h3 id="guide-steps" className="text-base font-semibold">

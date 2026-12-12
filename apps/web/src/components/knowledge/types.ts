@@ -8,10 +8,18 @@ export interface Guide {
   summary: string;
   /** Roles that use it by default. */
   who: string;
+  /** What must be done first. `guide` is another guide's id (shown as a link); leave it out when there is no guide for it. */
+  prereqs?: GuidePrereq[];
   /** What to do, in order, each with the screen it happens on when there is one. */
   steps: GuideStep[];
   /** What the app shows in each situation. */
   situations: { when: string; shows: string }[];
+}
+
+export interface GuidePrereq {
+  /** Short plain sentence: what to do first and why it matters here. */
+  text: string;
+  guide?: string;
 }
 
 export interface GuideStep {

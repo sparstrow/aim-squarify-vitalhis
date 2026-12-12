@@ -225,7 +225,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex h-svh overflow-hidden">
+    <div className="relative flex h-svh overflow-hidden">
       {mobileOpen && (
         <div className="fixed inset-0 z-30 bg-black/40 animate-in fade-in-0 duration-(--dur-base) md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
       )}
@@ -273,7 +273,7 @@ export function AppShell() {
           </span>
         </header>
         {/* main scrolls, not the window, so a page can pin its header and scroll only its table. */}
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex min-h-full w-full flex-col gap-5 p-3 md:px-5 md:py-5">
             <Outlet />
           </div>

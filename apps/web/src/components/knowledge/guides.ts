@@ -13,6 +13,9 @@ export const GUIDES: Guide[] = [
     summary:
       'When the family says yes, accept the proposed schedule with a start date. The app checks every session again for that date, then makes the client’s standing sessions in one step.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'propose-schedule', text: 'The schedule must be marked as proposed: you can only accept a proposal that has been offered to the family.' },
+    ],
     steps: [
       {
         text: 'Open the client’s Proposal tab while the schedule is proposed and click Accept.',
@@ -41,6 +44,9 @@ export const GUIDES: Guide[] = [
     summary:
       'Offer the family the schedule you built, hold the therapists’ times while they decide, record what they said, and make a new version when they ask for changes. Every version stays, with its reply.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'recommend-schedule', text: 'Start a proposal and fill it with sessions: a therapist on every session, and a draft schedule to offer.' },
+    ],
     steps: [
       {
         text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
@@ -83,6 +89,10 @@ export const GUIDES: Guide[] = [
     summary:
       'Start a proposal on a new client’s profile and let the app build a weekly schedule from their goals and the times they can come, checking every slot like the Slot Finder. Then change any session, with the checks re-run each time.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
+      { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
+    ],
     steps: [
       {
         text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
@@ -156,6 +166,9 @@ export const GUIDES: Guide[] = [
     summary:
       'The Slot Finder checks every active therapist against a day, time and service (and, if you pick one, a client), then lists who fits, who almost fits and why, and who can’t. Book or add to a draft from the result.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: the Slot Finder only suggests people who work then and offer the service.' },
+    ],
     steps: [
       {
         text: 'Open Slot Finder in the sidebar. Or, in the Calendar’s Client view, click Find a therapist under a client whose weekly goal isn’t met: the client and the week are filled in for you. Find someone in the Staff view fills in the day shown.',
@@ -291,6 +304,9 @@ export const GUIDES: Guide[] = [
     summary:
       'When your availability changes (a new term, school, a second job), send your new weekly hours from a date. They wait for the scheduling team and only count once approved.',
     who: 'Therapists (accounts linked to their name)',
+    prereqs: [
+      { guide: 'notice-rule', text: 'The clinic’s notice days decide the earliest start date you can pick.' },
+    ],
     steps: [
       {
         text: 'Open Time off in the sidebar and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
@@ -332,6 +348,9 @@ export const GUIDES: Guide[] = [
     summary:
       'New hours from therapists wait on the Time off page (and on their profile’s Availability tab). Approving replaces their hours from the first day; you can also lock hours so they can’t be changed for a while.',
     who: 'Scheduling team, admins and owners',
+    prereqs: [
+      { guide: 'send-new-hours', text: 'A therapist has to send their new hours first: there is nothing to approve until they do.' },
+    ],
     steps: [
       {
         text: 'Open Time off. The New hours card lists what therapists sent, soonest first. Read the hours, the dates and the note, and check the badges: short notice, booked sessions outside the new hours, and any lock.',
