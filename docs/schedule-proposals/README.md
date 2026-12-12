@@ -135,6 +135,7 @@ The checks add:
 - Times are clinic-local (the configured time zone), like standing sessions.
 - The check is per date: a time with dates only counts within them; on a date where no time is in effect, the client is treated as "not set".
 - Demo clinic: *Maya Singh (MS)* is a new client waiting for a schedule: goals for ABA (6 h, 2 h sessions) and Speech (1 × 1 h), clinic times Mon–Wed 3–7 PM and Fri 2–6 PM, and a preferred therapist. Existing demo databases get new migrations without a rebuild: `pnpm --filter @vitalhis/api demo:migrate`.
+- Since 11d the shared slot check also counts **other clients' standing sessions** as *Already booked* from their start date (before, only sessions synced from Clockify counted, so a recommended or accepted slot could clash with a standing session in an undrafted week). This applies to the Slot Finder, Recommend, proposal checks and Accept.
 - The Slot Finder's checking code lives in `apps/api/src/lib/slot-finder.ts` (`evaluateSlot`), shared by the Slot Finder route and Recommend.
 - Demo clinic: *Lily Chen (LC)* has an OT goal and nothing else, so she's listed as *Needs a schedule*.
 - Knowledge center: *Set when a client can come*, *Recommend a schedule for a new client*, *Propose and revise a schedule*, *Accept a schedule*.

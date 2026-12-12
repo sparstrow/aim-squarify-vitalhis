@@ -148,4 +148,20 @@ describe('slot finder', () => {
     expect(by(r, 'Ann')).toMatchObject({ group: 'almost', problems: [{ kind: 'wrong_location', locations: ['West Clinic'] }] });
     expect(by(r, 'Hal')).toMatchObject({ group: 'fits' });
   });
+
+  it('another client’s standing session counts as booked from its start date', async () => {
+    const two = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p9', 'Client Two') RETURNING id`, [WS])).rows[0]!.id;
+    const ss = (
+      await t.db.query<{ id: string }>(
+        `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 2, '17:00', 60, $4) RETURNING id`,
+        [two, inHome, id.Ann, NEXT_TUE],
+      )
+    ).rows[0]!.id;
+    const r = (await find(h.scheduler!, { weeks: 2 })).json() as SlotFinderResult;
+    expect(by(r, 'Ann')).toMatchObject({ fitsDays: 1, problems: [{ kind: 'booked', dates: [NEXT_TUE] }] });
+    // Client Two's own standing session isn't in their way.
+    const mine = (await find(h.scheduler!, { weeks: 2, clientId: two })).json() as SlotFinderResult;
+    expect(by(mine, 'Ann').problems.filter((p) => p.kind === 'booked')).toEqual([]);
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE id = $1`, [ss]);
+  });
 });

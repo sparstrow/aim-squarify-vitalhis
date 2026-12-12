@@ -138,6 +138,15 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ws, weeks[0], weeks[weeks.length - 1], tz],
   );
   const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
+  // Other clients' standing sessions: weekly commitments, even in weeks not drafted or synced yet.
+  const { rows: standing } = await db.query<{ staff_id: string; weekday: number; starts_on: string; ends_on: string | null }>(
+    `SELECT staff_id, weekday, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+       FROM standing_sessions
+      WHERE deleted_at IS NULL AND staff_id = ANY($1::uuid[]) AND weekday = ANY($2::int[])
+        AND extract(epoch FROM start_time) / 60 < $4 AND extract(epoch FROM start_time) / 60 + minutes > $3
+        AND ($5::uuid IS NULL OR client_id <> $5::uuid)`,
+    [ids, [...new Set(dates.map(isoWeekday))], toMin(q.start), q.end === '24:00' ? 1440 : toMin(q.end), client?.id ?? null],
+  );
   // Slots held for another client's proposed schedule (weekly, until the hold ends).
   const { rows: held } = await db.query<{ staff_id: string; weekday: number }>(
     `SELECT DISTINCT ps.staff_id, ps.weekday
@@ -181,7 +190,10 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         ok = false;
         add({ kind: 'no_hours', dates: [] }, date);
       }
-      if (busy.some((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id)) {
+      if (
+        busy.some((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id) ||
+        standing.some((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on))
+      ) {
         ok = false;
         add({ kind: 'booked', dates: [] }, date);
       }

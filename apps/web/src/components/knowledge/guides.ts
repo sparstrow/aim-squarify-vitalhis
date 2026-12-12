@@ -64,7 +64,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'Click Make version 2. It copies version 1 so you only change what they asked for; their note is shown above and the sessions they can’t do stay red until you change them. Adjust, then mark it as proposed again. Earlier versions stay under Earlier versions, read-only, with the reply.',
-        shot: { src: 'proposal-version2.png', caption: 'Version 2: Wednesday still marked, version 1 kept below.' },
+        shot: { src: 'proposal-version2.png', caption: 'Version 2: their note above, and Wednesday still marked in red.' },
       },
     ],
     situations: [
