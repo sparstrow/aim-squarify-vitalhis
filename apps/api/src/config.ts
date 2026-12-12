@@ -110,7 +110,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
 }
 
 /** DATABASE_SSL_CA holds either the certificate itself or a path to it. */
-function readCa(value: string): string {
-  const v = value.trim();
-  return v.startsWith('-----BEGIN') ? v.replace(/\\n/g, '\n') : readFileSync(v, 'utf8');
+export function readCa(value: string): string {
+  // Hosting panels may quote the value, escape its newlines as \n, or fold it onto one line.
+  const v = value.trim().replace(/^(['"])([\s\S]*)\1$/, '$2').replace(/\\n/g, '\n').trim();
+  if (!v.includes('-----BEGIN')) return readFileSync(v, 'utf8');
+  // Rebuild each certificate as clean PEM: header, base64 in 64-character lines, footer.
+  const certs = [...v.matchAll(/-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g)].map((m) => {
+    const body = m[1]!.replace(/\s+/g, '');
+    return `-----BEGIN CERTIFICATE-----\n${body.match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`;
+  });
+  if (!certs.length) throw new Error('DATABASE_SSL_CA has no certificate in it.');
+  return certs.join('');
 }
