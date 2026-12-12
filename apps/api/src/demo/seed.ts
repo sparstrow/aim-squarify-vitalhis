@@ -238,8 +238,8 @@ await addClientService('MS', 'ABA Direct - Clinic');
 await addClientService('MS', 'Speech Therapy - Clinic');
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'hours', 6, 120, $3, $4, $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], lastMonday, ownerId]);
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, svc['Speech Therapy - Clinic'], lastMonday, ownerId]);
-for (const [wd, from, to] of [[1, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
-  await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', 'Main Clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
+for (const [wd, from, to] of [[1, '15:00', '19:00'], [2, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
+  await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
 await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Family met him at the intake', $3) RETURNING id`, [C('MS').id, staff['Leo Martin']!.id, ownerId]);
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)

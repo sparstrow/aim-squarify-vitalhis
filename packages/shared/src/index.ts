@@ -17,3 +17,4 @@ export * from './schedule.ts';
 export * from './clinic-settings.ts';
 export * from './exclusions.ts';
 export * from './slot-finder.ts';
+export * from './schedule-proposals.ts';

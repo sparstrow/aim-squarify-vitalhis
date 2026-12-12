@@ -7,6 +7,43 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'recommend-schedule',
+    area: 'Scheduling',
+    title: 'Recommend a schedule for a new client',
+    summary:
+      'Start a proposal on a new client’s profile and let the app build a weekly schedule from their goals and the times they can come, checking every slot like the Slot Finder. Then change any session, with the checks re-run each time.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
+        shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
+      },
+      {
+        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
+        shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Monday at 3 PM.' },
+      },
+      {
+        text: 'Check Goals: a tick means the schedule gives the full weekly amount. A goal it couldn’t meet says why, for example “No therapist who offers this service is free in the times they can come”.',
+      },
+      {
+        text: 'Click a session to change it: the day, times, service, therapist or location. The therapist list is the Slot Finder for that slot: Fits first, then Almost fits with what’s in the way. Click Save; the session is checked again.',
+        shot: { src: 'proposal-session.png', caption: 'Changing a session: one therapist fits, one almost fits (works until 5 PM).' },
+      },
+      {
+        text: 'A session with something in the way gets a red outline and a warning sign; the count above the week says how many need a look. Open it to see what, and fix it or pick someone else. Use Add session for an extra one, and Remove in the session to take one out.',
+        shot: { src: 'proposal-issue.png', caption: 'Moved to Friday: the therapist asked for that day off.' },
+      },
+    ],
+    situations: [
+      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Agreed schedule tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
+      { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
+      { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
+      { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
+      { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Proposal tab isn’t shown.' },
+    ],
+  },
+  {
     id: 'client-availability',
     area: 'Scheduling',
     title: 'Set when a client can come',

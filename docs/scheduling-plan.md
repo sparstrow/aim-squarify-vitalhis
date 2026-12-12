@@ -390,7 +390,8 @@ Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after
 - **Session shape**: how the weekly goal may be split ("2 h × 3" or "1 h × 6"), from the goal's session length, with a "flexible" switch. *As built:* no new switch; a goal with no session length already means flexible, and the goal card reads "any length".
 - This pulls *availability* and *preferred therapists* forward from "the rest of the client preferences". Once saved, booking, standing and draft checks warn on a session outside the client's availability (the four places, as every rule).
 
-### 11b. Recommend and adjust
+### 11b. Recommend and adjust (Built)
+*As built:* slots are checked over 4 weeks from the planning week; sessions move by editing day and time (no drag); Alternatives aren't built.
 - **Recommend schedule** turns each service's weekly goal into sessions (by the session shape) placed inside the client's windows, then asks the Slot Finder for each one. It prefers:
   1. one therapist per service, and as few therapists as possible overall (continuity for the child);
   2. preferred therapists, then therapists under their hours goal;

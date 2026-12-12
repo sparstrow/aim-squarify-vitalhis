@@ -6,8 +6,8 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 | Part | What | Status |
 |---|---|---|
 | 11a | The client's availability and preferred therapists | Built |
-| 11b | Recommend and adjust a weekly schedule | Next |
-| 11c | Propose, record changes, propose again | Planned |
+| 11b | Recommend and adjust a weekly schedule | Built |
+| 11c | Propose, record changes, propose again | Next |
 | 11d | Accept: the schedule becomes standing sessions | Planned |
 
 ### 11a: when the client can come
@@ -27,6 +27,19 @@ The Slot Finder also lists the client's preferred therapists first among those w
 
 With no time set (or none in effect that date), nothing is flagged.
 
+### 11b: recommend and adjust
+A **Proposal** tab on the client profile (`schedule.plan`). **Start a proposal** makes version 1, *Drafting*, planned from next Monday.
+
+- **Recommend schedule** splits each weekly goal into sessions by its shape (session length; flexible hours goals use up to 2 h sessions, flexible session goals 1 h), and tries every half-hour slot inside the client's times whose setting matches the service.
+  - Each slot is checked with the Slot Finder over **4 weeks** from the planning week, so time off, a last day or bookings in those weeks rule a therapist out.
+  - It prefers, in order: therapists already on this client's schedule; one therapist covering the whole goal; the Slot Finder's order (preferred therapists, those who see the client, those under their hours goal, least booked); then the same start time on as many days as possible, spread across the week.
+  - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
+- **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
+- **The week**: days across, hours down. The client's times are shaded and each session is a card. A card with anything in the way is red with a warning sign; "N other fits" counts other free therapists.
+- **Adjust**: click a card to change its day, times, service, therapist (the Slot Finder list for that slot) or location, or to remove it. **Add session** adds one. Every change is re-checked.
+
+Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
+
 ## Data model
 Migration `0037_client_availability.sql`:
 
@@ -34,6 +47,12 @@ Migration `0037_client_availability.sql`:
 - `client_preferred_staff`: `client_id`, `staff_id`, `note` (≤ 200), `created_by`, timestamps, `deleted_at`. At most one live row per client and therapist.
 
 Both are ours only; Clockify isn't changed.
+
+Migration `0038_schedule_proposals.sql` (the whole step 11 model; 11c/11d fill the reply and acceptance columns):
+
+- `schedule_proposals`: `client_id`, `status` (drafting / proposed / changes_requested / accepted / declined / withdrawn), `hold_until`, created/updated by, timestamps, `deleted_at`. One open proposal (drafting, proposed or changes requested) per client.
+- `schedule_proposal_versions`: `proposal_id`, `number`, `status`, `week_of` (a Monday), `notes` (Recommend's per-service shortfall text, no PHI), proposed/reply fields, `reply_note` (≤ 1000), `start_date`.
+- `schedule_proposal_sessions`: `version_id`, `weekday`, `start_time`, `end_time`, `service_id`, `staff_id` (nullable), `setting`, `location`, `cant_do`, timestamps, `deleted_at`.
 
 ## API
 All need `schedule.plan`. Each write returns the client's whole agreed schedule (`AgreedSchedule`), which now carries `availability` and `preferred`. Each staff entry also carries `offersClientService`.
@@ -45,6 +64,19 @@ All need `schedule.plan`. Each write returns the client's whole agreed schedule 
 | DELETE | `/api/clients/:id/availability/:windowId` | Soft delete |
 | POST | `/api/clients/:id/preferred-staff` | `{staffId, note?}` → 201. 404 if the therapist isn't active here; 409 `client_excluded` (avoid list) or `already_preferred` |
 | DELETE | `/api/clients/:id/preferred-staff/:staffId` | Soft delete |
+
+Proposals (each returns `{ proposal }`, the open proposal with every session checked and the goal summary):
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/clients/:id/proposal` | `{ proposal: null }` when there's none |
+| POST | `/api/clients/:id/proposal` | `{weekOf?}` (default next Monday) → 201; 409 `proposal_open` |
+| POST | `/api/proposals/:id/recommend` | Replaces the drafting version's sessions |
+| POST | `/api/proposals/:id/sessions` | `{weekday, start, end, serviceId, staffId?, location?}` → 201; 400 `service_not_taken` |
+| PUT | `/api/proposals/:id/sessions/:sessionId` | Same body |
+| DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
+
+A proposed version can't change: 409 `not_drafting` (11c).
 
 The checks add:
 
@@ -58,10 +90,15 @@ The checks add:
   - `client.availability_updated` `{change: created|updated|deleted, availabilityId}`;
   - `client.preferred_staff_added` `{staffId, note: boolean}`;
   - `client.preferred_staff_removed` `{staffId}`.
+  - `proposal.viewed` `{version, sessions}`;
+  - `proposal.created` `{version}`;
+  - `proposal.recommended` `{version, sessions, goals, goalsMet}`;
+  - `proposal.session_changed` `{change: added|updated|removed, sessionId}`.
 - The note is free text for the team; the form says never to write clinical details. It's never logged or put in audit metadata.
 
 ## Notes
 - Times are clinic-local (the configured time zone), like standing sessions.
 - The check is per date: a time with dates only counts within them; on a date where no time is in effect, the client is treated as "not set".
-- Demo clinic: *Maya Singh (MS)* is a new client waiting for a schedule: goals for ABA (6 h, 2 h sessions) and Speech (1 × 1 h), clinic times Mon/Wed 3–7 PM and Fri 2–6 PM, and a preferred therapist. Existing demo databases get new migrations without a rebuild: `pnpm --filter @vitalhis/api demo:migrate`.
-- Knowledge center: *Set when a client can come*.
+- Demo clinic: *Maya Singh (MS)* is a new client waiting for a schedule: goals for ABA (6 h, 2 h sessions) and Speech (1 × 1 h), clinic times Mon–Wed 3–7 PM and Fri 2–6 PM, and a preferred therapist. Existing demo databases get new migrations without a rebuild: `pnpm --filter @vitalhis/api demo:migrate`.
+- The Slot Finder's checking code lives in `apps/api/src/lib/slot-finder.ts` (`evaluateSlot`), shared by the Slot Finder route and Recommend.
+- Knowledge center: *Set when a client can come*, *Recommend a schedule for a new client*.

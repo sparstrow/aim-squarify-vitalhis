@@ -13,6 +13,7 @@ import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusBadge } from '@/components/care-status';
 import { CareStatusSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -128,7 +129,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   const tabs: { id: ClientProfileTab; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
-    ...(canPlan ? [{ id: 'goals' as const, label: 'Agreed schedule' }] : []),
+    ...(canPlan ? [{ id: 'goals' as const, label: 'Agreed schedule' }, { id: 'proposal' as const, label: 'Proposal' }] : []),
     { id: 'services', label: 'Services', count: c.services.length },
     ...(seesMoney ? [{ id: 'billing' as const, label: 'Billing' }] : []),
   ];
@@ -145,6 +146,11 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'goals' && (
           <Card className="flex max-w-2xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
             <AgreedScheduleBody clientId={c.id} />
+          </Card>
+        )}
+        {tab === 'proposal' && (
+          <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
+            <ProposalTab clientId={c.id} />
           </Card>
         )}
         {tab === 'services' && <ServicesTab c={c} />}
