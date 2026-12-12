@@ -33,6 +33,14 @@ export const PROPOSAL_HELP = {
     title: 'Proposal hold days',
     body: 'How many days a proposed schedule keeps its therapists’ times on hold for the client while the family decides. Other bookings at those times get an “On hold for a proposal” warning.',
   },
+  startDate: {
+    title: 'Start date',
+    body: 'The first day the accepted schedule applies. Its sessions become standing sessions from that day, and weekly drafts include them from that week.',
+  },
+  acceptCheck: {
+    title: 'Checked again',
+    body: 'Every session is checked again for the 4 weeks from the start date, because time off, hours or bookings may have changed since it was proposed. You can still accept, and fix standing sessions afterwards.',
+  },
   history: {
     title: 'Earlier versions',
     body: 'Every version that was proposed, read-only, with the family’s reply and the sessions they couldn’t do.',

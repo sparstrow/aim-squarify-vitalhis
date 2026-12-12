@@ -89,6 +89,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'proposal.reply_recorded': 'Recorded the family’s reply to a proposal',
   'proposal.version_created': 'Made a new version of a proposal',
   'proposal.withdrawn': 'Withdrew a schedule proposal',
+  'proposal.accepted': 'Accepted a schedule proposal (standing sessions made)',
   'proposal.list_viewed': 'Opened Schedule Proposals',
   'staff.time_off_withdrawn': 'Withdrew a time off request',
   'staff.time_off_approved': 'Approved time off',

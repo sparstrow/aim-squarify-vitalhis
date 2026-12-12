@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ClientProposalResponse, ProposalList, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
+import type { ClientProposalResponse, ProposalAccepted, ProposalList, ScheduleProposal, SlotFinderResult } from '@vitalhis/shared';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -60,7 +60,7 @@ describe('schedule proposals: recommend and adjust', () => {
     expect((await req('GET', `/api/clients/${client}/proposal`, h.staff!)).statusCode).toBe(403);
     expect((await req('POST', `/api/clients/${client}/proposal`, h.staff!, {})).statusCode).toBe(403);
     const res = await req('GET', `/api/clients/${client}/proposal`, h.scheduler!);
-    expect(res.json()).toEqual({ proposal: null });
+    expect(res.json()).toEqual({ proposal: null, last: null });
   });
 
   it('starts a proposal (one open at a time)', async () => {
@@ -280,3 +280,56 @@ describe('schedule proposals: propose, reply, versions', () => {
     expect((await req('POST', `/api/clients/${client}/proposal`, h.scheduler!, {})).statusCode).toBe(201);
   });
 });
+
+describe('schedule proposals: accept', () => {
+  beforeAll(async () => {
+    // A fresh one planned in April, when the goals are in effect.
+    const open = ((await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+    await req('POST', `/api/proposals/${open.id}/withdraw`, h.scheduler!);
+    proposal = ((await req('POST', `/api/clients/${client}/proposal`, h.scheduler!, { weekOf: WEEK })).json() as ClientProposalResponse).proposal!;
+    proposal = ((await req('POST', `/api/proposals/${proposal.id}/recommend`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+  });
+
+  it('only a proposed schedule can be accepted', async () => {
+    const res = await req('POST', `/api/proposals/${proposal.id}/accept`, h.scheduler!, { startDate: WEEK });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('not_proposed');
+    proposal = ((await req('POST', `/api/proposals/${proposal.id}/propose`, h.scheduler!)).json() as ClientProposalResponse).proposal!;
+    expect(proposal.status).toBe('proposed');
+  });
+
+  it('checks again from the start date without saving', async () => {
+    expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.staff!, { startDate: WEEK })).statusCode).toBe(403);
+    expect((await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.scheduler!, { startDate: '2020-01-06' })).statusCode).toBe(400);
+    const res = await req('POST', `/api/proposals/${proposal.id}/accept-check`, h.scheduler!, { startDate: '2027-04-21' });
+    const view = (res.json() as ClientProposalResponse).proposal!;
+    expect(view.version.weekOf).toBe('2027-04-19');
+    expect(view.sessions).toHaveLength(proposal.sessions.length);
+    expect(view.status).toBe('proposed');
+  });
+
+  it('accepts: standing sessions from the start date, holds ended, Accepted', async () => {
+    const res = await req('POST', `/api/proposals/${proposal.id}/accept`, h.scheduler!, { startDate: WEEK });
+    expect(res.statusCode).toBe(200);
+    const n = proposal.sessions.length;
+    expect(res.json() as ProposalAccepted).toEqual({ standingSessions: n, startDate: WEEK });
+    const { rows } = await t.db.query<{ staff_id: string; weekday: number; start: string; minutes: number; starts_on: string }>(
+      `SELECT staff_id, weekday, left(start_time::text, 5) AS start, minutes, to_char(starts_on, 'YYYY-MM-DD') AS starts_on
+         FROM standing_sessions WHERE client_id = $1 AND deleted_at IS NULL ORDER BY weekday, start_time`,
+      [client],
+    );
+    expect(rows).toHaveLength(n);
+    expect(rows.every((r) => r.starts_on === WEEK)).toBe(true);
+    const ot = rows.find((r) => r.weekday === 1 && r.staff_id === id.Ann)!;
+    expect(ot).toMatchObject({ start: '15:00', minutes: 120 });
+    expect(await lastAudit('proposal.accepted')).toEqual({ version: 1, standingSessions: n, startDate: WEEK });
+    const { rows: p } = await t.db.query(`SELECT status, hold_until FROM schedule_proposals WHERE id = $1`, [proposal.id]);
+    expect(p[0]).toEqual({ status: 'accepted', hold_until: null });
+    const back = (await req('GET', `/api/clients/${client}/proposal`, h.scheduler!)).json() as ClientProposalResponse;
+    expect(back).toMatchObject({ proposal: null, last: { status: 'accepted', version: 1, startDate: WEEK } });
+    const items = ((await req('GET', '/api/schedule-proposals', h.scheduler!)).json() as ProposalList).items;
+    expect(items.find((i) => i.clientName === 'New Client')!.status).toBe('accepted');
+    expect((await req('POST', `/api/proposals/${proposal.id}/accept`, h.scheduler!, { startDate: WEEK })).statusCode).toBe(404);
+  });
+});
+

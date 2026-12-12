@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = [
   'proposal.reply_recorded',
   'proposal.version_created',
   'proposal.withdrawn',
+  'proposal.accepted',
   'proposal.list_viewed',
   'slot_finder.options_viewed',
   'client.availability_updated',

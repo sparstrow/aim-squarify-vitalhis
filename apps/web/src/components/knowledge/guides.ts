@@ -7,6 +7,76 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'accept-schedule',
+    area: 'Scheduling',
+    title: 'Accept a schedule',
+    summary:
+      'When the family says yes, accept the proposed schedule with a start date. The app checks every session again for that date, then makes the client’s standing sessions in one step.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open the client’s Proposal tab while the schedule is proposed and click Accept.',
+        shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
+      },
+      {
+        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then, because time off or bookings may have changed. A red line says what no longer fits.',
+        shot: { src: 'proposal-accept.png', caption: 'Checked again from the start date: everything still fits.' },
+      },
+      {
+        text: 'Click Accept and make standing sessions. Each session becomes a standing session from the start date, the holds end and the proposal is Accepted. Nothing goes to Clockify now: the weekly draft includes them from that week, and they’re published with it.',
+        shot: { src: 'proposal-accepted.png', caption: 'Accepted: the sessions are now standing sessions on the Agreed schedule.' },
+      },
+    ],
+    situations: [
+      { when: 'A session no longer fits on the start date', shows: 'It’s listed in red with the reason. Accepting asks first; fix the standing session afterwards, or record changes instead.' },
+      { when: 'The start date is in the past', shows: '“Pick a date from today on”, and Accept is greyed out.' },
+      { when: 'A therapist is now on the client’s avoid list', shows: 'Accepting is refused with that reason. Make a new version with someone else.' },
+      { when: 'The schedule is accepted', shows: 'The client leaves Needs a schedule and is listed as Accepted. The Proposal tab offers Start a new proposal.' },
+    ],
+  },
+  {
+    id: 'propose-schedule',
+    area: 'Scheduling',
+    title: 'Propose and revise a schedule',
+    summary:
+      'Offer the family the schedule you built, hold the therapists’ times while they decide, record what they said, and make a new version when they ask for changes. Every version stays, with its reply.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
+        shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
+      },
+      {
+        text: 'When every session has a therapist, click Mark as proposed as you offer the schedule to the family. This version is frozen and can’t be changed any more.',
+        shot: { src: 'proposal-ready.png', caption: 'A draft ready to propose: both goals met, a therapist on every session.' },
+      },
+      {
+        text: 'Copy or print the Summary to send and pass it to the family your usual way: it lists the days, times, services and therapists’ first names. The app sends nothing itself. The therapists’ times are now on hold for this client until the date shown.',
+        shot: { src: 'proposal-proposed.png', caption: 'Proposed: on hold for 14 days, with the summary ready to copy.' },
+      },
+      {
+        text: 'While a schedule is proposed, anyone booking those therapists at those times for another client sees “On hold for a proposal”, in the Slot Finder, other proposals and the booking form. It’s a warning: they can still book.',
+        shot: { src: 'proposal-hold.png', caption: 'Slot Finder for another client: the therapist on the proposal is On hold.' },
+      },
+      {
+        text: 'When the family answers, click Record the reply. Pick Changes requested, tick the sessions they can’t do and write what they asked for; or pick Declined. Recording the reply ends the hold.',
+        shot: { src: 'proposal-reply.png', caption: 'Changes requested: Wednesday doesn’t work for them.' },
+      },
+      {
+        text: 'Click Make version 2. It copies version 1 so you only change what they asked for; their note is shown above and the sessions they can’t do stay red until you change them. Adjust, then mark it as proposed again. Earlier versions stay under Earlier versions, read-only, with the reply.',
+        shot: { src: 'proposal-version2.png', caption: 'Version 2: Wednesday still marked, version 1 kept below.' },
+      },
+    ],
+    situations: [
+      { when: 'A session has no therapist', shows: 'Mark as proposed is greyed out and says how many sessions still need one.' },
+      { when: 'A hold has two days or less left', shows: '“Hold ends soon” on the Schedule Proposals page. Follow up with the family, or the times are freed for others when it ends.' },
+      { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
+      { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
+      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Proposal tab isn’t shown.' },
+    ],
+  },
+  {
     id: 'recommend-schedule',
     area: 'Scheduling',
     title: 'Recommend a schedule for a new client',

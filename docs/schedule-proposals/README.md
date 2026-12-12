@@ -7,8 +7,8 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 |---|---|---|
 | 11a | The client's availability and preferred therapists | Built |
 | 11b | Recommend and adjust a weekly schedule | Built |
-| 11c | Propose, record changes, propose again | Next |
-| 11d | Accept: the schedule becomes standing sessions | Planned |
+| 11c | Propose, record changes, propose again | Built |
+| 11d | Accept: the schedule becomes standing sessions | Built |
 
 ### 11a: when the client can come
 On the client profile's **Agreed schedule** tab:
@@ -40,6 +40,24 @@ A **Proposal** tab on the client profile (`schedule.plan`). **Start a proposal**
 
 Deviations from the plan, kept small on purpose: sessions are moved by editing the day and time rather than by dragging, and **Alternatives** (other full schedules to compare) are not built.
 
+### 11c: propose, reply, propose again
+- **Mark as proposed** (needs at least one session and a therapist on each) freezes the version and sets `hold_until` to today + the clinic's **Proposal hold days** (Settings, default 14, 1–60).
+- **Holds**: while proposed and until `hold_until`, each session holds its therapist's time weekly for this client. Other clients see **On hold for a proposal** — a warning, not a block — in the Slot Finder (problem `on_hold`, so the therapist is *Almost fits*), in other proposals' checks and therapist picker, and in the booking form (`onHold` per session in `check-many`). The client's own proposal never counts. Holds end when the reply is recorded, the proposal is withdrawn, or the date passes.
+- **Summary to send**: days, times, services and therapists' first names, with Copy and Print. The app sends nothing.
+- **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
+- **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
+- **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
+- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no standing sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's Proposal tab.
+
+### 11d: accept
+- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the 4 weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the standing sessions afterwards.
+- Accepting, in one transaction: a **standing session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
+- Nothing goes to Clockify at acceptance: weekly drafts include the standing sessions from the start week and publish them with the week.
+- The Proposal tab then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have standing sessions).
+- Deviation: goals aren't changed by accepting. A proposal never edits goals (they're edited on the Agreed schedule tab), so there's nothing to copy back.
+
+Deviation: the plan's "notification before a hold ends" is the *Hold ends soon* badge on the page rather than a bell notification (the bell is owners/admins only and service reviews only).
+
 ## Data model
 Migration `0037_client_availability.sql`:
 
@@ -47,6 +65,8 @@ Migration `0037_client_availability.sql`:
 - `client_preferred_staff`: `client_id`, `staff_id`, `note` (≤ 200), `created_by`, timestamps, `deleted_at`. At most one live row per client and therapist.
 
 Both are ours only; Clockify isn't changed.
+
+Migration `0039_proposal_holds.sql`: `clinic_settings.proposal_hold_days` (default 14, 1–60).
 
 Migration `0038_schedule_proposals.sql` (the whole step 11 model; 11c/11d fill the reply and acceptance columns):
 
@@ -76,7 +96,15 @@ Proposals (each returns `{ proposal }`, the open proposal with every session che
 | PUT | `/api/proposals/:id/sessions/:sessionId` | Same body |
 | DELETE | `/api/proposals/:id/sessions/:sessionId` | Soft delete |
 
-A proposed version can't change: 409 `not_drafting` (11c).
+| POST | `/api/proposals/:id/propose` | 409 `not_drafting`, `no_sessions`, `missing_therapist` |
+| POST | `/api/proposals/:id/reply` | `{reply: changes_requested\|declined, note?, cantDo?: sessionId[]}`; 409 `not_proposed`. Declined returns `{proposal: null}` |
+| POST | `/api/proposals/:id/versions` | → 201; 409 `not_changes_requested` |
+| POST | `/api/proposals/:id/withdraw` | → `{proposal: null}` |
+| POST | `/api/proposals/:id/accept-check` | `{startDate}` → `{proposal}` checked from that date; nothing saved. 400 `start_in_past`, 409 `not_proposed` |
+| POST | `/api/proposals/:id/accept` | `{startDate}` → `{standingSessions, startDate}`; 409 `missing_therapist`, `client_excluded`, `not_proposed` |
+| GET | `/api/schedule-proposals` | `{items: [{clientId, clientName, status (needs_schedule or a proposal status), proposalId, version, sessions, holdUntil, updatedAt}]}` |
+
+A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET /api/clients/:id/proposal` also returns `last: {status, version, startDate, at}` for the latest one. The proposal carries `holdUntil`, `version.replyNote`, each session's `cantDo`, and `history` (earlier versions with their reply and sessions).
 
 The checks add:
 
@@ -93,7 +121,14 @@ The checks add:
   - `proposal.viewed` `{version, sessions}`;
   - `proposal.created` `{version}`;
   - `proposal.recommended` `{version, sessions, goals, goalsMet}`;
-  - `proposal.session_changed` `{change: added|updated|removed, sessionId}`.
+  - `proposal.session_changed` `{change: added|updated|removed, sessionId}`;
+  - `proposal.proposed` `{version, sessions, holdDays}`;
+  - `proposal.reply_recorded` `{version, reply, sessionsMarked, note: boolean}` (never the note itself);
+  - `proposal.version_created` `{version}`;
+  - `proposal.withdrawn` `{version}`;
+  - `proposal.list_viewed` `{items}`;
+  - `proposal.accepted` `{version, standingSessions, startDate}`, plus `client.standing_session_created` `{standingSessionId, serviceId, staffId, proposalId}` per session.
+- `settings.updated` records `proposalHoldDays` when changed.
 - The note is free text for the team; the form says never to write clinical details. It's never logged or put in audit metadata.
 
 ## Notes
@@ -101,4 +136,5 @@ The checks add:
 - The check is per date: a time with dates only counts within them; on a date where no time is in effect, the client is treated as "not set".
 - Demo clinic: *Maya Singh (MS)* is a new client waiting for a schedule: goals for ABA (6 h, 2 h sessions) and Speech (1 × 1 h), clinic times Mon–Wed 3–7 PM and Fri 2–6 PM, and a preferred therapist. Existing demo databases get new migrations without a rebuild: `pnpm --filter @vitalhis/api demo:migrate`.
 - The Slot Finder's checking code lives in `apps/api/src/lib/slot-finder.ts` (`evaluateSlot`), shared by the Slot Finder route and Recommend.
-- Knowledge center: *Set when a client can come*, *Recommend a schedule for a new client*.
+- Demo clinic: *Lily Chen (LC)* has an OT goal and nothing else, so she's listed as *Needs a schedule*.
+- Knowledge center: *Set when a client can come*, *Recommend a schedule for a new client*, *Propose and revise a schedule*, *Accept a schedule*.

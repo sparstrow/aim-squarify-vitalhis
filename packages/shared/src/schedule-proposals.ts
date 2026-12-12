@@ -102,8 +102,22 @@ export const scheduleProposalSchema = z.object({
 });
 export type ScheduleProposal = z.infer<typeof scheduleProposalSchema>;
 
-export const clientProposalResponseSchema = z.object({ proposal: scheduleProposalSchema.nullable() });
+export const clientProposalResponseSchema = z.object({
+  proposal: scheduleProposalSchema.nullable(),
+  /** With no open proposal (reading only): how the last one ended. */
+  last: z
+    .object({ status: z.enum(PROPOSAL_STATUSES), version: z.number().int(), startDate: isoDate.nullable(), at: z.string() })
+    .nullable()
+    .optional(),
+});
 export type ClientProposalResponse = z.infer<typeof clientProposalResponseSchema>;
+
+/** Accepting a proposed schedule: the first day its standing sessions apply. */
+export const proposalAcceptSchema = z.object({ startDate: isoDate });
+export type ProposalAccept = z.infer<typeof proposalAcceptSchema>;
+/** After accepting: the standing sessions made. */
+export const proposalAcceptedSchema = z.object({ standingSessions: z.number().int(), startDate: isoDate });
+export type ProposalAccepted = z.infer<typeof proposalAcceptedSchema>;
 
 export const PROPOSAL_REPLY_NOTE_MAX = 1000;
 /** Recording the family's reply. Accepting is its own step (start date, standing sessions). */

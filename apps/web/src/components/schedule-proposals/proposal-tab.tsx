@@ -1,5 +1,5 @@
-import { useId, useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CalendarPlus,
@@ -15,8 +15,8 @@ import {
   Trash2,
   Undo2,
   UserRound,
-} from "lucide-react";
-import { toast } from "sonner";
+} from 'lucide-react';
+import { toast } from 'sonner';
 import {
   PROPOSAL_CHECK_WEEKS,
   PROPOSAL_REPLY_NOTE_MAX,
@@ -25,59 +25,40 @@ import {
   proposalSessionInputSchema,
   type AgreedSchedule,
   type ClientProposalResponse,
+  type ProposalAccepted,
   type ProposalSession,
   type ScheduleProposal,
   type SlotFinderResult,
-} from "@vitalhis/shared";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState } from "@/components/states";
-import { HelpTarget } from "@/components/help/help-target";
-import { PROPOSAL_HELP } from "@/components/schedule-proposals/help";
-import { WEEKDAY_NAMES } from "@/components/schedule/client-availability";
-import { agreedScheduleKey } from "@/components/schedule/agreed-schedule";
-import { problemText } from "@/pages/slot-finder";
-import { api } from "@/lib/api";
-import { formatHm } from "@/lib/locations";
-import { cn } from "@/lib/utils";
+} from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
+import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
+import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
+import { problemText } from '@/pages/slot-finder';
+import { api } from '@/lib/api';
+import { formatHm } from '@/lib/locations';
+import { cn } from '@/lib/utils';
 
 /**
  * Schedule Proposals step 11b, on the client profile: start a proposal, Recommend schedule, and
  * adjust its sessions on a week grid, each one re-checked like the Slot Finder. Needs schedule.plan.
  */
 
-export const proposalKey = (clientId: string) =>
-  ["proposal", clientId] as const;
-const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const proposalKey = (clientId: string) => ['proposal', clientId] as const;
+const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOUR_PX = 52;
-const TIMES = Array.from(
-  { length: 96 },
-  (_, i) =>
-    `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`,
-);
-const NONE = "__none__";
+const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+const NONE = '__none__';
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -85,26 +66,21 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 const dateFmtShort = new Intl.DateTimeFormat(undefined, {
-  month: "short",
-  day: "numeric",
+  month: 'short',
+  day: 'numeric',
 });
-const dateText = (iso: string) =>
-  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-    new Date(`${iso}T00:00:00`),
-  );
+const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(`${iso}T00:00:00`));
 
 /** Everything in the way for a session, as text. */
 export function sessionIssues(s: ProposalSession): string[] {
   return [
-    ...(s.cantDo ? ["The family can’t do this one"] : []),
-    ...(s.staffId ? [] : ["No therapist yet"]),
+    ...(s.cantDo ? ['The family can’t do this one'] : []),
+    ...(s.staffId ? [] : ['No therapist yet']),
     ...s.problems.map((p) => problemText(p, PROPOSAL_CHECK_WEEKS)),
-    ...(s.outsideAvailability ? ["Outside when the client can come"] : []),
-    ...(s.clientAway ? ["Client away then"] : []),
-    ...(s.clash.client ? ["Overlaps another session in this schedule"] : []),
-    ...(s.clash.staff
-      ? ["Therapist has another session in this schedule then"]
-      : []),
+    ...(s.outsideAvailability ? ['Outside when the client can come'] : []),
+    ...(s.clientAway ? ['Client away then'] : []),
+    ...(s.clash.client ? ['Overlaps another session in this schedule'] : []),
+    ...(s.clash.staff ? ['Therapist has another session in this schedule then'] : []),
   ];
 }
 
@@ -118,41 +94,30 @@ export function ProposalTab({ clientId }: { clientId: string }) {
     queryKey: agreedScheduleKey(clientId),
     queryFn: () => api<AgreedSchedule>(`/clients/${clientId}/agreed-schedule`),
   });
-  const set = (r: ClientProposalResponse) =>
-    queryClient.setQueryData(proposalKey(clientId), r);
+  const set = (r: ClientProposalResponse) => queryClient.setQueryData(proposalKey(clientId), r);
   const start = useMutation({
     mutationFn: () =>
       api<ClientProposalResponse>(`/clients/${clientId}/proposal`, {
-        method: "POST",
+        method: 'POST',
         body: {},
       }),
     onSuccess: (r) => {
       set(r);
-      toast.success("Proposal started");
+      toast.success('Proposal started');
     },
     onError: (err) => toast.error(err.message),
   });
 
   if (query.isPending) {
     return (
-      <div
-        className="space-y-3 p-4"
-        aria-busy="true"
-        aria-label="Loading the proposal"
-      >
+      <div className="space-y-3 p-4" aria-busy="true" aria-label="Loading the proposal">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-72 w-full" />
       </div>
     );
   }
-  if (query.isError)
-    return (
-      <ErrorState
-        message={query.error.message}
-        onRetry={() => void query.refetch()}
-      />
-    );
+  if (query.isError) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
   const proposal = query.data.proposal;
 
   return (
@@ -160,23 +125,20 @@ export function ProposalTab({ clientId }: { clientId: string }) {
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <HelpTarget help={PROPOSAL_HELP.proposal}>Schedule proposal</HelpTarget>
       </h2>
-      {!proposal ? (
+      {!proposal && query.data.last?.status === 'accepted' ? (
+        <AcceptedState last={query.data.last} onStart={() => start.mutate()} starting={start.isPending} />
+      ) : !proposal ? (
         <EmptyState
           icon={<CalendarPlus />}
-          title="No proposal yet"
+          title={query.data.last ? `Last proposal ${PROPOSAL_STATUS_LABELS[query.data.last.status].toLowerCase()}` : 'No proposal yet'}
           action={
             <Button onClick={() => start.mutate()} disabled={start.isPending}>
-              {start.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Plus aria-hidden="true" />
-              )}
+              {start.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
               Start a proposal
             </Button>
           }
         >
-          Build a weekly schedule to offer the family, from their goals and the
-          times they can come.
+          Build a weekly schedule to offer the family, from their goals and the times they can come.
         </EmptyState>
       ) : (
         <ProposalBody proposal={proposal} agreed={agreed.data} onChange={set} />
@@ -197,47 +159,33 @@ function ProposalBody({
   const [editing, setEditing] = useState<{
     session: ProposalSession | null;
   } | null>(null);
-  const draftingNow = proposal.version.status === "drafting";
+  const draftingNow = proposal.version.status === 'drafting';
   const recommend = useMutation({
     mutationFn: () =>
       api<ClientProposalResponse>(`/proposals/${proposal.id}/recommend`, {
-        method: "POST",
+        method: 'POST',
       }),
     onSuccess: (r) => {
       onChange(r);
       const n = r.proposal?.sessions.length ?? 0;
-      toast.success(
-        n
-          ? `Recommended ${n} ${n === 1 ? "session" : "sessions"}`
-          : "Nothing could be placed",
-      );
+      toast.success(n ? `Recommended ${n} ${n === 1 ? 'session' : 'sessions'}` : 'Nothing could be placed');
     },
     onError: (err) => toast.error(err.message),
   });
-  const issues = proposal.sessions.filter(
-    (s) => sessionIssues(s).length,
-  ).length;
+  const issues = proposal.sessions.filter((s) => sessionIssues(s).length).length;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <HelpTarget help={PROPOSAL_HELP.version}>
-            Version {proposal.version.number} · checked over the{" "}
-            {PROPOSAL_CHECK_WEEKS} weeks from{" "}
-            {dateText(proposal.version.weekOf)}
+            Version {proposal.version.number} · checked over the {PROPOSAL_CHECK_WEEKS} weeks from {dateText(proposal.version.weekOf)}
           </HelpTarget>
-          <Badge variant="secondary">
-            {PROPOSAL_STATUS_LABELS[proposal.version.status]}
-          </Badge>
+          <Badge variant="secondary">{PROPOSAL_STATUS_LABELS[proposal.version.status]}</Badge>
         </p>
         {draftingNow && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditing({ session: null })}
-            >
+            <Button variant="outline" size="sm" onClick={() => setEditing({ session: null })}>
               <Plus aria-hidden="true" />
               Add session
             </Button>
@@ -245,18 +193,11 @@ function ProposalBody({
               size="sm"
               disabled={recommend.isPending || !proposal.hasAvailability}
               onClick={() =>
-                (!proposal.sessions.length ||
-                  window.confirm(
-                    `Replace the ${proposal.sessions.length} sessions shown with a new recommendation?`,
-                  )) &&
+                (!proposal.sessions.length || window.confirm(`Replace the ${proposal.sessions.length} sessions shown with a new recommendation?`)) &&
                 recommend.mutate()
               }
             >
-              {recommend.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Sparkles aria-hidden="true" />
-              )}
+              {recommend.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
               Recommend schedule
             </Button>
             <HelpTarget help={PROPOSAL_HELP.recommend}>{null}</HelpTarget>
@@ -265,12 +206,8 @@ function ProposalBody({
       </div>
       <ProposalActions proposal={proposal} onChange={onChange} />
       {!proposal.hasAvailability && (
-        <p
-          className="rounded-md border border-warning/40 px-3 py-2 text-sm"
-          role="status"
-        >
-          Add when the client can come on the Agreed schedule tab first:
-          Recommend places sessions only inside those times.
+        <p className="rounded-md border border-warning/40 px-3 py-2 text-sm" role="status">
+          Add when the client can come on the Agreed schedule tab first: Recommend places sessions only inside those times.
         </p>
       )}
 
@@ -279,39 +216,21 @@ function ProposalBody({
           <HelpTarget help={PROPOSAL_HELP.goals}>Goals</HelpTarget>
         </h3>
         {proposal.goals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No weekly goals that week. Add them on the Agreed schedule tab.
-          </p>
+          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Agreed schedule tab.</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
-              <li
-                key={g.serviceId}
-                className={cn(
-                  "rounded-md border px-3 py-1.5 text-sm",
-                  !g.met && "border-warning/50",
-                )}
-              >
+              <li key={g.serviceId} className={cn('rounded-md border px-3 py-1.5 text-sm', !g.met && 'border-warning/50')}>
                 <span className="flex items-center gap-1.5">
                   {g.met ? (
-                    <CircleCheck
-                      className="size-4 text-success"
-                      aria-hidden="true"
-                    />
+                    <CircleCheck className="size-4 text-success" aria-hidden="true" />
                   ) : (
-                    <AlertTriangle
-                      className="size-4 text-warning"
-                      aria-hidden="true"
-                    />
+                    <AlertTriangle className="size-4 text-warning" aria-hidden="true" />
                   )}
                   <span className="font-medium">{g.serviceName}</span>
                   <span className="tabular-nums">{proposalGoalText(g)}</span>
                 </span>
-                {g.note && (
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {g.note}
-                  </span>
-                )}
+                {g.note && <span className="mt-0.5 block text-xs text-muted-foreground">{g.note}</span>}
               </li>
             ))}
           </ul>
@@ -325,15 +244,11 @@ function ProposalBody({
           </h3>
           {issues > 0 && (
             <span className="text-xs text-destructive">
-              {issues} {issues === 1 ? "session needs" : "sessions need"} a look
+              {issues} {issues === 1 ? 'session needs' : 'sessions need'} a look
             </span>
           )}
         </div>
-        <WeekGrid
-          proposal={proposal}
-          agreed={agreed}
-          onOpen={(s) => setEditing({ session: s })}
-        />
+        <WeekGrid proposal={proposal} agreed={agreed} onOpen={(s) => setEditing({ session: s })} />
       </section>
 
       {proposal.history.length > 0 && <VersionHistory proposal={proposal} />}
@@ -352,45 +267,21 @@ function ProposalBody({
   );
 }
 
-function WeekGrid({
-  proposal,
-  agreed,
-  onOpen,
-}: {
-  proposal: ScheduleProposal;
-  agreed: AgreedSchedule | undefined;
-  onOpen: (s: ProposalSession) => void;
-}) {
+function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
   const windows = agreed?.availability ?? [];
   const { days, from, to } = useMemo(() => {
-    const used = new Set([
-      ...windows.map((w) => w.weekday),
-      ...proposal.sessions.map((s) => s.weekday),
-    ]);
+    const used = new Set([...windows.map((w) => w.weekday), ...proposal.sessions.map((s) => s.weekday)]);
     const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => d <= 5 || used.has(d));
     // Fit the client's times and the sessions (a working day when there's nothing yet), with an hour around.
-    const starts = [
-      ...windows.map((w) => toMin(w.start)),
-      ...proposal.sessions.map((s) => toMin(s.start)),
-    ];
-    const ends = [
-      ...windows.map((w) => (w.end === "24:00" ? 1440 : toMin(w.end))),
-      ...proposal.sessions.map((s) => toMin(s.end)),
-    ];
-    const from = starts.length
-      ? Math.max(0, Math.floor(Math.min(...starts) / 60) * 60 - 60)
-      : 9 * 60;
-    const to = ends.length
-      ? Math.min(1440, Math.ceil(Math.max(...ends) / 60) * 60 + 60)
-      : 17 * 60;
+    const starts = [...windows.map((w) => toMin(w.start)), ...proposal.sessions.map((s) => toMin(s.start))];
+    const ends = [...windows.map((w) => (w.end === '24:00' ? 1440 : toMin(w.end))), ...proposal.sessions.map((s) => toMin(s.end))];
+    const from = starts.length ? Math.max(0, Math.floor(Math.min(...starts) / 60) * 60 - 60) : 9 * 60;
+    const to = ends.length ? Math.min(1440, Math.ceil(Math.max(...ends) / 60) * 60 + 60) : 17 * 60;
     return { days, from, to };
   }, [windows, proposal.sessions]);
   const y = (m: number) => ((m - from) / 60) * HOUR_PX;
   const height = y(to);
-  const hours = Array.from(
-    { length: (to - from) / 60 + 1 },
-    (_, i) => from + i * 60,
-  );
+  const hours = Array.from({ length: (to - from) / 60 + 1 }, (_, i) => from + i * 60);
 
   return (
     <div className="overflow-x-auto rounded-lg border">
@@ -402,24 +293,14 @@ function WeekGrid({
       >
         <div className="border-b" />
         {days.map((d) => (
-          <div
-            key={d}
-            className="border-b border-l px-2 py-1.5 text-center text-xs font-medium"
-          >
-            {SHORT_DAYS[d - 1]}{" "}
-            <span className="font-normal text-muted-foreground">
-              {dateText(addDays(proposal.version.weekOf, d - 1))}
-            </span>
+          <div key={d} className="border-b border-l px-2 py-1.5 text-center text-xs font-medium">
+            {SHORT_DAYS[d - 1]} <span className="font-normal text-muted-foreground">{dateText(addDays(proposal.version.weekOf, d - 1))}</span>
           </div>
         ))}
         <div className="relative" style={{ height }}>
           {hours.slice(0, -1).map((m) => (
-            <span
-              key={m}
-              className="absolute right-1.5 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums"
-              style={{ top: y(m) || 6 }}
-            >
-              {formatHm(`${String(m / 60).padStart(2, "0")}:00`)}
+            <span key={m} className="absolute right-1.5 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums" style={{ top: y(m) || 6 }}>
+              {formatHm(`${String(m / 60).padStart(2, '0')}:00`)}
             </span>
           ))}
         </div>
@@ -428,12 +309,7 @@ function WeekGrid({
           return (
             <div key={d} className="relative border-l" style={{ height }}>
               {hours.slice(1, -1).map((m) => (
-                <div
-                  key={m}
-                  className="absolute inset-x-0 border-t border-dashed border-border/60"
-                  style={{ top: y(m) }}
-                  aria-hidden="true"
-                />
+                <div key={m} className="absolute inset-x-0 border-t border-dashed border-border/60" style={{ top: y(m) }} aria-hidden="true" />
               ))}
               {windows
                 .filter((w) => w.weekday === d)
@@ -443,20 +319,14 @@ function WeekGrid({
                     className="absolute inset-x-0 bg-primary/8"
                     style={{
                       top: y(toMin(w.start)),
-                      height:
-                        y(w.end === "24:00" ? 1440 : toMin(w.end)) -
-                        y(toMin(w.start)),
+                      height: y(w.end === '24:00' ? 1440 : toMin(w.end)) - y(toMin(w.start)),
                     }}
                     aria-hidden="true"
                   />
                 ))}
               {mine.map((s) => {
                 // Side by side when sessions overlap.
-                const lane = mine.filter(
-                  (o) =>
-                    toMin(o.start) < toMin(s.end) &&
-                    toMin(s.start) < toMin(o.end),
-                );
+                const lane = mine.filter((o) => toMin(o.start) < toMin(s.end) && toMin(s.start) < toMin(o.end));
                 const i = lane.indexOf(s);
                 const bad = sessionIssues(s);
                 return (
@@ -464,13 +334,11 @@ function WeekGrid({
                     key={s.id}
                     type="button"
                     onClick={() => onOpen(s)}
-                    title={bad.join("\n") || undefined}
-                    aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? "no therapist"}${bad.length ? `. ${bad.join(". ")}` : ""}`}
+                    title={bad.join('\n') || undefined}
+                    aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${bad.length ? `. ${bad.join('. ')}` : ''}`}
                     className={cn(
-                      "absolute overflow-hidden rounded-md border bg-card px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                      bad.length
-                        ? "border-destructive/70"
-                        : "border-primary/40",
+                      'absolute overflow-hidden rounded-md border bg-card px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                      bad.length ? 'border-destructive/70' : 'border-primary/40',
                     )}
                     style={{
                       top: y(toMin(s.start)) + 1,
@@ -481,37 +349,19 @@ function WeekGrid({
                   >
                     <span className="flex items-center justify-between gap-1 font-medium tabular-nums">
                       {formatHm(s.start)}–{formatHm(s.end)}
-                      {bad.length > 0 && (
-                        <AlertTriangle
-                          className="size-3 shrink-0 text-destructive"
-                          aria-hidden="true"
-                        />
-                      )}
+                      {bad.length > 0 && <AlertTriangle className="size-3 shrink-0 text-destructive" aria-hidden="true" />}
                     </span>
                     <span className="block truncate">{s.serviceName}</span>
-                    <span
-                      className={cn(
-                        "block truncate",
-                        s.staffName
-                          ? "text-muted-foreground"
-                          : "text-destructive",
-                      )}
-                    >
-                      {s.staffName ?? "No therapist"}
-                    </span>
+                    <span className={cn('block truncate', s.staffName ? 'text-muted-foreground' : 'text-destructive')}>{s.staffName ?? 'No therapist'}</span>
                     {bad.length > 0 ? (
                       <span className="mt-0.5 flex items-center gap-1 text-destructive">
-                        <AlertTriangle
-                          className="size-3 shrink-0"
-                          aria-hidden="true"
-                        />
+                        <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
                         <span className="truncate">{bad[0]}</span>
                       </span>
                     ) : (
                       s.otherFits > 0 && (
                         <span className="block truncate text-muted-foreground">
-                          {s.otherFits} other{" "}
-                          {s.otherFits === 1 ? "fit" : "fits"}
+                          {s.otherFits} other {s.otherFits === 1 ? 'fit' : 'fits'}
                         </span>
                       )
                     )}
@@ -542,35 +392,23 @@ function SessionDialog({
   onClose: () => void;
 }) {
   const ids = useId();
-  const services =
-    agreed?.services ??
-    proposal.goals.map((g) => ({ id: g.serviceId, name: g.serviceName }));
+  const services = agreed?.services ?? proposal.goals.map((g) => ({ id: g.serviceId, name: g.serviceName }));
   const firstGoal = proposal.goals.find((g) => !g.met) ?? proposal.goals[0];
   const [weekday, setWeekday] = useState(session?.weekday ?? 1);
-  const [start, setStart] = useState(session?.start ?? "15:00");
-  const [end, setEnd] = useState(session?.end ?? "16:00");
-  const [serviceId, setServiceId] = useState(
-    session?.serviceId ?? firstGoal?.serviceId ?? services[0]?.id ?? "",
-  );
+  const [start, setStart] = useState(session?.start ?? '15:00');
+  const [end, setEnd] = useState(session?.end ?? '16:00');
+  const [serviceId, setServiceId] = useState(session?.serviceId ?? firstGoal?.serviceId ?? services[0]?.id ?? '');
   const [staffId, setStaffId] = useState<string>(session?.staffId ?? NONE);
-  const [location, setLocation] = useState(session?.location ?? "");
+  const [location, setLocation] = useState(session?.location ?? '');
   const [error, setError] = useState<string | null>(null);
 
   // Who could take it: the Slot Finder for this slot.
   const valid = !!serviceId && start < end;
   const finder = useQuery({
-    queryKey: [
-      "proposal-slot",
-      proposal.id,
-      weekday,
-      start,
-      end,
-      serviceId,
-      location,
-    ],
+    queryKey: ['proposal-slot', proposal.id, weekday, start, end, serviceId, location],
     queryFn: () =>
-      api<SlotFinderResult>("/slot-finder", {
-        method: "POST",
+      api<SlotFinderResult>('/slot-finder', {
+        method: 'POST',
         body: {
           date: addDays(proposal.version.weekOf, weekday - 1),
           weeks: PROPOSAL_CHECK_WEEKS,
@@ -584,38 +422,27 @@ function SessionDialog({
     enabled: valid && !readOnly,
     staleTime: 30_000,
   });
-  const fits = finder.data?.candidates.filter((c) => c.group === "fits") ?? [];
-  const almost =
-    finder.data?.candidates.filter((c) => c.group === "almost") ?? [];
-  const current =
-    session?.staffId &&
-    !fits.concat(almost).some((c) => c.staffId === session.staffId)
-      ? session
-      : null;
+  const fits = finder.data?.candidates.filter((c) => c.group === 'fits') ?? [];
+  const almost = finder.data?.candidates.filter((c) => c.group === 'almost') ?? [];
+  const current = session?.staffId && !fits.concat(almost).some((c) => c.staffId === session.staffId) ? session : null;
 
   const save = useMutation({
     mutationFn: (body: unknown) =>
-      api<ClientProposalResponse>(
-        session
-          ? `/proposals/${proposal.id}/sessions/${session.id}`
-          : `/proposals/${proposal.id}/sessions`,
-        { method: session ? "PUT" : "POST", body },
-      ),
+      api<ClientProposalResponse>(session ? `/proposals/${proposal.id}/sessions/${session.id}` : `/proposals/${proposal.id}/sessions`, {
+        method: session ? 'PUT' : 'POST',
+        body,
+      }),
     onSuccess: (r) => {
       onSaved(r);
-      toast.success(session ? "Session changed" : "Session added");
+      toast.success(session ? 'Session changed' : 'Session added');
       onClose();
     },
   });
   const remove = useMutation({
-    mutationFn: () =>
-      api<ClientProposalResponse>(
-        `/proposals/${proposal.id}/sessions/${session!.id}`,
-        { method: "DELETE" },
-      ),
+    mutationFn: () => api<ClientProposalResponse>(`/proposals/${proposal.id}/sessions/${session!.id}`, { method: 'DELETE' }),
     onSuccess: (r) => {
       onSaved(r);
-      toast.success("Session removed");
+      toast.success('Session removed');
       onClose();
     },
     onError: (err) => toast.error(err.message),
@@ -632,7 +459,7 @@ function SessionDialog({
       location,
     });
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Check the session.");
+      setError(parsed.error.issues[0]?.message ?? 'Check the session.');
       return;
     }
     setError(null);
@@ -646,24 +473,14 @@ function SessionDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <DialogHeader>
-            <DialogTitle>
-              {session ? "Change a session" : "Add a session"}
-            </DialogTitle>
-            <DialogDescription>
-              A weekly session in this proposal. It’s re-checked when you save.
-            </DialogDescription>
+            <DialogTitle>{session ? 'Change a session' : 'Add a session'}</DialogTitle>
+            <DialogDescription>A weekly session in this proposal. It’s re-checked when you save.</DialogDescription>
           </DialogHeader>
           {issues.length > 0 && (
-            <ul
-              className="space-y-0.5 rounded-md border border-destructive/40 px-3 py-2 text-sm"
-              role="status"
-            >
+            <ul className="space-y-0.5 rounded-md border border-destructive/40 px-3 py-2 text-sm" role="status">
               {issues.map((t) => (
                 <li key={t} className="flex items-start gap-1.5">
-                  <AlertTriangle
-                    className="mt-0.5 size-3.5 shrink-0 text-destructive"
-                    aria-hidden="true"
-                  />
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
                   {t}
                 </li>
               ))}
@@ -673,10 +490,7 @@ function SessionDialog({
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-day`}>Day</Label>
-                <Select
-                  value={String(weekday)}
-                  onValueChange={(v) => setWeekday(Number(v))}
-                >
+                <Select value={String(weekday)} onValueChange={(v) => setWeekday(Number(v))}>
                   <SelectTrigger id={`${ids}-day`} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -739,12 +553,7 @@ function SessionDialog({
               <span className="flex items-center gap-2">
                 <Label htmlFor={`${ids}-staff`}>Therapist</Label>
                 <HelpTarget help={PROPOSAL_HELP.therapist}>{null}</HelpTarget>
-                {finder.isFetching && (
-                  <Loader2
-                    className="size-3.5 animate-spin text-muted-foreground"
-                    aria-label="Checking who can take it"
-                  />
-                )}
+                {finder.isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Checking who can take it" />}
               </span>
               <Select value={staffId} onValueChange={setStaffId}>
                 <SelectTrigger id={`${ids}-staff`} className="w-full">
@@ -755,23 +564,14 @@ function SessionDialog({
                     <UserRound aria-hidden="true" />
                     No therapist yet
                   </SelectItem>
-                  {current && (
-                    <SelectItem value={current.staffId!}>
-                      {current.staffName}
-                    </SelectItem>
-                  )}
+                  {current && <SelectItem value={current.staffId!}>{current.staffName}</SelectItem>}
                   {fits.length > 0 && (
                     <SelectGroup>
                       <SelectLabel>Fits</SelectLabel>
                       {fits.map((c) => (
                         <SelectItem key={c.staffId} value={c.staffId}>
                           {c.name}
-                          {c.preferred && (
-                            <span className="text-xs text-muted-foreground">
-                              {" "}
-                              · preferred
-                            </span>
-                          )}
+                          {c.preferred && <span className="text-xs text-muted-foreground"> · preferred</span>}
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -782,39 +582,19 @@ function SessionDialog({
                       {almost.map((c) => (
                         <SelectItem key={c.staffId} value={c.staffId}>
                           {c.name}
-                          <span className="text-xs text-muted-foreground">
-                            {" "}
-                            ·{" "}
-                            {c.problems[0]
-                              ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS)
-                              : ""}
-                          </span>
+                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS) : ''}</span>
                         </SelectItem>
                       ))}
                     </SelectGroup>
                   )}
                 </SelectContent>
               </Select>
-              {finder.isError && (
-                <p className="text-xs text-destructive">
-                  Couldn’t check who can take it: {finder.error.message}
-                </p>
-              )}
-              {finder.data && !fits.length && (
-                <p className="text-xs text-muted-foreground">
-                  No one is free with nothing in the way at this time.
-                </p>
-              )}
+              {finder.isError && <p className="text-xs text-destructive">Couldn’t check who can take it: {finder.error.message}</p>}
+              {finder.data && !fits.length && <p className="text-xs text-muted-foreground">No one is free with nothing in the way at this time.</p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${ids}-location`}>Location (optional)</Label>
-              <Input
-                id={`${ids}-location`}
-                value={location}
-                maxLength={120}
-                placeholder="e.g. Main Clinic"
-                onChange={(e) => setLocation(e.target.value)}
-              />
+              <Input id={`${ids}-location`} value={location} maxLength={120} placeholder="e.g. Main Clinic" onChange={(e) => setLocation(e.target.value)} />
             </div>
           </fieldset>
           {(error ?? save.error?.message) && (
@@ -824,38 +604,21 @@ function SessionDialog({
           )}
           <DialogFooter className="sm:justify-between">
             {session && !readOnly ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive"
-                disabled={busy}
-                onClick={() => remove.mutate()}
-              >
-                {remove.isPending ? (
-                  <Loader2 className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Trash2 aria-hidden="true" />
-                )}
+              <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={() => remove.mutate()}>
+                {remove.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
                 Remove
               </Button>
             ) : (
               <span />
             )}
             <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {readOnly ? "Close" : "Cancel"}
+              <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+                {readOnly ? 'Close' : 'Cancel'}
               </Button>
               {!readOnly && (
                 <Button type="submit" disabled={busy || !valid}>
-                  {save.isPending && (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  )}
-                  {session ? "Save" : "Add session"}
+                  {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                  {session ? 'Save' : 'Add session'}
                 </Button>
               )}
             </div>
@@ -866,55 +629,35 @@ function SessionDialog({
   );
 }
 
-const firstName = (name: string | null) =>
-  name ? name.trim().split(/\s+/)[0]! : "a therapist to be confirmed";
+const firstName = (name: string | null) => (name ? name.trim().split(/\s+/)[0]! : 'a therapist to be confirmed');
 const dayLeft = (iso: string) => {
   const now = new Date();
-  const today = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-  ).getTime();
-  return Math.max(
-    0,
-    Math.round((new Date(`${iso}T00:00:00`).getTime() - today) / 86_400_000),
-  );
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.max(0, Math.round((new Date(`${iso}T00:00:00`).getTime() - today) / 86_400_000));
 };
 
 /** The schedule as plain text for the family: days, times, services and therapists' first names. */
 export function proposalSummary(proposal: ScheduleProposal): string {
   const lines = [...proposal.sessions]
     .sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start))
-    .map(
-      (s) =>
-        `${WEEKDAY_NAMES[s.weekday - 1]} ${formatHm(s.start)}–${formatHm(s.end)}: ${s.serviceName} with ${firstName(s.staffName)}`,
-    );
-  return ["Proposed weekly schedule", "", ...lines].join("\n");
+    .map((s) => `${WEEKDAY_NAMES[s.weekday - 1]} ${formatHm(s.start)}–${formatHm(s.end)}: ${s.serviceName} with ${firstName(s.staffName)}`);
+  return ['Proposed weekly schedule', '', ...lines].join('\n');
 }
 
 /** What can happen next, by status: propose, record the reply, make a new version, withdraw. */
-function ProposalActions({
-  proposal,
-  onChange,
-}: {
-  proposal: ScheduleProposal;
-  onChange: (r: ClientProposalResponse) => void;
-}) {
+function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; onChange: (r: ClientProposalResponse) => void }) {
   const [replying, setReplying] = useState(false);
+  const [accepting, setAccepting] = useState(false);
   const status = proposal.status;
   const act = useMutation({
-    mutationFn: (what: "propose" | "versions" | "withdraw") =>
+    mutationFn: (what: 'propose' | 'versions' | 'withdraw') =>
       api<ClientProposalResponse>(`/proposals/${proposal.id}/${what}`, {
-        method: "POST",
+        method: 'POST',
       }),
     onSuccess: (r, what) => {
       onChange(r);
       toast.success(
-        what === "propose"
-          ? "Marked as proposed"
-          : what === "versions"
-            ? `Version ${r.proposal?.version.number ?? ""} started`
-            : "Proposal withdrawn",
+        what === 'propose' ? 'Marked as proposed' : what === 'versions' ? `Version ${r.proposal?.version.number ?? ''} started` : 'Proposal withdrawn',
       );
     },
     onError: (err) => toast.error(err.message),
@@ -924,19 +667,18 @@ function ProposalActions({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(proposalSummary(proposal));
-      toast.success("Summary copied");
+      toast.success('Summary copied');
     } catch {
-      toast.error("Couldn’t copy. Select the text and copy it instead.");
+      toast.error('Couldn’t copy. Select the text and copy it instead.');
     }
   };
   const print = () => {
-    const w = window.open("", "_blank", "width=640,height=720");
-    if (!w) return toast.error("Allow pop-ups to print.");
-    const pre = w.document.createElement("pre");
-    pre.style.cssText =
-      "font: 14px/1.6 system-ui, sans-serif; white-space: pre-wrap; padding: 24px";
+    const w = window.open('', '_blank', 'width=640,height=720');
+    if (!w) return toast.error('Allow pop-ups to print.');
+    const pre = w.document.createElement('pre');
+    pre.style.cssText = 'font: 14px/1.6 system-ui, sans-serif; white-space: pre-wrap; padding: 24px';
     pre.textContent = proposalSummary(proposal);
-    w.document.title = "Proposed weekly schedule";
+    w.document.title = 'Proposed weekly schedule';
     w.document.body.appendChild(pre);
     w.print();
   };
@@ -945,64 +687,43 @@ function ProposalActions({
       variant="ghost"
       size="sm"
       disabled={act.isPending}
-      onClick={() =>
-        window.confirm(
-          "Withdraw this proposal? It ends here and its holds are released.",
-        ) && act.mutate("withdraw")
-      }
+      onClick={() => window.confirm('Withdraw this proposal? It ends here and its holds are released.') && act.mutate('withdraw')}
     >
       <Undo2 aria-hidden="true" />
       Withdraw
     </Button>
   );
 
-  if (status === "drafting") {
+  if (status === 'drafting') {
     return (
       <div className="space-y-2">
-        {lastReply?.status === "changes_requested" && (
+        {lastReply?.status === 'changes_requested' && (
           <div className="rounded-lg border border-warning/50 bg-warning/5 px-3 py-2 text-sm">
-            <p className="font-medium">
-              Asked for in version {lastReply.number}
-            </p>
-            {lastReply.replyNote && (
-              <p className="whitespace-pre-wrap text-muted-foreground">
-                “{lastReply.replyNote}”
-              </p>
-            )}
+            <p className="font-medium">Asked for in version {lastReply.number}</p>
+            {lastReply.replyNote && <p className="whitespace-pre-wrap text-muted-foreground">“{lastReply.replyNote}”</p>}
             {proposal.sessions.some((s) => s.cantDo) && (
-              <p className="text-muted-foreground">
-                Sessions they couldn’t do are marked in red until you change
-                them.
-              </p>
+              <p className="text-muted-foreground">Sessions they couldn’t do are marked in red until you change them.</p>
             )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2">
           <p className="mr-auto text-sm text-muted-foreground">
             {!proposal.sessions.length
-              ? "Add sessions, then mark it as proposed once you’ve offered it to the family."
+              ? 'Add sessions, then mark it as proposed once you’ve offered it to the family.'
               : missing
-                ? `Pick a therapist for ${missing === 1 ? "the session" : `${missing} sessions`} without one before proposing.`
-                : "Ready? Mark it as proposed when you offer it to the family: it freezes this version and holds the times."}
+                ? `Pick a therapist for ${missing === 1 ? 'the session' : `${missing} sessions`} without one before proposing.`
+                : 'Ready? Mark it as proposed when you offer it to the family: it freezes this version and holds the times.'}
           </p>
           {withdraw}
-          <Button
-            size="sm"
-            disabled={act.isPending || !proposal.sessions.length || missing > 0}
-            onClick={() => act.mutate("propose")}
-          >
-            {act.isPending ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Send aria-hidden="true" />
-            )}
+          <Button size="sm" disabled={act.isPending || !proposal.sessions.length || missing > 0} onClick={() => act.mutate('propose')}>
+            {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
             Mark as proposed
           </Button>
         </div>
       </div>
     );
   }
-  if (status === "proposed") {
+  if (status === 'proposed') {
     return (
       <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -1010,21 +731,22 @@ function ProposalActions({
             <HelpTarget help={PROPOSAL_HELP.hold}>
               {proposal.holdUntil ? (
                 <>
-                  Waiting for the family. Times on hold until{" "}
-                  <span className="font-medium">
-                    {dateText(proposal.holdUntil)}
-                  </span>{" "}
-                  ({dayLeft(proposal.holdUntil)} days left).
+                  Waiting for the family. Times on hold until <span className="font-medium">{dateText(proposal.holdUntil)}</span> ({dayLeft(proposal.holdUntil)}{' '}
+                  days left).
                 </>
               ) : (
-                "Waiting for the family."
+                'Waiting for the family.'
               )}
             </HelpTarget>
           </p>
           {withdraw}
-          <Button size="sm" onClick={() => setReplying(true)}>
+          <Button size="sm" variant="outline" onClick={() => setReplying(true)}>
             <MessageSquareReply aria-hidden="true" />
             Record the reply
+          </Button>
+          <Button size="sm" onClick={() => setAccepting(true)}>
+            <CircleCheck aria-hidden="true" />
+            Accept
           </Button>
         </div>
         <div className="space-y-1.5">
@@ -1043,48 +765,26 @@ function ProposalActions({
               </Button>
             </div>
           </div>
-          <pre className="rounded-md border bg-background px-3 py-2 font-sans text-sm whitespace-pre-wrap">
-            {proposalSummary(proposal)}
-          </pre>
+          <pre className="rounded-md border bg-background px-3 py-2 font-sans text-sm whitespace-pre-wrap">{proposalSummary(proposal)}</pre>
         </div>
-        {replying && (
-          <ReplyDialog
-            proposal={proposal}
-            onSaved={onChange}
-            onClose={() => setReplying(false)}
-          />
-        )}
+        {replying && <ReplyDialog proposal={proposal} onSaved={onChange} onClose={() => setReplying(false)} />}
+        {accepting && <AcceptDialog proposal={proposal} onClose={() => setAccepting(false)} />}
       </div>
     );
   }
-  if (status === "changes_requested") {
+  if (status === 'changes_requested') {
     return (
       <div className="flex flex-wrap items-start gap-2 rounded-lg border border-warning/50 bg-warning/5 px-3 py-2">
         <div className="mr-auto min-w-0 space-y-0.5 text-sm">
           <p className="font-medium">The family asked for changes</p>
-          {proposal.version.status === "changes_requested" &&
-            proposal.sessions.some((s) => s.cantDo) && (
-              <p className="text-muted-foreground">
-                Sessions they can’t do are marked in red.
-              </p>
-            )}
-          {proposal.version.replyNote && (
-            <p className="whitespace-pre-wrap text-muted-foreground">
-              “{proposal.version.replyNote}”
-            </p>
+          {proposal.version.status === 'changes_requested' && proposal.sessions.some((s) => s.cantDo) && (
+            <p className="text-muted-foreground">Sessions they can’t do are marked in red.</p>
           )}
+          {proposal.version.replyNote && <p className="whitespace-pre-wrap text-muted-foreground">“{proposal.version.replyNote}”</p>}
         </div>
         {withdraw}
-        <Button
-          size="sm"
-          disabled={act.isPending}
-          onClick={() => act.mutate("versions")}
-        >
-          {act.isPending ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : (
-            <Plus aria-hidden="true" />
-          )}
+        <Button size="sm" disabled={act.isPending} onClick={() => act.mutate('versions')}>
+          {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
           Make version {proposal.version.number + 1}
         </Button>
       </div>
@@ -1094,38 +794,24 @@ function ProposalActions({
 }
 
 /** Recording what the family said: changes requested (note, sessions they can't do) or declined. */
-function ReplyDialog({
-  proposal,
-  onSaved,
-  onClose,
-}: {
-  proposal: ScheduleProposal;
-  onSaved: (r: ClientProposalResponse) => void;
-  onClose: () => void;
-}) {
+function ReplyDialog({ proposal, onSaved, onClose }: { proposal: ScheduleProposal; onSaved: (r: ClientProposalResponse) => void; onClose: () => void }) {
   const formId = useId();
-  const [reply, setReply] = useState<"changes_requested" | "declined">(
-    "changes_requested",
-  );
-  const [note, setNote] = useState("");
+  const [reply, setReply] = useState<'changes_requested' | 'declined'>('changes_requested');
+  const [note, setNote] = useState('');
   const [cantDo, setCantDo] = useState<Set<string>>(new Set());
   const save = useMutation({
     mutationFn: () =>
       api<ClientProposalResponse>(`/proposals/${proposal.id}/reply`, {
-        method: "POST",
+        method: 'POST',
         body: {
           reply,
           note: note.trim() || null,
-          cantDo: reply === "changes_requested" ? [...cantDo] : [],
+          cantDo: reply === 'changes_requested' ? [...cantDo] : [],
         },
       }),
     onSuccess: (r) => {
       onSaved(r);
-      toast.success(
-        reply === "declined"
-          ? "Recorded: declined"
-          : "Recorded: changes requested",
-      );
+      toast.success(reply === 'declined' ? 'Recorded: declined' : 'Recorded: changes requested');
       onClose();
     },
     onError: (err) => toast.error(err.message),
@@ -1134,17 +820,13 @@ function ReplyDialog({
     e.preventDefault();
     save.mutate();
   };
-  const sessions = [...proposal.sessions].sort(
-    (a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start),
-  );
+  const sessions = [...proposal.sessions].sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Record the reply</DialogTitle>
-          <DialogDescription>
-            What did the family say about version {proposal.version.number}?
-          </DialogDescription>
+          <DialogDescription>What did the family say about version {proposal.version.number}?</DialogDescription>
         </DialogHeader>
         <form id={formId} onSubmit={submit} className="space-y-4">
           <fieldset className="space-y-2">
@@ -1153,47 +835,25 @@ function ReplyDialog({
             </legend>
             {(
               [
-                [
-                  "changes_requested",
-                  "Changes requested",
-                  "They’d like something different. You’ll make a new version.",
-                ],
-                [
-                  "declined",
-                  "Declined",
-                  "They don’t want this schedule. The proposal ends.",
-                ],
+                ['changes_requested', 'Changes requested', 'They’d like something different. You’ll make a new version.'],
+                ['declined', 'Declined', 'They don’t want this schedule. The proposal ends.'],
               ] as const
             ).map(([value, label, hint]) => (
               <label
                 key={value}
-                className={cn(
-                  "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2",
-                  reply === value && "border-primary bg-primary/5",
-                )}
+                className={cn('flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2', reply === value && 'border-primary bg-primary/5')}
               >
-                <input
-                  type="radio"
-                  name="reply"
-                  value={value}
-                  checked={reply === value}
-                  onChange={() => setReply(value)}
-                  className="mt-1 accent-primary"
-                />
+                <input type="radio" name="reply" value={value} checked={reply === value} onChange={() => setReply(value)} className="mt-1 accent-primary" />
                 <span>
                   <span className="block text-sm font-medium">{label}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {hint}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{hint}</span>
                 </span>
               </label>
             ))}
           </fieldset>
-          {reply === "changes_requested" && (
+          {reply === 'changes_requested' && (
             <fieldset className="space-y-1.5">
-              <legend className="mb-1 text-sm font-medium">
-                Sessions they can’t do
-              </legend>
+              <legend className="mb-1 text-sm font-medium">Sessions they can’t do</legend>
               <ul className="max-h-48 divide-y overflow-y-auto rounded-md border">
                 {sessions.map((s) => (
                   <li key={s.id}>
@@ -1210,11 +870,10 @@ function ReplyDialog({
                         }
                       />
                       <span className="tabular-nums">
-                        {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–
-                        {formatHm(s.end)}
+                        {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)}
                       </span>
                       <span className="truncate text-muted-foreground">
-                        {s.serviceName} · {s.staffName ?? "No therapist"}
+                        {s.serviceName} · {s.staffName ?? 'No therapist'}
                       </span>
                     </label>
                   </li>
@@ -1229,11 +888,7 @@ function ReplyDialog({
               value={note}
               maxLength={PROPOSAL_REPLY_NOTE_MAX}
               rows={3}
-              placeholder={
-                reply === "declined"
-                  ? "Optional"
-                  : "For example: Wednesdays don’t work; later on Fridays."
-              }
+              placeholder={reply === 'declined' ? 'Optional' : 'For example: Wednesdays don’t work; later on Fridays.'}
               onChange={(e) => setNote(e.target.value)}
             />
             <p className="text-right text-xs text-muted-foreground tabular-nums">
@@ -1246,9 +901,7 @@ function ReplyDialog({
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={save.isPending}>
-            {save.isPending && (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            )}
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             Save reply
           </Button>
         </DialogFooter>
@@ -1271,35 +924,19 @@ function VersionHistory({ proposal }: { proposal: ScheduleProposal }) {
             <details className="group rounded-lg border px-3 py-2">
               <summary className="flex cursor-pointer list-none items-center gap-2 text-sm">
                 <span className="font-medium">Version {v.number}</span>
-                <Badge variant="outline">
-                  {PROPOSAL_STATUS_LABELS[v.status]}
-                </Badge>
+                <Badge variant="outline">{PROPOSAL_STATUS_LABELS[v.status]}</Badge>
                 <span className="text-xs text-muted-foreground">
-                  {v.proposedAt &&
-                    `proposed ${dateFmtShort.format(new Date(v.proposedAt))}`}
-                  {v.replyAt &&
-                    ` · reply ${dateFmtShort.format(new Date(v.replyAt))}`}
+                  {v.proposedAt && `proposed ${dateFmtShort.format(new Date(v.proposedAt))}`}
+                  {v.replyAt && ` · reply ${dateFmtShort.format(new Date(v.replyAt))}`}
                 </span>
               </summary>
               <div className="mt-2 space-y-2 text-sm">
-                {v.replyNote && (
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    “{v.replyNote}”
-                  </p>
-                )}
+                {v.replyNote && <p className="whitespace-pre-wrap text-muted-foreground">“{v.replyNote}”</p>}
                 <ul className="space-y-0.5">
                   {v.sessions.map((s, i) => (
-                    <li
-                      key={i}
-                      className={cn(
-                        "tabular-nums",
-                        s.cantDo && "text-destructive",
-                      )}
-                    >
-                      {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–
-                      {formatHm(s.end)} · {s.serviceName} ·{" "}
-                      {s.staffName ?? "No therapist"}
-                      {s.cantDo && " · can’t do"}
+                    <li key={i} className={cn('tabular-nums', s.cantDo && 'text-destructive')}>
+                      {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)} · {s.serviceName} · {s.staffName ?? 'No therapist'}
+                      {s.cantDo && ' · can’t do'}
                     </li>
                   ))}
                 </ul>
@@ -1310,4 +947,139 @@ function VersionHistory({ proposal }: { proposal: ScheduleProposal }) {
       </ul>
     </section>
   );
+}
+
+/** After acceptance: the schedule is now the client's standing sessions. */
+function AcceptedState({
+  last,
+  onStart,
+  starting,
+}: {
+  last: NonNullable<ClientProposalResponse['last']>;
+  onStart: () => void;
+  starting: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success/40 bg-success/5 px-4 py-3">
+      <CircleCheck className="size-5 shrink-0 text-success" aria-hidden="true" />
+      <div className="mr-auto min-w-0 text-sm">
+        <p className="font-medium">Version {last.version} accepted</p>
+        <p className="text-muted-foreground">
+          Its sessions are standing sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Agreed schedule tab. Weekly drafts include them from then on.
+        </p>
+      </div>
+      <Button variant="outline" size="sm" onClick={onStart} disabled={starting}>
+        <Plus aria-hidden="true" />
+        Start a new proposal
+      </Button>
+    </div>
+  );
+}
+
+/** Accept: pick the start date, see every check again for it, then make the standing sessions. */
+function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const formId = useId();
+  const today = todayIso();
+  const [startDate, setStartDate] = useState(proposal.version.weekOf >= today ? proposal.version.weekOf : nextMondayIso(today));
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(startDate) && startDate >= today;
+  const check = useQuery({
+    queryKey: ['proposal-accept-check', proposal.id, startDate],
+    queryFn: () => api<ClientProposalResponse>(`/proposals/${proposal.id}/accept-check`, { method: 'POST', body: { startDate } }),
+    enabled: valid,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const accept = useMutation({
+    mutationFn: () => api<ProposalAccepted>(`/proposals/${proposal.id}/accept`, { method: 'POST', body: { startDate } }),
+    onSuccess: (r) => {
+      void queryClient.invalidateQueries({ queryKey: proposalKey(proposal.clientId) });
+      void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(proposal.clientId) });
+      void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
+      toast.success(`Accepted: ${r.standingSessions} standing ${r.standingSessions === 1 ? 'session' : 'sessions'} from ${dateText(r.startDate)}`);
+      onClose();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const sessions = [...(check.data?.proposal?.sessions ?? [])].sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
+  const bad = sessions.filter((s) => sessionIssues(s).length).length;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (bad && !window.confirm(`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. Accept anyway? You can change standing sessions afterwards.`)) return;
+    accept.mutate();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Accept version {proposal.version.number}</DialogTitle>
+          <DialogDescription>Its sessions become the client’s standing sessions from the start date. Nothing goes to Clockify now.</DialogDescription>
+        </DialogHeader>
+        <form id={formId} onSubmit={submit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor={`${formId}-start`} className="flex items-center gap-1">
+              Start date <HelpTarget help={PROPOSAL_HELP.startDate}>{null}</HelpTarget>
+            </Label>
+            <Input id={`${formId}-start`} type="date" min={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-44" aria-invalid={!valid} />
+            {!valid && <p className="text-xs text-destructive">Pick a date from today on.</p>}
+          </div>
+          <section aria-label="Checks from the start date" className="space-y-1.5">
+            <p className="flex items-center justify-between text-sm font-medium">
+              <HelpTarget help={PROPOSAL_HELP.acceptCheck}>Checked again from {valid ? dateText(startDate) : 'the start date'}</HelpTarget>
+              {check.data && (
+                <span className={cn('text-xs font-normal', bad ? 'text-destructive' : 'text-success')}>{bad ? `${bad} no longer ${bad === 1 ? 'fits' : 'fit'}` : 'Everything still fits'}</span>
+              )}
+            </p>
+            {check.isFetching && !check.data ? (
+              <div className="space-y-1.5" aria-busy="true" aria-label="Checking">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            ) : check.isError ? (
+              <ErrorState message={check.error.message} onRetry={() => void check.refetch()} />
+            ) : (
+              <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">
+                {sessions.map((s) => {
+                  const issues = sessionIssues(s);
+                  return (
+                    <li key={s.id} className="flex items-start gap-2 px-3 py-2 text-sm">
+                      {issues.length ? (
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+                      ) : (
+                        <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0">
+                        <span className="block tabular-nums">
+                          {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)} · {s.serviceName} · {s.staffName ?? 'No therapist'}
+                        </span>
+                        {issues.length > 0 && <span className="block text-xs text-destructive">{issues.join(' · ')}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} disabled={!valid || accept.isPending || !check.data}>
+            {accept.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Accept and make standing sessions
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function nextMondayIso(from: string) {
+  const d = new Date(`${from}T00:00:00`);
+  return addDays(from, ((8 - d.getDay()) % 7) || 7);
 }

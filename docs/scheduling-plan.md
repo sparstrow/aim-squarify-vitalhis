@@ -402,6 +402,7 @@ Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after
 - **Alternatives:** up to two other full schedules ("fewest therapists", "earliest start") to compare.
 
 ### 11c. Propose, record changes, propose again
+**Built.** The hold-ending reminder is a *Hold ends soon* badge on the Schedule Proposals page, not a bell notification. See [schedule-proposals](schedule-proposals/README.md).
 - **Mark as proposed** saves the schedule as **version 1** (frozen), with the date. A printable / copyable summary (days, times, services, therapist first names) is made for the scheduler to send; the app sends nothing itself.
 - **Holds:** while a version is *Proposed*, its slots are **on hold** for that therapist: the Slot Finder, other proposals and booking show "On hold for a proposal" (a warning, not a block). Holds end when the proposal is accepted, declined or withdrawn, or after **14 days** (a clinic setting), with a notification to the scheduler before it ends.
 - **Record the reply:** *Accepted*, *Changes requested* (with what they asked for: a short note, plus ticks on the sessions they can't do) or *Declined*.
@@ -409,6 +410,7 @@ Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after
 - Statuses, shown on the page as a list with filters: *Needs a schedule* · *Drafting* · *Proposed* (with days left on the hold) · *Changes requested* · *Accepted* · *Declined*.
 
 ### 11d. Accept: standing sessions
+**Built.** Goals aren't changed on accept (a proposal never edits them). See [schedule-proposals](schedule-proposals/README.md).
 - **Accept** asks for the **start date** (the first week), re-runs every check for that date (things may have changed since it was proposed) and shows anything that no longer fits before saving.
 - It then, in one transaction, creates the client's **standing sessions** from that date (one per accepted session, as if entered on the profile), sets the client's agreed schedule goals if they changed, ends the holds, and marks the proposal *Accepted*.
 - From then on it's the ordinary standing sessions: weekly drafts include them from the start date and they're published to Clockify with the week. Nothing goes to Clockify at acceptance itself.

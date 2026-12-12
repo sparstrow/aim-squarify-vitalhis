@@ -58,11 +58,15 @@ afterAll(async () => t?.close());
 
 describe('notice rule', () => {
   it('defaults to 14 days, can be changed, and dates every time-off request', async () => {
-    expect((await req('GET', '/api/settings', h.staff!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14 });
+    expect((await req('GET', '/api/settings', h.staff!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14 });
     expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 91 })).statusCode).toBe(400);
-    expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 10 })).json()).toEqual({ whereTheyWork: false, noticeDays: 10 });
+    expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 10 })).json()).toEqual({ whereTheyWork: false, noticeDays: 10, proposalHoldDays: 14 });
     expect((await audits('settings.updated')).at(-1)!.metadata).toEqual({ changed: ['noticeDays'], noticeDays: 10 });
     await req('PUT', '/api/settings', h.admin!, { noticeDays: 14 });
+    // Proposal hold days (Schedule Proposals): 1–60.
+    expect((await req('PUT', '/api/settings', h.admin!, { proposalHoldDays: 0 })).statusCode).toBe(400);
+    expect((await req('PUT', '/api/settings', h.admin!, { proposalHoldDays: 21 })).json()).toMatchObject({ proposalHoldDays: 21 });
+    await req('PUT', '/api/settings', h.admin!, { proposalHoldDays: 14 });
 
     const soon = addDays(today(), 5);
     expect((await req('POST', '/api/time-off/mine', h.staff!, { kind: 'personal', startsOn: soon, endsOn: soon })).statusCode).toBe(201);

@@ -3,10 +3,13 @@ import { z } from 'zod';
 import {
   nextMonday,
   proposalCreateSchema,
+  proposalAcceptSchema,
   proposalReplySchema,
   proposalSessionInputSchema,
   sessionSetting,
   type ClientProposalResponse,
+  type ProposalAccepted,
+  type ProposalStatus,
   type ProposalList,
   type ProposalListStatus,
 } from '@vitalhis/shared';
@@ -18,7 +21,9 @@ import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
+import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
+import { isoWeekday, toMin } from '../lib/slot-finder.ts';
 
 /**
  * Schedule Proposals (scheduling plan step 11b): a weekly schedule for a new client, recommended
@@ -37,7 +42,8 @@ type ProposalAction =
   | 'proposal.proposed'
   | 'proposal.reply_recorded'
   | 'proposal.version_created'
-  | 'proposal.withdrawn';
+  | 'proposal.withdrawn'
+  | 'proposal.accepted';
 
 export async function scheduleProposalRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const plan = requirePermission(db, 'schedule.plan');
@@ -64,7 +70,18 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
     const { id } = idParams.parse(req.params);
     const client = await findClient(db, config, id);
     const p = await findOpenProposal(db, id);
-    if (!p) return { proposal: null };
+    if (!p) {
+      const { rows } = await db.query<{ id: string; status: ProposalStatus; number: number; start_date: string | null; updated_at: Date }>(
+        `SELECT p.id, p.status, v.number, to_char(v.start_date, 'YYYY-MM-DD') AS start_date, p.updated_at
+           FROM schedule_proposals p
+           JOIN LATERAL (SELECT number, start_date FROM schedule_proposal_versions WHERE proposal_id = p.id ORDER BY number DESC LIMIT 1) v ON true
+          WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 1`,
+        [id],
+      );
+      const r = rows[0];
+      if (r) await audit(req, db, 'proposal.viewed', r.id, { version: r.number, sessions: 0 });
+      return { proposal: null, last: r ? { status: r.status, version: r.number, startDate: r.start_date, at: r.updated_at.toISOString() } : null };
+    }
     const proposal = await loadProposalView(db, config, client, p);
     await audit(req, db, 'proposal.viewed', p.id, { version: p.number, sessions: proposal.sessions.length });
     return { proposal };
@@ -309,5 +326,68 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       metadata: { items: items.length },
     });
     return { items };
+  });
+
+  // ─── 11d: accept ───
+
+  /** A proposed version, checked again as if it started on this date (nothing is saved). */
+  async function acceptable(tx: DbClient, id: string, startDate: string, lock: boolean) {
+    const { proposal: p, client } = await findProposal(tx, config, id, lock);
+    if (p.version_status !== 'proposed') throw new HttpError(409, 'not_proposed', 'Only a proposed schedule can be accepted. Reload the page.');
+    if (startDate < clinicToday(config.timeZone)) throw new HttpError(400, 'start_in_past', 'Pick a start date from today on.');
+    const monday = addDaysIso(startDate, 1 - isoWeekday(startDate));
+    return { p, client, view: await loadProposalView(tx, config, client, { ...p, week_of: monday }) };
+  }
+
+  /** Re-runs every check from the start date, so the dialog can show what no longer fits. */
+  app.post('/api/proposals/:id/accept-check', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {
+    const { id } = idParams.parse(req.params);
+    const { startDate } = proposalAcceptSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const { p, view } = await acceptable(tx, id, startDate, false);
+      await audit(req, tx, 'proposal.viewed', p.id, { version: p.number, sessions: view.sessions.length });
+      return { proposal: view };
+    });
+  });
+
+  /**
+   * Accept: in one transaction, a standing session per session from the start date (as if entered on
+   * the profile), holds ended, the proposal Accepted. Nothing goes to Clockify here: weekly drafts
+   * pick the standing sessions up from the start date.
+   */
+  app.post('/api/proposals/:id/accept', { preHandler: plan }, async (req): Promise<ProposalAccepted> => {
+    const { id } = idParams.parse(req.params);
+    const { startDate } = proposalAcceptSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const { p, client, view } = await acceptable(tx, id, startDate, true);
+      for (const s of view.sessions) {
+        if (!s.staffId) throw new HttpError(409, 'missing_therapist', 'Every session needs a therapist.');
+        if (await isExcluded(tx, s.staffId, client.id)) throw clientExcluded();
+      }
+      for (const s of view.sessions) {
+        const minutes = toMin(s.end) - toMin(s.start);
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, starts_on, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $9) RETURNING id`,
+          [client.id, s.serviceId, s.staffId, s.weekday, s.start, minutes, s.location, startDate, req.auth!.user.id],
+        );
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'client.standing_session_created',
+          outcome: 'success',
+          entityType: 'clients',
+          entityId: client.id,
+          metadata: { standingSessionId: rows[0]!.id, serviceId: s.serviceId, staffId: s.staffId, proposalId: p.id },
+        });
+      }
+      await tx.query(`UPDATE schedule_proposal_versions SET status = 'accepted', reply_at = now(), reply_by = $2, start_date = $3 WHERE id = $1`, [
+        p.version_id,
+        req.auth!.user.id,
+        startDate,
+      ]);
+      await tx.query(`UPDATE schedule_proposals SET status = 'accepted', hold_until = NULL, updated_by = $2 WHERE id = $1`, [p.id, req.auth!.user.id]);
+      await audit(req, tx, 'proposal.accepted', p.id, { version: p.number, standingSessions: view.sessions.length, startDate });
+      return { standingSessions: view.sessions.length, startDate };
+    });
   });
 }
