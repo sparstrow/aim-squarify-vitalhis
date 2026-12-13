@@ -4,12 +4,16 @@ import {
   can,
   NOTIFICATIONS_PAGE_MAX,
   notificationsQuerySchema,
+  notificationSettingsUpdateSchema,
+  NOTIFICATION_SETTING_KINDS,
+  type NotificationSettings,
+  type StaffLeftAccount,
   type NotificationResolution,
   type NotificationsResponse,
   type NotificationsSummary,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
-import type { Db } from '../db/pool.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -38,8 +42,10 @@ interface Row {
   subject_type: 'client' | 'staff';
   subject_id: string;
   subject_name: string | null;
-  service_id: string;
-  service_name: string;
+  kind: 'service_review' | 'staff_left';
+  details: { lastDay: string; account?: StaffLeftAccount; accountTurnedOff?: boolean } | null;
+  service_id: string | null;
+  service_name: string | null;
   link_source: 'user' | 'sessions' | null;
   link_sessions: number | null;
   link_last_session_at: Date | null;
@@ -48,6 +54,12 @@ interface Row {
   resolution: NotificationResolution;
   resolved_by_name: string | null;
   dismissed_at: Date | null;
+}
+
+async function loadSettings(q: DbClient): Promise<NotificationSettings> {
+  const { rows } = await q.query<{ kind: string; enabled: boolean }>(`SELECT kind, enabled FROM notification_settings`);
+  const saved = new Map(rows.map((r) => [r.kind, r.enabled]));
+  return { settings: Object.fromEntries(NOTIFICATION_SETTING_KINDS.map((k) => [k, saved.get(k) ?? true])) as NotificationSettings['settings'] };
 }
 
 export async function notificationRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -68,14 +80,14 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
   app.post('/api/notifications/query', { preHandler: requirePermission(db, READ) }, async (req) => {
     const { status } = notificationsQuerySchema.parse(req.body);
     const { rows } = await db.query<Row>(
-      `SELECT n.id, n.created_at, n.subject_type, n.subject_id,
+      `SELECT n.id, n.kind, n.details, n.created_at, n.subject_type, n.subject_id,
               CASE n.subject_type WHEN 'client' THEN c.name ELSE st.name END AS subject_name,
               n.service_id, sv.name AS service_name,
               l.source AS link_source, l.session_count AS link_sessions, l.last_session_at AS link_last_session_at,
               l.created_at AS link_added_at,
               n.resolved_at, n.resolution, ru.name AS resolved_by_name, d.dismissed_at
          FROM notifications n
-         JOIN services sv ON sv.id = n.service_id
+         LEFT JOIN services sv ON sv.id = n.service_id
          LEFT JOIN clients c ON n.subject_type = 'client' AND c.id = n.subject_id
          LEFT JOIN staff st ON n.subject_type = 'staff' AND st.id = n.subject_id
          LEFT JOIN LATERAL (
@@ -105,10 +117,14 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
       truncated,
       notifications: list.map((r) => ({
         id: r.id,
-        kind: 'service_review',
+        kind: r.kind,
         createdAt: r.created_at.toISOString(),
         subject: { type: r.subject_type, id: r.subject_id, name: r.subject_name ?? 'Removed profile' },
-        service: { id: r.service_id, name: r.service_name },
+        service: r.service_id ? { id: r.service_id, name: r.service_name! } : null,
+        left:
+          r.kind === 'staff_left' && r.details
+            ? { lastDay: r.details.lastDay, account: r.details.account ?? (r.details.accountTurnedOff ? 'turned_off' : 'none') }
+            : null,
         link: r.link_source
           ? {
               source: r.link_source,
@@ -122,6 +138,36 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
       })),
     };
     return body;
+  });
+
+  // ─── Notification settings (Settings page): clinic-wide, owners and admins ───
+
+  const manage = requirePermission(db, 'users.manage');
+  app.get('/api/notification-settings', { preHandler: manage }, async () => loadSettings(db));
+
+  app.put('/api/notification-settings', { preHandler: manage }, async (req) => {
+    const { settings } = notificationSettingsUpdateSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const cur = await loadSettings(tx);
+      const changed = NOTIFICATION_SETTING_KINDS.filter((k) => settings[k] !== undefined && settings[k] !== cur.settings[k]);
+      for (const k of changed) {
+        await tx.query(
+          `INSERT INTO notification_settings (kind, enabled, updated_by) VALUES ($1, $2, $3)
+           ON CONFLICT (kind) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [k, settings[k], req.auth!.user.id],
+        );
+      }
+      if (changed.length) {
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'notification_settings.updated',
+          outcome: 'success',
+          entityType: 'notification_settings',
+          metadata: { changed, enabled: changed.filter((k) => settings[k]) },
+        });
+      }
+      return loadSettings(tx);
+    });
   });
 
   /** Close a notification for the signed-in user only. It stays in their history. */

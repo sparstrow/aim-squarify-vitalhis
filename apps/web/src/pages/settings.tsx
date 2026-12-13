@@ -1,6 +1,13 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { ClinicSettings, ClinicSettingsUpdate } from '@vitalhis/shared';
+import {
+  NOTIFICATION_SETTINGS,
+  type ClinicSettings,
+  type ClinicSettingsUpdate,
+  type NotificationSettingKind,
+  type NotificationSettings,
+  type NotificationSettingsUpdate,
+} from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -101,7 +108,64 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+      <NotificationSettingsCard />
     </div>
+  );
+}
+
+const SETTING_HELP: Record<NotificationSettingKind, HelpEntry> = { staff_left: SETTINGS_HELP.staffLeft };
+const notificationSettingsKey = ['notification-settings'] as const;
+
+/** Which notifications owners and admins get, one group per module. */
+function NotificationSettingsCard() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: notificationSettingsKey, queryFn: () => api<NotificationSettings>('/notification-settings') });
+  const save = useMutation({
+    mutationFn: (body: NotificationSettingsUpdate) => api<NotificationSettings>('/notification-settings', { method: 'PUT', body }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(notificationSettingsKey, next);
+      toast.success('Notification settings saved');
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader>
+        <CardTitle>
+          <HelpTarget help={SETTINGS_HELP.notifications}>Notifications</HelpTarget>
+        </CardTitle>
+        <CardDescription>What owners and admins are told about, in the bell and on the Notifications page.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        {settings.isError ? (
+          <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+        ) : !settings.data ? (
+          <Skeleton className="h-16 w-full" />
+        ) : (
+          NOTIFICATION_SETTINGS.map((group) => (
+            <section key={group.module} className="space-y-3">
+              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.module}</h3>
+              {group.settings.map((s) => (
+                <div key={s.kind} className="flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <HelpTarget help={SETTING_HELP[s.kind]}>
+                      <Label htmlFor={`notify-${s.kind}`}>{s.label}</Label>
+                    </HelpTarget>
+                    <p className="text-sm text-muted-foreground">{s.description}</p>
+                  </div>
+                  <Switch
+                    id={`notify-${s.kind}`}
+                    checked={settings.data.settings[s.kind]}
+                    disabled={save.isPending}
+                    onCheckedChange={(on) => save.mutate({ settings: { [s.kind]: on } })}
+                  />
+                </div>
+              ))}
+            </section>
+          ))
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

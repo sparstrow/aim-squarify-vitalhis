@@ -22,7 +22,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
 
 It also sets who is starting, leaving or can be booked (scheduling plan, step 3):
 - **Joined the clinic** doubles as their **first day with clients**: sessions before it are flagged.
-- **Last day** (optional, not before they joined): after it the calendars hatch their days **Left**, sessions are flagged, and the booking list warns per session ("After their last day (Dec 17)").
+- **Last day** (optional, not before they joined): after it the calendars hatch their days **Left**, sessions are flagged, and the booking list warns per session ("After their last day (Dec 17)") Saving one sets booking Open → No new clients, and the day after it they go inactive with their account off: see [staff-last-day](../staff-last-day/README.md).
 - **Booking**: *Open*; *No new clients* (keeps current clients; booking a client they've never had a session with warns); *Not bookable* (supervisors, managers: left out of the booking form's therapist picker, listed under "Not bookable" only when searched by name, and warned if picked).
 - **Status note**, up to 200 characters, for the team ("Leaving, hand over by Dec 17"). The form says never to add health details, and the note is never written to the audit log.
 

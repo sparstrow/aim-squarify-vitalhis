@@ -273,6 +273,10 @@ export const timeOffSchema = z.object({
   /** Who approved or declined it, and when (null while pending). */
   decidedBy: z.string().nullable(),
   decidedAt: z.string().nullable(),
+  /** The day it was approved (YYYY-MM-DD): entered by the team, else the day it was approved in the app. Null unless approved. */
+  approvedOn: z.string().nullable(),
+  /** True when approvedOn was entered by hand, false when it's the day it was approved in the app. */
+  approvedOnEntered: z.boolean(),
   /** Inclusive local dates, YYYY-MM-DD. */
   startsOn: z.string(),
   endsOn: z.string(),
@@ -332,7 +336,13 @@ const checkTimeOff = (t: TimeOffFields, ctx: z.RefinementCtx) => {
  * `approved` (the default) when they already have. Change it later with a decision.
  */
 export const timeOffInputSchema = z
-  .object({ ...timeOffFields, requestedOn: isoDate.optional(), status: z.enum(['pending', 'approved']).optional() })
+  .object({
+    ...timeOffFields,
+    requestedOn: isoDate.optional(),
+    status: z.enum(['pending', 'approved']).optional(),
+    /** Approved entries only: the day the owner said yes, not after today or before it was asked for. Null clears it; left out = unchanged. */
+    approvedOn: isoDate.nullable().optional(),
+  })
   .superRefine(checkTimeOff);
 export type TimeOffInput = z.infer<typeof timeOffInputSchema>;
 
@@ -358,7 +368,8 @@ export type TimeOffRequests = z.infer<typeof timeOffRequestsSchema>;
 export const timeOffSummarySchema = z.object({ pending: z.number().int() });
 export type TimeOffSummary = z.infer<typeof timeOffSummarySchema>;
 
-export const timeOffDecisionSchema = z.object({ decision: z.enum(['approved', 'declined']) });
+/** Approve, decline, or (`pending`) put an approved or declined entry back to waiting, to undo a mistake. */
+export const timeOffDecisionSchema = z.object({ decision: z.enum(['approved', 'declined', 'pending']) });
 export type TimeOffDecision = z.infer<typeof timeOffDecisionSchema>;
 
 /** One's own time off (the staff members the account is linked to). */
@@ -447,6 +458,17 @@ export const staffDetailsUpdateSchema = z
   })
   .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
+
+/**
+ * What saving a last day did on its own, to tell the user: booking moved from Open to No new
+ * clients; and, for a last day already past, they were set to inactive (account turned off too).
+ */
+export const lastDayEffectsSchema = z.object({
+  bookingStatusChanged: z.boolean(),
+  setInactive: z.boolean(),
+  accountTurnedOff: z.boolean(),
+});
+export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
 
 /**
  * Whole years since a career start, on `today` (local). A year without a month counts from January.

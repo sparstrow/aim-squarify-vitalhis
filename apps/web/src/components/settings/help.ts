@@ -16,4 +16,13 @@ export const SETTINGS_HELP = {
     body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
     note: 'While off, settings already ticked are kept and come back when it’s switched on.',
   },
+  notifications: {
+    title: 'Notifications',
+    body: 'Which things the app tells owners and admins about, in the bell and on the Notifications page. Grouped by part of the app.',
+    note: 'Switching one off only stops new notifications. The change itself still happens, and is in the audit log.',
+  },
+  staffLeft: {
+    title: 'A therapist’s last day has passed',
+    body: 'The day after a therapist’s last day, the app sets them to inactive and turns their app account off. With this on, owners and admins get a notification when that happens.',
+  },
 } satisfies HelpMap;

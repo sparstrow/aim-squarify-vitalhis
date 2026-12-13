@@ -7,6 +7,39 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'staff-last-day',
+    area: 'Staff',
+    title: 'Enter a therapist’s last day',
+    summary:
+      'When a therapist is leaving, enter their last day once. The app stops new clients being booked for them right away, and the day after their last day it sets them to inactive, turns their app account off and tells owners and admins.',
+    who: 'Admins and owners (anyone who can edit staff)',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and click Edit details. Enter the Last day. If their booking is Open, the Booking field says it will change to No new clients. Click Save.',
+        shot: { src: 'last-day-form.png', caption: 'Edit details: a last day entered, and the booking note saying it will change.' },
+      },
+      {
+        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK.',
+        shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
+      },
+      {
+        text: 'The day after the last day, the app sets them to inactive and turns their app account off. Owners and admins get a notification in the bell and on the Notifications page. Close it with X once you’ve seen it.',
+        shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
+      },
+      {
+        text: 'To stop these notifications, open Settings. Under Notifications, Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        shot: { src: 'last-day-settings.png', caption: 'Settings: notification settings, grouped by module.' },
+      },
+    ],
+    situations: [
+      { when: 'Their booking is No new clients or Not bookable already', shows: 'Booking is left as it is; the pop-up only says what happens after the last day.' },
+      { when: 'You change Booking yourself in the same save', shows: 'Your choice is kept.' },
+      { when: 'The last day you enter has already passed', shows: 'They go inactive (account off) as soon as you save, and the pop-up says so.' },
+      { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
+      { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
+    ],
+  },
+  {
     id: 'staff-full-name',
     area: 'Staff',
     title: 'Add a staff member’s full name',
@@ -313,12 +346,21 @@ export const GUIDES: Guide[] = [
         text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
         shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
       },
+      {
+        text: 'Optional: to record the day the owner said yes (for example the date of their email), open the row’s ⋯ menu, Edit, and fill in Approved on. Left empty, it’s the day it was approved in the app. The row then reads “Approved” with that date.',
+        shot: { src: 'owner-ok-approved-on.png', caption: 'Edit time off: Approved on, the day the owner said yes.' },
+      },
+      {
+        text: 'Approved or declined by mistake? Open the row’s ⋯ menu and click Move back to waiting (on the Time off page: Back to waiting under Decided). It waits for approval again, and you can decide again.',
+        shot: { src: 'owner-ok-back-to-waiting.png', caption: 'The ⋯ menu of approved time off, with Move back to waiting.' },
+      },
     ],
     situations: [
       { when: 'It was asked fewer days ahead than the clinic’s notice days (usually 14)', shows: 'A red “Short notice (5 days)” badge on the row, and a warning in the form. A reminder only: you can still approve it.' },
       { when: 'It was asked weeks ago but you enter it today', shows: 'Set Asked on to the real date: the notice is counted from it, so there’s no warning.' },
       { when: 'Asked on is after today', shows: '“The day it was asked for can’t be after today.” The button stays off.' },
       { when: 'The owner says no', shows: 'Decline: it’s kept under Past and declined with who declined it, and no longer shows on the calendars.' },
+      { when: 'The owner said yes days ago, by email', shows: 'Pick Already approved and enter that day in Approved on (optional). Left empty, it’s the day you approve it in the app.' },
       { when: 'You book a session on a day with a request waiting', shows: 'The session form says “Therapist asked for this day off… check with the team before booking”. You can still save.' },
     ],
   },

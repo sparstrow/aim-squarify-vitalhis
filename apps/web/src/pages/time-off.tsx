@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
+import { BackToWaitingButton, BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { HoursRequestsCard, MyHoursCard, ShortNoticeBadge } from '@/components/hours/hours';
@@ -118,10 +118,13 @@ function Requests() {
                       key={r.id}
                       r={r}
                       action={
-                        <span className="text-xs text-muted-foreground">
-                          {r.status === 'approved' ? 'Approved' : 'Declined'}
-                          {r.decidedBy && ` by ${r.decidedBy}`}
-                          {r.decidedAt && `, ${decidedFmt(r.decidedAt)}`}
+                        <span className="flex flex-wrap items-center justify-end gap-1">
+                          <span className="text-xs text-muted-foreground">
+                            {r.status === 'approved' ? 'Approved' : 'Declined'}
+                            {r.decidedBy && ` by ${r.decidedBy}`}
+                            {r.decidedAt && `, ${decidedFmt(r.decidedAt)}`}
+                          </span>
+                          <BackToWaitingButton entry={r} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />
                         </span>
                       }
                     />

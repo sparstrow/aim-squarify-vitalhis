@@ -2,11 +2,18 @@ import { z } from 'zod';
 import { SERVICE_SOURCES } from './clients.ts';
 
 /**
- * Notifications for owners and admins. Today one kind: service_review, a service that Clockify
- * sessions added to a client or staff profile and that no session uses any more. A notification is
+ * Notifications for owners and admins. Two kinds:
+ * - service_review: a service that Clockify sessions added to a client or staff profile and that no
+ *   session uses any more;
+ * - staff_left: a therapist's last day passed, so they were set to inactive (and their account
+ *   turned off). Settings can turn this one off (see NOTIFICATION_SETTINGS).
+ * A notification is
  * closed for everyone when it is resolved, and for one person when they dismiss it; closed ones stay
  * as history.
  */
+export const STAFF_LEFT_ACCOUNT = ['turned_off', 'kept', 'none'] as const;
+export type StaffLeftAccount = (typeof STAFF_LEFT_ACCOUNT)[number];
+
 export const NOTIFICATION_STATUSES = ['open', 'closed'] as const;
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
@@ -15,10 +22,13 @@ export type NotificationResolution = (typeof NOTIFICATION_RESOLUTIONS)[number];
 
 export const notificationSchema = z.object({
   id: z.string().uuid(),
-  kind: z.literal('service_review'),
+  kind: z.enum(['service_review', 'staff_left']),
   createdAt: z.string(),
   subject: z.object({ type: z.enum(['client', 'staff']), id: z.string().uuid(), name: z.string() }),
-  service: z.object({ id: z.string().uuid(), name: z.string() }),
+  /** service_review only. */
+  service: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  /** staff_left only: the last day, and their app account: turned off, kept (an owner, or already off), or none. */
+  left: z.object({ lastDay: z.string(), account: z.enum(STAFF_LEFT_ACCOUNT) }).nullable(),
   /** The service on the profile as it is now, or null once removed. */
   link: z
     .object({
@@ -45,3 +55,29 @@ export type NotificationsResponse = z.infer<typeof notificationsResponseSchema>;
 
 export const notificationsSummarySchema = z.object({ open: z.number().int() });
 export type NotificationsSummary = z.infer<typeof notificationsSummarySchema>;
+
+// ─── Notification settings: which notifications the clinic gets, grouped by module ───
+
+export const NOTIFICATION_SETTING_KINDS = ['staff_left'] as const;
+export type NotificationSettingKind = (typeof NOTIFICATION_SETTING_KINDS)[number];
+
+/** Settings, grouped by the module they belong to. New modules and notifications are added here. */
+export const NOTIFICATION_SETTINGS: { module: string; settings: { kind: NotificationSettingKind; label: string; description: string }[] }[] = [
+  {
+    module: 'Therapists',
+    settings: [
+      {
+        kind: 'staff_left',
+        label: 'A therapist’s last day has passed',
+        description: 'The day after their last day, they’re set to inactive and their app account is turned off. Notify owners and admins when that happens.',
+      },
+    ],
+  },
+];
+
+export const notificationSettingsSchema = z.object({ settings: z.record(z.enum(NOTIFICATION_SETTING_KINDS), z.boolean()) });
+export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+/** Change one or more settings. */
+export const notificationSettingsUpdateSchema = z.object({ settings: z.partialRecord(z.enum(NOTIFICATION_SETTING_KINDS), z.boolean()) });
+export type NotificationSettingsUpdate = z.infer<typeof notificationSettingsUpdateSchema>;
+

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Loader2 } from 'lucide-react';
+import { CalendarX2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BOOKING_STATUSES,
@@ -13,6 +13,7 @@ import {
   staffDetailsUpdateSchema,
   yearsOfExperience,
   type BookingStatus,
+  type LastDayEffects,
   type StaffDetailsUpdate,
   type StaffMember,
 } from '@vitalhis/shared';
@@ -93,14 +94,20 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
   const clinicInFuture = !!clinicStartOn && clinicStartOn > format(today, 'yyyy-MM-dd');
   const valid = check.success && !careerInvalid;
 
+  // What the last day changed on its own, shown before the dialog closes.
+  const [effects, setEffects] = useState<{ effects: LastDayEffects; lastDay: string } | null>(null);
   const save = useMutation({
-    mutationFn: () => api<StaffMember>(`/staff/${member.id}/details`, { method: 'PUT', body }),
-    onSuccess: (updated) => {
+    mutationFn: () => api<StaffMember & { lastDayEffects: LastDayEffects | null }>(`/staff/${member.id}/details`, { method: 'PUT', body }),
+    onSuccess: ({ lastDayEffects, ...updated }) => {
       replaceMember(updated);
       toast.success('Details saved');
-      onClose();
+      if (lastDayEffects && updated.lastDay) setEffects({ effects: lastDayEffects, lastDay: updated.lastDay });
+      else onClose();
     },
   });
+  // A new last day on someone open to new clients: say so before they save.
+  const closesBooking = !!lastDay && lastDay !== member.lastDay && member.bookingStatus === 'open' && bookingStatus === 'open';
+  if (effects) return <LastDayDone name={member.name} {...effects} onClose={onClose} />;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (valid && !save.isPending) save.mutate();
@@ -144,7 +151,10 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
               <HelpTarget help={STAFF_HELP.lastDay}>Last day</HelpTarget>
             </Label>
             <Input id="details-last-day" type="date" value={lastDay} min={clinicStartOn || undefined} onChange={(e) => setLastDay(e.target.value)} className="w-48" />
-            <p className="text-xs text-muted-foreground">Leave empty if they aren’t leaving. After it, calendars show them as left and sessions are flagged.</p>
+            <p className="text-xs text-muted-foreground">
+              Leave empty if they aren’t leaving. Saving one sets booking to No new clients; the day after it, they’re set to inactive and their app account is
+              turned off.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -166,7 +176,9 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {bookingStatus === 'no_new_clients'
+              {closesBooking
+                ? 'Will change to No new clients when you save, because a last day is set.'
+                : bookingStatus === 'no_new_clients'
                 ? 'Keeps their current clients. Booking someone new for them shows a warning.'
                 : bookingStatus === 'not_bookable'
                   ? 'Doesn’t take sessions (e.g. supervisors). Left out of the booking form unless searched for.'
@@ -277,6 +289,47 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The pop-up after saving a last day: what the app changed on its own. */
+function LastDayDone({ name, effects, lastDay, onClose }: { name: string; effects: LastDayEffects; lastDay: string; onClose: () => void }) {
+  const day = format(new Date(`${lastDay}T12:00:00`), 'MMM d, yyyy');
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <CalendarX2 className="size-5 text-primary" aria-hidden="true" />
+            <HelpTarget help={STAFF_HELP.lastDayChanges}>Last day saved</HelpTarget>
+          </DialogTitle>
+          <DialogDescription>{name}’s last day is {day}.</DialogDescription>
+        </DialogHeader>
+        <ul className="list-disc space-y-2 pl-5 text-sm">
+          {effects.bookingStatusChanged && (
+            <li>
+              Booking changed from <strong>Open</strong> to <strong>No new clients</strong>. They keep their current clients; booking someone new for them shows a
+              warning.
+            </li>
+          )}
+          {effects.setInactive ? (
+            <li>
+              That day has passed, so they’re now <strong>inactive</strong>
+              {effects.accountTurnedOff ? ' and their app account is turned off' : ''}. Owners and admins get a notification.
+            </li>
+          ) : (
+            <li>
+              The day after it, the app sets them to <strong>inactive</strong>, turns their app account off and notifies owners and admins.
+            </li>
+          )}
+        </ul>
+        <DialogFooter>
+          <Button onClick={onClose} autoFocus>
+            OK
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -51,9 +51,14 @@ export const STAFF_HELP = {
     title: 'Joined the clinic',
     body: 'Their first day with clients. Sessions before this date are flagged on the calendars and in the booking list. A date in the future shows a “Starts …” badge.',
   },
+  lastDayChanges: {
+    title: 'What a last day changes',
+    body: 'When a last day is saved, booking changes from Open to No new clients (other booking settings are left alone). The day after the last day, the app sets them to inactive, turns their app account off and sends owners and admins a notification. Owner accounts are never turned off.',
+    note: 'Turned back on by hand, they stay on. Saving a different last day starts it again.',
+  },
   lastDay: {
     title: 'Last day',
-    body: 'Set this only if they’re leaving. After this date the calendars show their days as “Left”, and sessions booked for them are flagged.',
+    body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and turns their app account off.',
     note: 'Can’t be before the day they joined.',
   },
   whereTheyWork: {
@@ -176,6 +181,14 @@ export const STAFF_HELP = {
   requestedOn: {
     title: 'Asked on',
     body: 'The day the therapist asked for this time off, for example the date of their email. The notice is counted from it, so enter the real date when you add it later. It can’t be after today.',
+  },
+  approvedOn: {
+    title: 'Approved on',
+    body: 'The day the owner said yes, for example the date of their email. Optional: left empty, it’s the day it was approved in the app. It can’t be after today or before it was asked for.',
+  },
+  backToWaiting: {
+    title: 'Move back to waiting',
+    body: 'Approved or declined something by mistake? Move it back to waiting for approval, then decide again. Its approval date is cleared.',
   },
   ownerApproval: {
     title: 'Owner’s approval',

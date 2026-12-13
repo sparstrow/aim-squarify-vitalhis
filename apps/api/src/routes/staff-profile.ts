@@ -18,6 +18,7 @@ import {
   type WorkSetting,
   timeOffInputSchema,
   type BookingStatus,
+  type LastDayEffects,
   type AvailabilityCheck,
   type AvailabilityCheckMany,
   type TimeOffStatus,
@@ -33,6 +34,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { processDepartures, type Departure } from '../lib/staff-departures.ts';
 import { loadHoursRequests } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
@@ -64,6 +66,13 @@ function checkRequestedOn(requestedOn: string | undefined, timeZone: string): st
   return requestedOn;
 }
 
+/** An entered approval day: not after today, not before the day it was asked for. */
+function checkApprovedOn(approvedOn: string, requestedOn: string, timeZone: string): string {
+  if (approvedOn > clinicToday(timeZone)) throw new HttpError(400, 'approved_in_future', 'The approval date can’t be after today.');
+  if (approvedOn < requestedOn) throw new HttpError(400, 'approved_before_asked', 'The approval date can’t be before the day it was asked for.');
+  return approvedOn;
+}
+
 export interface TimeOffRow {
   id: string;
   kind: TimeOffKind;
@@ -80,6 +89,8 @@ export interface TimeOffRow {
   booked_sessions: number;
   requested_on: string;
   notice_days: number;
+  approved_on: string | null;
+  approved_on_entered: boolean;
 }
 
 /** An entry's time blocks as [{ start, end }] ("HH:MM"), earliest first; [] for whole days. */
@@ -138,6 +149,8 @@ export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
        ${timeOffBookedSql(timeZone)} AS booked_sessions,
        to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
        (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
+       CASE WHEN t.status = 'approved' THEN to_char(coalesce(t.approved_on, (t.decided_at AT TIME ZONE ${sqlLiteral(timeZone)})::date), 'YYYY-MM-DD') END AS approved_on,
+       (t.status = 'approved' AND t.approved_on IS NOT NULL) AS approved_on_entered,
        t.note, t.created_at, c.name AS created_by, d.name AS decided_by, t.decided_at`;
 export const TIME_OFF_JOINS = `LEFT JOIN users c ON c.id = t.created_by LEFT JOIN users d ON d.id = t.decided_by`;
 
@@ -147,6 +160,8 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   status: r.status,
   decidedBy: r.decided_by,
   decidedAt: r.decided_at?.toISOString() ?? null,
+  approvedOn: r.approved_on,
+  approvedOnEntered: r.approved_on_entered,
   startsOn: r.starts_on,
   endsOn: r.ends_on,
   days: r.days,
@@ -259,6 +274,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffDetailsUpdateSchema.parse(req.body);
+    let autoBooking = false;
+    const left: { departed: Departure | null } = { departed: null };
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{
         full_name: string | null;
@@ -281,7 +298,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       const month = d.careerStart?.month ?? null;
       const fullName = d.fullName === undefined ? cur.full_name : d.fullName;
       const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
-      const bookingStatus = d.bookingStatus ?? cur.booking_status;
+      // A new last day closes them to new clients, unless booking was changed in the same save.
+      const lastDayNew = !!lastDay && lastDay !== cur.last_day;
+      const bookingLeft = d.bookingStatus === undefined || d.bookingStatus === cur.booking_status;
+      autoBooking = lastDayNew && bookingLeft && cur.booking_status === 'open';
+      const bookingStatus = autoBooking ? 'no_new_clients' : (d.bookingStatus ?? cur.booking_status);
       const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
       if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
@@ -306,11 +327,16 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { changed },
+        metadata: autoBooking ? { changed, autoBookingStatus: 'no_new_clients' } : { changed },
       });
+      // A last day already past: act on it now rather than at the next nightly run.
+      if (changed.includes('lastDay')) left.departed = (await processDepartures(tx, { timeZone: config.timeZone, workspaceIds: ws, staffId: id, actorUserId: req.auth!.user.id, via: 'save' }))[0] ?? null;
     });
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
-    return toStaffMember(rows[0]!);
+    const { departed } = left;
+    const lastDayEffects: LastDayEffects | null =
+      autoBooking || departed ? { bookingStatusChanged: autoBooking, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false } : null;
+    return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 
   /**
@@ -677,6 +703,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const note = input.note ? input.note : null;
     const requestedOn = checkRequestedOn(input.requestedOn, config.timeZone);
     const status = input.status ?? 'approved';
+    if (input.approvedOn && status !== 'approved') throw new HttpError(400, 'not_approved', 'Only approved time off has an approval date.');
+    const approvedOn = input.approvedOn ? checkApprovedOn(input.approvedOn, requestedOn, config.timeZone) : null;
 
     const item = await withTransaction(db, async (tx) => {
       const { rowCount } = await tx.query(
@@ -688,10 +716,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       // Entered on the profile: approved as entered, or waiting for the owner's OK (decided later).
       const approved = status === 'approved';
       const { rows: ins } = await tx.query<{ id: string }>(
-        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at, requested_on)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, CASE WHEN $8 THEN $6::uuid END, CASE WHEN $8 THEN now() END, $9::date)
+        `INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, note, created_by, status, decided_by, decided_at, requested_on, approved_on)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, CASE WHEN $8 THEN $6::uuid END, CASE WHEN $8 THEN now() END, $9::date, $10::date)
          RETURNING id`,
-        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id, status, approved, requestedOn],
+        [id, input.kind, input.startsOn, input.endsOn, note, req.auth!.user.id, status, approved, requestedOn, approvedOn],
       );
       await saveTimeOffHours(tx, ins[0]!.id, input.hours);
       const created = await loadTimeOff(tx, ins[0]!.id, config.timeZone);
@@ -701,7 +729,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { timeOffId: created.id, kind: created.kind, days: created.days, timeBlocks: created.hours.length, status, noticeDays: created.notice_days },
+        metadata: {
+          timeOffId: created.id,
+          kind: created.kind,
+          days: created.days,
+          timeBlocks: created.hours.length,
+          status,
+          noticeDays: created.notice_days,
+          approvedOnEntered: approvedOn !== null,
+        },
       });
       return toTimeOff(created);
     });
@@ -733,6 +769,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       const cur = rows[0];
       if (!cur) throw timeOffNotFound();
 
+      // The approval date: approved entries only; left out = unchanged, null = back to the day approved in the app.
+      let approvedOn: string | null | undefined;
+      if (input.approvedOn !== undefined) {
+        if (cur.status !== 'approved' && input.approvedOn !== null) throw new HttpError(400, 'not_approved', 'Only approved time off has an approval date.');
+        approvedOn = input.approvedOn === null ? null : checkApprovedOn(input.approvedOn, requestedOn ?? cur.requested_on, config.timeZone);
+      }
+      const curApprovedOn = cur.approved_on_entered ? cur.approved_on : null;
       const changed = [
         ...(input.kind !== cur.kind ? ['kind'] : []),
         ...(input.startsOn !== cur.starts_on ? ['startsOn'] : []),
@@ -740,14 +783,25 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         ...(JSON.stringify(sortHours(input.hours)) !== JSON.stringify(cur.hours) ? ['times'] : []),
         ...(note !== cur.note ? ['note'] : []),
         ...(requestedOn !== undefined && requestedOn !== cur.requested_on ? ['requestedOn'] : []),
+        ...(approvedOn !== undefined && cur.status === 'approved' && approvedOn !== curApprovedOn ? ['approvedOn'] : []),
       ];
       if (!changed.length) return toTimeOff(cur);
 
       await tx.query(
         `UPDATE staff_time_off SET kind = $2, starts_on = $3::date, ends_on = $4::date, note = $5,
-                requested_on = CASE WHEN $6::date IS NULL THEN requested_on ELSE $6::date END
+                requested_on = CASE WHEN $6::date IS NULL THEN requested_on ELSE $6::date END,
+                approved_on = CASE WHEN $7 THEN $8::date ELSE approved_on END
           WHERE id = $1`,
-        [timeOffId, input.kind, input.startsOn, input.endsOn, note, changed.includes('requestedOn') ? requestedOn : null],
+        [
+          timeOffId,
+          input.kind,
+          input.startsOn,
+          input.endsOn,
+          note,
+          changed.includes('requestedOn') ? requestedOn : null,
+          changed.includes('approvedOn'),
+          approvedOn ?? null,
+        ],
       );
       if (changed.includes('times')) await saveTimeOffHours(tx, timeOffId, input.hours);
       await writeAudit(tx, {
