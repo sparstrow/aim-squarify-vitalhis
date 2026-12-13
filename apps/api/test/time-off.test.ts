@@ -185,6 +185,22 @@ describe('PUT /api/staff/:id/details', () => {
     expect(reset.json()).toMatchObject({ lastDay: null, bookingStatus: 'open', statusNote: null });
   });
 
+  it('saves a full name beside the Clockify name; leaves it as it is when left out', async () => {
+    const base = { jobTitle: null, clinicStartOn: null, careerStart: null };
+    const res = await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, fullName: '  Ana   Maria Lopez ' });
+    expect(res.statusCode).toBe(200);
+    const { name } = res.json();
+    expect(res.json()).toMatchObject({ fullName: 'Ana Maria Lopez' });
+    expect((await lastAudit('staff.details_updated')).metadata.changed).toContain('fullName');
+    // The Clockify name is untouched, and the list carries the full name.
+    const list = (await req('GET', '/api/staff')).json().staff.find((s: { id: string }) => s.id === anaId);
+    expect(list).toMatchObject({ name, fullName: 'Ana Maria Lopez' });
+    // Left out: kept. Too long: refused. Empty: cleared.
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, jobTitle: 'SLP' })).json().fullName).toBe('Ana Maria Lopez');
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, fullName: 'x'.repeat(121) })).statusCode).toBe(400);
+    expect((await req('PUT', `/api/staff/${anaId}/details`, owner, { ...base, fullName: '  ' })).json().fullName).toBeNull();
+  });
+
   it('needs staff.edit and valid values', async () => {
     const body = { jobTitle: null, clinicStartOn: null, careerStart: null };
     expect((await req('PUT', `/api/staff/${anaId}/details`, scheduler, body)).statusCode).toBe(403);

@@ -277,7 +277,7 @@ export function StaffPage() {
   // Filtered by search + filterTree (minus the tab), used for tab counts.
   const baseFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.staff ?? []).filter((s) => (!q || s.name.toLowerCase().includes(q)) && evaluateFilterTree(s, filterTree, evalFieldMap));
+    return (data?.staff ?? []).filter((s) => (!q || s.name.toLowerCase().includes(q) || !!s.fullName?.toLowerCase().includes(q)) && evaluateFilterTree(s, filterTree, evalFieldMap));
   }, [data, search, filterTree, evalFieldMap]);
 
   const tabCounts = useMemo<Record<StaffTab, number>>(() => {
@@ -289,7 +289,7 @@ export function StaffPage() {
     if (!advancedOpen || !data) return null;
     const q = search.trim().toLowerCase();
     return data.staff.filter(
-      (s) => matchesTab(s, tab) && (!q || s.name.toLowerCase().includes(q)) && evaluateFilterTree(s, draftFilter, evalFieldMap),
+      (s) => matchesTab(s, tab) && (!q || s.name.toLowerCase().includes(q) || !!s.fullName?.toLowerCase().includes(q)) && evaluateFilterTree(s, draftFilter, evalFieldMap),
     ).length;
   }, [advancedOpen, data, search, tab, draftFilter, evalFieldMap]);
 
@@ -502,8 +502,15 @@ export function StaffPage() {
       case 'name':
         return (
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium" title={s.name}>
-              {s.name}
+            <span className="min-w-0">
+              <span className="block truncate font-medium" title={s.name}>
+                {s.name}
+              </span>
+              {s.fullName && s.fullName !== s.name && (
+                <span className="block truncate text-xs text-muted-foreground" title={s.fullName}>
+                  {s.fullName}
+                </span>
+              )}
             </span>
             <HoursBadge member={s} />
             <StaffStatusBadges member={s} />

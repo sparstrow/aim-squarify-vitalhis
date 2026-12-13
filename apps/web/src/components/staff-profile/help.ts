@@ -39,9 +39,13 @@ export const STAFF_HELP = {
     title: 'Locations',
     body: 'The places they have weekly hours at, with the primary location first. Edit them on the Availability tab.',
   },
+  fullName: {
+    title: 'Full name',
+    body: 'Their full name, for letters, invoices and the team. The name at the top follows Clockify and changes there; the full name is kept here only.',
+  },
   details: {
     title: 'Edit details',
-    body: 'Job title, when they joined, career start, last day, booking status and a note for the team. These show at the top of the profile and drive warnings on the calendars and the booking form.',
+    body: 'Full name, job title, when they joined, career start, last day, booking status and a note for the team. These show at the top of the profile and drive warnings on the calendars and the booking form.',
   },
   joined: {
     title: 'Joined the clinic',

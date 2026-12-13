@@ -253,14 +253,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   });
 
   /**
-   * Header details: job title, clinic start date, career start (years of experience come from it),
-   * last day, booking status and status note (the last three kept when left out).
+   * Header details: full name, job title, clinic start date, career start (years of experience come from it),
+   * last day, booking status and status note (full name and the last three kept when left out).
    */
   app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffDetailsUpdateSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{
+        full_name: string | null;
         job_title: string | null;
         clinic_start_on: string | null;
         career_start_year: number | null;
@@ -269,7 +270,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         booking_status: BookingStatus;
         status_note: string | null;
       }>(
-        `SELECT job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
+        `SELECT full_name, job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
                 to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note
            FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
@@ -278,11 +279,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!cur) throw staffNotFound();
       const year = d.careerStart?.year ?? null;
       const month = d.careerStart?.month ?? null;
+      const fullName = d.fullName === undefined ? cur.full_name : d.fullName;
       const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
       const bookingStatus = d.bookingStatus ?? cur.booking_status;
       const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
       if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
+        ...(fullName !== cur.full_name ? ['fullName'] : []),
         ...(d.jobTitle !== cur.job_title ? ['jobTitle'] : []),
         ...(d.clinicStartOn !== cur.clinic_start_on ? ['clinicStartOn'] : []),
         ...(year !== cur.career_start_year || month !== cur.career_start_month ? ['careerStart'] : []),
@@ -293,9 +296,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!changed.length) return;
       await tx.query(
         `UPDATE staff SET job_title = $2, clinic_start_on = $3::date, career_start_year = $4, career_start_month = $5,
-                          last_day = $6::date, booking_status = $7, status_note = $8
+                          last_day = $6::date, booking_status = $7, status_note = $8, full_name = $9
           WHERE id = $1`,
-        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote],
+        [id, d.jobTitle, d.clinicStartOn, year, month, lastDay, bookingStatus, statusNote, fullName],
       );
       await writeAudit(tx, {
         ...auditContext(req),

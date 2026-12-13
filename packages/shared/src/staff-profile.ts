@@ -417,11 +417,21 @@ export function weekHoursLabel(min: number | null, max: number | null): string |
 }
 
 /**
- * Replace the header details. Career start is a year and optional month (the form can also take
+ * Replace the header details (full name, job title…). Career start is a year and optional month (the form can also take
  * years of experience). Last day, booking status and status note are left as they are when omitted.
  */
+export const STAFF_FULL_NAME_MAX = 120;
+
 export const staffDetailsUpdateSchema = z
   .object({
+    /** Left as it is when omitted. */
+    fullName: z
+      .string()
+      .trim()
+      .max(STAFF_FULL_NAME_MAX)
+      .nullable()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v ? v.replace(/\s+/g, ' ') : null)),
     jobTitle: z.string().trim().max(80).nullable().transform((v) => (v ? v.replace(/\s+/g, ' ') : null)),
     clinicStartOn: isoDate.nullable(),
     careerStart: careerStartSchema.nullable(),
