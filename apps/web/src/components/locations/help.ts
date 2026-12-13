@@ -112,7 +112,7 @@ export const ADMIN_HELP = {
   // ─── Notifications ───
   notifications: {
     title: 'Notifications',
-    body: 'Service reviews. Clockify sessions add services to a client or staff profile. When a session is later corrected or deleted and none uses that service any more, it appears here to be removed or kept.',
+    body: 'Things to check. Service reviews: Clockify sessions add services to a client or staff profile, and when none uses a service any more it appears here to be removed or kept. Therapists who have left: the day after a last day, the app sets them to inactive and tells you here.',
     note: 'You only see ones about clients if you can see clients, and staff if you can see staff.',
   },
   notificationsHistory: {

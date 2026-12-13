@@ -14,6 +14,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'user.deactivated': 'Turned an account off',
   'user.reactivated': 'Turned an account back on',
   'invite.created': 'Sent an invite',
+  'staff.left': 'Set inactive after their last day',
+  'notification_settings.updated': 'Changed notification settings',
   'staff.time_off_reopened': 'Put time off back to waiting',
   'staff.email_saved': 'Saved a staff email',
   'invite.revoked': 'Cancelled an invite',

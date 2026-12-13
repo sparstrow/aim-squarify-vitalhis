@@ -460,6 +460,17 @@ export const staffDetailsUpdateSchema = z
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 
 /**
+ * What saving a last day did on its own, to tell the user: booking moved from Open to No new
+ * clients; and, for a last day already past, they were set to inactive (account turned off too).
+ */
+export const lastDayEffectsSchema = z.object({
+  bookingStatusChanged: z.boolean(),
+  setInactive: z.boolean(),
+  accountTurnedOff: z.boolean(),
+});
+export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
+
+/**
  * Whole years since a career start, on `today` (local). A year without a month counts from January.
  * Never negative.
  */

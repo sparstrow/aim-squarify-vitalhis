@@ -18,6 +18,7 @@ import {
   type WorkSetting,
   timeOffInputSchema,
   type BookingStatus,
+  type LastDayEffects,
   type AvailabilityCheck,
   type AvailabilityCheckMany,
   type TimeOffStatus,
@@ -33,6 +34,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { processDepartures, type Departure } from '../lib/staff-departures.ts';
 import { loadHoursRequests } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
@@ -272,6 +274,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffDetailsUpdateSchema.parse(req.body);
+    let autoBooking = false;
+    const left: { departed: Departure | null } = { departed: null };
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{
         full_name: string | null;
@@ -294,7 +298,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       const month = d.careerStart?.month ?? null;
       const fullName = d.fullName === undefined ? cur.full_name : d.fullName;
       const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
-      const bookingStatus = d.bookingStatus ?? cur.booking_status;
+      // A new last day closes them to new clients, unless booking was changed in the same save.
+      const lastDayNew = !!lastDay && lastDay !== cur.last_day;
+      const bookingLeft = d.bookingStatus === undefined || d.bookingStatus === cur.booking_status;
+      autoBooking = lastDayNew && bookingLeft && cur.booking_status === 'open';
+      const bookingStatus = autoBooking ? 'no_new_clients' : (d.bookingStatus ?? cur.booking_status);
       const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
       if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
@@ -319,11 +327,16 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { changed },
+        metadata: autoBooking ? { changed, autoBookingStatus: 'no_new_clients' } : { changed },
       });
+      // A last day already past: act on it now rather than at the next nightly run.
+      if (changed.includes('lastDay')) left.departed = (await processDepartures(tx, { timeZone: config.timeZone, workspaceIds: ws, staffId: id, actorUserId: req.auth!.user.id, via: 'save' }))[0] ?? null;
     });
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
-    return toStaffMember(rows[0]!);
+    const { departed } = left;
+    const lastDayEffects: LastDayEffects | null =
+      autoBooking || departed ? { bookingStatusChanged: autoBooking, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false } : null;
+    return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 
   /**

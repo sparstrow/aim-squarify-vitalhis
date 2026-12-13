@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { Notification, NotificationsResponse, NotificationsSummary, NotificationStatus, ServiceReviewAction } from '@vitalhis/shared';
 import { api } from '@/lib/api';
+import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/session';
 
 /** Owners and admins see notifications about the profiles they can read. */
@@ -60,10 +61,10 @@ export function useReviewFromNotification() {
   const refresh = useRefresh();
   return useMutation({
     mutationFn: ({ n, action }: { n: Notification; action: ServiceReviewAction['action'] }) =>
-      api(`/${n.subject.type === 'client' ? 'clients' : 'staff'}/${n.subject.id}/services/${n.service.id}/review`, { method: 'POST', body: { action } }),
+      api(`/${n.subject.type === 'client' ? 'clients' : 'staff'}/${n.subject.id}/services/${n.service!.id}/review`, { method: 'POST', body: { action } }),
     onSuccess: (_d, { n, action }) => {
       refresh();
-      toast.success(action === 'remove' ? `Removed ${n.service.name} from ${n.subject.name}` : `Kept ${n.service.name} on ${n.subject.name}`);
+      toast.success(action === 'remove' ? `Removed ${n.service!.name} from ${n.subject.name}` : `Kept ${n.service!.name} on ${n.subject.name}`);
     },
     onError: (err) => toast.error(err.message),
   });
@@ -71,9 +72,16 @@ export function useReviewFromNotification() {
 
 /** The headline and the problem, in plain words. */
 export function describeNotification(n: Notification): { title: string; problem: string } {
+  if (n.kind === 'staff_left') {
+    const day = n.left ? formatDate(`${n.left.lastDay}T12:00:00`) : 'their last day';
+    return {
+      title: `${n.subject.name} has left`,
+      problem: `Their last day was ${day}, so the app set them to inactive${n.left?.account === 'turned_off' ? ' and turned their app account off' : ''}. If they’re staying after all, change the last day on their profile and turn them back on.`,
+    };
+  }
   const who = n.subject.type === 'client' ? 'client' : 'staff member';
   return {
-    title: `${n.service.name} needs review`,
-    problem: `Clockify sessions added ${n.service.name} to this ${who}, but no session uses it any more. A session was probably logged under the wrong service and then corrected or deleted in Clockify. Remove it if it was a mistake, or Keep it if they really ${n.subject.type === 'client' ? 'take' : 'offer'} it.`,
+    title: `${n.service!.name} needs review`,
+    problem: `Clockify sessions added ${n.service!.name} to this ${who}, but no session uses it any more. A session was probably logged under the wrong service and then corrected or deleted in Clockify. Remove it if it was a mistake, or Keep it if they really ${n.subject.type === 'client' ? 'take' : 'offer'} it.`,
   };
 }

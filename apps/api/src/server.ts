@@ -14,7 +14,6 @@ const app = await buildApp({
   jobs: { requestClockifySync: (userId) => (jobs ? jobs.requestClockifySync(userId) : Promise.reject(new Error('jobs not started'))) },
 });
 jobs = await startJobs({ config, db, log: app.log });
-if (!jobs) app.log.info('clockify: sync disabled');
 
 const shutdown = async () => {
   await app.close();

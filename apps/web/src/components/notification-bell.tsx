@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, Bell, X } from 'lucide-react';
+import { AlertTriangle, Bell, UserMinus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -93,7 +93,11 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
                 const d = describeNotification(n);
                 return (
                   <li key={n.id} className="flex gap-2.5 px-3 py-2.5">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-warning" aria-hidden="true" />
+                    {n.kind === 'staff_left' ? (
+                      <UserMinus className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-warning" aria-hidden="true" />
+                    )}
                     <Link
                       to="/notifications"
                       className="min-w-0 flex-1 rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"

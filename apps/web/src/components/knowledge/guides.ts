@@ -7,6 +7,39 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'staff-last-day',
+    area: 'Staff',
+    title: 'Enter a therapist’s last day',
+    summary:
+      'When a therapist is leaving, enter their last day once. The app stops new clients being booked for them right away, and the day after their last day it sets them to inactive, turns their app account off and tells owners and admins.',
+    who: 'Admins and owners (anyone who can edit staff)',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and click Edit details. Enter the Last day. If their booking is Open, the Booking field says it will change to No new clients. Click Save.',
+        shot: { src: 'last-day-form.png', caption: 'Edit details: a last day entered, and the booking note saying it will change.' },
+      },
+      {
+        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK.',
+        shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
+      },
+      {
+        text: 'The day after the last day, the app sets them to inactive and turns their app account off. Owners and admins get a notification in the bell and on the Notifications page. Close it with X once you’ve seen it.',
+        shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
+      },
+      {
+        text: 'To stop these notifications, open Settings. Under Notifications, Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        shot: { src: 'last-day-settings.png', caption: 'Settings: notification settings, grouped by module.' },
+      },
+    ],
+    situations: [
+      { when: 'Their booking is No new clients or Not bookable already', shows: 'Booking is left as it is; the pop-up only says what happens after the last day.' },
+      { when: 'You change Booking yourself in the same save', shows: 'Your choice is kept.' },
+      { when: 'The last day you enter has already passed', shows: 'They go inactive (account off) as soon as you save, and the pop-up says so.' },
+      { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
+      { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
+    ],
+  },
+  {
     id: 'staff-full-name',
     area: 'Staff',
     title: 'Add a staff member’s full name',

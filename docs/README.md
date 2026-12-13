@@ -6,6 +6,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 |---|---|---|
 | Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
 | Deployment: Supabase database, Coolify hosting | Built | [deployment](deployment/README.md) |
+| Staff last day: saving one sets booking to No new clients (with a pop-up); the day after, the staff member goes inactive, their account is turned off and owners and admins are notified; notification settings by module on Settings | Built | [staff-last-day](staff-last-day/README.md) |
 | Appointments: Clockify sync, table, edit, bulk edit, delete (one from the details pane, or in bulk), booking new sessions (one or a weekly series, saved to Clockify) | Built | [appointments](appointments/README.md) |
 | Clients: client profile (`/clients/profile`, tabs Overview, Schedule, Agreed schedule, Services, Billing; no client id in the URL), synced from Clockify projects, services taken (multi-select), status (active / on hold / stopped service), bulk edit | Built | [clients](clients/README.md) |
 | Services and price groups: Clockify tasks, template rates, internal hours, client price groups | Built | [services](services/README.md) |
