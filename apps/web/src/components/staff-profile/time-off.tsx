@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { AlertTriangle, Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   TIME_OFF_KINDS,
@@ -145,14 +145,15 @@ export function TimeOffStatusBadge({ status }: { status: TimeOffStatus }) {
   );
 }
 
-/** Approve or decline a request (time_off.approve). */
+/** Approve or decline a request, or (`pending`) put a decided one back to waiting (time_off.approve). */
 export function useDecideTimeOff() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'declined' }) => api<TimeOff>(`/time-off/${id}/decision`, { method: 'POST', body: { decision } }),
+    mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'declined' | 'pending' }) =>
+      api<TimeOff>(`/time-off/${id}/decision`, { method: 'POST', body: { decision } }),
     onSuccess: async (_d, v) => {
       await invalidateTimeOff(queryClient);
-      toast.success(v.decision === 'approved' ? 'Time off approved' : 'Time off declined');
+      toast.success(v.decision === 'approved' ? 'Time off approved' : v.decision === 'declined' ? 'Time off declined' : 'Back to waiting for approval');
     },
     onError: (err) => toast.error(err.message),
   });
@@ -172,6 +173,27 @@ export function DecisionButtons({ entry, label }: { entry: Pick<TimeOff, 'id'>; 
         Approve
       </Button>
     </div>
+  );
+}
+
+/** Undo an approval or decline made by mistake: the entry waits for approval again. */
+export function BackToWaitingButton({ entry, label }: { entry: Pick<TimeOff, 'id'>; label: string }) {
+  const decide = useDecideTimeOff();
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2 text-xs"
+        disabled={decide.isPending}
+        onClick={() => decide.mutate({ id: entry.id, decision: 'pending' })}
+        aria-label={`Move ${label} back to waiting`}
+      >
+        {decide.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
+        Back to waiting
+      </Button>
+      <HelpTarget help={STAFF_HELP.backToWaiting}>{null}</HelpTarget>
+    </span>
   );
 }
 
@@ -216,7 +238,14 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
       ) : (
         <>
           {waiting.length > 0 && <Section title="Waiting for approval" help={STAFF_HELP.timeOffWaiting} entries={waiting} {...sectionProps} />}
-          <Section title="Now and upcoming" help={STAFF_HELP.timeOffUpcoming} action={addButton} entries={upcoming} empty="Nothing planned." {...sectionProps} />
+          <Section
+            title="Now and upcoming"
+            help={STAFF_HELP.timeOffUpcoming}
+            action={addButton}
+            entries={upcoming}
+            empty="Nothing planned."
+            {...sectionProps}
+          />
           {past.length > 0 && <Section title="Past and declined" help={STAFF_HELP.timeOffPast} entries={past} {...sectionProps} />}
         </>
       )}
@@ -306,7 +335,10 @@ function Section({
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground tabular-nums">{rangeText(t)}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">Asked {fmt(t.requestedOn)}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      Asked {fmt(t.requestedOn)}
+                      {t.status === 'approved' && t.approvedOn && ` · Approved ${fmt(t.approvedOn)}`}
+                    </p>
                     {t.note && (
                       <p className="mt-0.5 truncate text-xs text-muted-foreground" title={t.note}>
                         {t.note}
@@ -316,25 +348,7 @@ function Section({
                     {t.status === 'declined' && t.decidedBy && <p className="mt-0.5 text-xs text-muted-foreground">Declined by {t.decidedBy}</p>}
                   </div>
                   {t.status === 'pending' && canApprove && <DecisionButtons entry={t} label={label} />}
-                  {canEdit && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${label}`}>
-                          <MoreHorizontal aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => onEdit(t)}>
-                          <Pencil aria-hidden="true" />
-                          Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuItem variant="destructive" onSelect={() => onRemove(t)}>
-                          <Trash2 aria-hidden="true" />
-                          Remove
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
+                  {canEdit && <RowMenu t={t} label={label} canApprove={canApprove} onEdit={onEdit} onRemove={onRemove} />}
                 </li>
               );
             })}
@@ -346,6 +360,47 @@ function Section({
 }
 
 /** Add or change one entry: type, first and last day, short note. `save` does the request. */
+function RowMenu({
+  t,
+  label,
+  canApprove,
+  onEdit,
+  onRemove,
+}: {
+  t: TimeOff;
+  label: string;
+  canApprove: boolean;
+  onEdit: (t: TimeOff) => void;
+  onRemove: (t: TimeOff) => void;
+}) {
+  const decide = useDecideTimeOff();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${label}`}>
+          <MoreHorizontal aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onEdit(t)}>
+          <Pencil aria-hidden="true" />
+          Edit
+        </DropdownMenuItem>
+        {canApprove && t.status !== 'pending' && (
+          <DropdownMenuItem onSelect={() => decide.mutate({ id: t.id, decision: 'pending' })}>
+            <Undo2 aria-hidden="true" />
+            Move back to waiting
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem variant="destructive" onSelect={() => onRemove(t)}>
+          <Trash2 aria-hidden="true" />
+          Remove
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function TimeOffDialog({
   entry,
   title,
@@ -357,7 +412,9 @@ export function TimeOffDialog({
   request,
   children,
 }: {
-  entry: Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours' | 'note' | 'requestedOn'> | null;
+  entry:
+    | (Pick<TimeOff, 'kind' | 'startsOn' | 'endsOn' | 'hours' | 'note' | 'requestedOn'> & Partial<Pick<TimeOff, 'status' | 'approvedOn' | 'approvedOnEntered'>>)
+    | null;
   title: string;
   description: string;
   submitLabel: string;
@@ -379,6 +436,9 @@ export function TimeOffDialog({
   const [note, setNote] = useState(entry?.note ?? '');
   const [requestedOn, setRequestedOn] = useState(entry?.requestedOn ?? todayIso());
   const [status, setStatus] = useState<'pending' | 'approved'>('pending');
+  /** Optional: the day the owner said yes. Shown for approved entries entered by the team. */
+  const [approvedOn, setApprovedOn] = useState(entry?.approvedOnEntered ? (entry.approvedOn ?? '') : '');
+  const showApprovedOn = (request === 'new' && status === 'approved') || (request === 'edit' && entry?.status === 'approved');
   const rule = useClinicSettings().data?.noticeDays ?? 14;
   const asked = request ? requestedOn : todayIso();
   const notice = asked ? noticeDaysBetween(asked, startsOn) : null;
@@ -397,9 +457,12 @@ export function TimeOffDialog({
     note: note.trim() || null,
     ...(request ? { requestedOn } : {}),
     ...(request === 'new' ? { status } : {}),
+    // Added: only when given. Edited: always, so emptying it goes back to the day approved in the app.
+    ...(showApprovedOn && (approvedOn || request === 'edit') ? { approvedOn: approvedOn || null } : {}),
   };
   const check = timeOffInputSchema.safeParse(body);
   const askedLate = !!request && requestedOn > todayIso();
+  const approvedBad = showApprovedOn && !!approvedOn && (approvedOn > todayIso() || (!!requestedOn && approvedOn < requestedOn));
   const save = useMutation({
     mutationFn: () => saveFn(body),
     onSuccess: async () => {
@@ -410,7 +473,7 @@ export function TimeOffDialog({
   });
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (check.success && !askedLate && !save.isPending) save.mutate();
+    if (check.success && !askedLate && !approvedBad && !save.isPending) save.mutate();
   };
 
   return (
@@ -454,7 +517,14 @@ export function TimeOffDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="timeoff-to">Last day</Label>
-              <Input id="timeoff-to" type="date" value={endsOn} min={startsOn} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={!check.success && endsOn < startsOn} />
+              <Input
+                id="timeoff-to"
+                type="date"
+                value={endsOn}
+                min={startsOn}
+                onChange={(e) => setEndsOn(e.target.value)}
+                aria-invalid={!check.success && endsOn < startsOn}
+              />
             </div>
           </div>
           {request && (
@@ -463,7 +533,15 @@ export function TimeOffDialog({
                 <Label htmlFor="timeoff-asked">
                   <HelpTarget help={STAFF_HELP.requestedOn}>Asked on</HelpTarget>
                 </Label>
-                <Input id="timeoff-asked" aria-label="Asked on" type="date" value={requestedOn} max={todayIso()} onChange={(e) => setRequestedOn(e.target.value)} aria-invalid={askedLate} />
+                <Input
+                  id="timeoff-asked"
+                  aria-label="Asked on"
+                  type="date"
+                  value={requestedOn}
+                  max={todayIso()}
+                  onChange={(e) => setRequestedOn(e.target.value)}
+                  aria-invalid={askedLate}
+                />
               </div>
               {request === 'new' && (
                 <div className="space-y-2">
@@ -483,11 +561,36 @@ export function TimeOffDialog({
               )}
             </div>
           )}
+          {showApprovedOn && (
+            <div className="space-y-2">
+              <Label htmlFor="timeoff-approved-on">
+                <HelpTarget help={STAFF_HELP.approvedOn}>Approved on (optional)</HelpTarget>
+              </Label>
+              <Input
+                id="timeoff-approved-on"
+                type="date"
+                value={approvedOn}
+                min={requestedOn || undefined}
+                max={todayIso()}
+                onChange={(e) => setApprovedOn(e.target.value)}
+                aria-invalid={approvedBad}
+                aria-describedby="timeoff-approved-on-hint"
+              />
+              <p id="timeoff-approved-on-hint" className={cn('text-xs', approvedBad ? 'text-destructive' : 'text-muted-foreground')}>
+                {approvedBad
+                  ? 'Pick a day from when it was asked for up to today.'
+                  : request === 'edit' && entry?.approvedOn && !approvedOn
+                    ? `Left empty: the day it was approved in the app (${fmt(entry.approvedOn)}).`
+                    : 'Left empty: the day it’s approved in the app.'}
+              </p>
+            </div>
+          )}
           {rule > 0 && notice !== null && requestedOn && notice < rule && (
             <p role="status" className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
               <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                Short notice: {notice < 0 ? 'asked after the first day' : `asked ${notice} ${notice === 1 ? 'day' : 'days'} before the first day`}. The clinic asks for {rule} days.
+                Short notice: {notice < 0 ? 'asked after the first day' : `asked ${notice} ${notice === 1 ? 'day' : 'days'} before the first day`}. The clinic
+                asks for {rule} days.
                 {request ? ' If they asked earlier (by email, say), change Asked on.' : ' The team may not be able to approve it.'}
               </span>
             </p>

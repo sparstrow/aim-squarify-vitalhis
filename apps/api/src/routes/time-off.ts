@@ -163,16 +163,22 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
       );
       const cur = rows[0];
       if (!cur) throw notFound();
-      if (cur.status !== 'pending') throw new HttpError(409, 'already_decided', 'Someone already decided this request. Reload the page.');
-      await tx.query(`UPDATE staff_time_off SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [id, decision, req.auth!.user.id]);
+      if (decision === 'pending') {
+        // Undo a decision made by mistake: back to waiting, and the approval details go with it.
+        if (cur.status === 'pending') throw new HttpError(409, 'already_pending', 'This time off is already waiting for approval. Reload the page.');
+        await tx.query(`UPDATE staff_time_off SET status = 'pending', decided_by = NULL, decided_at = NULL, approved_on = NULL WHERE id = $1`, [id]);
+      } else {
+        if (cur.status !== 'pending') throw new HttpError(409, 'already_decided', 'Someone already decided this request. Reload the page.');
+        await tx.query(`UPDATE staff_time_off SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [id, decision, req.auth!.user.id]);
+      }
       const row = await loadTimeOff(tx, id, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
-        action: decision === 'approved' ? 'staff.time_off_approved' : 'staff.time_off_declined',
+        action: decision === 'approved' ? 'staff.time_off_approved' : decision === 'declined' ? 'staff.time_off_declined' : 'staff.time_off_reopened',
         outcome: 'success',
         entityType: 'staff',
         entityId: cur.staff_id,
-        metadata: { timeOffId: id, days: row.days },
+        metadata: decision === 'pending' ? { timeOffId: id, days: row.days, from: cur.status } : { timeOffId: id, days: row.days },
       });
       return toRequest({ ...row, staff_id: cur.staff_id, staff_name: cur.staff_name });
     });

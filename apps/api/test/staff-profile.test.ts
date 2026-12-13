@@ -285,7 +285,7 @@ describe('staff time off', () => {
     expect(createAudit).toEqual({
       entity_type: 'staff',
       entity_id: anaId,
-      metadata: { timeOffId: firstId, kind: 'vacation', days: 5, timeBlocks: 0, status: 'approved', noticeDays: expect.any(Number) },
+      metadata: { timeOffId: firstId, kind: 'vacation', days: 5, timeBlocks: 0, status: 'approved', noticeDays: expect.any(Number), approvedOnEntered: false },
     });
     expect(JSON.stringify(createAudit.metadata)).not.toContain(secretNote);
 

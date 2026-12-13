@@ -177,6 +177,14 @@ export const STAFF_HELP = {
     title: 'Asked on',
     body: 'The day the therapist asked for this time off, for example the date of their email. The notice is counted from it, so enter the real date when you add it later. It can’t be after today.',
   },
+  approvedOn: {
+    title: 'Approved on',
+    body: 'The day the owner said yes, for example the date of their email. Optional: left empty, it’s the day it was approved in the app. It can’t be after today or before it was asked for.',
+  },
+  backToWaiting: {
+    title: 'Move back to waiting',
+    body: 'Approved or declined something by mistake? Move it back to waiting for approval, then decide again. Its approval date is cleared.',
+  },
   ownerApproval: {
     title: 'Owner’s approval',
     body: '“Waiting for approval” while you check with the owner: it shows on the calendars as requested, and you approve or decline it here later. “Already approved” when the owner has said yes.',

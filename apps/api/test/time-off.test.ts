@@ -354,6 +354,53 @@ describe('time off entered on a profile as a request (asked on, notice, owner ap
     await req('DELETE', `/api/time-off/mine/${mine.json().id}`, staff);
   });
 
+  it('an approval date can be entered, changed and cleared; without one it is the day approved in the app', async () => {
+    const asked = day(-20);
+    const res = await add({ requestedOn: asked, status: 'approved', approvedOn: day(-5) });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ status: 'approved', approvedOn: day(-5), approvedOnEntered: true });
+    const id = res.json().id;
+    expect((await lastAudit('staff.time_off_created'))?.metadata).toMatchObject({ timeOffId: id, approvedOnEntered: true });
+    // Changed later: only that is audited.
+    const body = { kind: 'vacation', startsOn: '2030-04-15', endsOn: '2030-04-19' };
+    const moved = await req('PUT', `/api/staff/${benId}/time-off/${id}`, scheduler, { ...body, approvedOn: day(-3) });
+    expect(moved.json()).toMatchObject({ approvedOn: day(-3), approvedOnEntered: true });
+    expect((await lastAudit('staff.time_off_updated'))?.metadata).toEqual({ timeOffId: id, changed: ['approvedOn'] });
+    // Left out: unchanged. Cleared: the day it was approved in the app (today).
+    expect((await req('PUT', `/api/staff/${benId}/time-off/${id}`, scheduler, body)).json().approvedOn).toBe(day(-3));
+    expect((await req('PUT', `/api/staff/${benId}/time-off/${id}`, scheduler, { ...body, approvedOn: null })).json()).toMatchObject({ approvedOn: day(0), approvedOnEntered: false });
+    // Not after today, not before it was asked for, and only for approved time off.
+    expect((await req('PUT', `/api/staff/${benId}/time-off/${id}`, scheduler, { ...body, approvedOn: day(1) })).json().error.code).toBe('approved_in_future');
+    expect((await req('PUT', `/api/staff/${benId}/time-off/${id}`, scheduler, { ...body, approvedOn: day(-30) })).json().error.code).toBe('approved_before_asked');
+    expect((await add({ status: 'pending', approvedOn: day(0) })).json().error.code).toBe('not_approved');
+    // Optional: approved without a date shows the day it was approved.
+    const plain = await add({ status: 'approved' });
+    expect(plain.json()).toMatchObject({ approvedOn: day(0), approvedOnEntered: false });
+    // Waiting time off has no approval date.
+    const waiting = await add({ status: 'pending' });
+    expect(waiting.json().approvedOn).toBeNull();
+    for (const x of [id, plain.json().id, waiting.json().id]) await req('DELETE', `/api/staff/${benId}/time-off/${x}`, scheduler);
+  });
+
+  it('approved or declined time off can go back to waiting, to undo a mistake', async () => {
+    const approved = (await add({ status: 'approved', approvedOn: day(0) })).json();
+    const back = await req('POST', `/api/time-off/${approved.id}/decision`, scheduler, { decision: 'pending' });
+    expect(back.statusCode).toBe(200);
+    expect(back.json()).toMatchObject({ status: 'pending', decidedBy: null, decidedAt: null, approvedOn: null, approvedOnEntered: false });
+    expect(await lastAudit('staff.time_off_reopened')).toEqual({ entity_id: benId, metadata: { timeOffId: approved.id, days: 5, from: 'approved' } });
+    // It waits with the requests again, and can be decided as usual.
+    expect((await req('GET', '/api/time-off/requests', scheduler)).json().pending.map((x: { id: string }) => x.id)).toContain(approved.id);
+    expect((await req('POST', `/api/time-off/${approved.id}/decision`, scheduler, { decision: 'pending' })).json().error.code).toBe('already_pending');
+    await req('POST', `/api/time-off/${approved.id}/decision`, scheduler, { decision: 'declined' });
+    // A decline made by mistake goes back too.
+    expect((await req('POST', `/api/time-off/${approved.id}/decision`, owner, { decision: 'pending' })).json().status).toBe('pending');
+    expect((await lastAudit('staff.time_off_reopened'))?.metadata).toMatchObject({ from: 'declined' });
+    // Only the approvers can.
+    expect((await req('POST', `/api/time-off/${approved.id}/decision`, accountant, { decision: 'pending' })).statusCode).toBe(403);
+    expect((await req('POST', `/api/time-off/${approved.id}/decision`, staff, { decision: 'pending' })).statusCode).toBe(403);
+    await req('DELETE', `/api/staff/${benId}/time-off/${approved.id}`, scheduler);
+  });
+
   it('only staff editors and the scheduling team manage profile time off', async () => {
     expect((await add({}, accountant)).statusCode).toBe(403);
     expect((await add({}, staff)).statusCode).toBe(403);
