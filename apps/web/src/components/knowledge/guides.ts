@@ -55,7 +55,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
       },
       {
-        text: 'The day after the last day, the app sets them to inactive and turns their app account off. Owners and admins get a notification in the bell and on the Notifications page. Close it with X once you’ve seen it.',
+        text: 'The day after the last day, the app sets them to inactive and Not bookable and turns their app account off. Owners and admins get a notification in the bell and on the Notifications page. Close it with X once you’ve seen it.',
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
       {
@@ -66,7 +66,8 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'Their booking is No new clients or Not bookable already', shows: 'Booking is left as it is; the pop-up only says what happens after the last day.' },
       { when: 'You change Booking yourself in the same save', shows: 'Your choice is kept.' },
-      { when: 'The last day you enter has already passed', shows: 'They go inactive (account off) as soon as you save, and the pop-up says so.' },
+      { when: 'The last day you enter has already passed', shows: 'Before you save, the Booking field says it will change to Not bookable. On save they go inactive and Not bookable (account off), and the pop-up says so.' },
+      { when: 'A therapist is inactive, however it happened', shows: 'Booking is always Not bookable and can’t be changed in Edit details. Set back to active, they stay Not bookable until you change it.' },
       { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
       { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
     ],

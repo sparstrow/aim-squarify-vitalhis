@@ -3,7 +3,8 @@ import { writeAudit } from '../audit/audit.ts';
 import { clinicToday } from './clinic-time.ts';
 
 /**
- * A therapist's last day has passed: set them to inactive, turn their app account off (ending its
+ * A therapist's last day has passed: set them to inactive (which makes them Not bookable, by a
+ * trigger), turn their app account off (ending its
  * sessions) and, unless the clinic turned it off in Settings, notify owners and admins. Once per
  * last day (staff.last_day_done), so turning someone back on by hand sticks until a new last day.
  * Run by the daily job and right away when a past last day is saved. Owner accounts are left on:
@@ -26,8 +27,8 @@ export async function processDepartures(
   opts: { timeZone: string; workspaceIds: string[]; staffId?: string; actorUserId?: string | null; via: 'job' | 'save' },
 ): Promise<Departure[]> {
   const today = clinicToday(opts.timeZone);
-  const { rows } = await q.query<{ id: string; workspace_id: string; last_day: string; user_id: string | null; role: string | null; is_active: boolean | null }>(
-    `SELECT s.id, s.workspace_id, to_char(s.last_day, 'YYYY-MM-DD') AS last_day, u.id AS user_id, u.role, u.is_active
+  const { rows } = await q.query<{ id: string; workspace_id: string; last_day: string; user_id: string | null; role: string | null; is_active: boolean | null; booking_status: string }>(
+    `SELECT s.id, s.workspace_id, to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.booking_status, u.id AS user_id, u.role, u.is_active
        FROM staff s
        LEFT JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
       WHERE s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
@@ -64,7 +65,7 @@ export async function processDepartures(
       outcome: 'success',
       entityType: 'staff',
       entityId: r.id,
-      metadata: { lastDay: r.last_day, accountTurnedOff, notified: notify, via: opts.via },
+      metadata: { lastDay: r.last_day, accountTurnedOff, bookingFrom: r.booking_status === 'not_bookable' ? null : r.booking_status, notified: notify, via: opts.via },
     });
     if (notify) {
       await q.query(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, details) VALUES ($1, 'staff_left', 'staff', $2, $3)`, [
