@@ -54,6 +54,7 @@ Sessions and clients come from Clockify, so nobody creates them in the app.
 
 ### Access section (staff profile; owner and admin only)
 - **No account:** **Invite to VitalHIS** asks for an email and a role, then sends the invite.
+- **Saved email (invite later):** without an account, the section shows the staff member's saved email with **Add email** / **Change**. Saving sends nothing. With an email saved, the button reads **Invite now** and the invite form starts with it. Sending an invite saves its address too. Leave the field empty to remove it.
   - If email isn't set up on the server, nothing is sent. The dialog shows the link to copy and send by hand. It is shown once and not stored.
 - **Invited:** shows the email, the role, when it was sent and when it expires.
   - **Send a new invite** replaces the old one, and the old link stops working.
@@ -96,6 +97,7 @@ Without `billing.read` (by default Schedulers and Therapists), the API leaves do
 - `user_invites`: `staff_id`, `email` (lower-case), `role`, `token_hash` (SHA-256 of the link's token; the token itself isn't stored), `invited_by`, `expires_at` (7 days), `accepted_at` / `accepted_user_id`, `revoked_at`, timestamps.
   - A staff member has at most one open invite.
 - Accepting an invite inserts into `users` and sets `staff.user_id`.
+- `staff.email` (`0040_staff_email.sql`, lower-case, nullable): the saved email to invite later. Workforce contact data, not PHI.
 - `role_permissions`: (`role`, `permission`) pairs, plus `granted_by` and `created_at`. Seeded with the defaults. Rows for `owner` are ignored: the owner always has everything.
 
 The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISSION_REQUIRES`) and the defaults are in `packages/shared/src/rbac.ts`. The session lookup (`apps/api/src/auth/sessions.ts`) reads the role's permissions on every request; `requirePermission` and the money checks use them. `canAssignRole` holds the owner-only rule.
@@ -103,8 +105,9 @@ The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISS
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/staff/:id/access` | `users.manage` | `{ staffId, account, invite }`. `account` is `{ id, name, email, role, isActive, lastLoginAt }` or null. `invite` is `{ id, email, role, createdAt, expiresAt, expired }` or null. |
+| GET | `/api/staff/:id/access` | `users.manage` | `{ staffId, account, invite, savedEmail }`. `account` is `{ id, name, email, role, isActive, lastLoginAt }` or null. `invite` is `{ id, email, role, createdAt, expiresAt, expired }` or null. |
 | POST | `/api/staff/:id/invite` | `users.manage` | Body `{ email, role }`. Returns 201 `{ access, emailSent, link }`. 409 `already_linked` / `email_taken`; 403 `owner_only`. Replaces an open invite. |
+| PUT | `/api/staff/:id/email` | `users.manage` | Body `{ email }` (`''` or null clears it). Saves the email without inviting; returns the access. 400 for a bad address, 404 unknown staff. |
 | DELETE | `/api/staff/:id/invite` | `users.manage` | Cancels the open invite. 404 if there is none. |
 | PATCH | `/api/staff/:id/account` | `users.manage` | Body `{ role?, isActive? }`. 403 `self` for your own account, 403 `owner_only`. Turning an account off revokes its sessions. |
 | GET | `/api/roles` | `users.manage` | `{ roles: [{ role, label, description, permissions, defaults, locked, accounts }] }`. |
@@ -120,6 +123,7 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
 - Audited, with ids, roles and counts only (never emails, names or tokens):
   - `invite.created` `{ inviteId, role, emailSent, replacedInvite }`.
   - `invite.revoked`.
+  - `staff.email_saved` `{ cleared }` (never the address).
   - `invite.accepted`, together with `user.created` `{ role, via: 'invite' }`, `staff.updated` `{ changed: ['user'], via: 'invite' }` and `auth.login.succeeded` `{ via: 'invite' }`.
   - `invite.rejected` `{ reason }` for bad or expired links.
   - `user.role_changed` `{ from, to, staffId }`.

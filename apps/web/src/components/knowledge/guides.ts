@@ -7,6 +7,34 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'staff-email-invite',
+    area: 'Staff',
+    title: 'Save a staff email and invite later',
+    summary:
+      'Keep a staff member’s email on their profile without inviting them yet. When you’re ready, Invite now sends the invite to that address, and the account it makes is linked to them.',
+    who: 'Owners and admins (Manage users)',
+    steps: [
+      {
+        text: 'On Staff, click the staff member. In the Access section, click Add email.',
+        shot: { src: 'staff-email-add.png', caption: 'No app account yet and no email saved.' },
+      },
+      {
+        text: 'Type their email and click Save email. Nothing is sent: the email is only kept on the profile.',
+        shot: { src: 'staff-email-form.png', caption: 'Saving keeps the email for later.' },
+      },
+      {
+        text: 'When you’re ready, click Invite now. The form starts with the saved email; pick their access and click Send invite.',
+        shot: { src: 'staff-email-invite.png', caption: 'The invite form, filled in from the saved email.' },
+      },
+    ],
+    situations: [
+      { when: 'You want to change or remove the email', shows: 'Click Change. Edit it, or empty the field and Save to remove it.' },
+      { when: 'The address isn’t a full email', shows: '“Enter a full email address”, and Save is greyed out.' },
+      { when: 'You send an invite to a different address', shows: 'That address becomes the saved email.' },
+      { when: 'The person already has an account', shows: 'The Access section shows the account instead: the saved email isn’t needed.' },
+    ],
+  },
+  {
     id: 'accept-schedule',
     area: 'Scheduling',
     title: 'Accept a schedule',

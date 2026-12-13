@@ -153,8 +153,14 @@ export const staffAccessSchema = z.object({
   account: staffAccountSchema.nullable(),
   /** An invite not yet accepted or cancelled (possibly expired), or null. */
   invite: staffInviteSchema.nullable(),
+  /** Their email, saved to invite them later (also saved when an invite is sent), or null. */
+  savedEmail: z.string().nullable(),
 });
 export type StaffAccess = z.infer<typeof staffAccessSchema>;
+
+/** Save (or clear, with null or '') the staff member's email without inviting them. */
+export const staffEmailSaveSchema = z.object({ email: z.union([z.literal('').transform(() => null), email]).nullable() });
+export type StaffEmailSave = z.input<typeof staffEmailSaveSchema>;
 
 export const inviteCreateSchema = z.object({ email, role: z.enum(ROLES) });
 export type InviteCreate = z.infer<typeof inviteCreateSchema>;

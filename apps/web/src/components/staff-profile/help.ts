@@ -196,6 +196,11 @@ export const STAFF_HELP = {
     title: 'Account status',
     body: '“Active” can sign in. “Turned off” can’t sign in but keeps its history and can be turned back on.',
   },
+  savedEmail: {
+    title: 'Saved email',
+    body: 'Their email, kept here so you can invite them later. Saving it sends nothing; “Invite now” starts with it filled in. Sending an invite saves its address here too.',
+    note: 'Only owners and admins can see or change it.',
+  },
   inviteRole: {
     title: 'Access',
     body: 'The role this person gets when they accept the invite. It decides what they can see and change. You can change it later.',
