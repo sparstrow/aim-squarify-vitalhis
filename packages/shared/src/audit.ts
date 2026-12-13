@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = [
   'user.deactivated',
   'user.reactivated',
   'invite.created',
+  'staff.email_saved',
   'invite.revoked',
   'invite.accepted',
   'invite.rejected',

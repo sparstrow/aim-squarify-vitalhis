@@ -156,8 +156,28 @@ describe('dollar values by role', () => {
     for (const r of ['scheduler', 'accountant']) {
       expect((await req('GET', `/api/staff/${staffId}/access`, h[r]!)).statusCode).toBe(403);
       expect((await req('POST', `/api/staff/${staffId}/invite`, h[r]!, { email: 'x@example.test', role: 'staff' })).statusCode).toBe(403);
+      expect((await req('PUT', `/api/staff/${staffId}/email`, h[r]!, { email: 'x@example.test' })).statusCode).toBe(403);
       expect((await req('GET', '/api/audit-events', h[r]!)).statusCode).toBe(403);
     }
+  });
+});
+
+describe('saving an email to invite later', () => {
+  it('saves, normalizes and clears the email without sending anything; the audit holds no address', async () => {
+    const before = mailer.sent.length;
+    const res = await req('PUT', `/api/staff/${staff2Id}/email`, h.admin!, { email: '  Bob@Example.TEST ' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ account: null, invite: null, savedEmail: 'bob@example.test' });
+    expect(mailer.sent.length).toBe(before);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.email_saved' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ cleared: false });
+    expect(JSON.stringify(rows[0].metadata)).not.toContain('bob');
+
+    expect((await req('PUT', `/api/staff/${staff2Id}/email`, h.admin!, { email: 'not-an-email' })).statusCode).toBe(400);
+    expect((await req('GET', `/api/staff/${staff2Id}/access`, h.admin!)).json().savedEmail).toBe('bob@example.test');
+
+    expect((await req('PUT', `/api/staff/${staff2Id}/email`, h.admin!, { email: '' })).json().savedEmail).toBeNull();
+    expect((await req('PUT', `/api/staff/00000000-0000-0000-0000-000000000000/email`, h.admin!, { email: null })).statusCode).toBe(404);
   });
 });
 
@@ -170,6 +190,8 @@ describe('invites', () => {
     const body = res.json();
     expect(body.emailSent).toBe(true);
     expect(body.access.invite).toMatchObject({ email: 'ana@example.test', role: 'scheduler', expired: false });
+    // Sending an invite saves the address, so a later invite starts from it.
+    expect(body.access.savedEmail).toBe('ana@example.test');
     expect(body.link).toMatch(/^http:\/\/app\.test\/accept-invite#token=/);
     link = body.link;
     const mail = mailer.sent.at(-1)!;

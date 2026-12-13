@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Check, Copy, Loader2, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { AtSign, Check, Copy, Loader2, Mail, Pencil, ShieldCheck, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   canAssignRole,
@@ -13,6 +13,7 @@ import {
   type InviteCreateResult,
   type Role,
   type StaffAccess,
+  type StaffEmailSave,
   type StaffMember,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -183,6 +184,85 @@ function InviteDialog({
   );
 }
 
+// ─── Saved email (invite later) ───
+
+const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
+
+/** Their email, kept on the staff member so they can be invited later. Saving sends nothing. */
+function SavedEmail({ staffId, saved, onSaved }: { staffId: string; saved: string | null; onSaved: (next: StaffAccess) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(saved ?? '');
+  const save = useMutation({
+    mutationFn: (body: StaffEmailSave) => api<StaffAccess>(`/staff/${staffId}/email`, { method: 'PUT', body }),
+    onSuccess: (next) => {
+      onSaved(next);
+      setEditing(false);
+      toast.success(next.savedEmail ? 'Email saved. Nothing was sent.' : 'Email removed');
+    },
+  });
+  const valid = value.trim() === '' || looksLikeEmail(value);
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (valid && !save.isPending) save.mutate({ email: value.trim() });
+  };
+
+  if (!editing)
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <AtSign className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <HelpTarget help={STAFF_HELP.savedEmail}>{null}</HelpTarget>
+        {saved ? <span className="min-w-0 truncate">{saved}</span> : <span className="text-muted-foreground">No email saved</span>}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7"
+          onClick={() => {
+            setValue(saved ?? '');
+            save.reset();
+            setEditing(true);
+          }}
+        >
+          <Pencil aria-hidden="true" />
+          {saved ? 'Change' : 'Add email'}
+        </Button>
+      </div>
+    );
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-2" noValidate>
+      <Label htmlFor={`saved-email-${staffId}`} className="text-xs">
+        Email
+      </Label>
+      <Input
+        id={`saved-email-${staffId}`}
+        type="email"
+        autoComplete="off"
+        autoFocus
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        aria-invalid={save.isError || !valid}
+        placeholder="name@example.com"
+      />
+      {save.isError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {save.error.message}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">{valid ? 'Saved for later: no invite is sent. Leave it empty to remove it.' : 'Enter a full email address.'}</p>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={!valid || save.isPending}>
+          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          Save email
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 // ─── The section ───
 
 export function AccessSection({ member }: { member: StaffMember }) {
@@ -323,6 +403,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
           <p className={cn('text-xs', invite.expired ? 'text-destructive' : 'text-muted-foreground')}>
             {invite.expired ? `The invite expired on ${formatDate(invite.expiresAt)}. Send a new one.` : `Sent ${formatRelative(invite.createdAt)} · expires ${formatDate(invite.expiresAt)}`}
           </p>
+          <SavedEmail staffId={member.id} saved={access.data.savedEmail} onSaved={onSaved} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={invite.expired ? 'default' : 'outline'} onClick={() => setInviteOpen(true)}>
               <Mail aria-hidden="true" />
@@ -340,15 +421,17 @@ export function AccessSection({ member }: { member: StaffMember }) {
     return (
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">No app account yet.</p>
+        <SavedEmail staffId={member.id} saved={access.data.savedEmail} onSaved={onSaved} />
         <Button size="sm" onClick={() => setInviteOpen(true)}>
           <Mail aria-hidden="true" />
-          Invite to VitalHIS
+          {access.data.savedEmail ? 'Invite now' : 'Invite to VitalHIS'}
         </Button>
       </div>
     );
   };
 
   const invite = access.data?.invite;
+  const savedEmail = access.data?.savedEmail ?? null;
   return (
     <section className="space-y-3 rounded-lg border p-3" aria-label="Access">
       {heading}
@@ -358,7 +441,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
           member={member}
           open={inviteOpen}
           onOpenChange={setInviteOpen}
-          initial={invite ? { email: invite.email, role: invite.role } : null}
+          initial={invite ? { email: invite.email, role: invite.role } : savedEmail ? { email: savedEmail, role: 'staff' } : null}
         />
       )}
     </section>

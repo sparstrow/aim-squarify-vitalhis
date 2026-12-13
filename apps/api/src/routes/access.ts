@@ -8,6 +8,7 @@ import {
   inviteAcceptSchema,
   inviteCreateSchema,
   inviteTokenSchema,
+  staffEmailSaveSchema,
   type InviteCreateResult,
   type InvitePreview,
   type Role,
@@ -37,6 +38,7 @@ const inviteInvalid = () => new HttpError(404, 'invite_invalid', 'This invite li
 
 interface AccessRow {
   staff_id: string;
+  saved_email: string | null;
   user_id: string | null;
   user_name: string | null;
   email: string | null;
@@ -53,7 +55,7 @@ interface AccessRow {
 
 async function loadAccess(db: DbClient, staffId: string, ws: string[]): Promise<StaffAccess> {
   const { rows } = await db.query<AccessRow>(
-    `SELECT s.id AS staff_id, u.id AS user_id, u.name AS user_name, u.email, u.role, u.is_active, u.last_login_at,
+    `SELECT s.id AS staff_id, s.email AS saved_email, u.id AS user_id, u.name AS user_name, u.email, u.role, u.is_active, u.last_login_at,
             i.id AS invite_id, i.email AS invite_email, i.role AS invite_role, i.created_at AS invite_created_at,
             i.expires_at AS invite_expires_at, (i.expires_at <= now()) AS invite_expired
        FROM staff s
@@ -79,6 +81,7 @@ async function loadAccess(db: DbClient, staffId: string, ws: string[]): Promise<
           expired: r.invite_expired!,
         }
       : null,
+    savedEmail: r.saved_email,
   };
 }
 
@@ -116,6 +119,22 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     return loadAccess(db, id, ws);
   });
 
+  /** Save the email to invite them later, or clear it. Sends nothing. */
+  app.put('/api/staff/:id/email', { preHandler: manage }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { email } = staffEmailSaveSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(
+        `UPDATE staff SET email = $3, updated_at = now() WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+        [id, ws, email],
+      );
+      if (!rowCount) throw staffNotFound();
+      // Ids only: the address itself stays out of the audit log.
+      await writeAudit(tx, { ...auditContext(req), action: 'staff.email_saved', outcome: 'success', entityType: 'staff', entityId: id, metadata: { cleared: email === null } });
+    });
+    return loadAccess(db, id, ws);
+  });
+
   /** Invite by email. Cancels any earlier open invite for this staff member. */
   app.post('/api/staff/:id/invite', { preHandler: manage }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
@@ -143,6 +162,9 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id`,
         [id, email, role, hashToken(token), req.auth!.user.id, INVITE_TTL_DAYS],
       );
+
+      // The invite's address becomes the saved one, so a later invite starts from it.
+      await tx.query(`UPDATE staff SET email = $2, updated_at = now() WHERE id = $1`, [id, email]);
 
       let sent = false;
       if (mailer) {
