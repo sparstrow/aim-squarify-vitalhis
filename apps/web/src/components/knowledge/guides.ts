@@ -9,13 +9,16 @@ export const GUIDES: Guide[] = [
   {
     id: 'client-contacts',
     area: 'Clients',
-    title: 'Add a parent’s email, and find a client from it',
+    title: 'See and add parents’ emails, and find a client from one',
     summary:
-      'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email. When an email comes in, paste the address into the Clients search to find the child.',
+      'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email; the Clients table shows the first one beside the child. When an email comes in, paste the address into the Clients search to find the child.',
     who: 'Owners, admins, schedulers and accountants (anyone who can edit clients)',
     steps: [
       {
-        text: 'Open Clients and click the client. In the pane (or on their profile’s Overview), find Parents and contacts and click Add.',
+        text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
+      },
+      {
+        text: 'To add a parent, click the client. In the pane (or on their profile’s Overview), find Parents and contacts and click Add.',
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
@@ -36,6 +39,9 @@ export const GUIDES: Guide[] = [
       { when: 'You only know the name', shows: 'Leave the email empty; the row says “No email”. The search still finds the client by the name.' },
       { when: 'Two children share a parent', shows: 'Add the parent to each child. The search lists both.' },
       { when: 'A parent is removed', shows: 'The search no longer finds the client by their name or email.' },
+      { when: 'No parent has been added yet', shows: 'The table says “None added” under Parent name and a dash under Parent email.' },
+      { when: 'A child has more than one parent', shows: 'The table shows the first one added, with “+1” (or more). The search still matches any of them.' },
+      { when: 'You don’t see the two parent columns', shows: 'A saved view may hide them. Open Display and tick Parent name and Parent email, then save the view again.' },
     ],
   },
   {

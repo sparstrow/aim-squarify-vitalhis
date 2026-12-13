@@ -185,6 +185,25 @@ for (const [i, [name, care]] of CLIENTS.entries()) {
 }
 const C = (initials: string) => client[initials]!;
 
+// Parents (made up, example addresses). Some clients have two, one has no email, some have none yet.
+const PARENTS: [client: string, name: string, relationship: string, email: string | null][] = [
+  ['AT', 'Rachel Thompson', 'Mother', 'rachel.thompson@example.com'],
+  ['AT', 'David Thompson', 'Father', 'd.thompson@example.org'],
+  ['BC', 'Monica Carter', 'Mother', 'monica.carter@example.com'],
+  ['CN', 'Linh Nguyen', 'Mother', 'linh.nguyen@example.com'],
+  ['DB', 'Peter Brooks', 'Father', null],
+  ['EF', 'Anna Fischer', 'Mother', 'anna.fischer@example.org'],
+  ['EF', 'Jonas Fischer', 'Father', 'jonas.fischer@example.org'],
+  ['FW', 'Siobhan Walsh', 'Guardian', 'siobhan.walsh@example.com'],
+  ['HI', 'Yuki Ito', 'Mother', 'yuki.ito@example.com'],
+  ['JW', 'Marcus Wilson', 'Father', 'marcus.wilson@example.org'],
+  ['KB', 'Dana Bennett', 'Mother', 'dana.bennett@example.com'],
+  ['LC', 'Mei Chen', 'Mother', 'mei.chen@example.com'],
+];
+for (const [i, [c, name, relationship, email]] of PARENTS.entries())
+  await q(`INSERT INTO client_contacts (client_id, name, relationship, email, created_by, updated_by, created_at) VALUES ($1, $2, $3, $4, $5, $5, now() - make_interval(mins => $6)) RETURNING id`,
+    [C(c).id, name, relationship, email, ownerId, PARENTS.length - i]);
+
 // ---------------------------------------------------------------- standing sessions (the agreed weekly plan)
 type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
 const STANDING: Standing[] = [

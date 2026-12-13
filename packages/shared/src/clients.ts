@@ -135,6 +135,13 @@ export const clientSchema = z.object({
 });
 export type Client = z.infer<typeof clientSchema>;
 
+/** A client on the Clients table: with their first parent or contact (oldest first), and how many they have. */
+export const clientListRowSchema = clientSchema.extend({
+  contact: z.object({ name: z.string(), email: z.string().nullable() }).nullable(),
+  contactCount: z.number().int(),
+});
+export type ClientListRow = z.infer<typeof clientListRowSchema>;
+
 export const clientsTabCountsSchema = z.object({
   active: z.number().int(),
   archived: z.number().int(),
@@ -149,7 +156,7 @@ export const clientGroupSummarySchema = z.object({
 export type ClientGroupSummary = z.infer<typeof clientGroupSummarySchema>;
 
 export const clientsResponseSchema = z.object({
-  clients: z.array(clientSchema),
+  clients: z.array(clientListRowSchema),
   page: z.number().int(),
   pageSize: z.number().int(),
   total: z.number().int(),

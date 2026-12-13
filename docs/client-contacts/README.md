@@ -5,6 +5,7 @@ A pediatric clinic writes to parents, not to the child. Each client can list its
 
 - **Where:** the client details pane (Clients page, click a row) and the profile's **Overview** tab, in **Parents and contacts**. Add, Edit (pencil), Remove (bin). Each email is a mail link with a copy button.
 - **Search:** the Clients page search now also matches parents' **names and emails** (any case, part of the text is enough). Paste the address from a parent's email to find their child. Its placeholder reads "Name, parent or email…", with an ⓘ beside it.
+- **Clients table:** **Parent name** and **Parent email** columns show each client's first contact (oldest added), with **+N** beside the name when there are more. "None added" when there is no contact, "No email" when the contact has none. The columns can be hidden, moved or pinned like any other (Display). They are not part of the Excel export.
 - States: loading skeleton, empty ("None yet."), error with retry. Without `clients.edit` the list is read-only; without `clients.read` the client pages aren't shown at all.
 
 ## Data model (`apps/api/migrations/0044_client_contacts.sql`)
@@ -19,11 +20,11 @@ Shared: `clientContactSchema`, `clientContactInputSchema` (trims; empty relation
 | POST | `/api/clients/:id/contacts` | `clients.edit` | Body `{ name, relationship, email }`. 201 with the list. 400 on a bad email (the value is never echoed). |
 | PUT | `/api/clients/:id/contacts/:contactId` | `clients.edit` | Same body. Returns the list. 404 if the contact isn't this client's. |
 | DELETE | `/api/clients/:id/contacts/:contactId` | `clients.edit` | Soft delete. Returns the list. |
-| POST | `/api/clients/query` | `clients.read` | `search` also matches live contacts' names and emails. |
+| POST | `/api/clients/query` | `clients.read` | `search` also matches live contacts' names and emails. Each client also has `contact: { name, email } \| null` (the oldest live contact) and `contactCount`. |
 
 ## Access & audit
 - PHI. Owners, admins, schedulers and accountants have `clients.read`/`clients.edit` by default; the Staff role has neither.
-- Audit (ids and counts only, never names or emails): `client.contacts_viewed` `{ count }`, `client.contact_created` `{ contactId, hasEmail }`, `client.contact_updated` `{ contactId, changed }`, `client.contact_deleted` `{ contactId }`. The list search keeps auditing `clients.viewed` with `searched: true`, never the text.
+- Audit (ids and counts only, never names or emails): `client.contacts_viewed` `{ count }`, `client.contact_created` `{ contactId, hasEmail }`, `client.contact_updated` `{ contactId, changed }`, `client.contact_deleted` `{ contactId }`. The list, which now carries each client's first contact, and its search keep auditing `clients.viewed` (row count, `searched: true`), never names, emails or the text.
 
 ## Notes
 - Tests: `apps/api/test/client-contacts.test.ts`.
