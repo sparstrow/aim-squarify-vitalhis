@@ -1,0 +1,292 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  can,
+  NOTE_ENTITY_TYPES,
+  NOTE_INVALIDATE_ANY_PERMISSION,
+  NOTE_READ_PERMISSION,
+  noteCreateSchema,
+  noteInvalidateSchema,
+  notesQuerySchema,
+  type Note,
+  type NoteEntityType,
+  type NotesQueryResponse,
+  type NotesResponse,
+  type NoteStatus,
+  type NoteWithEntity,
+  type Permission,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { forbidden, HttpError } from '../lib/errors.ts';
+
+/**
+ * Append-only record notes on clients, staff, locations and services. Adding or viewing a record's
+ * notes needs read access to that kind of record; only the note's author or someone with
+ * `users.manage` may mark one invalid. Notes on clients are PHI: every read and write is audited
+ * with ids and counts only, never note text or search terms.
+ */
+
+const entityIdParams = z.object({ entityId: z.string().uuid() });
+const noteIdParams = z.object({ noteId: z.string().uuid() });
+const ALL_NOTE_READ_PERMISSIONS = NOTE_ENTITY_TYPES.map((t) => NOTE_READ_PERMISSION[t]);
+const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+const NOT_FOUND_MESSAGE: Record<NoteEntityType, string> = {
+  client: 'This client no longer exists. Reload the page.',
+  staff: 'This staff member no longer exists. Reload the page.',
+  location: 'This location no longer exists. Reload the page.',
+  service: 'This service no longer exists. Reload the page.',
+};
+
+interface NoteRow {
+  id: string;
+  entity_type: NoteEntityType;
+  entity_id: string;
+  body: string;
+  author_user_id: string;
+  author_name: string;
+  created_at: Date;
+  status: NoteStatus;
+  invalid_reason: string | null;
+  invalidated_by: string | null;
+  invalidated_by_name: string | null;
+  invalidated_at: Date | null;
+}
+
+interface Actor {
+  id: string;
+  permissions: readonly Permission[];
+}
+
+const NOTE_COLUMNS = `
+  n.id, n.entity_type, n.entity_id, n.body,
+  n.author_user_id, a.name AS author_name, n.created_at,
+  n.status, n.invalid_reason, n.invalidated_by, inv.name AS invalidated_by_name, n.invalidated_at`;
+
+const ENTITY_JOINS = `
+  LEFT JOIN clients c ON n.entity_type = 'client' AND c.id = n.entity_id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
+  LEFT JOIN staff st ON n.entity_type = 'staff' AND st.id = n.entity_id AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
+  LEFT JOIN locations l ON n.entity_type = 'location' AND l.id = n.entity_id AND l.deleted_at IS NULL
+  LEFT JOIN services sv ON n.entity_type = 'service' AND sv.id = n.entity_id AND sv.workspace_id = ANY($1::text[])`;
+
+const ENTITY_NAME_SQL = 'coalesce(c.name, st.full_name, st.name, l.name, sv.name)';
+
+function toNote(r: NoteRow, actor: Actor): Note {
+  return {
+    id: r.id,
+    entityType: r.entity_type,
+    entityId: r.entity_id,
+    body: r.body,
+    author: { id: r.author_user_id, name: r.author_name },
+    createdAt: r.created_at.toISOString(),
+    status: r.status,
+    invalid:
+      r.status === 'invalid' && r.invalid_reason !== null && r.invalidated_by !== null && r.invalidated_at !== null
+        ? { reason: r.invalid_reason, by: { id: r.invalidated_by, name: r.invalidated_by_name! }, at: r.invalidated_at.toISOString() }
+        : null,
+    canInvalidate: r.status === 'valid' && (r.author_user_id === actor.id || can(actor.permissions, NOTE_INVALIDATE_ANY_PERMISSION)),
+  };
+}
+
+/** 404 unless the target record exists and belongs to this clinic. */
+async function ensureEntityExists(q: DbClient, ws: readonly string[], entityType: NoteEntityType, entityId: string, lock = false) {
+  const suffix = lock ? ' FOR UPDATE' : '';
+  const { rowCount } =
+    entityType === 'client'
+      ? await q.query(`SELECT 1 FROM clients WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws])
+      : entityType === 'staff'
+        ? await q.query(`SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws])
+        : entityType === 'location'
+          ? await q.query(`SELECT 1 FROM locations WHERE id = $1 AND deleted_at IS NULL${suffix}`, [entityId])
+          : await q.query(`SELECT 1 FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws]);
+  if (!rowCount) throw new HttpError(404, 'not_found', NOT_FOUND_MESSAGE[entityType]);
+}
+
+async function loadNotes(q: DbClient, entityType: NoteEntityType, entityId: string, actor: Actor): Promise<NotesResponse> {
+  const { rows } = await q.query<NoteRow>(
+    `SELECT ${NOTE_COLUMNS}
+       FROM notes n
+       JOIN users a ON a.id = n.author_user_id
+       LEFT JOIN users inv ON inv.id = n.invalidated_by
+      WHERE n.entity_type = $1 AND n.entity_id = $2
+      ORDER BY n.created_at DESC, n.id DESC`,
+    [entityType, entityId],
+  );
+  return { notes: rows.map((r) => toNote(r, actor)) };
+}
+
+export async function notesRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const ws = config.clockify.workspaceIds;
+
+  // Register one static-prefix pair per entity type so each uses its own read permission guard
+  // and never collides in Fastify's router with POST /api/notes/:noteId/invalidate.
+  for (const entityType of NOTE_ENTITY_TYPES) {
+    const read = requirePermission(db, NOTE_READ_PERMISSION[entityType]);
+
+    app.get(`/api/notes/${entityType}/:entityId`, { preHandler: read }, async (req) => {
+      const { entityId } = entityIdParams.parse(req.params);
+      await ensureEntityExists(db, ws, entityType, entityId);
+      const body = await loadNotes(db, entityType, entityId, req.auth!.user);
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'notes.viewed',
+        outcome: 'success',
+        entityType,
+        entityId,
+        metadata: { count: body.notes.length },
+      });
+      return body;
+    });
+
+    app.post(`/api/notes/${entityType}/:entityId`, { preHandler: read }, async (req, reply) => {
+      const { entityId } = entityIdParams.parse(req.params);
+      const { body: noteBody } = noteCreateSchema.parse(req.body);
+      const user = req.auth!.user;
+      const body = await withTransaction(db, async (tx) => {
+        await ensureEntityExists(tx, ws, entityType, entityId, true);
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO notes (entity_type, entity_id, body, author_user_id) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [entityType, entityId, noteBody, user.id],
+        );
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'note.created',
+          outcome: 'success',
+          entityType,
+          entityId,
+          metadata: { noteId: rows[0]!.id, entityType },
+        });
+        return loadNotes(tx, entityType, entityId, user);
+      });
+      return reply.code(201).send(body);
+    });
+  }
+
+  app.post('/api/notes/:noteId/invalidate', { preHandler: requirePermission(db, ALL_NOTE_READ_PERMISSIONS) }, async (req) => {
+    const { noteId } = noteIdParams.parse(req.params);
+    const { reason } = noteInvalidateSchema.parse(req.body);
+    const user = req.auth!.user;
+    return withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ entity_type: NoteEntityType; entity_id: string; author_user_id: string; status: NoteStatus }>(
+        `SELECT entity_type, entity_id, author_user_id, status FROM notes WHERE id = $1 FOR UPDATE`,
+        [noteId],
+      );
+      const note = rows[0];
+      if (!note) throw new HttpError(404, 'not_found', 'This note no longer exists. Reload the page.');
+      const readPerm = NOTE_READ_PERMISSION[note.entity_type];
+      if (!can(user.permissions, readPerm)) {
+        await writeAudit(db, {
+          ...auditContext(req),
+          action: 'access.denied',
+          outcome: 'denied',
+          metadata: { permission: readPerm, route: req.routeOptions.url },
+        });
+        throw forbidden();
+      }
+      await ensureEntityExists(tx, ws, note.entity_type, note.entity_id);
+      if (note.author_user_id !== user.id && !can(user.permissions, NOTE_INVALIDATE_ANY_PERMISSION)) {
+        await writeAudit(db, {
+          ...auditContext(req),
+          action: 'access.denied',
+          outcome: 'denied',
+          metadata: { permission: NOTE_INVALIDATE_ANY_PERMISSION, route: req.routeOptions.url },
+        });
+        throw forbidden();
+      }
+      if (note.status !== 'valid') throw new HttpError(409, 'already_invalid', 'This note has already been marked invalid.');
+      await tx.query(`UPDATE notes SET status = 'invalid', invalid_reason = $2, invalidated_by = $3, invalidated_at = now() WHERE id = $1`, [
+        noteId,
+        reason,
+        user.id,
+      ]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'note.invalidated',
+        outcome: 'success',
+        entityType: note.entity_type,
+        entityId: note.entity_id,
+        metadata: { noteId, entityType: note.entity_type },
+      });
+      return loadNotes(tx, note.entity_type, note.entity_id, user);
+    });
+  });
+
+  app.post('/api/notes/query', { preHandler: requirePermission(db, ALL_NOTE_READ_PERMISSIONS) }, async (req) => {
+    const q = notesQuerySchema.parse(req.body ?? {});
+    const user = req.auth!.user;
+    const readableTypes = NOTE_ENTITY_TYPES.filter((t) => can(user.permissions, NOTE_READ_PERMISSION[t]));
+    const selectedTypes = q.types?.length ? q.types.filter((t) => readableTypes.includes(t)) : readableTypes;
+
+    const queryNotes = async (): Promise<NoteWithEntity[]> => {
+      if (!selectedTypes.length) return [];
+      const params: unknown[] = [ws, selectedTypes];
+      const where = ['n.entity_type = ANY($2::text[])', `${ENTITY_NAME_SQL} IS NOT NULL`];
+      if (q.status !== 'all') {
+        params.push(q.status);
+        where.push(`n.status = $${params.length}`);
+      }
+      if (q.authorId) {
+        params.push(q.authorId);
+        where.push(`n.author_user_id = $${params.length}`);
+      }
+      if (q.search) {
+        params.push(likePattern(q.search));
+        const p = `$${params.length}`;
+        where.push(`(n.body ILIKE ${p} ESCAPE '\\' OR ${ENTITY_NAME_SQL} ILIKE ${p} ESCAPE '\\' OR a.name ILIKE ${p} ESCAPE '\\')`);
+      }
+      params.push(q.limit);
+      const { rows } = await db.query<NoteRow & { entity_name: string }>(
+        `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name
+           FROM notes n
+           JOIN users a ON a.id = n.author_user_id
+           LEFT JOIN users inv ON inv.id = n.invalidated_by
+           ${ENTITY_JOINS}
+          WHERE ${where.join(' AND ')}
+          ORDER BY n.created_at DESC, n.id DESC
+          LIMIT $${params.length}`,
+        params,
+      );
+      return rows.map((r) => ({ ...toNote(r, user), entity: { type: r.entity_type, id: r.entity_id, name: r.entity_name } }));
+    };
+
+    const [notes, countsRes, authorsRes] = await Promise.all([
+      queryNotes(),
+      db.query<{ total: number; invalid: number }>(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE n.status = 'invalid')::int AS invalid
+           FROM notes n
+           ${ENTITY_JOINS}
+          WHERE n.entity_type = ANY($2::text[]) AND ${ENTITY_NAME_SQL} IS NOT NULL`,
+        [ws, readableTypes],
+      ),
+      db.query<{ id: string; name: string }>(
+        `SELECT a.id, a.name
+           FROM notes n
+           JOIN users a ON a.id = n.author_user_id
+           ${ENTITY_JOINS}
+          WHERE n.entity_type = ANY($2::text[]) AND ${ENTITY_NAME_SQL} IS NOT NULL
+          GROUP BY a.id, a.name
+          ORDER BY lower(a.name), a.id`,
+        [ws, readableTypes],
+      ),
+    ]);
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'notes.listed',
+      outcome: 'success',
+      entityType: 'notes',
+      metadata: { count: notes.length },
+    });
+
+    const body: NotesQueryResponse = {
+      notes,
+      authors: authorsRes.rows,
+      counts: countsRes.rows[0] ?? { total: 0, invalid: 0 },
+      types: readableTypes,
+    };
+    return body;
+  });
+}

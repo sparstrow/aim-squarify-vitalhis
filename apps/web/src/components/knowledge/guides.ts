@@ -39,6 +39,54 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'notes',
+    area: 'Clients',
+    title: 'Keep notes on clients, staff, locations and services',
+    summary:
+      'Every client, staff member, location and service has a notes thread where the team can leave timestamped notes. Notes can’t be edited or deleted—if a note is wrong, mark it invalid with a reason so the full history stays intact.',
+    who: 'Anyone who can see the record',
+    steps: [
+      {
+        text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab), type your note and click Add note (or press Ctrl+Enter).',
+        shot: { src: 'notes-add.png', caption: 'The Notes section in the client pane, ready to add a note.' },
+      },
+      {
+        text: 'Your note appears at the top with your name and the date and time. Once added, a note can’t be edited or deleted.',
+        shot: { src: 'notes-list.png', caption: 'Added notes listed newest first with author and time.' },
+      },
+      {
+        text: 'To correct a wrong note, click the ban icon (Mark invalid), type a short reason and confirm. The note stays struck through with who marked it invalid and why, tucked behind Show N invalid.',
+        shot: { src: 'notes-invalid.png', caption: 'An invalidated note, struck through with the reason and hidden behind the toggle.' },
+      },
+      {
+        text: 'The same Notes section appears on staff profiles, location details and the service pane (click a service on Services).',
+        shot: { src: 'notes-service.png', caption: 'The Notes section inside the service pane on Services.' },
+      },
+      {
+        text: 'Open Notes in the sidebar to see every note you have access to in one list, with search, record type, status and author filters. Click any row to open that record.',
+        shot: { src: 'notes-page.png', caption: 'The Notes page with filters and a list of notes across records.' },
+      },
+    ],
+    situations: [
+      {
+        when: 'A note was written on the wrong record',
+        shows: 'Mark it invalid with a reason (such as “Written on wrong record”), then add the note on the right record.',
+      },
+      {
+        when: 'Someone wants to mark a note invalid',
+        shows: 'Only the note’s author, owners and admins see the Mark invalid button.',
+      },
+      {
+        when: 'A staff member doesn’t have access to clients',
+        shows: 'Client notes aren’t shown to them on client records or on the Notes page.',
+      },
+      {
+        when: 'Someone tries to delete or edit a note',
+        shows: 'There is no edit or delete option—notes are permanent so the record’s history can’t be lost.',
+      },
+    ],
+  },
+  {
     id: 'staff-last-day',
     area: 'Staff',
     title: 'Enter a therapist’s last day',

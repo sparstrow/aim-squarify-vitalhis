@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Activity,
   AlertTriangle,
@@ -71,7 +71,10 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { DetailRow } from '@/components/appointment-panel';
 import { DisciplinesDialog } from '@/components/disciplines-dialog';
+import { NotesSection } from '@/components/notes/notes-section';
+import { SidePane } from '@/components/side-pane';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
@@ -445,6 +448,81 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
   );
 }
 
+// ─── Details pane ───
+
+function ServiceDetailsPane({
+  service,
+  disciplines,
+  templates,
+  canEdit,
+  seesMoney,
+  onClose,
+}: {
+  service: CatalogService;
+  disciplines: Discipline[];
+  templates: ServicesCatalog['priceGroups'];
+  canEdit: boolean;
+  seesMoney: boolean;
+  onClose: () => void;
+}) {
+  const rates = templates.filter((g) => service.rates[g.id] !== undefined);
+  return (
+    <SidePane
+      label="Service details"
+      icon={<Stethoscope />}
+      title={service.name}
+      description={`${STATUS_LABEL(service.active)} · ${KIND_LABELS[service.kind]}`}
+      onClose={onClose}
+      footer={
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="space-y-5">
+        <div>
+          <DetailRow icon={<Activity />} label="Status">
+            <Badge variant="outline" className={cn('font-normal', !service.active && 'text-muted-foreground')}>
+              {STATUS_LABEL(service.active)}
+            </Badge>
+          </DetailRow>
+          <DetailRow icon={<Tag />} label="Type">
+            <KindCell service={service} canEdit={canEdit} />
+          </DetailRow>
+          <DetailRow icon={<Shapes />} label="Discipline">
+            <DisciplineCell service={service} disciplines={disciplines} canEdit={canEdit} />
+          </DetailRow>
+          <DetailRow icon={<Calendar />} label="Sessions last week">
+            <span className="tabular-nums">{service.sessionsLastWeek.toLocaleString()}</span>
+          </DetailRow>
+          <DetailRow icon={<Users />} label="Clients taking">
+            <span className="tabular-nums">{service.clientCount.toLocaleString()}</span>
+          </DetailRow>
+        </div>
+
+        {seesMoney && rates.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="flex items-center gap-2 text-sm font-medium">
+              <DollarSign className="size-4 text-primary" aria-hidden="true" />
+              Rates (per hour)
+            </h3>
+            <ul className="divide-y rounded-md border text-sm">
+              {rates.map((g) => (
+                <li key={g.id} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
+                  <span className="truncate">{g.name}</span>
+                  <span className="shrink-0 tabular-nums">{formatMoney(service.rates[g.id]!, service.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <NotesSection entityType="service" entityId={service.id} recordName={service.name} />
+      </div>
+    </SidePane>
+  );
+}
+
 // ─── Page ───
 
 export function ServicesPage() {
@@ -452,6 +530,13 @@ export function ServicesPage() {
   const canEdit = useCan('services.edit');
   // Rates and price groups are dollar values (the server sends none without billing.read).
   const seesMoney = useCan('billing.read');
+  const routeSearch = useSearch({ from: '/app/services' });
+  const navigate = useNavigate();
+  const openId = routeSearch.service ?? null;
+  const setOpenId = useCallback(
+    (id: string | null) => void navigate({ to: '/services', search: id ? { service: id } : {}, replace: true }),
+    [navigate],
+  );
 
   const [tab, setTab] = useState<ServiceTab>('all');
   const [filterTree, setFilterTree] = useState<ServiceFilterTree>(() => emptyFilterTree<ServiceFilterField>());
@@ -477,6 +562,7 @@ export function ServicesPage() {
 
   const catalog = useQuery({ ...catalogQuery, enabled: allowed });
   const data = catalog.data;
+  const openService = useMemo(() => (openId ? (data?.services.find((s) => s.id === openId) ?? null) : null), [data, openId]);
   const templates = useMemo(() => data?.priceGroups.filter((g) => g.kind === 'template') ?? [], [data]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
   const disciplineName = useMemo(() => new Map(disciplines.map((d) => [d.id, d.name])), [disciplines]);
@@ -808,6 +894,7 @@ export function ServicesPage() {
     onToggleSelect: toggleSelectOne,
     onToggleSelectAll: toggleSelectAll,
     onClearSelection: () => setSelected(new Set()),
+    onOpenRow: (s) => setOpenId(s.id),
     onOpenFilter: () => {
       setFilterMenuField(null);
       setFilterMenuOpen(true);
@@ -931,9 +1018,10 @@ export function ServicesPage() {
 
   const renderDataRow = (s: CatalogService) => {
     const isSelected = selected.has(s.id);
+    const isOpen = s.id === openId;
     const isFocused = s.id === focusedId;
     // Sticky cells paint over the row's border, so they draw their own.
-    const stickyBg = cn(isSelected ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
+    const stickyBg = cn(isSelected || isOpen ? 'bg-accent' : 'bg-card group-hover/row:bg-muted', 'shadow-[inset_0_-1px_0_var(--border)]');
 
     return (
       <TableRow
@@ -941,17 +1029,18 @@ export function ServicesPage() {
         role="row"
         tabIndex={0}
         data-row-id={s.id}
-        aria-selected={isSelected}
-        data-state={isSelected ? 'selected' : undefined}
+        aria-selected={isSelected || isOpen}
+        data-state={isSelected || isOpen ? 'selected' : undefined}
         style={{ height: densityMetrics.rowHeight }}
         className={cn(
-          'group/row transition-colors duration-(--dur-instant) focus-visible:outline-none',
-          isSelected && 'bg-accent hover:bg-accent',
+          'group/row cursor-pointer transition-colors duration-(--dur-instant) focus-visible:outline-none',
+          (isSelected || isOpen) && 'bg-accent hover:bg-accent',
           isFocused && 'ring-2 ring-inset ring-primary bg-primary/[0.06] dark:bg-primary/[0.12]',
         )}
         onClick={() => {
           const idx = navigableRows.findIndex((r) => r.id === s.id);
           if (idx >= 0) setFocusIndex(idx);
+          setOpenId(s.id);
         }}
       >
         {canEdit && (
@@ -1220,7 +1309,7 @@ export function ServicesPage() {
             )}
 
             {/* contain:size: the table takes the space left on screen instead of growing the page. */}
-            <div className="flex min-h-64 flex-1 [contain:size]">
+            <div className="flex min-h-64 flex-1 gap-3 [contain:size]">
               <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
                 <Table style={{ minWidth: frozen.totalWidth }} containerClassName="min-h-0 flex-1 overflow-auto">
                   <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
@@ -1359,6 +1448,17 @@ export function ServicesPage() {
                   {rows.length.toLocaleString()} of {data.services.length.toLocaleString()} services. Rates are per hour, from each “Project Template” project in Clockify; change them there and they update here on the next sync.
                 </p>
               </Card>
+              {openService && (
+                <ServiceDetailsPane
+                  key={openService.id}
+                  service={openService}
+                  disciplines={disciplines}
+                  templates={templates}
+                  canEdit={canEdit}
+                  seesMoney={seesMoney}
+                  onClose={() => setOpenId(null)}
+                />
+              )}
             </div>
           </section>
           <BulkEditDialog

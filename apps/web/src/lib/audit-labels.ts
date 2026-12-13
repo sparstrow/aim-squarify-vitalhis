@@ -130,4 +130,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'clockify.sync.requested': 'Requested Clockify sync',
   'clockify.sync.succeeded': 'Clockify sync completed',
   'clockify.sync.failed': 'Clockify sync failed',
+  'note.created': 'Added a note',
+  'note.invalidated': 'Marked a note invalid',
+  'notes.viewed': 'Viewed a record’s notes',
+  'notes.listed': 'Viewed the Notes page',
 };

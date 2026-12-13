@@ -23,6 +23,7 @@ import { StaffProfilePage, STAFF_PROFILE_TABS } from '@/pages/staff-profile';
 import { ClientProfilePage } from '@/pages/client-profile';
 import { CLIENT_PROFILE_TABS } from '@/lib/client-profile';
 import { NotificationsPage } from '@/pages/notifications';
+import { NotesPage } from '@/pages/notes';
 import { LocationsPage, LOCATION_TABS } from '@/pages/locations';
 import { SchedulePage } from '@/pages/calendar';
 import { StaffViewPage } from '@/pages/calendar-staff';
@@ -87,7 +88,13 @@ const clientProfileRoute = createRoute({
   validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined), open: z.uuid().optional().catch(undefined) }),
   component: ClientProfilePage,
 });
-const servicesRoute = createRoute({ getParentRoute: () => appRoute, path: '/services', component: ServicesPage });
+// A service id is catalog data, not PHI, so it may sit in the URL to open its details pane.
+const servicesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/services',
+  validateSearch: z.object({ service: z.uuid().optional().catch(undefined) }),
+  component: ServicesPage,
+});
 
 const staffRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -131,8 +138,10 @@ const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/sl
 const proposalsRoute = createRoute({ getParentRoute: () => appRoute, path: '/schedule-proposals', component: ScheduleProposalsPage });
 const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
+// Notes page: no search params; filters stay in state and travel in the POST body.
+const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

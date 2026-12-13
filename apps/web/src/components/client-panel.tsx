@@ -16,6 +16,7 @@ import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { ClientContactsSection } from '@/components/client-contacts';
+import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -367,6 +368,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
           <CareStatusSection c={c} />
 
           <ClientContactsSection clientId={c.id} clientName={c.name} />
+
+          <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
 
           {editor.body}
 

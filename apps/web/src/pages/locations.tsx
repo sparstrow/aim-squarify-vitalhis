@@ -30,6 +30,7 @@ import { ADMIN_HELP } from '@/components/locations/help';
 import type { HelpEntry } from '@/components/help/types';
 import { LocationDialog, RemoveDialog, RoomDialog, UnitDialog } from '@/components/locations/dialogs';
 import { HoursTab, hoursSummary } from '@/components/locations/hours';
+import { NotesSection } from '@/components/notes/notes-section';
 import { disciplineTone, locationsQuery, normValue, useLocationUsage, weekEnd, weekOf } from '@/lib/locations';
 import { formatTime } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -536,6 +537,13 @@ function LocationView({
               Capacity counts sessions at once. A child with their therapist is one session; an assistant or supervisor joining, or a dyad (one therapist with
               two children), is still one. Sessions are matched to rooms by Clockify’s Room no. field.
             </p>
+            {!unit && (
+              <Card>
+                <CardContent>
+                  <NotesSection entityType="location" entityId={location.id} recordName={location.name} />
+                </CardContent>
+              </Card>
+            )}
           </>
         )}
       </div>

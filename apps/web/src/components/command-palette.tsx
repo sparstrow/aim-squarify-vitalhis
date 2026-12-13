@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, Keyboard, LogOut, Moon, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
+import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, Keyboard, LogOut, Moon, NotebookPen, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
   CommandEmpty,
@@ -16,8 +16,10 @@ import { useSession } from '@/lib/session';
 import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/lib/shortcuts';
 import { useTheme } from '@/lib/theme';
 
+const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
+
 interface PageEntry {
-  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -36,6 +38,7 @@ const PAGES: PageEntry[] = [
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
   { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
+  { to: '/notes', label: 'Notes', icon: NotebookPen, permission: NOTE_READ_PERMISSIONS },
   { to: '/notifications', label: 'Notifications', icon: Bell, permission: ['clients.read', 'staff.read'] },
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
