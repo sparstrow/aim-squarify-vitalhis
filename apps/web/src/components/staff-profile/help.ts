@@ -53,12 +53,12 @@ export const STAFF_HELP = {
   },
   lastDayChanges: {
     title: 'What a last day changes',
-    body: 'When a last day is saved, booking changes from Open to No new clients (other booking settings are left alone). The day after the last day, the app sets them to inactive, turns their app account off and sends owners and admins a notification. Owner accounts are never turned off.',
+    body: 'When a last day is saved, booking changes from Open to No new clients (other booking settings are left alone). The day after the last day, the app sets them to inactive and Not bookable, turns their app account off and sends owners and admins a notification. A last day that has already passed does all of that as soon as you save. Owner accounts are never turned off.',
     note: 'Turned back on by hand, they stay on. Saving a different last day starts it again.',
   },
   lastDay: {
     title: 'Last day',
-    body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and turns their app account off.',
+    body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and Not bookable and turns their app account off. A date already past does this when you save.',
     note: 'Can’t be before the day they joined.',
   },
   whereTheyWork: {
@@ -78,7 +78,7 @@ export const STAFF_HELP = {
   },
   booking: {
     title: 'Booking',
-    body: 'Whether this person can be booked for sessions.',
+    body: 'Whether this person can be booked for sessions. An inactive person is always Not bookable: it changes on its own when they’re set to inactive, and can’t be changed until they’re active again.',
     options: [
       { value: 'open', label: 'Open', desc: 'Can be booked with any client.' },
       { value: 'no_new_clients', label: 'No new clients', desc: 'Keeps their current clients. Booking a client they have never seen shows a warning.' },

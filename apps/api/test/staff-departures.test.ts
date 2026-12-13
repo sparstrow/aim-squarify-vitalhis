@@ -17,7 +17,7 @@ let owner: Record<string, string>;
 let scheduler: Record<string, string>;
 /** The clinic's today, n days on. */
 const day = (n: number) => new Date(Date.parse(`${clinicToday(TZ)}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-const req = (method: 'GET' | 'PUT' | 'POST', url: string, headers: Record<string, string>, payload?: unknown) =>
+const req = (method: 'GET' | 'PUT' | 'POST' | 'PATCH', url: string, headers: Record<string, string>, payload?: unknown) =>
   t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
 const addStaff = async (name: string) =>
   (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, `u-${name}`, name]))
@@ -51,7 +51,7 @@ describe('a last day closes booking to new clients', () => {
     const id = await addStaff('Ana');
     const res = await details(id, { lastDay: day(30) });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ bookingStatus: 'no_new_clients', lastDay: day(30), lastDayEffects: { bookingStatusChanged: true, setInactive: false, accountTurnedOff: false } });
+    expect(res.json()).toMatchObject({ bookingStatus: 'no_new_clients', lastDay: day(30), lastDayEffects: { bookingFrom: 'open', setInactive: false, accountTurnedOff: false } });
     const audit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`)).rows[0];
     expect(audit.metadata).toEqual({ changed: ['lastDay', 'bookingStatus'], autoBookingStatus: 'no_new_clients' });
 
@@ -86,7 +86,8 @@ describe('after the last day', () => {
     expect((await t.db.query(`SELECT is_active FROM users WHERE id = $1`, [user])).rows[0].is_active).toBe(false);
     expect((await req('GET', '/api/auth/session', therapist)).statusCode).toBe(401);
     const audit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.left' ORDER BY id DESC LIMIT 1`)).rows[0];
-    expect(audit.metadata).toEqual({ lastDay: day(-1), accountTurnedOff: true, notified: true, via: 'job' });
+    expect(audit.metadata).toEqual({ lastDay: day(-1), accountTurnedOff: true, bookingFrom: 'open', notified: true, via: 'job' });
+    expect((await staffRow(id)).booking_status).toBe('not_bookable');
 
     // Owners and admins see it in their notifications.
     const list = (await req('POST', '/api/notifications/query', owner, { status: 'open' })).json();
@@ -106,10 +107,29 @@ describe('after the last day', () => {
     const ownerId = (await t.db.query(`SELECT id FROM users WHERE email = $1`, [OWNER.email])).rows[0].id;
     await t.db.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [id, ownerId]);
     const res = await details(id, { lastDay: day(-44) });
-    expect(res.json()).toMatchObject({ active: false, bookingStatus: 'no_new_clients', lastDayEffects: { bookingStatusChanged: true, setInactive: true, accountTurnedOff: false } });
+    expect(res.json()).toMatchObject({ active: false, bookingStatus: 'not_bookable', lastDayEffects: { bookingFrom: 'open', setInactive: true, accountTurnedOff: false } });
+    const updated = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`, [id])).rows[0];
+    expect(updated.metadata).toEqual({ changed: ['lastDay', 'bookingStatus'], autoBookingStatus: 'not_bookable' });
     expect((await t.db.query(`SELECT is_active FROM users WHERE id = $1`, [ownerId])).rows[0].is_active).toBe(true);
     const audit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.left' ORDER BY id DESC LIMIT 1`)).rows[0];
     expect(audit.metadata).toMatchObject({ accountTurnedOff: false, via: 'save' });
+  });
+});
+
+describe('inactive means not bookable', () => {
+  it('setting someone inactive makes them Not bookable, and booking can’t be changed while they are inactive', async () => {
+    const id = await addStaff('Fay');
+    await details(id, { bookingStatus: 'no_new_clients' });
+    expect((await req('PATCH', `/api/staff/${id}`, owner, { active: false })).statusCode).toBe(200);
+    expect(await staffRow(id)).toMatchObject({ active: false, booking_status: 'not_bookable' });
+    expect((await details(id, { bookingStatus: 'open' })).json()).toMatchObject({ bookingStatus: 'not_bookable' });
+    await t.db.query(`UPDATE staff SET booking_status = 'open' WHERE id = $1`, [id]);
+    expect((await staffRow(id)).booking_status).toBe('not_bookable');
+
+    // Back on: still Not bookable until someone changes it.
+    await req('PATCH', `/api/staff/${id}`, owner, { active: true });
+    expect(await staffRow(id)).toMatchObject({ active: true, booking_status: 'not_bookable' });
+    expect((await details(id, { bookingStatus: 'open' })).json()).toMatchObject({ bookingStatus: 'open' });
   });
 });
 

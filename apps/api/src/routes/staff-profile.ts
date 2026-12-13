@@ -274,7 +274,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
   app.put('/api/staff/:id/details', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffDetailsUpdateSchema.parse(req.body);
-    let autoBooking = false;
+    let autoBooking: BookingStatus | null = null;
+    let bookingFrom: BookingStatus | null = null;
     const left: { departed: Departure | null } = { departed: null };
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{
@@ -286,9 +287,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         last_day: string | null;
         booking_status: BookingStatus;
         status_note: string | null;
+        active: boolean;
       }>(
         `SELECT full_name, job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
-                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note
+                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note, active
            FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
@@ -298,11 +300,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       const month = d.careerStart?.month ?? null;
       const fullName = d.fullName === undefined ? cur.full_name : d.fullName;
       const lastDay = d.lastDay === undefined ? cur.last_day : d.lastDay;
-      // A new last day closes them to new clients, unless booking was changed in the same save.
+      // A new last day closes them to new clients, unless booking was changed in the same save. One
+      // already past makes them inactive (below), and an inactive therapist is never bookable.
       const lastDayNew = !!lastDay && lastDay !== cur.last_day;
+      const lastDayPast = lastDayNew && lastDay! < clinicToday(config.timeZone);
       const bookingLeft = d.bookingStatus === undefined || d.bookingStatus === cur.booking_status;
-      autoBooking = lastDayNew && bookingLeft && cur.booking_status === 'open';
-      const bookingStatus = autoBooking ? 'no_new_clients' : (d.bookingStatus ?? cur.booking_status);
+      if (lastDayPast) autoBooking = cur.booking_status !== 'not_bookable' ? 'not_bookable' : null;
+      else if (cur.active && lastDayNew && bookingLeft && cur.booking_status === 'open') autoBooking = 'no_new_clients';
+      const bookingStatus = autoBooking ?? (cur.active ? (d.bookingStatus ?? cur.booking_status) : 'not_bookable');
+      bookingFrom = autoBooking && cur.booking_status;
       const statusNote = d.statusNote === undefined ? cur.status_note : d.statusNote;
       if (lastDay && d.clinicStartOn && lastDay < d.clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
       const changed = [
@@ -327,7 +333,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: autoBooking ? { changed, autoBookingStatus: 'no_new_clients' } : { changed },
+        metadata: autoBooking ? { changed, autoBookingStatus: autoBooking } : { changed },
       });
       // A last day already past: act on it now rather than at the next nightly run.
       if (changed.includes('lastDay')) left.departed = (await processDepartures(tx, { timeZone: config.timeZone, workspaceIds: ws, staffId: id, actorUserId: req.auth!.user.id, via: 'save' }))[0] ?? null;
@@ -335,7 +341,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     const { departed } = left;
     const lastDayEffects: LastDayEffects | null =
-      autoBooking || departed ? { bookingStatusChanged: autoBooking, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false } : null;
+      bookingFrom || departed ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false } : null;
     return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 

@@ -658,7 +658,7 @@ describe('booking new sessions', () => {
     await t.db.query(`UPDATE staff SET active = false WHERE clockify_user_id = 'u1'`);
     expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ staff: [], workspaceIds: [WS] });
     expect((await book({ sessions: [{ start: ahead(90), end: ahead(90, 1) }] })).statusCode).toBe(404);
-    await t.db.query(`UPDATE staff SET active = true WHERE clockify_user_id = 'u1'`);
+    await t.db.query(`UPDATE staff SET active = true, booking_status = 'open' WHERE clockify_user_id = 'u1'`);
   });
 
   it('checks each time of a series against what the therapist already has booked', async () => {
