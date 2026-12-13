@@ -5,12 +5,14 @@ import {
   STAFF_PANE_UPCOMING,
   STAFF_RECENT_DAYS,
   staffBulkUpdateSchema,
+  staffExportSchema,
   staffUpdateSchema,
   staffServicesUpdateSchema,
   staffUserLinkSchema,
   serviceReviewActionSchema,
   type LinkedService,
   type StaffBulkResult,
+  type StaffExportColumn,
   type StaffLinkableUsersResponse,
   type StaffListResponse,
   type BookingStatus,
@@ -24,9 +26,11 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
+import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
  * Staff, found from Clockify time entries (see clockify/staff.ts). Names and session counts are
@@ -121,6 +125,44 @@ const toMember = (r: Row): StaffMember => ({
 export { SELECT as STAFF_SELECT, toMember as toStaffMember, notFound as staffNotFound };
 export type { Row as StaffRow };
 
+function staffExportColumns(keys: readonly StaffExportColumn[], timeZone: string): XlsxColumn<Row>[] {
+  const cols: XlsxColumn<Row>[] = [];
+  for (const key of keys) {
+    switch (key) {
+      case 'name':
+        cols.push({ header: 'Name', width: 24, cell: (r) => textCell(r.name) });
+        cols.push({ header: 'Full name', width: 26, cell: (r) => textCell(r.full_name) });
+        break;
+      case 'status':
+        cols.push({ header: 'Status', width: 12, cell: (r) => textCell(r.active ? 'Active' : 'Inactive') });
+        break;
+      case 'services':
+        cols.push({ header: 'Services offered', width: 36, cell: (r) => textCell(r.services.map((s) => s.name).join(', ')) });
+        break;
+      case 'account':
+        cols.push({ header: 'App account', width: 24, cell: (r) => textCell(r.user_name) });
+        break;
+      case 'lastSession':
+        cols.push({ header: 'Last session', width: 14, cell: (r) => dateCell(r.last_session_at, timeZone) });
+        break;
+      case 'nextSession':
+        cols.push({ header: 'Next session', width: 14, cell: (r) => dateCell(r.next_session_at, timeZone) });
+        break;
+      case 'sessions':
+        cols.push({ header: `Sessions (${STAFF_RECENT_DAYS} d)`, width: 16, cell: (r) => numberCell(r.recent_sessions) });
+        break;
+      case 'hours':
+        cols.push({
+          header: `Hours (${STAFF_RECENT_DAYS} d)`,
+          width: 15,
+          cell: (r) => numberCell(Math.round((r.recent_seconds / 3600) * 10) / 10, '0.0'),
+        });
+        break;
+    }
+  }
+  return cols;
+}
+
 export async function staffRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
 
@@ -129,6 +171,35 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
     const body: StaffListResponse = { staff: rows.map(toMember) };
     return body;
   });
+
+  app.post(
+    '/api/staff/export',
+    { preHandler: [requirePermission(db, 'staff.read'), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const body = staffExportSchema.parse(req.body);
+      const uniqueIds = [...new Set(body.ids)];
+      const { rows } = await db.query<Row>(`${SELECT} AND s.id = ANY($3::uuid[])`, [ws, STAFF_RECENT_DAYS, uniqueIds]);
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const ordered = uniqueIds.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
+
+      const columns = staffExportColumns(body.columns, config.timeZone);
+      const buffer = await buildWorkbook('Staff', columns, ordered);
+
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'staff.exported',
+        outcome: 'success',
+        entityType: 'staff',
+        metadata: {
+          count: ordered.length,
+          scope: body.scope,
+          columns: body.columns,
+        },
+      });
+
+      return sendXlsx(reply, `staff-${clinicToday(config.timeZone)}.xlsx`, buffer);
+    },
+  );
 
   /** Recent and upcoming sessions for the details pane. Lists client names (PHI), so it is audited. */
   app.get('/api/staff/:id/sessions', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {

@@ -71,6 +71,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'schedule.week_published': 'Published a week to Clockify',
   'clients.price_groups_assigned': 'Assigned price groups from Clockify rates',
   'clients.bulk_updated': 'Bulk-edited clients',
+  'clients.exported': 'Exported clients to Excel',
+  'staff.exported': 'Exported staff to Excel',
   'staff.updated': 'Changed a staff member',
   'staff.bulk_updated': 'Bulk-edited staff',
   'staff.availability_updated': 'Changed a staff member’s availability',

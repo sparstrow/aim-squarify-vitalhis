@@ -19,7 +19,12 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
 
-export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
+type RequestOptions = {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+};
+
+async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
   const method = opts.method ?? 'GET';
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
@@ -39,9 +44,8 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PU
     throw new ApiRequestError(0, 'network', "Can't reach the server. Check your connection and try again.");
   }
 
-  if (res.status === 204) return undefined as T;
-  const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null);
     const parsed = apiErrorSchema.safeParse(data);
     const err = parsed.success
       ? new ApiRequestError(res.status, parsed.data.error.code, parsed.data.error.message)
@@ -49,5 +53,30 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PU
     if (res.status === 401 && !path.startsWith('/auth/')) onUnauthorized?.();
     throw err;
   }
+  return res;
+}
+
+export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const res = await request(path, opts);
+  if (res.status === 204) return undefined as T;
+  const data: unknown = await res.json().catch(() => null);
   return data as T;
+}
+
+/** POST to a file-returning endpoint (e.g. .xlsx export) with the same auth, CSRF and error handling as `api()`. */
+export async function apiBlob(path: string, body: unknown): Promise<Blob> {
+  const res = await request(path, { method: 'POST', body });
+  return res.blob();
+}
+
+/** Save a Blob as a browser download using a temporary object URL and revoke it afterwards. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

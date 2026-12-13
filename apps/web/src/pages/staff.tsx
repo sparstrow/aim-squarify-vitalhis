@@ -8,6 +8,7 @@ import {
   Calendar,
   CalendarClock,
   Command as CommandIcon,
+  Download,
   History,
   Maximize2,
   Minimize2,
@@ -24,10 +25,14 @@ import {
   isSimpleFilterTree,
   BOOKING_STATUSES,
   BOOKING_STATUS_LABELS,
+  STAFF_EXPORT_COLUMNS,
   STAFF_RECENT_DAYS,
   STAFF_TABS,
+  type ExportScope,
   type FilterTree,
   type StaffBulkResult,
+  type StaffExport,
+  type StaffExportColumn,
   type StaffMember,
   type StaffTab,
   type TableView,
@@ -63,8 +68,10 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
+import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -101,6 +108,7 @@ const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`)
 export function StaffPage() {
   const allowed = useCan('staff.read');
   const canEdit = useCan('staff.edit');
+  const canExport = useCan('data.export');
   const canManageAccess = useCan('users.manage');
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -131,6 +139,7 @@ export function StaffPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [groupByOpen, setGroupByOpen] = useState(false);
   const [viewsOpen, setViewsOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
   const [draftFilter, setDraftFilter] = useState<StaffFilterTree>(() => emptyFilterTree<StaffFilterField>());
 
@@ -366,6 +375,36 @@ export function StaffPage() {
   // Selection only keeps rows still shown.
   const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  const exportColumns = useMemo(
+    () =>
+      frozen.ordered.filter((c): c is TableColumnDef & { key: StaffExportColumn } =>
+        (STAFF_EXPORT_COLUMNS as readonly string[]).includes(c.key),
+      ),
+    [frozen.ordered],
+  );
+
+  const exportScopes = useMemo<ExportScopeOption[]>(() => {
+    const opts: ExportScopeOption[] = [];
+    if (canEdit) {
+      opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
+    }
+    opts.push({ id: 'all', label: 'All rows in this view', count: rows.length });
+    return opts;
+  }, [canEdit, picked.length, rows.length]);
+
+  const handleExport = useCallback(
+    (scope: ExportScope) => {
+      const columns = exportColumns.map((c) => c.key);
+      const body: StaffExport = {
+        scope,
+        columns,
+        ids: (scope === 'selected' ? picked : rows).map((r) => r.id),
+      };
+      return apiBlob('/staff/export', body);
+    },
+    [exportColumns, picked, rows],
+  );
 
   useEffect(() => {
     scrollContainerRef.current = tableCardRef.current?.querySelector<HTMLElement>('[data-slot=table-container]') ?? null;
@@ -800,6 +839,25 @@ export function StaffPage() {
                 open={viewsOpen}
                 onOpenChange={setViewsOpen}
               />
+
+              {canExport && (
+                <span className="inline-flex items-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    disabled={query.isPending || rows.length === 0}
+                    onClick={() => setExportOpen(true)}
+                  >
+                    <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <span>Export</span>
+                  </Button>
+                  <HelpTarget help={STAFF_HELP.export} label="Export">
+                    {null}
+                  </HelpTarget>
+                </span>
+              )}
             </div>
           </div>
 
@@ -948,6 +1006,20 @@ export function StaffPage() {
             {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openMember.id)} />}
           </div>
         </section>
+      )}
+
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export staff"
+          subtitle={savedViews.find((v) => v.id === activeViewId)?.name ?? `${TAB_LABELS[tab]} staff`}
+          noun={['staff member', 'staff']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="staff"
+          onExport={handleExport}
+        />
       )}
     </>
   );

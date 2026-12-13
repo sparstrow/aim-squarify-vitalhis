@@ -3,10 +3,12 @@ import { z } from 'zod';
 import {
   CARE_STATUS_LABELS,
   CARE_STATUSES,
+  EXPORT_MAX_ROWS,
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
+  clientsExportSchema,
   clientsFacetsQuerySchema,
   clientsQuerySchema,
   countFilterConditions,
@@ -14,6 +16,7 @@ import {
   RATE_MATCHES,
   type AssignSuggestedResult,
   type ClientBulkResult,
+  type ClientExportColumn,
   type CareStatus,
   type ClientDetail,
   type ClientFacetOption,
@@ -36,10 +39,12 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
+import { buildWorkbook, dateCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
  * Clients (synced from Clockify projects) and the services each one takes (ours).
@@ -313,27 +318,24 @@ function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
   );
 }
 
-export async function clientRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
-  app.post('/api/clients/query', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
-    const q = clientsQuerySchema.parse(req.body);
-    const money = seesMoney(req);
-    if (!money && usesPricing(q)) throw billingOnly();
-    const effectiveTab = q.tab ?? q.status ?? 'active';
-    const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
-    const baseParams: unknown[] = [
-      config.clockify.workspaceIds,
-      q.search ? likePattern(q.search) : null,
-      q.service && q.service !== 'none' ? q.service : null,
-      q.service === 'none',
-      groupId,
-      q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
-    ];
-    const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone), baseParams.length + 1);
-    const filterParams = [...baseParams, ...compiled.params];
-    const filterFields = filterFieldNames(q.filter);
-    const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
+/** Shared WHERE / ORDER BY builder for both /api/clients/query and /api/clients/export ('all'). */
+function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config) {
+  const effectiveTab = q.tab ?? q.status ?? 'active';
+  const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
+  const baseParams: unknown[] = [
+    config.clockify.workspaceIds,
+    q.search ? likePattern(q.search) : null,
+    q.service && q.service !== 'none' ? q.service : null,
+    q.service === 'none',
+    groupId,
+    q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
+  ];
+  const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone), baseParams.length + 1);
+  const filterParams = [...baseParams, ...compiled.params];
+  const filterFields = filterFieldNames(q.filter);
+  const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
 
-    const baseWhere = `c.deleted_at IS NULL
+  const baseWhere = `c.deleted_at IS NULL
         AND c.workspace_id = ANY($1::text[])
         AND ($2::text IS NULL OR c.name ILIKE $2
              OR EXISTS (SELECT 1 FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL AND (cc.name ILIKE $2 OR cc.email ILIKE $2)))
@@ -344,23 +346,63 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
              OR ($6 = 'none' AND c.price_group_id IS NULL)
              OR ($6 = 'review' AND ${PRICE_CHECK_REVIEW_SQL}))${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
 
-    const tabClause =
-      effectiveTab === 'active' ? '\n        AND NOT c.archived' : effectiveTab === 'archived' ? '\n        AND c.archived' : '';
-    const tabWhere = `${baseWhere}${tabClause}`;
+  const tabClause =
+    effectiveTab === 'active' ? '\n        AND NOT c.archived' : effectiveTab === 'archived' ? '\n        AND c.archived' : '';
+  const tabWhere = `${baseWhere}${tabClause}`;
 
-    const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
-    const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
-    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
+  const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
+  const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
+  const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
 
-    const rowParams = [...filterParams, q.pageSize, (q.page - 1) * q.pageSize];
+  return { effectiveTab, groupId, filterParams, filterFields, needsSessInWhere, baseWhere, tabWhere, groupDef, pgJoin, orderBy };
+}
+
+function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: boolean, timeZone: string): XlsxColumn<ClientRow>[] {
+  const cols: XlsxColumn<ClientRow>[] = [];
+  for (const key of keys) {
+    switch (key) {
+      case 'name':
+        cols.push({ header: 'Client', width: 30, cell: (r) => textCell(r.name) });
+        if (hasArchived) {
+          cols.push({ header: 'Archived in Clockify', width: 20, cell: (r) => textCell(r.archived ? 'Yes' : 'No') });
+        }
+        break;
+      case 'careStatus':
+        cols.push({ header: 'Status', width: 14, cell: (r) => textCell(CARE_STATUS_LABELS[r.care_status]) });
+        break;
+      case 'priceGroup':
+        cols.push({ header: 'Price group', width: 22, cell: (r) => textCell(r.price_group?.name ?? 'Not assigned') });
+        break;
+      case 'services':
+        cols.push({ header: 'Services', width: 36, cell: (r) => textCell(r.services.map((s) => s.name).join(', ')) });
+        break;
+      case 'lastSession':
+        cols.push({ header: 'Last session', width: 14, cell: (r) => dateCell(r.last_session_at, timeZone) });
+        break;
+      case 'nextSession':
+        cols.push({ header: 'Next session', width: 14, cell: (r) => dateCell(r.next_session_at, timeZone) });
+        break;
+    }
+  }
+  return cols;
+}
+
+export async function clientRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  app.post('/api/clients/query', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const q = clientsQuerySchema.parse(req.body);
+    const money = seesMoney(req);
+    if (!money && usesPricing(q)) throw billingOnly();
+    const built = buildClientsQuery(q, config);
+
+    const rowParams = [...built.filterParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
     const offsetIdx = rowParams.length;
 
     const { rows } = await db.query<ClientRow>(
       `SELECT ${CLIENT_COLUMNS}
-         FROM clients c${pgJoin}${SESS_LATERAL}
-        WHERE ${tabWhere}
-        ORDER BY ${orderBy}
+         FROM clients c${built.pgJoin}${SESS_LATERAL}
+        WHERE ${built.tabWhere}
+        ORDER BY ${built.orderBy}
         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       rowParams,
     );
@@ -369,24 +411,24 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       `SELECT count(*) FILTER (WHERE NOT c.archived)::int AS active,
               count(*) FILTER (WHERE c.archived)::int AS archived,
               count(*)::int AS all
-         FROM clients c${needsSessInWhere ? SESS_LATERAL : ''}
-        WHERE ${baseWhere}`,
-      filterParams,
+         FROM clients c${built.needsSessInWhere ? SESS_LATERAL : ''}
+        WHERE ${built.baseWhere}`,
+      built.filterParams,
     );
     const tabCounts = tabRows[0]!;
-    const total = tabCounts[effectiveTab];
+    const total = tabCounts[built.effectiveTab];
 
     let groups: ClientGroupSummary[] | undefined;
-    if (groupDef) {
+    if (built.groupDef) {
       const { rows: groupRows } = await db.query<{ key: string | null; count: number }>(
-        `SELECT ${groupDef.keyExpr} AS key,
+        `SELECT ${built.groupDef.keyExpr} AS key,
                 count(*)::int AS count
-           FROM clients c${pgJoin}${needsSessInWhere ? SESS_LATERAL : ''}
-          WHERE ${tabWhere}
-          GROUP BY ${groupDef.keyExpr}
-          ORDER BY ${groupDef.orderExpr}
+           FROM clients c${built.pgJoin}${built.needsSessInWhere ? SESS_LATERAL : ''}
+          WHERE ${built.tabWhere}
+          GROUP BY ${built.groupDef.keyExpr}
+          ORDER BY ${built.groupDef.orderExpr}
           LIMIT 500`,
-        filterParams,
+        built.filterParams,
       );
       groups = groupRows.map((g) => ({ key: g.key, count: g.count }));
     }
@@ -400,14 +442,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       metadata: {
         count: rows.length,
         page: q.page,
-        status: effectiveTab,
-        tab: effectiveTab,
+        status: built.effectiveTab,
+        tab: built.effectiveTab,
         groupBy: q.groupBy,
-        filterFields,
+        filterFields: built.filterFields,
         conditionCount: countFilterConditions(q.filter),
         searched: !!q.search,
         service: q.service ? (q.service === 'none' ? 'none' : 'one') : 'all',
-        priceGroup: q.priceGroup ? (groupId ? 'one' : q.priceGroup) : 'all',
+        priceGroup: q.priceGroup ? (built.groupId ? 'one' : q.priceGroup) : 'all',
       },
     });
     const body: ClientsResponse = {
@@ -420,6 +462,85 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     };
     return body;
   });
+
+  app.post(
+    '/api/clients/export',
+    { preHandler: [requirePermission(db, 'clients.read'), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const body = clientsExportSchema.parse(req.body);
+      const money = seesMoney(req);
+      if (!money && (body.columns.includes('priceGroup') || (body.scope === 'all' && usesPricing(body.query)))) {
+        throw billingOnly();
+      }
+
+      let rows: ClientRow[];
+      let extraMetadata: Record<string, unknown> = {};
+
+      if (body.scope === 'all') {
+        const built = buildClientsQuery(body.query, config);
+        const params = [...built.filterParams, EXPORT_MAX_ROWS + 1];
+        const limitIdx = params.length;
+        const result = await db.query<ClientRow>(
+          `SELECT ${CLIENT_COLUMNS}
+             FROM clients c${built.pgJoin}${SESS_LATERAL}
+            WHERE ${built.tabWhere}
+            ORDER BY ${built.orderBy}
+            LIMIT $${limitIdx}`,
+          params,
+        );
+        if (result.rows.length > EXPORT_MAX_ROWS) {
+          throw new HttpError(
+            400,
+            'export_too_large',
+            `More than ${EXPORT_MAX_ROWS.toLocaleString()} clients match. Narrow your filters and try again.`,
+          );
+        }
+        rows = result.rows;
+        extraMetadata = {
+          tab: built.effectiveTab,
+          groupBy: body.query.groupBy,
+          filterFields: built.filterFields,
+          conditionCount: countFilterConditions(body.query.filter),
+          searched: !!body.query.search,
+          service: body.query.service ? (body.query.service === 'none' ? 'none' : 'one') : 'all',
+          priceGroup: body.query.priceGroup ? (built.groupId ? 'one' : body.query.priceGroup) : 'all',
+        };
+      } else {
+        const uniqueIds = [...new Set(body.ids)];
+        const result = await db.query<ClientRow>(
+          `SELECT ${CLIENT_COLUMNS}
+             FROM clients c${SESS_LATERAL}
+            WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
+          [uniqueIds, config.clockify.workspaceIds],
+        );
+        const byId = new Map(result.rows.map((r) => [r.id, r]));
+        rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is ClientRow => r !== undefined);
+      }
+
+      const columns = clientExportColumns(
+        body.columns,
+        rows.some((r) => r.archived),
+        config.timeZone,
+      );
+      const buffer = await buildWorkbook('Clients', columns, rows);
+
+      // Audit before sending (fail closed). Never names, search text or filter values.
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'clients.exported',
+        outcome: 'success',
+        entityType: 'clients',
+        metadata: {
+          count: rows.length,
+          scope: body.scope,
+          columns: body.columns,
+          ...extraMetadata,
+        },
+      });
+
+      return sendXlsx(reply, `clients-${clinicToday(config.timeZone)}.xlsx`, buffer);
+    },
+  );
 
   // Services, price groups, rate match, and price check counts for the Filter dropdown.
   // No client names returned; still requires clients.read and is audited with counts only.

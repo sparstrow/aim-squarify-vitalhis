@@ -245,4 +245,9 @@ export const STAFF_HELP = {
     title: 'For',
     body: 'Which of your linked Clockify names the request is for. Choose it if you have more than one.',
   },
+  export: {
+    title: 'Export staff',
+    body: 'Downloads the staff list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows or everyone matching your current filters.',
+    note: 'Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 } satisfies HelpMap;

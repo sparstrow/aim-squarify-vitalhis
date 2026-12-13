@@ -87,6 +87,33 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'export-excel',
+    area: 'Clients',
+    title: 'Export Clients or Staff to Excel',
+    summary:
+      'Download the Clients or Staff table as an Excel (.xlsx) spreadsheet. You can export just the rows you ticked, the current page, or every row matching your current tab, search, filters and sort.',
+    who: 'Owners and admins by default (anyone with Export to Excel on Roles & access)',
+    steps: [
+      {
+        text: 'Open Clients or Staff. Set up the tab, search, filters, sort and visible columns you want, then click Export in the toolbar.',
+        shot: { src: 'export-button.png', caption: 'The Export button in the Clients toolbar.' },
+      },
+      {
+        text: 'Choose Selected rows, This page (Clients only) or All rows in this view. Read the privacy notice—the file holds protected health information and the download is recorded in the audit log—then click Export N rows.',
+        shot: { src: 'export-dialog.png', caption: 'The export dialog with row scope options and the privacy warning.' },
+      },
+      {
+        text: 'Your browser downloads clients-YYYY-MM-DD.xlsx or staff-YYYY-MM-DD.xlsx with the visible columns in their on-screen order. If any exported client is archived, an Archived in Clockify column is added after Client; Staff exports add Full name after Name.',
+      },
+    ],
+    situations: [
+      { when: 'You don’t see the Export button', shows: 'Your role doesn’t have the Export to Excel permission. An owner or admin can turn it on under Roles & access.' },
+      { when: 'No rows are ticked', shows: 'Selected rows is off in the dialog; pick This page or All rows in this view instead.' },
+      { when: 'You don’t have billing access', shows: 'The Price group column isn’t shown in the table or included in the exported file.' },
+      { when: 'There are no rows in the current view', shows: 'The Export button is off until you change or clear your filters.' },
+    ],
+  },
+  {
     id: 'staff-last-day',
     area: 'Staff',
     title: 'Enter a therapist’s last day',

@@ -20,3 +20,4 @@ export * from './exclusions.ts';
 export * from './slot-finder.ts';
 export * from './schedule-proposals.ts';
 export * from './notes.ts';
+export * from './export.ts';
