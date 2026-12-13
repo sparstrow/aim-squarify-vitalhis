@@ -335,7 +335,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
 
     const baseWhere = `c.deleted_at IS NULL
         AND c.workspace_id = ANY($1::text[])
-        AND ($2::text IS NULL OR c.name ILIKE $2)
+        AND ($2::text IS NULL OR c.name ILIKE $2
+             OR EXISTS (SELECT 1 FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL AND (cc.name ILIKE $2 OR cc.email ILIKE $2)))
         AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.service_id = $3 AND cs.deleted_at IS NULL))
         AND (NOT $4::boolean OR NOT EXISTS (SELECT 1 FROM client_services cs WHERE cs.client_id = c.id AND cs.deleted_at IS NULL))
         AND ($5::uuid IS NULL OR c.price_group_id = $5)
