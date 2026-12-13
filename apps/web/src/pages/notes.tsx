@@ -297,7 +297,7 @@ export function NotesPage() {
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-48">Record</TableHead>
                 <TableHead className="w-28">Type</TableHead>
-                <TableHead>Note</TableHead>
+                <TableHead className="min-w-72">Note</TableHead>
                 <TableHead className="w-44">Added by</TableHead>
                 <TableHead className="w-48">Date &amp; time</TableHead>
                 <TableHead className="w-24">
@@ -343,7 +343,7 @@ export function NotesPage() {
                             {NOTE_ENTITY_LABELS[n.entity.type]}
                           </Badge>
                         </TableCell>
-                        <TableCell className="max-w-xl whitespace-normal">
+                        <TableCell className="min-w-72 max-w-xl whitespace-normal">
                           <p className={cn('text-sm leading-relaxed break-words whitespace-pre-wrap', invalid && 'text-muted-foreground line-through')}>
                             {n.body}
                           </p>
