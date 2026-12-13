@@ -65,6 +65,22 @@ interface ClientRow {
   next_session_at: Date | null;
 }
 
+/** The list adds each client's first parent or contact (PHI: the route needs clients.read, as contacts do). */
+interface ClientListDbRow extends ClientRow {
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_count: number;
+}
+
+const CONTACT_LATERAL = `
+  LEFT JOIN LATERAL (
+    SELECT cc.name, cc.email, count(*) OVER ()::int AS total
+      FROM client_contacts cc
+     WHERE cc.client_id = c.id AND cc.deleted_at IS NULL
+     ORDER BY cc.created_at, cc.id
+     LIMIT 1
+  ) contact ON true`;
+
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const idParams = z.object({ id: z.string().uuid() });
 const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
@@ -398,9 +414,10 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const limitIdx = rowParams.length - 1;
     const offsetIdx = rowParams.length;
 
-    const { rows } = await db.query<ClientRow>(
-      `SELECT ${CLIENT_COLUMNS}
-         FROM clients c${built.pgJoin}${SESS_LATERAL}
+    const { rows } = await db.query<ClientListDbRow>(
+      `SELECT ${CLIENT_COLUMNS},
+              contact.name AS contact_name, contact.email AS contact_email, coalesce(contact.total, 0) AS contact_count
+         FROM clients c${built.pgJoin}${SESS_LATERAL}${CONTACT_LATERAL}
         WHERE ${built.tabWhere}
         ORDER BY ${built.orderBy}
         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -453,7 +470,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       },
     });
     const body: ClientsResponse = {
-      clients: money ? rows.map(toClient) : rows.map((r) => ({ ...toClient(r), ...NO_MONEY })),
+      clients: rows.map((r) => ({
+        ...toClient(r),
+        ...(money ? {} : NO_MONEY),
+        contact: r.contact_name === null ? null : { name: r.contact_name, email: r.contact_email },
+        contactCount: r.contact_count,
+      })),
       page: q.page,
       pageSize: q.pageSize,
       total,

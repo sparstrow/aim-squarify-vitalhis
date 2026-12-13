@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { clientsResponseSchema } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -80,5 +81,30 @@ describe('parents and contacts', () => {
     expect(await search('maria@example.com')).toEqual([]);
     const audit = await lastAudit('clients.viewed');
     expect(JSON.stringify(audit.metadata)).not.toContain('maria');
+  });
+
+  it('the Clients list shows the first contact and how many there are, only to people who can see clients', async () => {
+    const cam = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p3', 'Cam Child (CC)') RETURNING id`, [WS])).rows[0]!.id;
+    const row = async () => {
+      const res = await req('POST', '/api/clients/query', sched, { tab: 'all' });
+      return (clientsResponseSchema.parse(res.json()).clients.find((c) => c.id === cam))!;
+    };
+    expect(await row()).toMatchObject({ contact: null, contactCount: 0 });
+
+    const first = (await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'First Parent', relationship: null, email: '' })).json().contacts[0].id;
+    await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'Second Parent', relationship: null, email: 'second@familymail.test' });
+    expect(await row()).toMatchObject({ contact: { name: 'First Parent', email: null }, contactCount: 2 });
+
+    // A removed contact no longer counts.
+    await req('DELETE', `/api/clients/${cam}/contacts/${first}`, sched);
+    expect(await row()).toMatchObject({ contact: { name: 'Second Parent', email: 'second@familymail.test' }, contactCount: 1 });
+
+    const audit = JSON.stringify((await lastAudit('clients.viewed')).metadata);
+    expect(audit).not.toContain('Parent');
+    expect(audit).not.toContain('familymail');
+
+    const denied = await req('POST', '/api/clients/query', staff, { tab: 'all' });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.body).not.toContain('familymail');
   });
 });

@@ -38,6 +38,7 @@ import {
   type ClientFilterField,
   type ClientFilterTree,
   type ClientGroupBy,
+  type ClientListRow,
   type ClientSort,
   type ClientSortKey,
   type ClientsExport,
@@ -131,10 +132,12 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
 };
 
 /** ⓘ for column headers that aren't sort buttons. */
-const COLUMN_HELP: Record<string, HelpEntry> = { careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken };
+const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken };
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
+  { key: 'parentName', label: 'Parent name', width: 176 },
+  { key: 'parentEmail', label: 'Parent email', width: 232 },
   { key: 'careStatus', label: 'Status', width: 120 },
   { key: 'priceGroup', label: 'Price group', width: 184 },
   { key: 'services', label: 'Services', width: 280 },
@@ -217,6 +220,34 @@ function SessionCell({ iso, empty }: { iso: string | null; empty: string }) {
       <span className="block whitespace-nowrap">{formatDate(iso)}</span>
       <span className="block truncate text-[11px] text-muted-foreground">{formatRelative(iso)}</span>
     </div>
+  );
+}
+
+/** The client's first parent or contact, and how many more they have (all of them are in the client pane). */
+function ParentNameCell({ client }: { client: ClientListRow }) {
+  if (!client.contact) return <span className="text-muted-foreground">None added</span>;
+  const more = client.contactCount - 1;
+  return (
+    <span className="flex items-center gap-1.5 overflow-hidden">
+      <span className="truncate" title={client.contact.name}>
+        {client.contact.name}
+      </span>
+      {more > 0 && (
+        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground" title={`${more} more in the client’s details`}>
+          +{more}
+          <span className="sr-only"> more</span>
+        </Badge>
+      )}
+    </span>
+  );
+}
+
+function ParentEmailCell({ contact }: { contact: ClientListRow['contact'] }) {
+  if (!contact?.email) return <span className="text-muted-foreground">{contact ? 'No email' : '—'}</span>;
+  return (
+    <span className="block truncate" title={contact.email}>
+      {contact.email}
+    </span>
   );
 }
 
@@ -595,7 +626,7 @@ export function ClientsPage() {
     for (const g of query.data?.groups ?? []) {
       totalsByKey.set(groupId(g.key), g.count);
     }
-    const groups: { id: string; key: string | null; rows: Client[]; count: number }[] = [];
+    const groups: { id: string; key: string | null; rows: ClientListRow[]; count: number }[] = [];
     for (const row of rows) {
       const k = groupKeyOfRow(prefs.groupBy, row);
       const gid = groupId(k);
@@ -795,7 +826,7 @@ export function ClientsPage() {
     };
   };
 
-  const renderCellContent = (colKey: string, c: Client) => {
+  const renderCellContent = (colKey: string, c: ClientListRow) => {
     switch (colKey) {
       case 'name':
         return (
@@ -810,6 +841,10 @@ export function ClientsPage() {
             )}
           </span>
         );
+      case 'parentName':
+        return <ParentNameCell client={c} />;
+      case 'parentEmail':
+        return <ParentEmailCell contact={c.contact} />;
       case 'careStatus':
         return <CareStatusBadge status={c.careStatus} />;
       case 'priceGroup':
@@ -825,7 +860,7 @@ export function ClientsPage() {
     }
   };
 
-  const renderDataRow = (c: Client) => {
+  const renderDataRow = (c: ClientListRow) => {
     const isOpen = c.id === openId;
     const isSelected = selected.has(c.id);
     const isFocused = c.id === focusedId;

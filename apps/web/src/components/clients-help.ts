@@ -7,6 +7,15 @@ export const CLIENTS_HELP = {
     body: 'The parents or guardians the clinic writes to, with their email. When an email comes in from a parent, search their name or email on the Clients page to find the child.',
     note: 'Kept in VitalHIS only, not in Clockify. Add as many as the family needs.',
   },
+  parentName: {
+    title: 'Parent name',
+    body: 'The parent or guardian the clinic writes to: the first one added for the client. “+1” and so on means there are more; click the client to see them all. “None added” means no parent has been entered yet.',
+    note: 'Add or change parents in the client’s details, under Parents and contacts.',
+  },
+  parentEmail: {
+    title: 'Parent email',
+    body: 'The email address of the parent shown beside it. “No email” means that parent was added without one.',
+  },
   contactRelationship: {
     title: 'Relationship',
     body: 'How they’re related to the client, e.g. Mother, Father or Guardian. Pick one of the suggestions or type your own.',
@@ -17,7 +26,7 @@ export const CLIENTS_HELP = {
   },
   clients: {
     title: 'Clients',
-    body: 'Everyone the clinic sees, with their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
+    body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
   status: {
@@ -87,7 +96,7 @@ export const CLIENTS_HELP = {
   },
   export: {
     title: 'Export clients',
-    body: 'Downloads the client list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows, this page, or everyone matching your current filters.',
+    body: 'Downloads the client list as an Excel (.xlsx) file with the columns currently shown on screen (except Parent name and Parent email), in the same order. Export the selected rows, this page, or everyone matching your current filters.',
     note: 'Contains protected health information. Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
   },
 } satisfies HelpMap;
