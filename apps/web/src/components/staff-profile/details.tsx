@@ -183,7 +183,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
               {lastDayPast
                 ? 'Will change to Not bookable when you save: the last day has passed, so they’ll be set to inactive.'
                 : !member.active
-                  ? 'Inactive, so always Not bookable. Set them back to active on the Staff page to change it.'
+                  ? 'Inactive, so always Not bookable. Set them back to active (Status) to change it.'
                   : closesBooking
                 ? 'Will change to No new clients when you save, because a last day is set.'
                 : bookingStatus === 'no_new_clients'

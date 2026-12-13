@@ -55,6 +55,18 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
       },
       {
+        text: 'If the last day has already passed (for example, entered late), the Booking field says it will change to Not bookable. Click Save.',
+        shot: { src: 'last-day-past-form.png', caption: 'A last day in the past: booking will change to Not bookable.' },
+      },
+      {
+        text: 'The pop-up says booking changed to Not bookable and that they’re now inactive. Owners and admins get the notification right away.',
+        shot: { src: 'last-day-past-popup.png', caption: 'Last day saved: Not bookable and inactive straight away.' },
+      },
+      {
+        text: 'While a therapist is inactive, Booking stays Not bookable and can’t be changed. Set them back to active first (Status, at the top of their profile); they stay Not bookable until you change it.',
+        shot: { src: 'last-day-inactive-booking.png', caption: 'An inactive therapist: Booking is locked at Not bookable.' },
+      },
+      {
         text: 'The day after the last day, the app sets them to inactive and Not bookable and turns their app account off. Owners and admins get a notification in the bell and on the Notifications page. Close it with X once you’ve seen it.',
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
