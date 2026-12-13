@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS = [
   'client.updated',
   'clients.price_groups_assigned',
   'clients.bulk_updated',
+  'clients.exported',
+  'staff.exported',
   'service.updated',
   'services.bulk_updated',
   'discipline.created',

@@ -85,4 +85,9 @@ export const CLIENTS_HELP = {
     title: 'Add or remove services',
     body: 'Add services to every selected client, or remove services from every selected client. The services each client already has are kept.',
   },
+  export: {
+    title: 'Export clients',
+    body: 'Downloads the client list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows, this page, or everyone matching your current filters.',
+    note: 'Contains protected health information. Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 } satisfies HelpMap;

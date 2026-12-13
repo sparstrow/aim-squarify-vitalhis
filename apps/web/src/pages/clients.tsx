@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Command as CommandIcon,
+  Download,
   History,
   Layers,
   Maximize2,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   CARE_STATUS_LABELS,
+  CLIENT_EXPORT_COLUMNS,
   CLIENT_GROUP_BY,
   CLIENT_PAGE_SIZES,
   CLIENT_TABS,
@@ -32,14 +34,17 @@ import {
   isSimpleFilterTree,
   type CareStatus,
   type Client,
+  type ClientExportColumn,
   type ClientFilterField,
   type ClientFilterTree,
   type ClientGroupBy,
   type ClientSort,
   type ClientSortKey,
+  type ClientsExport,
   type ClientsFacetsResponse,
   type ClientsResponse,
   type ClientTab,
+  type ExportScope,
   type RateMatch,
   type TableView,
   type TableViewConfig,
@@ -57,6 +62,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { CareStatusBadge } from '@/components/care-status';
 import { ClientBulkEditDialog } from '@/components/client-bulk-edit-dialog';
 import { ClientDetailsPane } from '@/components/client-panel';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import {
   AdvancedFilterSheet,
@@ -83,7 +89,7 @@ import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { CLIENTS_HELP } from '@/components/clients-help';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -343,6 +349,7 @@ function Pagination(props: {
 export function ClientsPage() {
   const allowed = useCan('clients.read');
   const canEdit = useCan('clients.edit');
+  const canExport = useCan('data.export');
   const seesMoney = useCan('billing.read');
   const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
   const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string };
@@ -362,6 +369,7 @@ export function ClientsPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Popover/sheet controlled open states (for keyboard shortcuts F / Shift+F / G / V)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -623,6 +631,53 @@ export function ClientsPage() {
   // Selection only keeps rows still shown (this page, this filter).
   const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  const exportColumns = useMemo(
+    () =>
+      frozen.ordered.filter(
+        (c): c is TableColumnDef & { key: ClientExportColumn } =>
+          (CLIENT_EXPORT_COLUMNS as readonly string[]).includes(c.key) && (seesMoney || c.key !== 'priceGroup'),
+      ),
+    [frozen.ordered, seesMoney],
+  );
+
+  const exportScopes = useMemo<ExportScopeOption[]>(() => {
+    const opts: ExportScopeOption[] = [];
+    if (canEdit) {
+      opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
+    }
+    opts.push(
+      { id: 'page', label: 'This page', count: rows.length },
+      { id: 'all', label: 'All rows in this view', count: total },
+    );
+    return opts;
+  }, [canEdit, picked.length, rows.length, total]);
+
+  const handleExport = useCallback(
+    (scope: ExportScope) => {
+      const columns = exportColumns.map((c) => c.key);
+      const body: ClientsExport =
+        scope === 'all'
+          ? {
+              scope: 'all',
+              columns,
+              query: {
+                ...(search ? { search } : {}),
+                tab,
+                ...(hasFilter ? { filter: filterTree } : {}),
+                groupBy: prefs.groupBy,
+                ...(sort ? { sort } : {}),
+              },
+            }
+          : {
+              scope,
+              columns,
+              ids: (scope === 'selected' ? picked : rows).map((r) => r.id),
+            };
+      return apiBlob('/clients/export', body);
+    },
+    [exportColumns, search, tab, hasFilter, filterTree, prefs.groupBy, sort, picked, rows],
+  );
 
   const toggleSelectOne = useCallback((id: string) => {
     setSelected((cur) => {
@@ -1007,6 +1062,25 @@ export function ClientsPage() {
               open={viewsOpen}
               onOpenChange={setViewsOpen}
             />
+
+            {canExport && (
+              <span className="inline-flex items-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  disabled={query.isPending || query.isPlaceholderData || query.isError || total === 0 || rows.length === 0}
+                  onClick={() => setExportOpen(true)}
+                >
+                  <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>Export</span>
+                </Button>
+                <HelpTarget help={CLIENTS_HELP.export} label="Export">
+                  {null}
+                </HelpTarget>
+              </span>
+            )}
           </div>
         </div>
 
@@ -1217,6 +1291,20 @@ export function ClientsPage() {
           </div>
         )}
       </div>
+
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export clients"
+          subtitle={savedViews.find((v) => v.id === activeViewId)?.name ?? `${TAB_LABELS[tab]} clients`}
+          noun={['client', 'clients']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="clients"
+          onExport={handleExport}
+        />
+      )}
     </>
   );
 }
