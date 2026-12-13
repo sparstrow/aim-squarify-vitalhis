@@ -32,6 +32,7 @@ import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/compone
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
+import { NotesSection } from '@/components/notes/notes-section';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
@@ -351,33 +352,40 @@ function OverviewTab({
         <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        {seesSessions && (
-          <Card className="gap-3">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-sm">
-                <HelpTarget help={STAFF_HELP.thisWeek}>This week</HelpTarget>
-              </CardTitle>
-              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('schedule')}>
-                Open schedule
-              </Button>
-            </CardHeader>
+        <div className="space-y-4">
+          {seesSessions && (
+            <Card className="gap-3">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-sm">
+                  <HelpTarget help={STAFF_HELP.thisWeek}>This week</HelpTarget>
+                </CardTitle>
+                <Button variant="link" size="sm" className="h-auto p-0" onClick={() => onTab('schedule')}>
+                  Open schedule
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {week.isError ? (
+                  <ErrorState message="This week’s sessions could not be loaded." onRetry={() => void week.refetch()} />
+                ) : !week.data ? (
+                  <div className="space-y-2">
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <Skeleton key={i} className="h-11 w-full" />
+                    ))}
+                  </div>
+                ) : sessions.length === 0 ? (
+                  <p className="py-4 text-sm text-muted-foreground">No sessions this week.</p>
+                ) : (
+                  <WeekList sessions={sessions} />
+                )}
+              </CardContent>
+            </Card>
+          )}
+          <Card>
             <CardContent>
-              {week.isError ? (
-                <ErrorState message="This week’s sessions could not be loaded." onRetry={() => void week.refetch()} />
-              ) : !week.data ? (
-                <div className="space-y-2">
-                  {Array.from({ length: 4 }, (_, i) => (
-                    <Skeleton key={i} className="h-11 w-full" />
-                  ))}
-                </div>
-              ) : sessions.length === 0 ? (
-                <p className="py-4 text-sm text-muted-foreground">No sessions this week.</p>
-              ) : (
-                <WeekList sessions={sessions} />
-              )}
+              <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />
             </CardContent>
           </Card>
-        )}
+        </div>
         <div className="space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}

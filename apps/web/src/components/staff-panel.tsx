@@ -25,6 +25,7 @@ import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { AccessSection } from '@/components/staff-access';
+import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -406,6 +407,8 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
           </Label>
           <ServicesEditorBody editor={editor} id="staff-pane-services" />
         </section>
+
+        <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />
 
         <div>
           <DetailRow icon={<History />} label="Last session">

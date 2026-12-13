@@ -39,6 +39,7 @@ import { exclusionRoutes } from './routes/exclusions.ts';
 import { slotFinderRoutes } from './routes/slot-finder.ts';
 import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
+import { notesRoutes } from './routes/notes.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
 export async function buildApp({
@@ -162,6 +163,7 @@ export async function buildApp({
   await app.register(slotFinderRoutes, { config, db });
   await app.register(clientAvailabilityRoutes, { config, db });
   await app.register(scheduleProposalRoutes, { config, db });
+  await app.register(notesRoutes, { config, db });
   await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
 
   return app;

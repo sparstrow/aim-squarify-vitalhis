@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, ROLE_LABELS, type Permission } from '@vitalhis/shared';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, LogOut, Menu, Monitor, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -26,8 +26,10 @@ import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shor
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
+const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
+
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -46,6 +48,7 @@ const NAV: NavItem[] = [
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
   { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
+  { to: '/notes', label: 'Notes', icon: NotebookPen, permission: NOTE_READ_PERMISSIONS },
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
