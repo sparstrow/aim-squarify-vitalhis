@@ -7,6 +7,38 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'client-contacts',
+    area: 'Clients',
+    title: 'Add a parent’s email, and find a client from it',
+    summary:
+      'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email. When an email comes in, paste the address into the Clients search to find the child.',
+    who: 'Owners, admins, schedulers and accountants (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open Clients and click the client. In the pane (or on their profile’s Overview), find Parents and contacts and click Add.',
+        shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
+      },
+      {
+        text: 'Enter the parent’s name, their relationship (pick Mother, Father, Guardian… or type your own) and the email they write from. Click Add contact. Add the other parent the same way.',
+        shot: { src: 'contacts-form.png', caption: 'Add a parent or contact: name, relationship and email.' },
+      },
+      {
+        text: 'They’re listed under Parents and contacts. Click an email to write to them, or the copy button to copy it.',
+        shot: { src: 'contacts-list.png', caption: 'Two parents, each with an email.' },
+      },
+      {
+        text: 'When an email comes in from a parent, paste their address (or type their name) into the Clients search. The child they belong to is listed.',
+        shot: { src: 'contacts-search.png', caption: 'The Clients search finds the client from a parent’s email.' },
+      },
+    ],
+    situations: [
+      { when: 'The email isn’t a valid address', shows: '“Enter a valid email address.” under the field, and the button stays off.' },
+      { when: 'You only know the name', shows: 'Leave the email empty; the row says “No email”. The search still finds the client by the name.' },
+      { when: 'Two children share a parent', shows: 'Add the parent to each child. The search lists both.' },
+      { when: 'A parent is removed', shows: 'The search no longer finds the client by their name or email.' },
+    ],
+  },
+  {
     id: 'staff-last-day',
     area: 'Staff',
     title: 'Enter a therapist’s last day',

@@ -870,7 +870,7 @@ export function ClientsPage() {
               ref={searchInputRef}
               id="clients-search"
               type="search"
-              placeholder="Search… (/)"
+              placeholder="Name, parent or email… (/)"
               className="h-8 pl-8 text-xs"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -880,6 +880,9 @@ export function ClientsPage() {
               autoComplete="off"
             />
           </div>
+          <HelpTarget help={CLIENTS_HELP.search} label="Search">
+            {null}
+          </HelpTarget>
 
           <FilterMenu
             fields={filterFields}

@@ -1,0 +1,248 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Copy, Loader2, Mail, Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  CONTACT_EMAIL_MAX,
+  CONTACT_NAME_MAX,
+  CONTACT_RELATIONSHIP_MAX,
+  CONTACT_RELATIONSHIPS,
+  clientContactInputSchema,
+  type ClientContact,
+  type ClientContactInput,
+  type ClientContactsResponse,
+} from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import { CLIENTS_HELP } from '@/components/clients-help';
+import { api } from '@/lib/api';
+import { useCan } from '@/lib/session';
+
+/**
+ * Parents and contacts of a client: who the clinic writes to (name, relationship, email). Shown in the
+ * client pane and on the profile's Overview. Seeing them needs clients.read; changing them, clients.edit.
+ * The Clients search matches their names and emails.
+ */
+
+const contactsKey = (clientId: string) => ['client-contacts', clientId] as const;
+
+export function ClientContactsSection({ clientId, clientName }: { clientId: string; clientName: string }) {
+  const canEdit = useCan('clients.edit');
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<ClientContact | null>(null);
+  const [removing, setRemoving] = useState<ClientContact | null>(null);
+  const list = useQuery({ queryKey: contactsKey(clientId), queryFn: () => api<ClientContactsResponse>(`/clients/${clientId}/contacts`) });
+
+  const copy = (email: string) =>
+    void navigator.clipboard.writeText(email).then(
+      () => toast.success('Email copied'),
+      () => toast.error('Couldn’t copy. Select the email and copy it instead.'),
+    );
+
+  return (
+    <section aria-labelledby={`contacts-${clientId}`} className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={`contacts-${clientId}`} className="text-sm font-medium">
+          <HelpTarget help={CLIENTS_HELP.contacts}>Parents and contacts</HelpTarget>
+        </h3>
+        {canEdit && list.data && (
+          <Button variant="link" size="sm" className="h-auto gap-1 p-0" onClick={() => setAdding(true)}>
+            <Plus className="size-3" aria-hidden="true" />
+            Add
+          </Button>
+        )}
+      </div>
+      {list.isError ? (
+        <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
+      ) : !list.data ? (
+        <Skeleton className="h-10 w-full" />
+      ) : !list.data.contacts.length ? (
+        <p className="text-sm text-muted-foreground">
+          None yet.{canEdit ? ' Add the parents or guardians the clinic writes to, so an email from them finds this client.' : ''}
+        </p>
+      ) : (
+        <ul className="divide-y rounded-md border text-sm" aria-label="Parents and contacts">
+          {list.data.contacts.map((c) => (
+            <li key={c.id} className="flex items-start gap-2 px-3 py-2">
+              <UsersRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="min-w-0 truncate font-medium">{c.name}</span>
+                  {c.relationship && (
+                    <Badge variant="secondary" className="shrink-0 font-normal">
+                      {c.relationship}
+                    </Badge>
+                  )}
+                </div>
+                {c.email ? (
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <a href={`mailto:${c.email}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
+                      {c.email}
+                    </a>
+                    <Button variant="ghost" size="icon" className="size-6 text-muted-foreground" onClick={() => copy(c.email!)} aria-label={`Copy ${c.name}’s email`} title="Copy email">
+                      <Copy className="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-0.5 text-xs italic text-muted-foreground/70">No email</p>
+                )}
+              </div>
+              {canEdit && (
+                <>
+                  <Button variant="ghost" size="icon" className="size-7" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="size-7" onClick={() => setRemoving(c)} aria-label={`Remove ${c.name}`}>
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && <ContactDialog clientId={clientId} clientName={clientName} onClose={() => setAdding(false)} />}
+      {editing && <ContactDialog clientId={clientId} clientName={clientName} editing={editing} onClose={() => setEditing(null)} />}
+      {removing && <RemoveContactDialog clientId={clientId} contact={removing} onClose={() => setRemoving(null)} />}
+    </section>
+  );
+}
+
+/** After a change: the list, and the Clients search (it matches contacts). */
+function useSaved(clientId: string) {
+  const queryClient = useQueryClient();
+  return (next: ClientContactsResponse) => {
+    queryClient.setQueryData(contactsKey(clientId), next);
+    void queryClient.invalidateQueries({ queryKey: ['clients'] });
+  };
+}
+
+function ContactDialog({ clientId, clientName, editing, onClose }: { clientId: string; clientName: string; editing?: ClientContact; onClose: () => void }) {
+  const saved = useSaved(clientId);
+  const [name, setName] = useState(editing?.name ?? '');
+  const [relationship, setRelationship] = useState(editing?.relationship ?? '');
+  const [email, setEmail] = useState(editing?.email ?? '');
+  const body: ClientContactInput = { name, relationship: relationship || null, email: email || null };
+  const check = clientContactInputSchema.safeParse(body);
+  const emailBad = !!email.trim() && !check.success && check.error.issues.some((i) => i.path[0] === 'email');
+  const save = useMutation({
+    mutationFn: () =>
+      api<ClientContactsResponse>(editing ? `/clients/${clientId}/contacts/${editing.id}` : `/clients/${clientId}/contacts`, {
+        method: editing ? 'PUT' : 'POST',
+        body,
+      }),
+    onSuccess: (next) => {
+      saved(next);
+      toast.success(editing ? 'Contact saved' : 'Contact added');
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (check.success && !save.isPending) save.mutate();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{editing ? 'Edit contact' : 'Add a parent or contact'}</DialogTitle>
+          <DialogDescription>For {clientName}. The Clients search finds this client by their name or email.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="contact-name">Name</Label>
+            <Input id="contact-name" autoComplete="off" maxLength={CONTACT_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Maria Lopez" autoFocus />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="contact-relationship">
+              <HelpTarget help={CLIENTS_HELP.contactRelationship}>Relationship (optional)</HelpTarget>
+            </Label>
+            <Input
+              id="contact-relationship"
+              list="contact-relationships"
+              autoComplete="off"
+              maxLength={CONTACT_RELATIONSHIP_MAX}
+              value={relationship}
+              onChange={(e) => setRelationship(e.target.value)}
+              placeholder="e.g. Mother"
+            />
+            <datalist id="contact-relationships">
+              {CONTACT_RELATIONSHIPS.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="contact-email">Email (optional)</Label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="contact-email"
+                type="email"
+                autoComplete="off"
+                maxLength={CONTACT_EMAIL_MAX}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+                className="pl-8"
+                aria-invalid={emailBad}
+                aria-describedby="contact-email-hint"
+              />
+            </div>
+            <p id="contact-email-hint" className={emailBad ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+              {emailBad ? 'Enter a valid email address.' : 'The address they write from, so searching it finds this client.'}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!check.success || save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {editing ? 'Save' : 'Add contact'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoveContactDialog({ clientId, contact, onClose }: { clientId: string; contact: ClientContact; onClose: () => void }) {
+  const saved = useSaved(clientId);
+  const remove = useMutation({
+    mutationFn: () => api<ClientContactsResponse>(`/clients/${clientId}/contacts/${contact.id}`, { method: 'DELETE' }),
+    onSuccess: (next) => {
+      saved(next);
+      toast.success('Contact removed');
+      onClose();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Remove {contact.name}?</DialogTitle>
+          <DialogDescription>They’re taken off this client, and the Clients search stops finding the client by their name or email.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={() => remove.mutate()} disabled={remove.isPending}>
+            {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Remove
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
