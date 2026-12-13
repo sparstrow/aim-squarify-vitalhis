@@ -220,7 +220,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <HelpTarget help={STAFF_HELP.profile}>
-                <h1 className="text-xl font-semibold tracking-tight">{member.name}</h1>
+                <h1 className="text-xl font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
               </HelpTarget>
               <StatusBadge active={member.active} />
               {hoursBadgeText(member) ? (
@@ -235,6 +235,11 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 </Badge>
               )}
             </div>
+            {member.fullName && member.fullName !== member.name && (
+              <p className="text-xs text-muted-foreground">
+                <HelpTarget help={STAFF_HELP.fullName}>Clockify name: {member.name}</HelpTarget>
+              </p>
+            )}
             {member.jobTitle && <p className="text-sm font-medium text-foreground/80">{member.jobTitle}</p>}
             {member.statusNote && <p className="text-sm text-muted-foreground italic">{member.statusNote}</p>}
             <p className="text-sm text-muted-foreground">

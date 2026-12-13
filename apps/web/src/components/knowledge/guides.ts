@@ -7,6 +7,23 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'staff-full-name',
+    area: 'Staff',
+    title: 'Add a staff member’s full name',
+    summary:
+      'Staff show with the name Clockify gives them (often a first name or a short name). Add their full name on the profile: it heads the profile and shows under the Clockify name on the Staff page.',
+    who: 'Owners, admins and anyone who can edit staff',
+    steps: [
+      { text: 'On Staff, double-click the staff member to open their profile, then click Edit details.' },
+      { text: 'Type their full name in Full name and click Save. The Clockify name stays as it is: it can only be changed in Clockify.' },
+    ],
+    situations: [
+      { when: 'A full name is set', shows: 'The profile heading shows the full name, with “Clockify name: …” under it. The Staff page shows the full name under the Clockify name.' },
+      { when: 'You search the Staff page', shows: 'Both names are searched, so a surname finds them.' },
+      { when: 'You empty the Full name field and save', shows: 'The full name is removed and the profile shows the Clockify name again.' },
+    ],
+  },
+  {
     id: 'staff-email-invite',
     area: 'Staff',
     title: 'Save a staff email and invite later',

@@ -46,6 +46,7 @@ interface Row {
   user_id: string | null;
   user_name: string | null;
   services: LinkedService[];
+  full_name: string | null;
   job_title: string | null;
   clinic_start_on: string | null;
   career_start_year: number | null;
@@ -65,7 +66,7 @@ const notFound = () => new HttpError(404, 'not_found', 'This staff member no lon
 
 const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
-         s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
+         s.full_name, s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.booking_status, s.status_note,
          s.min_week_hours::float8 AS min_week_hours, s.max_week_hours::float8 AS max_week_hours, s.work_settings,
          ${linkedServicesJson('staff', 's.id')} AS services,
@@ -96,6 +97,7 @@ const toMember = (r: Row): StaffMember => ({
   id: r.id,
   clockifyUserId: r.clockify_user_id,
   name: r.name,
+  fullName: r.full_name,
   active: r.active,
   firstSessionAt: r.first_session_at?.toISOString() ?? null,
   lastSessionAt: r.last_session_at?.toISOString() ?? null,

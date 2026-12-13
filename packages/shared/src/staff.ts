@@ -64,7 +64,10 @@ export const STAFF_RECENT_DAYS = 30;
 export const staffMemberSchema = z.object({
   id: z.string().uuid(),
   clockifyUserId: z.string(),
+  /** The name Clockify shows (follows Clockify). */
   name: z.string(),
+  /** Their full name, set on the profile; null when not set. */
+  fullName: z.string().nullable(),
   active: z.boolean(),
   /** First and latest session start synced (null if none are stored). */
   firstSessionAt: z.string().nullable(),

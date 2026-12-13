@@ -4,7 +4,7 @@
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
 **Header** (always visible):
-- Initials and name, with the **job title** under it.
+- Initials and name (the **full name** when set, with "Clockify name: …" under it), with the **job title** under it.
 - Active/Inactive badge, and an hours badge when their availability schedules run out (see Availability).
 - Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**. The status note shows in italics under the job title.
 - Role badge, shown only to owners and admins (`users.manage`).
@@ -18,7 +18,7 @@ One page per staff member at `/staff/:id`. Open it by **double-clicking a row** 
   - Last session.
 - With `staff.edit`, **Edit details** and the Status select.
 
-**Edit details** sets the job title, the date they joined the clinic, and their career start. Career start can be entered either as a year (month optional) or as **years of experience**; the dialog shows the other one as you type (6 years → "Career started around Dec 2020"). Either way a year and month are stored, so experience goes up on its own.
+**Edit details** sets the **full name**, the job title, the date they joined the clinic, and their career start. Career start can be entered either as a year (month optional) or as **years of experience**; the dialog shows the other one as you type (6 years → "Career started around Dec 2020"). Either way a year and month are stored, so experience goes up on its own.
 
 It also sets who is starting, leaving or can be booked (scheduling plan, step 3):
 - **Joined the clinic** doubles as their **first day with clients**: sessions before it are flagged.
@@ -86,6 +86,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 - `staff_time_off`: `staff_id`, `kind`, `starts_on`, `ends_on` (dates, inclusive), `note`, `created_by`, timestamps, `deleted_at` (soft delete).
 
 - Migration 0023 adds `staff.last_day` (date), `staff.booking_status` (`open` \| `no_new_clients` \| `not_bookable`, default `open`) and `staff.status_note` (≤ 200 characters).
+- Migration 0041 adds `staff.full_name` (≤ 120 characters). `staff.name` stays the name Clockify shows and follows Clockify on sync; the full name is ours. The Staff page shows it under the Clockify name and its search matches either.
 - Migration 0018 adds `staff.job_title`, `staff.clinic_start_on` (date), `staff.career_start_year` and `staff.career_start_month` (month optional), and time-off status (see [time-off](../time-off/README.md)).
 
 Shared schemas: `packages/shared/src/staff-profile.ts`.
@@ -95,6 +96,7 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 |---|---|---|---|
 | GET | `/api/staff/:id` | `staff.read` | One `StaffMember` (same shape as the list, which now carries `hoursSchedules: [{ startsOn, endsOn }]` for the badge). 404 if unknown. |
 | PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null, lastDay?, bookingStatus?, statusNote? }` (the last three are kept when left out). 400 when the last day is before they joined. Returns the `StaffMember` (now with `lastDay`, `bookingStatus`, `statusNote`). |
+| PUT | `/api/staff/:id/details` | `staff.edit` | Also takes `fullName` (string or null; kept when left out); `changed` includes `fullName`. `StaffMember.fullName` is returned everywhere staff are listed. |
 | PUT | `/api/staff/:id/week-hours` | `staff.edit` | Body `{ minWeekHours, maxWeekHours }`, each a number of hours (half hours, 0–80) or null for no limit; min ≤ max, max > 0, else 400. Audited as `staff.details_updated` with `{ changed: ['weekHours'] }` (nothing when unchanged). Returns the `StaffMember` (with `minWeekHours`, `maxWeekHours`). |
 | GET | `/api/staff/:id/availability` | `staff.read` | `{ schedules: [{ id, label, startsOn, endsOn, blocks }], primaryLocation, knownLocations }`, earliest first. |
 | POST | `/api/staff/:id/availability/schedules` | `staff.edit` | Body `{ label, startsOn, endsOn, blocks, primaryLocation }`. Adds a schedule; returns the availability. 400 on overlapping hours, end before start, or a primary location without hours; 409 when the dates overlap another schedule. Up to 20 per person. |

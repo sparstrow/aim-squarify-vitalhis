@@ -7,6 +7,7 @@ import {
   BOOKING_STATUSES,
   BOOKING_STATUS_LABELS,
   CAREER_START_MIN_YEAR,
+  STAFF_FULL_NAME_MAX,
   STATUS_NOTE_MAX,
   careerStartFromYears,
   staffDetailsUpdateSchema,
@@ -51,6 +52,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
   const replaceMember = useReplaceMember();
   const today = new Date();
   const thisYear = today.getFullYear();
+  const [fullName, setFullName] = useState(member.fullName ?? '');
   const [jobTitle, setJobTitle] = useState(member.jobTitle ?? '');
   const [clinicStartOn, setClinicStartOn] = useState(member.clinicStartOn ?? '');
   const [lastDay, setLastDay] = useState(member.lastDay ?? '');
@@ -79,6 +81,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
       (mode === 'years' && (!Number.isInteger(Number(years)) || Number(years) < 0)));
 
   const body: StaffDetailsUpdate = {
+    fullName: fullName.trim() || null,
     jobTitle: jobTitle.trim() || null,
     clinicStartOn: clinicStartOn || null,
     careerStart,
@@ -113,6 +116,14 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
           <DialogDescription>Shown at the top of {member.name}’s profile.</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-5" noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="details-full-name">
+              <HelpTarget help={STAFF_HELP.fullName}>Full name</HelpTarget>
+            </Label>
+            <Input id="details-full-name" maxLength={STAFF_FULL_NAME_MAX} autoComplete="off" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Jane Marie Doe" />
+            <p className="text-xs text-muted-foreground">Clockify name: {member.name} (changes in Clockify only).</p>
+          </div>
+
           <div className="space-y-2">
             <Label htmlFor="details-title">Job title</Label>
             <Input id="details-title" maxLength={80} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Speech-Language Pathologist" />
