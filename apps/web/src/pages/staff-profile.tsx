@@ -40,6 +40,7 @@ import { dayKey, isToday, sessionsByDay, useCalendar, weekStart } from '@/lib/ca
 import { formatDate, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { useTabTitle } from '@/lib/tab-title';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import type { HelpEntry } from '@/components/help/types';
@@ -69,6 +70,8 @@ export function StaffProfilePage() {
   const search = useSearch({ from: '/app/staff/$staffId' });
   const navigate = useNavigate();
   const member = useQuery({ ...staffMemberQuery(staffId), enabled: allowed, retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2 });
+
+  useTabTitle(member.data ? (member.data.fullName ?? member.data.name) : 'Staff profile');
 
   if (!allowed) return <NoAccess />;
   if (member.isError) {

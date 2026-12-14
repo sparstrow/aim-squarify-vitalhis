@@ -4,6 +4,7 @@ import { AlertCircle, Lock, SearchX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
+import { useTabTitle } from '@/lib/tab-title';
 
 export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
@@ -35,6 +36,7 @@ export function NoAccess() {
 }
 
 export function NotFound() {
+  useTabTitle('Page not found');
   return (
     <div className="p-6">
       <EmptyState icon={<SearchX />} title="Page not found" action={<Button asChild variant="outline" size="sm"><Link to="/">Go home</Link></Button>}>
@@ -44,7 +46,8 @@ export function NotFound() {
   );
 }
 
-export function PageHeader({ title, description, actions, help }: { title: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry }) {
+export function PageHeader({ title, tabTitle, description, actions, help }: { title: string; /** Browser tab name, when the heading isn't one (e.g. a greeting). */ tabTitle?: string; description?: string; actions?: ReactNode; /** ⓘ after the title: what the page is and what it's for. */ help?: HelpEntry }) {
+  useTabTitle(tabTitle ?? title);
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="space-y-1">
