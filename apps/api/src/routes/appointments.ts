@@ -25,6 +25,7 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
+import { missingAssistantIds } from '../lib/assistant.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
@@ -282,6 +283,12 @@ export async function appointmentRoutes(
       groups = groupRows.map((g) => ({ key: g.key, count: g.count, totalSeconds: Number(g.total_seconds) }));
     }
 
+    const missingAssistant = await missingAssistantIds(
+      db,
+      config.timeZone,
+      rows.map((r) => r.id),
+    );
+
     // PHI was read: record who, when, how much. Never search text or filter values (they may be client names).
     await writeAudit(db, {
       ...auditContext(req),
@@ -320,6 +327,7 @@ export async function appointmentRoutes(
         location: r.location,
         room: r.room,
         tags: r.tags ?? [],
+        ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
       })),
       page: q.page,
       pageSize: q.pageSize,

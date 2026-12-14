@@ -65,7 +65,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
+import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
@@ -995,8 +995,11 @@ export function AppointmentsPage() {
         );
       case 'service':
         return (
-          <span className="block truncate" title={a.serviceName ?? undefined}>
-            {a.serviceName ?? <span className="text-muted-foreground">—</span>}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate" title={a.serviceName ?? undefined}>
+              {a.serviceName ?? <span className="text-muted-foreground">—</span>}
+            </span>
+            {a.assistantMissing && <AssistantMissingBadge compact />}
           </span>
         );
       case 'staff':

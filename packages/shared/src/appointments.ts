@@ -72,6 +72,8 @@ export const appointmentSchema = z.object({
   billable: z.boolean(),
   amountCents: z.number().int().nullable(),
   currency: z.string().nullable(),
+  /** The client needs a therapist assistant for this service and no assistant session covers it. */
+  assistantMissing: z.boolean().optional(),
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 

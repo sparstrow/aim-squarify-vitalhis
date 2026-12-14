@@ -70,7 +70,7 @@ export interface SlotEvaluation {
   setting: WorkSetting | null;
   candidates: SlotCandidate[];
   /** Sessions already booked at the slot on each day (any client). */
-  busy: { workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; d: string }[];
+  busy: { workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; task_name: string | null; d: string }[];
 }
 
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation> {
@@ -118,8 +118,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ids, dates[0], dates[dates.length - 1]],
   );
   // Sessions already booked at the slot on each day (any client, any task).
-  const { rows: busy } = await db.query<{ workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; d: string }>(
-    `SELECT e.workspace_id, e.clockify_user_id, e.clockify_project_id, to_char(s.d, 'YYYY-MM-DD') AS d
+  const { rows: busy } = await db.query<{ workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; task_name: string | null; d: string }>(
+    `SELECT e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, to_char(s.d, 'YYYY-MM-DD') AS d
        FROM unnest($2::date[]) AS s(d)
        JOIN clockify_time_entries e
          ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL

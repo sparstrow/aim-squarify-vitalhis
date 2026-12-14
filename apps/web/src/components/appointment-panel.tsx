@@ -17,7 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { sessionSetting, type AppointmentDetail, type AppointmentFilterOptions, type AppointmentUpdate, type EditOptions, type NamedOption, type ServiceOptions } from '@vitalhis/shared';
+import {
+  NEEDS_ASSISTANT_TEXT,
+  sessionSetting,
+  type AppointmentDetail,
+  type AppointmentFilterOptions,
+  type AppointmentUpdate,
+  type EditOptions,
+  type NamedOption,
+  type ServiceOptions,
+} from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -144,6 +153,23 @@ export function DetailRow({ icon, label, help, children }: { icon: ReactNode; la
 }
 
 const NotSet = () => <span className="text-muted-foreground">Not set</span>;
+
+/** Warning badge when a session's service needs a therapist assistant and none covers it. */
+export function AssistantMissingBadge({ compact = false, className }: { compact?: boolean; className?: string }) {
+  return (
+    <Badge
+      variant="outline"
+      title={NEEDS_ASSISTANT_TEXT}
+      className={cn(
+        'shrink-0 gap-1 border-warning/40 bg-warning/10 px-1.5 py-0 text-[10.5px] font-medium text-warning',
+        className,
+      )}
+    >
+      <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+      {compact ? 'No assistant' : NEEDS_ASSISTANT_TEXT}
+    </Badge>
+  );
+}
 
 function SessionCard({ a }: { a: AppointmentDetail }) {
   return (
@@ -611,6 +637,13 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       ) : (
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
+          {a.assistantMissing && (
+            <div className="mt-3 flex items-center">
+              <HelpTarget help={APPOINTMENTS_HELP.assistantMissing} label={NEEDS_ASSISTANT_TEXT}>
+                <AssistantMissingBadge />
+              </HelpTarget>
+            </div>
+          )}
           {a.locked && (
             <Alert className="mt-4">
               <Lock aria-hidden="true" />

@@ -1,4 +1,4 @@
-import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, isAssistantService, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -49,6 +49,7 @@ interface EntryRow {
   workspace_id: string;
   clockify_user_id: string;
   clockify_project_id: string | null;
+  task_name: string | null;
   location: string | null;
   room: string | null;
 }
@@ -74,7 +75,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
   );
   // Every Clockify entry in the week's span (any task: a therapist in admin hours is busy too).
   const { rows: entries } = await q.query<EntryRow>(
-    `SELECT e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
+    `SELECT e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
        FROM clockify_time_entries e
       WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
         AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2`,
@@ -134,9 +135,14 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     const staffDrafts = others.filter((o) => o.staffId === d.staffId).length;
     const staffClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId).length : 0;
     if (staffDrafts || staffClockify) warnings.push({ kind: 'staff_booked', drafts: staffDrafts, clockify: staffClockify });
-    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId).length;
+    const dAssist = isAssistantService(d.serviceName);
+    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName) === dAssist).length;
     const clientClockify = live.filter(
-      (x) => x.workspace_id === d.workspaceId && x.clockify_project_id === d.projectId && x.clockify_user_id !== d.clockifyUserId,
+      (x) =>
+        x.workspace_id === d.workspaceId &&
+        x.clockify_project_id === d.projectId &&
+        x.clockify_user_id !== d.clockifyUserId &&
+        isAssistantService(x.task_name) === dAssist,
     ).length;
     if (clientDrafts || clientClockify) warnings.push({ kind: 'client_booked', drafts: clientDrafts, clockify: clientClockify });
 

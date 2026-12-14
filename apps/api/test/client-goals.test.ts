@@ -69,6 +69,7 @@ describe('client goals (agreed schedule)', () => {
     const res = await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
+      assistant: { serviceIds: [], preferred: [], providerStaffIds: [] },
       clientId: client,
       projectId: 'p1',
       standing: [],

@@ -1,6 +1,7 @@
 import {
   clientAvailableAt,
   clientAwayAt,
+  isAssistantService,
   PROPOSAL_CHECK_WEEKS,
   sessionSetting,
   type ClientAvailability,
@@ -136,7 +137,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       clientAway: checkDates(date).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
       clash: {
         staff: !!r.staff_id && rows.some((o, j) => j !== i && o.staff_id === r.staff_id && overlaps(spans[i]!, spans[j]!)),
-        client: rows.some((_, j) => j !== i && overlaps(spans[i]!, spans[j]!)),
+        client: rows.some((o, j) => j !== i && isAssistantService(o.service_name) === isAssistantService(r.service_name) && overlaps(spans[i]!, spans[j]!)),
       },
       otherFits: ev.candidates.filter((c) => c.group === 'fits' && c.staffId !== r.staff_id).length,
       cantDo: r.cant_do,
@@ -237,6 +238,7 @@ export async function recommend(
   const goals = await loadWeekGoals(q, client.id, weekOf);
   const windows = await loadClientAvailability(q, [client.id]);
   const placed: RecommendedSession[] = [];
+  const assistPlaced = new Set<RecommendedSession>();
   const notes: { serviceId: string; note: string }[] = [];
   const span = (s: Pick<RecommendedSession, 'weekday' | 'start' | 'end'>) => ({ weekday: s.weekday, s: toMin(s.start), e: toMin(s.end) });
   const cache = new Map<string, SlotEvaluation>();
@@ -274,8 +276,10 @@ export async function recommend(
       continue;
     }
 
-    // The therapist fits, and the client has nothing else placed then (so neither does the therapist).
-    const free = (slot: Slot, staffId: string) => slot.fits.includes(staffId) && !placed.some((p) => overlaps(span(p), slot));
+    // The therapist fits, and the client has nothing else placed then (except an assistant alongside a therapist session).
+    const gAssist = isAssistantService(g.serviceName);
+    const free = (slot: Slot, staffId: string) =>
+      slot.fits.includes(staffId) && !placed.some((p) => (p.staffId === staffId || assistPlaced.has(p) === gAssist) && overlaps(span(p), slot));
 
     // Therapist order: already on this client's schedule, then the Slot Finder's order (preferred first).
     const rank = new Map<string, number>();
@@ -322,6 +326,7 @@ export async function recommend(
           location: slot.location,
         };
         placed.push(session);
+        if (gAssist) assistPlaced.add(session);
         pickedForGoal.push(session);
         takenDays.add(slot.weekday);
         remaining--;

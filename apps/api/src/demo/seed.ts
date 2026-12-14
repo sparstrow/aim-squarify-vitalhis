@@ -80,6 +80,7 @@ const SERVICES: [string, string | null, 'client' | 'internal', number][] = [
   ['Speech Therapy - Clinic', 'Speech', 'client', 16000],
   ['Occupational Therapy - Clinic', 'OT', 'client', 15000],
   ['Assessment - OT', 'OT', 'client', 18000],
+  ['Therapy Assistance', null, 'client', 4500],
   ['Admin Hours', null, 'internal', 0],
 ];
 const svc: Record<string, string> = {};
@@ -131,12 +132,12 @@ interface StaffSeed {
 }
 const clinicDays = (from: string, to: string, l: string | null, days = [1, 2, 3, 4, 5]) => Object.fromEntries(days.map((d) => [d, [from, to, l] as [string, string, string | null]]));
 const STAFF: StaffSeed[] = [
-  { name: 'Alex Rivera', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'ABA Direct - In home'], settings: ['clinic', 'in_home'], hours: [25, 35], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+  { name: 'Alex Rivera', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'ABA Direct - In home', 'Therapy Assistance'], settings: ['clinic', 'in_home'], hours: [25, 35], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
   { name: 'Priya Shah', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic', [1, 2, 3, 4]), startedYearsAgo: 6 },
   { name: 'Jordan Lee', title: 'Speech-Language Pathologist', location: 'West Clinic', services: ['Speech Therapy - Clinic'], settings: ['clinic'], hours: [15, 25], week: clinicDays('09:00', '16:00', 'West Clinic'), startedYearsAgo: 2 },
   { name: 'Sam Okafor', title: 'Occupational Therapist', location: 'Main Clinic', services: ['Occupational Therapy - Clinic', 'Assessment - OT'], settings: ['clinic', 'school'], hours: [15, 25], week: clinicDays('10:00', '18:00', 'Main Clinic'), startedYearsAgo: 4 },
   { name: 'Nina Costa', title: 'Behaviour Therapist', location: 'West Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [20, 30], week: clinicDays('12:00', '18:00', 'West Clinic', [1, 2, 3, 4]), status: ['no_new_clients', 'Caseload full until March'], startedYearsAgo: 1 },
-  { name: 'Leo Martin', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('12:00', '17:00', 'Main Clinic'), lastDay: addDays(nextMonday, 11), startedYearsAgo: 2 },
+  { name: 'Leo Martin', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'Therapy Assistance'], settings: ['clinic'], hours: [10, 20], week: clinicDays('12:00', '17:00', 'Main Clinic'), lastDay: addDays(nextMonday, 11), startedYearsAgo: 2 },
   { name: 'Grace Kim', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - In home'], settings: ['in_home'], hours: [10, 20], week: clinicDays('14:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 1 },
   { name: 'Omar Haddad', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - Online', 'ABA Direct - Clinic'], settings: ['online', 'clinic'], hours: [10, 20], week: clinicDays('15:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 5 },
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
@@ -239,6 +240,23 @@ for (const [c, s, st, days, start, minutes, l, room] of STANDING) {
 await addClientService('LC', 'Assessment - OT');
 await addClientService('NP', 'ABA Direct - Clinic');
 await addClientService('OC', 'Speech Therapy - Clinic');
+
+// Therapist assistant: Ben Carter needs an assistant for Speech Therapy (standing session has no
+// assistant yet, and this week's booked Speech session is missing its assistant).
+await addClientService('BC', 'Therapy Assistance');
+for (const s of ['ABA Direct - Clinic', 'Speech Therapy - Clinic', 'Therapy Assistance']) {
+  await q(`INSERT INTO client_rates (client_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD') RETURNING client_id AS id`, [C('BC').id, svc[s], rate[s]]);
+}
+await q(
+  `INSERT INTO client_assistant_services (client_id, service_id, created_by, created_at)
+   VALUES ($1, $2, $3, ($4::date)::timestamp AT TIME ZONE $5) RETURNING id`,
+  [C('BC').id, svc['Speech Therapy - Clinic'], ownerId, thisMonday, TZ],
+);
+await q(
+  `INSERT INTO client_preferred_assistants (client_id, staff_id, note, created_by)
+   VALUES ($1, $2, 'Knows Ben well from ABA', $3) RETURNING id`,
+  [C('BC').id, staff['Alex Rivera']!.id, ownerId],
+);
 
 // Weekly goals (the agreed schedule).
 const GOALS: [string, string, 'hours' | 'sessions', number, number | null][] = [

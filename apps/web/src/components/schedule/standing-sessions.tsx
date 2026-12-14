@@ -4,8 +4,10 @@ import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  ASSISTANT_SERVICE_NAME,
   CLIENT_AWAY_REASON_LABELS,
   GOAL_SESSION_LENGTHS,
+  NEEDS_ASSISTANT_TEXT,
   WEEKDAYS,
   goalProgress,
   minutesText,
@@ -96,6 +98,8 @@ export function warningText(w: StandingWarning): string {
       return CLIENT_EXCLUDED_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
+    case 'needs_assistant':
+      return `${NEEDS_ASSISTANT_TEXT}: add a standing ${ASSISTANT_SERVICE_NAME} session at the same time`;
     default:
       return conflictText(w as AvailabilityConflict);
   }

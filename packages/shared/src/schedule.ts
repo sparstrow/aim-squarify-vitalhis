@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { agreedAssistantSchema } from './assistant.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 
@@ -234,6 +235,8 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('no_hours') }),
+  /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
+  z.object({ kind: z.literal('needs_assistant') }),
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
@@ -282,6 +285,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 
 /** GET /api/clients/:id/agreed-schedule. */
 export const agreedScheduleSchema = z.object({
+  /** Therapist assistant: which services need one, and who the family prefers. */
+  assistant: agreedAssistantSchema,
   clientId: z.string().uuid(),
   /** The client's Clockify project (for the room picker's checks). */
   projectId: z.string(),
