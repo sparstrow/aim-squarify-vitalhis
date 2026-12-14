@@ -17,7 +17,7 @@ export interface Departure {
   accountTurnedOff: boolean;
 }
 
-export async function notificationEnabled(q: DbClient, kind: 'staff_left'): Promise<boolean> {
+export async function notificationEnabled(q: DbClient, kind: 'staff_left' | 'client_left'): Promise<boolean> {
   const { rows } = await q.query<{ enabled: boolean }>(`SELECT enabled FROM notification_settings WHERE kind = $1`, [kind]);
   return rows[0]?.enabled ?? true;
 }

@@ -135,12 +135,12 @@ describe('inactive means not bookable', () => {
 
 describe('notification settings', () => {
   it('lists the Therapists setting (on by default); owners and admins turn it off, and then no notification is made', async () => {
-    expect((await req('GET', '/api/notification-settings', owner)).json()).toEqual({ settings: { staff_left: true } });
+    expect((await req('GET', '/api/notification-settings', owner)).json()).toEqual({ settings: { staff_left: true, client_left: true } });
     expect((await req('GET', '/api/notification-settings', scheduler)).statusCode).toBe(403);
-    expect((await req('PUT', '/api/notification-settings', scheduler, { settings: { staff_left: false } })).statusCode).toBe(403);
+    expect((await req('PUT', '/api/notification-settings', scheduler, { settings: { staff_left: false, client_left: true } })).statusCode).toBe(403);
 
-    const off = await req('PUT', '/api/notification-settings', owner, { settings: { staff_left: false } });
-    expect(off.json()).toEqual({ settings: { staff_left: false } });
+    const off = await req('PUT', '/api/notification-settings', owner, { settings: { staff_left: false, client_left: true } });
+    expect(off.json()).toEqual({ settings: { staff_left: false, client_left: true } });
     const audit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'notification_settings.updated' ORDER BY id DESC LIMIT 1`)).rows[0];
     expect(audit.metadata).toEqual({ changed: ['staff_left'], enabled: [] });
     expect((await req('PUT', '/api/notification-settings', owner, { settings: { nope: true } })).statusCode).toBe(400);
@@ -152,6 +152,6 @@ describe('notification settings', () => {
     expect((await staffRow(id)).active).toBe(false);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM notifications WHERE kind = 'staff_left'`)).rows[0].n).toBe(before);
 
-    await req('PUT', '/api/notification-settings', owner, { settings: { staff_left: true } });
+    await req('PUT', '/api/notification-settings', owner, { settings: { staff_left: true, client_left: true } });
   });
 });

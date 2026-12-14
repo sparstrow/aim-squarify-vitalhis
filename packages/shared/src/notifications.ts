@@ -6,7 +6,9 @@ import { SERVICE_SOURCES } from './clients.ts';
  * - service_review: a service that Clockify sessions added to a client or staff profile and that no
  *   session uses any more;
  * - staff_left: a therapist's last day passed, so they were set to inactive (and their account
- *   turned off). Settings can turn this one off (see NOTIFICATION_SETTINGS).
+ *   turned off). Settings can turn this one off (see NOTIFICATION_SETTINGS);
+ * - client_left: a client's last day passed, so their status was set to stopped service. Can be
+ *   turned off in Settings too.
  * A notification is
  * closed for everyone when it is resolved, and for one person when they dismiss it; closed ones stay
  * as history.
@@ -22,12 +24,12 @@ export type NotificationResolution = (typeof NOTIFICATION_RESOLUTIONS)[number];
 
 export const notificationSchema = z.object({
   id: z.string().uuid(),
-  kind: z.enum(['service_review', 'staff_left']),
+  kind: z.enum(['service_review', 'staff_left', 'client_left']),
   createdAt: z.string(),
   subject: z.object({ type: z.enum(['client', 'staff']), id: z.string().uuid(), name: z.string() }),
   /** service_review only. */
   service: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
-  /** staff_left only: the last day, and their app account: turned off, kept (an owner, or already off), or none. */
+  /** staff_left and client_left: the last day, and (staff) their app account: turned off, kept (an owner, or already off), or none. */
   left: z.object({ lastDay: z.string(), account: z.enum(STAFF_LEFT_ACCOUNT) }).nullable(),
   /** The service on the profile as it is now, or null once removed. */
   link: z
@@ -58,11 +60,21 @@ export type NotificationsSummary = z.infer<typeof notificationsSummarySchema>;
 
 // ─── Notification settings: which notifications the clinic gets, grouped by module ───
 
-export const NOTIFICATION_SETTING_KINDS = ['staff_left'] as const;
+export const NOTIFICATION_SETTING_KINDS = ['staff_left', 'client_left'] as const;
 export type NotificationSettingKind = (typeof NOTIFICATION_SETTING_KINDS)[number];
 
 /** Settings, grouped by the module they belong to. New modules and notifications are added here. */
 export const NOTIFICATION_SETTINGS: { module: string; settings: { kind: NotificationSettingKind; label: string; description: string }[] }[] = [
+  {
+    module: 'Clients',
+    settings: [
+      {
+        kind: 'client_left',
+        label: 'A client’s last day has passed',
+        description: 'The day after their last day, their status is set to Stopped service. Notify owners and admins when that happens.',
+      },
+    ],
+  },
   {
     module: 'Therapists',
     settings: [

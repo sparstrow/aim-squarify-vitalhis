@@ -93,7 +93,7 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
                 const d = describeNotification(n);
                 return (
                   <li key={n.id} className="flex gap-2.5 px-3 py-2.5">
-                    {n.kind === 'staff_left' ? (
+                    {n.kind === 'staff_left' || n.kind === 'client_left' ? (
                       <UserMinus className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     ) : (
                       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-warning" aria-hidden="true" />

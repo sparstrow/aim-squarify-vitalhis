@@ -29,9 +29,14 @@ export const CLIENTS_HELP = {
     body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
+  lastDay: {
+    title: 'Last day',
+    body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',
+    note: 'A date that has already passed changes the status as soon as you save. Sessions already booked in Clockify are not removed.',
+  },
   status: {
     title: 'Status',
-    body: 'Where the client is in care. It’s set here by hand and doesn’t change anything in Clockify.',
+    body: 'Where the client is in care. It’s set here by hand, or to Stopped service the day after a last day, and doesn’t change anything in Clockify.',
     options: [
       { value: 'active', label: 'Active', desc: 'Currently receiving therapy.' },
       { value: 'on_hold', label: 'On hold', desc: 'Paused for now, expected to come back.' },

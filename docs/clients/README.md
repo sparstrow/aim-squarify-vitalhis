@@ -3,6 +3,8 @@
 ## Overview
 Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: Active, On hold or Stopped service (stored as `discharged`). Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
 
+**Last day.** Under Status (details pane and profile Overview) a date can be entered for when a client is leaving. The day after it, a nightly job (00:05 clinic time, also once at start-up) sets the status to Stopped service and notifies owners and admins ("… has stopped service"). A date already past acts on save. It acts once per date, so setting the client back to Active by hand sticks until a new date is entered. A client already stopped gets no notification. The notification can be turned off in **Settings → Notifications → Clients**. Sessions already booked in Clockify are not touched.
+
 Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table-toolkit/README.md).
 - **Toolbar:**
   - **Status tabs:** Active / Archived / All with live counts (`tabCounts` across the filtered set, excluding the active tab).
@@ -50,6 +52,7 @@ A full page per client, like the staff profile. It opens from the Clients page (
   - Removing a service sets `deleted_at`; adding it back clears it.
 - From `0006_price_groups.sql`: `clients.price_group_id` (set here only), and from the sync `clients.rate_match` and `clients.suggested_price_group_id`; `client_rates` holds each client's Clockify task rates (soft-deleted when gone). See [services](../services/README.md).
 - From `0008_client_care_status.sql`: `clients.care_status` (`active` default, `on_hold`, `discharged`; CHECK constraint). Set here only, never by the sync.
+- From `0048_client_last_day.sql`: `clients.last_day`, `clients.last_day_done` (the date already acted on); `notifications.kind` and `notification_settings.kind` add `client_left`. Logic: `apps/api/src/lib/client-departures.ts`, run by the `staff-departures` job and by the save.
 
 Sessions are matched to a client by `(workspace_id, clockify_project_id)`.
 
@@ -73,6 +76,7 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 | GET | `/api/price-groups` | `clients.read` | `{ priceGroups: [{ id, name, kind }] }` for the filter and the select. Not PHI, not audited. |
 | PUT | `/api/clients/:id/price-group` | `clients.edit` | Body `{ priceGroupId }` (`null` clears). The group must be live and in the client's workspace (400 `bad_choice`). Returns the updated client. |
 | PUT | `/api/clients/:id/care-status` | `clients.edit` | Body `{ careStatus: 'active' \| 'on_hold' \| 'discharged' }`. Returns the updated client; setting the current status again is a no-op (no audit event). |
+| PUT | `/api/clients/:id/last-day` | `clients.edit` | Body `{ lastDay: 'YYYY-MM-DD' \| null }`. Returns the updated client; a past date also sets `careStatus` to `discharged`. |
 | POST | `/api/clients/bulk-update` | `clients.edit` | Body `{ ids (1–500 client ids), changes: { careStatus?, priceGroupId? (null clears), services?: { mode: 'add' \| 'remove', serviceIds } } }`, at least one change. One transaction: a missing client (404) or a bad choice (400 `bad_choice`; added services must be active client services, the group live and in the client's workspace) changes nothing. Clients already as asked are skipped. Returns `{ updated, unchanged }`. |
 | POST | `/api/clients/price-groups/assign-suggested` | `clients.edit` | Puts every active client with no group on their suggested group. Returns `{ assigned }`. |
 | PUT | `/api/clients/:id/services` | `clients.edit` | Body: `{ serviceIds }` (≤50), the full new list; returns the updated client. A newly added service must be active and in the client's workspace, or the request fails with 400 `bad_choice`. A service the client already has may stay even after it went inactive. Saving the same list does nothing. |
@@ -87,6 +91,7 @@ No Clockify ids, notes or rates are returned.
   - Opening a client (`client.viewed`).
   - Every services change (`client.updated`): `{ changed: ['services'], added, removed }` as counts, written in the same transaction as the change.
   - Every status change (`client.updated`, `{ changed: ['careStatus'] }`; never the old or new value).
+  - A last day change (`client.updated`, `{ changed: ['lastDay'] }`, never the date) and each client it stops (`client.left`, `{ notified, via: 'job' | 'save' }`; no actor for the job).
   - Every bulk edit: one `client.updated` per changed client (`{ changed, via: 'bulk', added?, removed? }`, service counts only) and one `clients.bulk_updated` (`{ requested, updated, fields }`).
   - Every price group change (`client.updated`, `{ changed: ['priceGroup'] }`; `via: 'suggested'` when bulk-assigned), plus one `clients.price_groups_assigned` (`{ assigned }`) per bulk assignment.
 - The details pane is refreshed from the save's response, not refetched, so one save doesn't log an extra view.

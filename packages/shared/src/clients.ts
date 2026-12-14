@@ -122,6 +122,8 @@ export const clientSchema = z.object({
   name: z.string(),
   archived: z.boolean(),
   careStatus: z.enum(CARE_STATUSES),
+  /** Their last day of service (YYYY-MM-DD), or null. The day after it, they're set to stopped service. */
+  lastDay: z.string().nullable(),
   services: z.array(linkedServiceSchema),
   /** The price group the client is on (set here), or null. */
   priceGroup: priceGroupRefSchema.nullable(),
@@ -234,6 +236,10 @@ export type ClientPriceGroupUpdate = z.infer<typeof clientPriceGroupUpdateSchema
 /** Set the client's care status. */
 export const clientCareStatusUpdateSchema = z.object({ careStatus: z.enum(CARE_STATUSES) });
 export type ClientCareStatusUpdate = z.infer<typeof clientCareStatusUpdateSchema>;
+
+/** Set or clear (null) the client's last day. */
+export const clientLastDayUpdateSchema = z.object({ lastDay: z.iso.date().nullable() });
+export type ClientLastDayUpdate = z.infer<typeof clientLastDayUpdateSchema>;
 
 /** At most this many clients per bulk edit (the largest page). */
 export const CLIENT_BULK_MAX = 500;

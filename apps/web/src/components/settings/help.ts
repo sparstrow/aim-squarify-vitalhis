@@ -21,6 +21,10 @@ export const SETTINGS_HELP = {
     body: 'Which things the app tells owners and admins about, in the bell and on the Notifications page. Grouped by part of the app.',
     note: 'Switching one off only stops new notifications. The change itself still happens, and is in the audit log.',
   },
+  clientLeft: {
+    title: 'A client’s last day has passed',
+    body: 'The day after a client’s last day, the app sets their status to Stopped service. With this on, owners and admins get a notification when that happens.',
+  },
   staffLeft: {
     title: 'A therapist’s last day has passed',
     body: 'The day after a therapist’s last day, the app sets them to inactive and turns their app account off. With this on, owners and admins get a notification when that happens.',

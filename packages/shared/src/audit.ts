@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = [
   'clients.facets_viewed',
   'client.viewed',
   'client.updated',
+  'client.left',
   'clients.price_groups_assigned',
   'clients.bulk_updated',
   'clients.exported',

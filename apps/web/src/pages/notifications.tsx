@@ -53,7 +53,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
   const open = status === 'open';
   // A closed-by-me notification can still be acted on while the service needs review.
   const actionable = canEdit && n.kind === 'service_review' && !n.resolved && n.link?.source === 'sessions';
-  const left = n.kind === 'staff_left';
+  const left = n.kind === 'staff_left' || n.kind === 'client_left';
   const SubjectIcon = n.subject.type === 'client' ? UserRound : UserCog;
 
   return (
@@ -95,10 +95,12 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                     <dt>Last day:</dt>
                     <dd className="font-medium text-foreground">{formatDate(`${n.left.lastDay}T12:00:00`)}</dd>
                   </div>
-                  <div className="flex gap-1">
-                    <dt>App account:</dt>
-                    <dd>{n.left.account === 'turned_off' ? 'turned off' : n.left.account === 'kept' ? 'left on (an owner, or already off)' : 'none'}</dd>
-                  </div>
+                  {n.kind === 'staff_left' && (
+                    <div className="flex gap-1">
+                      <dt>App account:</dt>
+                      <dd>{n.left.account === 'turned_off' ? 'turned off' : n.left.account === 'kept' ? 'left on (an owner, or already off)' : 'none'}</dd>
+                    </div>
+                  )}
                 </>
               )}
               {n.service && (
@@ -159,7 +161,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
               )}
               {left && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
-                  <Link to="/staff">Open Staff</Link>
+                  <Link to={n.subject.type === 'client' ? '/clients' : '/staff'}>Open {n.subject.type === 'client' ? 'Clients' : 'Staff'}</Link>
                 </Button>
               )}
               {!left && !n.resolved && (
@@ -203,7 +205,7 @@ export function NotificationsPage() {
       <PageHeader
         help={ADMIN_HELP.notifications}
         title="Notifications"
-        description="Things to check: services no session uses any more, and therapists the app set to inactive after their last day. Close one with X; closed ones stay in History."
+        description="Things to check: services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History."
       />
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-start">
@@ -230,7 +232,7 @@ export function NotificationsPage() {
         ) : !items.length ? (
           status === 'open' ? (
             <EmptyState icon={<CheckCircle2 />} title="You’re all caught up">
-              Nothing to check. Services no session uses any more, and therapists whose last day has passed, show up here.
+              Nothing to check. Services no session uses any more, and clients and therapists whose last day has passed, show up here.
             </EmptyState>
           ) : (
             <EmptyState icon={<History />} title="No history yet">
