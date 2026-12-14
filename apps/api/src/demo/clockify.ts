@@ -8,8 +8,9 @@ import { DEMO_WORKSPACE } from './env.ts';
  * sessions live only in the demo database. Nothing leaves this computer.
  */
 export function demoClockify(db: Db): ClockifyClient {
-  const taskId = (serviceId: string) => `demo-task-${serviceId}`;
-  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change'].map((name, i) => ({ id: `demo-tag-${i + 1}`, name }));
+  // Like Clockify's own, ids are letters and numbers only: booking and room checks refuse dashes.
+  const taskId = (serviceId: string) => `demotask${serviceId.replaceAll('-', '')}`;
+  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
   const toApi = (raw: Record<string, any>, id: string): ApiEntry => ({
     id,
     description: raw.description ?? '',
@@ -43,7 +44,7 @@ export function demoClockify(db: Db): ClockifyClient {
     async updateEntry() {},
     async createEntry(_ws, _userId, e: EntryUpdate) {
       return {
-        id: `demo-entry-${randomUUID()}`,
+        id: `demoentry${randomUUID().replaceAll('-', '')}`,
         description: e.description,
         projectId: e.projectId,
         taskId: e.taskId,

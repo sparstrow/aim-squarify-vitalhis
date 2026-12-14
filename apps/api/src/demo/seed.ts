@@ -90,7 +90,7 @@ for (const [name, d, kind, cents] of SERVICES) {
   rate[name] = cents;
 }
 
-const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demo-pg-standard') RETURNING id`, [DEMO_WORKSPACE]);
+const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demopgstandard') RETURNING id`, [DEMO_WORKSPACE]);
 await one(`INSERT INTO price_groups (workspace_id, name, kind) VALUES ($1, 'Custom rates', 'custom') RETURNING id`, [DEMO_WORKSPACE]);
 for (const [name, , kind, cents] of SERVICES)
   if (kind === 'client') await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD')`, [standard, svc[name], cents]);
@@ -144,7 +144,7 @@ const STAFF: StaffSeed[] = [
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
-  const user = `demo-user-${i + 1}`;
+  const user = `demouser${i + 1}`;
   const id = await one(
     `INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, active, primary_location, job_title, clinic_start_on, career_start_year,
                         last_day, booking_status, status_note, min_week_hours, max_week_hours, work_settings)
@@ -177,7 +177,7 @@ const CLIENTS: [string, 'new' | 'active' | 'on_hold' | 'discharged'][] = [
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {
-  const project = `demo-project-${i + 1}`;
+  const project = `demoproject${i + 1}`;
   const id = await one(
     `INSERT INTO clients (workspace_id, clockify_project_id, name, price_group_id, rate_match, care_status) VALUES ($1, $2, $3, $4, 'template', $5) RETURNING id`,
     [DEMO_WORKSPACE, project, name, standard, care],
@@ -288,7 +288,7 @@ async function entry(c: string | null, service: string, st: string, date: string
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
-  const clockifyId = `demo-entry-${String(entryNo).padStart(5, '0')}`;
+  const clockifyId = `demoentry${String(entryNo).padStart(5, '0')}`;
   const tags = opts.tags ?? [];
   const billable = opts.billable ?? service !== 'Admin Hours';
   const rows = await q<{ id: string; s: Date; e: Date }>(
@@ -296,9 +296,9 @@ async function entry(c: string | null, service: string, st: string, date: string
     [date, start, minutes, TZ],
   );
   const { s: startAt, e: endAt } = rows[0]!;
-  const projectId = cl?.project ?? 'demo-project-internal';
+  const projectId = cl?.project ?? 'demoprojectinternal';
   const projectName = cl?.name ?? 'Internal';
-  const taskId = `demo-task-${svc[service]}`;
+  const taskId = `demotask${svc[service]!.replaceAll('-', '')}`;
   const raw = {
     _id: clockifyId, userId: s.user, userName: st, projectId, projectName, taskId, taskName: service, billable, description: '',
     tags: tags.map((name) => ({ name })), timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },
