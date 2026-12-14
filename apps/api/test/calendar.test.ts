@@ -98,6 +98,8 @@ beforeAll(async () => {
     entry('e3', 'p-gamma', 'ABA Direct', BOB, now - 20 * DAY),
   ];
   await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+  // Synced clients start as New; these tests are about clients already in care.
+  await t.db.query(`UPDATE clients SET care_status = 'active'`);
   // Speech Therapy belongs to the Speech discipline.
   await t.db.query(`UPDATE services SET discipline_id = (SELECT id FROM disciplines WHERE name = 'Speech') WHERE name = 'Speech Therapy'`);
 });

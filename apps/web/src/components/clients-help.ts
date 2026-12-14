@@ -36,8 +36,9 @@ export const CLIENTS_HELP = {
   },
   status: {
     title: 'Status',
-    body: 'Where the client is in care. It’s set here by hand, or to Stopped service the day after a last day, and doesn’t change anything in Clockify.',
+    body: 'Where the client is in care. New clients from Clockify start as New. After that it’s set here by hand, or to Stopped service the day after a last day, and doesn’t change anything in Clockify.',
     options: [
+      { value: 'new', label: 'New', desc: 'Just added from Clockify. Fill in their details, then change the status.' },
       { value: 'active', label: 'Active', desc: 'Currently receiving therapy.' },
       { value: 'on_hold', label: 'On hold', desc: 'Paused for now, expected to come back.' },
       { value: 'discharged', label: 'Stopped service', desc: 'No longer receiving therapy.' },

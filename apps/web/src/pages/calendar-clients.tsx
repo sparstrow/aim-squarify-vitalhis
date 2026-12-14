@@ -132,7 +132,7 @@ export function ClientViewPage() {
       else byClient.set(s.clientId, [...(byClient.get(s.clientId) ?? []), s]);
     }
     const q = search.trim().toLowerCase();
-    const sub = (list: CalendarSession[], status?: 'on_hold' | 'discharged') => (
+    const sub = (list: CalendarSession[], status?: 'new' | 'on_hold' | 'discharged') => (
       <span className="flex flex-wrap items-center gap-1.5">
         <span className="tabular-nums">
           {countLabel(list.length, 'session', 'sessions')} · {formatHours(seconds(list))}

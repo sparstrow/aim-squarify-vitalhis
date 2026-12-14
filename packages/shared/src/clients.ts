@@ -12,11 +12,12 @@ export type ClientTab = (typeof CLIENT_TABS)[number];
 
 /**
  * Where a client is with the clinic, set here (never by the sync). Separate from `archived`, which
- * mirrors the Clockify project. active: receiving services. on_hold: paused. discharged: stopped services.
+ * mirrors the Clockify project. new: just synced in, details not filled in yet. active: receiving services. on_hold: paused. discharged: stopped services.
  */
-export const CARE_STATUSES = ['active', 'on_hold', 'discharged'] as const;
+export const CARE_STATUSES = ['new', 'active', 'on_hold', 'discharged'] as const;
 export type CareStatus = (typeof CARE_STATUSES)[number];
 export const CARE_STATUS_LABELS: Record<CareStatus, string> = {
+  new: 'New',
   active: 'Active',
   on_hold: 'On hold',
   discharged: 'Stopped service',

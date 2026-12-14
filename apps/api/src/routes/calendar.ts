@@ -99,7 +99,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       `SELECT c.id, c.name, c.care_status, c.clockify_project_id
          FROM clients c
         WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
-          AND (($2::boolean AND NOT c.archived AND c.care_status IN ('active', 'on_hold')) OR c.id = ANY($3::uuid[]))
+          AND (($2::boolean AND NOT c.archived AND c.care_status IN ('new', 'active', 'on_hold')) OR c.id = ANY($3::uuid[]))
         ORDER BY lower(c.name), c.id`,
       [ws, rosterClients, seenClients],
     );

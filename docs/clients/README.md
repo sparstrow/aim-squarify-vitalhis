@@ -1,7 +1,7 @@
 # Clients
 
 ## Overview
-Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: Active, On hold or Stopped service (stored as `discharged`). Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
+Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: New, Active, On hold or Stopped service (stored as `discharged`). A client the Clockify sync creates starts as **New**, so staff can see whose details still need filling in; someone changes it by hand once done. New clients show in the Calendar's Client view and can be planned in schedule proposals, like Active ones. Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
 
 **Last day.** Under Status (details pane and profile Overview) a date can be entered for when a client is leaving. The day after it, a nightly job (00:05 clinic time, also once at start-up) sets the status to Stopped service and notifies owners and admins ("… has stopped service"). A date already past acts on save. It acts once per date, so setting the client back to Active by hand sticks until a new date is entered. A client already stopped gets no notification. The notification can be turned off in **Settings → Notifications → Clients**. Sessions already booked in Clockify are not touched.
 
@@ -52,6 +52,7 @@ A full page per client, like the staff profile. It opens from the Clients page (
   - Removing a service sets `deleted_at`; adding it back clears it.
 - From `0006_price_groups.sql`: `clients.price_group_id` (set here only), and from the sync `clients.rate_match` and `clients.suggested_price_group_id`; `client_rates` holds each client's Clockify task rates (soft-deleted when gone). See [services](../services/README.md).
 - From `0008_client_care_status.sql`: `clients.care_status` (`active` default, `on_hold`, `discharged`; CHECK constraint). Set here only, never by the sync.
+- From `0049_client_status_new.sql`: `care_status` adds `new`, which is now the column default (clients already here keep their status).
 - From `0048_client_last_day.sql`: `clients.last_day`, `clients.last_day_done` (the date already acted on); `notifications.kind` and `notification_settings.kind` add `client_left`. Logic: `apps/api/src/lib/client-departures.ts`, run by the `staff-departures` job and by the save.
 
 Sessions are matched to a client by `(workspace_id, clockify_project_id)`.
