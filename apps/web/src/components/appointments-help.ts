@@ -99,4 +99,9 @@ export const APPOINTMENTS_HELP = {
     title: 'Match All or Any',
     body: '“All” keeps sessions that meet every rule; “Any” keeps sessions that meet at least one. Groups have their own setting.',
   },
+  export: {
+    title: 'Export appointments',
+    body: 'Downloads the appointments list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows, this page, or every session matching your current date range and filters.',
+    note: 'Contains protected health information. Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 } satisfies HelpMap;

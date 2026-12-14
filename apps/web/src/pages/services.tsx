@@ -9,6 +9,7 @@ import {
   Calendar,
   Command as CommandIcon,
   DollarSign,
+  Download,
   Layers,
   Loader2,
   Maximize2,
@@ -27,13 +28,17 @@ import {
   countFilterConditions,
   emptyFilterTree,
   isSimpleFilterTree,
+  SERVICE_EXPORT_COLUMNS,
   type AssignSuggestedResult,
   type CatalogService,
   type Discipline,
+  type ExportScope,
   type FilterTree,
   type ServiceBulkResult,
+  type ServiceExportColumn,
   type ServiceKind,
   type ServicesCatalog,
+  type ServicesExport,
   type ServiceUpdateResult,
   type TableView,
   type TableViewConfig,
@@ -73,10 +78,11 @@ import {
 } from '@/components/data-table';
 import { DetailRow } from '@/components/appointment-panel';
 import { DisciplinesDialog } from '@/components/disciplines-dialog';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { NotesSection } from '@/components/notes/notes-section';
 import { SidePane } from '@/components/side-pane';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -528,6 +534,7 @@ function ServiceDetailsPane({
 export function ServicesPage() {
   const allowed = useCan('services.read');
   const canEdit = useCan('services.edit');
+  const canExport = useCan('data.export');
   // Rates and price groups are dollar values (the server sends none without billing.read).
   const seesMoney = useCan('billing.read');
   const routeSearch = useSearch({ from: '/app/services' });
@@ -546,6 +553,7 @@ export function ServicesPage() {
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [disciplinesOpen, setDisciplinesOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Controlled popover/sheet states for keyboard shortcuts
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -851,6 +859,38 @@ export function ServicesPage() {
   // Selection only keeps rows still shown.
   const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  const exportColumns = useMemo(
+    () =>
+      frozen.ordered.filter(
+        (c): c is TableColumnDef & { key: ServiceExportColumn } =>
+          (SERVICE_EXPORT_COLUMNS as readonly string[]).includes(c.key) || (seesMoney && c.key.startsWith('rate:')),
+      ),
+    [frozen.ordered, seesMoney],
+  );
+
+  const exportScopes = useMemo<ExportScopeOption[]>(() => {
+    const opts: ExportScopeOption[] = [];
+    if (canEdit) {
+      opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
+    }
+    opts.push({ id: 'all', label: 'All rows in this view', count: rows.length });
+    return opts;
+  }, [canEdit, picked.length, rows.length]);
+
+  const handleExport = useCallback(
+    (scope: ExportScope) => {
+      const serviceScope: ServicesExport['scope'] = scope === 'selected' ? 'selected' : 'all';
+      const columns = exportColumns.map((c) => c.key);
+      const body: ServicesExport = {
+        scope: serviceScope,
+        columns,
+        ids: (serviceScope === 'selected' ? picked : rows).map((r) => r.id),
+      };
+      return apiBlob('/services/export', body);
+    },
+    [exportColumns, picked, rows],
+  );
 
   useEffect(() => {
     const el = tableCardRef.current?.querySelector<HTMLElement>('[data-slot=table-container]') ?? null;
@@ -1273,6 +1313,25 @@ export function ServicesPage() {
                   open={viewsOpen}
                   onOpenChange={setViewsOpen}
                 />
+
+                {canExport && (
+                  <span className="inline-flex items-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      disabled={catalog.isPending || rows.length === 0}
+                      onClick={() => setExportOpen(true)}
+                    >
+                      <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      <span>Export</span>
+                    </Button>
+                    <HelpTarget help={SERVICES_HELP.export} label="Export">
+                      {null}
+                    </HelpTarget>
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1475,6 +1534,24 @@ export function ServicesPage() {
             <DisciplinesDialog key={disciplinesOpen ? 'disciplines-open' : 'disciplines-closed'} disciplines={disciplines} open={disciplinesOpen} onOpenChange={setDisciplinesOpen} />
           )}
         </div>
+      )}
+
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export services"
+          phi={false}
+          subtitle={
+            savedViews.find((v) => v.id === activeViewId)?.name ??
+            (tab === 'all' ? 'Active services' : tab === 'client' ? 'Client services' : `${TAB_LABELS[tab]} services`)
+          }
+          noun={['service', 'services']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="services"
+          onExport={handleExport}
+        />
       )}
     </>
   );

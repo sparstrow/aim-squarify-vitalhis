@@ -60,7 +60,7 @@ export const PERMISSIONS = [
   'billing.edit',
   /** Invite people, set their role, turn accounts off, edit what roles can do. */
   'users.manage',
-  /** Download tables (clients, staff) as Excel files. */
+  /** Download tables as Excel files. */
   'data.export',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -118,7 +118,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'Invite people, change roles, turn accounts off, and edit this page.',
   },
   'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
-  'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download the Clients and Staff tables. Each download is in the audit log.' },
+  'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download tables as Excel files. Each download is in the audit log.' },
 };
 
 /** A permission is only useful together with these; granting it grants them too. */

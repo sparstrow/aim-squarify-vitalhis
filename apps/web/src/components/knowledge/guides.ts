@@ -95,27 +95,30 @@ export const GUIDES: Guide[] = [
   {
     id: 'export-excel',
     area: 'Clients',
-    title: 'Export Clients or Staff to Excel',
+    title: 'Export a table to Excel',
     summary:
-      'Download the Clients or Staff table as an Excel (.xlsx) spreadsheet. You can export just the rows you ticked, the current page, or every row matching your current tab, search, filters and sort.',
+      'Download a table as an Excel (.xlsx) spreadsheet: Clients, Staff, Appointments, Services, a location’s rooms, Notes, the audit log, or Roles & access. You pick which rows, and the file matches what you see on screen.',
     who: 'Owners and admins by default (anyone with Export to Excel on Roles & access)',
     steps: [
       {
-        text: 'Open Clients or Staff. Set up the tab, search, filters, sort and visible columns you want, then click Export in the toolbar.',
+        text: 'Open the page with the table. Set up the tab, search, filters, sort and visible columns you want, then click Export. On Locations the button is above the rooms table.',
         shot: { src: 'export-button.png', caption: 'The Export button in the Clients toolbar.' },
       },
       {
-        text: 'Choose Selected rows, This page (Clients only) or All rows in this view. Read the privacy notice—the file holds protected health information and the download is recorded in the audit log—then click Export N rows.',
+        text: 'Choose which rows. The choices depend on the table: ticked rows, this page or everything in the view. Read the notice (the download is recorded in the audit log), then click Export.',
         shot: { src: 'export-dialog.png', caption: 'The export dialog with row scope options and the privacy warning.' },
       },
       {
-        text: 'Your browser downloads clients-YYYY-MM-DD.xlsx or staff-YYYY-MM-DD.xlsx with the visible columns in their on-screen order. If any exported client is archived, an Archived in Clockify column is added after Client; Staff exports add Full name after Name.',
+        text: 'Your browser downloads an .xlsx file named after the table and today’s date, such as clients-YYYY-MM-DD.xlsx, with the visible columns in their on-screen order. If any exported client is archived, an Archived in Clockify column is added after Client; Staff exports add Full name after Name.',
       },
     ],
     situations: [
       { when: 'You don’t see the Export button', shows: 'Your role doesn’t have the Export to Excel permission. An owner or admin can turn it on under Roles & access.' },
-      { when: 'No rows are ticked', shows: 'Selected rows is off in the dialog; pick This page or All rows in this view instead.' },
-      { when: 'You don’t have billing access', shows: 'The Price group column isn’t shown in the table or included in the exported file.' },
+      { when: 'No rows are ticked', shows: 'Selected rows is off in the dialog; pick another choice.' },
+      { when: 'You export Notes and more than 200 match', shows: 'The screen shows the newest 200; the file has every note matching your filters.' },
+      { when: 'You export the Audit log', shows: 'Choose the events loaded on screen, or the newest events up to 10,000.' },
+      { when: 'You export Roles & access with unsaved ticks', shows: 'The file holds what is saved; save first to include your changes.' },
+      { when: 'You don’t have billing access', shows: 'Prices, rates and session amounts aren’t shown in the tables or included in the files.' },
       { when: 'There are no rows in the current view', shows: 'The Export button is off until you change or clear your filters.' },
     ],
   },

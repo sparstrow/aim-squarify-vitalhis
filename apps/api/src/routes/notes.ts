@@ -2,25 +2,29 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   can,
+  EXPORT_MAX_ROWS,
+  NOTE_ENTITY_LABELS,
   NOTE_ENTITY_TYPES,
   NOTE_INVALIDATE_ANY_PERMISSION,
   NOTE_READ_PERMISSION,
   noteCreateSchema,
   noteInvalidateSchema,
+  notesExportSchema,
   notesQuerySchema,
   type Note,
   type NoteEntityType,
   type NotesQueryResponse,
   type NotesResponse,
   type NoteStatus,
-  type NoteWithEntity,
   type Permission,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { forbidden, HttpError } from '../lib/errors.ts';
+import { buildWorkbook, dateTimeCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
  * Append-only record notes on clients, staff, locations and services. Adding or viewing a record's
@@ -116,6 +120,73 @@ async function loadNotes(q: DbClient, entityType: NoteEntityType, entityId: stri
     [entityType, entityId],
   );
   return { notes: rows.map((r) => toNote(r, actor)) };
+}
+
+type NoteWithEntityRow = NoteRow & { entity_name: string };
+
+const NOTES_EXPORT_COLUMNS = [
+  'record',
+  'type',
+  'note',
+  'addedBy',
+  'createdAt',
+  'status',
+  'invalidReason',
+  'invalidatedBy',
+  'invalidatedAt',
+] as const;
+
+function notesExportColumns(timeZone: string): XlsxColumn<NoteWithEntityRow>[] {
+  return [
+    { header: 'Record', width: 26, cell: (r) => textCell(r.entity_name) },
+    { header: 'Type', width: 12, cell: (r) => textCell(NOTE_ENTITY_LABELS[r.entity_type]) },
+    { header: 'Note', width: 50, cell: (r) => textCell(r.body) },
+    { header: 'Added by', width: 22, cell: (r) => textCell(r.author_name) },
+    { header: 'Date & time', width: 18, cell: (r) => dateTimeCell(r.created_at, timeZone) },
+    { header: 'Status', width: 12, cell: (r) => textCell(r.status === 'invalid' ? 'Invalid' : 'Valid') },
+    { header: 'Invalid reason', width: 36, cell: (r) => textCell(r.status === 'invalid' ? r.invalid_reason : null) },
+    { header: 'Marked invalid by', width: 22, cell: (r) => textCell(r.status === 'invalid' ? r.invalidated_by_name : null) },
+    { header: 'Marked invalid at', width: 18, cell: (r) => dateTimeCell(r.status === 'invalid' ? r.invalidated_at : null, timeZone) },
+  ];
+}
+
+/** Shared query for POST /api/notes/query and POST /api/notes/export. Only returns readable entity types. */
+async function queryNoteRows(
+  db: Db,
+  ws: readonly string[],
+  q: z.output<typeof notesQuerySchema>,
+  selectedTypes: readonly NoteEntityType[],
+  limit: number,
+): Promise<NoteWithEntityRow[]> {
+  if (!selectedTypes.length) return [];
+  const params: unknown[] = [ws, selectedTypes];
+  const where = ['n.entity_type = ANY($2::text[])', `${ENTITY_NAME_SQL} IS NOT NULL`];
+  if (q.status !== 'all') {
+    params.push(q.status);
+    where.push(`n.status = $${params.length}`);
+  }
+  if (q.authorId) {
+    params.push(q.authorId);
+    where.push(`n.author_user_id = $${params.length}`);
+  }
+  if (q.search) {
+    params.push(likePattern(q.search));
+    const p = `$${params.length}`;
+    where.push(`(n.body ILIKE ${p} ESCAPE '\\' OR ${ENTITY_NAME_SQL} ILIKE ${p} ESCAPE '\\' OR a.name ILIKE ${p} ESCAPE '\\')`);
+  }
+  params.push(limit);
+  const { rows } = await db.query<NoteWithEntityRow>(
+    `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name
+       FROM notes n
+       JOIN users a ON a.id = n.author_user_id
+       LEFT JOIN users inv ON inv.id = n.invalidated_by
+       ${ENTITY_JOINS}
+      WHERE ${where.join(' AND ')}
+      ORDER BY n.created_at DESC, n.id DESC
+      LIMIT $${params.length}`,
+    params,
+  );
+  return rows;
 }
 
 export async function notesRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -220,40 +291,8 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
     const readableTypes = NOTE_ENTITY_TYPES.filter((t) => can(user.permissions, NOTE_READ_PERMISSION[t]));
     const selectedTypes = q.types?.length ? q.types.filter((t) => readableTypes.includes(t)) : readableTypes;
 
-    const queryNotes = async (): Promise<NoteWithEntity[]> => {
-      if (!selectedTypes.length) return [];
-      const params: unknown[] = [ws, selectedTypes];
-      const where = ['n.entity_type = ANY($2::text[])', `${ENTITY_NAME_SQL} IS NOT NULL`];
-      if (q.status !== 'all') {
-        params.push(q.status);
-        where.push(`n.status = $${params.length}`);
-      }
-      if (q.authorId) {
-        params.push(q.authorId);
-        where.push(`n.author_user_id = $${params.length}`);
-      }
-      if (q.search) {
-        params.push(likePattern(q.search));
-        const p = `$${params.length}`;
-        where.push(`(n.body ILIKE ${p} ESCAPE '\\' OR ${ENTITY_NAME_SQL} ILIKE ${p} ESCAPE '\\' OR a.name ILIKE ${p} ESCAPE '\\')`);
-      }
-      params.push(q.limit);
-      const { rows } = await db.query<NoteRow & { entity_name: string }>(
-        `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name
-           FROM notes n
-           JOIN users a ON a.id = n.author_user_id
-           LEFT JOIN users inv ON inv.id = n.invalidated_by
-           ${ENTITY_JOINS}
-          WHERE ${where.join(' AND ')}
-          ORDER BY n.created_at DESC, n.id DESC
-          LIMIT $${params.length}`,
-        params,
-      );
-      return rows.map((r) => ({ ...toNote(r, user), entity: { type: r.entity_type, id: r.entity_id, name: r.entity_name } }));
-    };
-
-    const [notes, countsRes, authorsRes] = await Promise.all([
-      queryNotes(),
+    const [noteRows, countsRes, authorsRes] = await Promise.all([
+      queryNoteRows(db, ws, q, selectedTypes, q.limit),
       db.query<{ total: number; invalid: number }>(
         `SELECT count(*)::int AS total, count(*) FILTER (WHERE n.status = 'invalid')::int AS invalid
            FROM notes n
@@ -272,6 +311,7 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
         [ws, readableTypes],
       ),
     ]);
+    const notes = noteRows.map((r) => ({ ...toNote(r, user), entity: { type: r.entity_type, id: r.entity_id, name: r.entity_name } }));
 
     await writeAudit(db, {
       ...auditContext(req),
@@ -289,4 +329,45 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
     };
     return body;
   });
+
+  app.post(
+    '/api/notes/export',
+    { preHandler: [requirePermission(db, ALL_NOTE_READ_PERMISSIONS), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const { query: q } = notesExportSchema.parse(req.body);
+      const user = req.auth!.user;
+      const readableTypes = NOTE_ENTITY_TYPES.filter((t) => can(user.permissions, NOTE_READ_PERMISSION[t]));
+      const selectedTypes = q.types?.length ? q.types.filter((t) => readableTypes.includes(t)) : readableTypes;
+
+      const rows = await queryNoteRows(db, ws, q, selectedTypes, EXPORT_MAX_ROWS + 1);
+      if (rows.length > EXPORT_MAX_ROWS) {
+        throw new HttpError(
+          400,
+          'export_too_large',
+          `More than ${EXPORT_MAX_ROWS.toLocaleString()} notes match. Narrow your filters and try again.`,
+        );
+      }
+
+      const buffer = await buildWorkbook('Notes', notesExportColumns(config.timeZone), rows);
+
+      // Audit before sending (fail closed). Never note text, record names, author names or search text.
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'notes.exported',
+        outcome: 'success',
+        entityType: 'notes',
+        metadata: {
+          count: rows.length,
+          scope: 'all',
+          columns: [...NOTES_EXPORT_COLUMNS],
+          types: selectedTypes,
+          status: q.status,
+          hasAuthorFilter: !!q.authorId,
+          searched: !!q.search,
+        },
+      });
+
+      return sendXlsx(reply, `notes-${clinicToday(config.timeZone)}.xlsx`, buffer);
+    },
+  );
 }

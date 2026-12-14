@@ -3,11 +3,14 @@ import { z } from 'zod';
 import {
   disciplineInputSchema,
   serviceBulkUpdateSchema,
+  servicesExportSchema,
   serviceUpdateSchema,
+  type CatalogService,
   type Discipline,
   type DisciplineDeleteResult,
   type PriceGroupSummary,
   type ServiceBulkResult,
+  type ServiceExportColumn,
   type ServicesCatalog,
   type ServiceUpdateResult,
 } from '@vitalhis/shared';
@@ -17,7 +20,9 @@ import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { buildWorkbook, moneyCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 const idParams = z.object({ id: z.string().uuid() });
 
@@ -32,6 +37,157 @@ async function checkDiscipline(tx: pg.PoolClient, disciplineId: string | null | 
 const isDuplicateName = (err: unknown) => (err as { code?: string; constraint?: string }).code === '23505';
 const duplicateName = () => new HttpError(409, 'duplicate_name', 'A discipline with this name already exists.');
 
+const billingOnly = () => new HttpError(403, 'billing_only', 'Service rates need billing access.');
+
+/** Shared catalogue loader for GET /api/services/catalog and POST /api/services/export. */
+async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, money: boolean): Promise<ServicesCatalog> {
+  // Last week = the previous Monday 00:00 to this Monday 00:00, in the clinic's time zone.
+  const { rows: week } = await db.query<{ from_ts: Date; to_ts: Date; from_day: string; to_day: string }>(
+    `WITH b AS (SELECT date_trunc('week', now() AT TIME ZONE $1) AS this_monday)
+     SELECT (this_monday - interval '7 days') AT TIME ZONE $1 AS from_ts, this_monday AT TIME ZONE $1 AS to_ts,
+            to_char(this_monday - interval '7 days', 'YYYY-MM-DD') AS from_day, to_char(this_monday - interval '1 day', 'YYYY-MM-DD') AS to_day
+       FROM b`,
+    [tz],
+  );
+  const lastWeek = week[0]!;
+  const [groups, disciplines, services, rates, check] = await Promise.all([
+    db.query<PriceGroupSummary>(
+      `SELECT g.id, g.name, g.kind,
+              (SELECT count(*)::int FROM clients c WHERE c.price_group_id = g.id AND c.deleted_at IS NULL AND NOT c.archived) AS "clientCount"
+         FROM price_groups g
+        WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL
+        ORDER BY g.kind = 'custom', lower(g.name)`,
+      [ws],
+    ),
+    db.query<Discipline>(
+      `SELECT d.id, d.name,
+              (SELECT count(*)::int FROM services s WHERE s.discipline_id = d.id AND s.workspace_id = ANY($1::text[])) AS "serviceCount"
+         FROM disciplines d
+        WHERE d.deleted_at IS NULL
+        ORDER BY lower(d.name)`,
+      [ws],
+    ),
+    db.query<{
+      id: string;
+      name: string;
+      active: boolean;
+      kind: 'client' | 'internal';
+      disciplineId: string | null;
+      sessionsLastWeek: number;
+      clientCount: number;
+    }>(
+      `SELECT s.id, s.name, s.active, s.kind, s.discipline_id AS "disciplineId",
+              (SELECT count(*)::int FROM clockify_time_entries e
+                WHERE e.workspace_id = s.workspace_id AND e.task_name = s.name AND e.deleted_in_source_at IS NULL
+                  AND e.start_at >= $2 AND e.start_at < $3) AS "sessionsLastWeek",
+              (SELECT count(*)::int FROM client_services cs JOIN clients c ON c.id = cs.client_id
+                WHERE cs.service_id = s.id AND cs.deleted_at IS NULL AND c.deleted_at IS NULL) AS "clientCount"
+         FROM services s
+        WHERE s.workspace_id = ANY($1::text[])
+        ORDER BY lower(s.name)`,
+      [ws, lastWeek.from_ts, lastWeek.to_ts],
+    ),
+    db.query<{ service_id: string; price_group_id: string; rate_cents: number; currency: string }>(
+      `SELECT r.service_id, r.price_group_id, r.rate_cents, r.currency
+         FROM price_group_rates r JOIN price_groups g ON g.id = r.price_group_id
+        WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL AND r.deleted_at IS NULL`,
+      [ws],
+    ),
+    db.query<{ group_id: string | null; unassigned: number; mismatched: number }>(
+      `SELECT CASE WHEN c.price_group_id IS NULL THEN c.suggested_price_group_id END AS group_id,
+              count(*) FILTER (WHERE c.price_group_id IS NULL)::int AS unassigned,
+              count(*) FILTER (WHERE c.price_group_id IS NOT NULL AND c.suggested_price_group_id IS NOT NULL
+                                 AND c.price_group_id <> c.suggested_price_group_id)::int AS mismatched
+         FROM clients c
+        WHERE c.workspace_id = ANY($1::text[]) AND c.deleted_at IS NULL AND NOT c.archived
+        GROUP BY 1`,
+      [ws],
+    ),
+  ]);
+
+  const byService = new Map<string, { rates: Record<string, number>; currency: string | null }>();
+  for (const r of rates.rows) {
+    const e = byService.get(r.service_id) ?? { rates: {}, currency: r.currency };
+    e.rates[r.price_group_id] = r.rate_cents;
+    byService.set(r.service_id, e);
+  }
+  const suggested: Record<string, number> = {};
+  let unassigned = 0;
+  let noSuggestion = 0;
+  let mismatched = 0;
+  for (const r of check.rows) {
+    unassigned += r.unassigned;
+    mismatched += r.mismatched;
+    if (r.group_id) suggested[r.group_id] = r.unassigned;
+    else noSuggestion += r.unassigned;
+  }
+  const body: ServicesCatalog = {
+    lastWeek: { from: lastWeek.from_day, to: lastWeek.to_day },
+    priceGroups: groups.rows,
+    disciplines: disciplines.rows,
+    services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null })),
+    rateCheck: { unassigned, suggested, noSuggestion, mismatched },
+  };
+  // Rates and price groups are dollar values: only with billing.read.
+  if (!money) {
+    return {
+      ...body,
+      priceGroups: [],
+      services: body.services.map((x) => ({ ...x, rates: {}, currency: null })),
+      rateCheck: { unassigned: 0, suggested: {}, noSuggestion: 0, mismatched: 0 },
+    };
+  }
+  return body;
+}
+
+function serviceExportColumns(
+  keys: readonly ServiceExportColumn[],
+  disciplines: readonly Discipline[],
+  priceGroups: readonly PriceGroupSummary[],
+): XlsxColumn<CatalogService>[] {
+  const disciplineById = new Map(disciplines.map((d) => [d.id, d.name]));
+  const priceGroupById = new Map(priceGroups.map((g) => [g.id, g]));
+  const cols: XlsxColumn<CatalogService>[] = [];
+  for (const key of keys) {
+    if (key.startsWith('rate:')) {
+      const gid = key.slice(5);
+      const group = priceGroupById.get(gid);
+      if (!group) throw new HttpError(400, 'invalid_column', 'One of the requested price group columns no longer exists. Reload the page.');
+      cols.push({
+        header: group.name,
+        width: 14,
+        cell: (s) => (s.rates[gid] !== undefined ? moneyCell(s.rates[gid]!, s.currency) : null),
+      });
+      continue;
+    }
+    switch (key) {
+      case 'name':
+        cols.push({ header: 'Service', width: 28, cell: (s) => textCell(s.name) });
+        break;
+      case 'discipline':
+        cols.push({
+          header: 'Discipline',
+          width: 20,
+          cell: (s) => textCell(s.disciplineId ? (disciplineById.get(s.disciplineId) ?? null) : null),
+        });
+        break;
+      case 'status':
+        cols.push({ header: 'Status', width: 12, cell: (s) => textCell(s.active ? 'Active' : 'Inactive') });
+        break;
+      case 'kind':
+        cols.push({ header: 'Type', width: 16, cell: (s) => textCell(s.kind === 'client' ? 'Client service' : 'Internal') });
+        break;
+      case 'sessions':
+        cols.push({ header: 'Sessions last week', width: 18, cell: (s) => numberCell(s.sessionsLastWeek) });
+        break;
+      case 'clients':
+        cols.push({ header: 'Clients taking', width: 15, cell: (s) => numberCell(s.clientCount) });
+        break;
+    }
+  }
+  return cols;
+}
+
 /**
  * The services catalogue, price groups and disciplines. Only names, rates and counts: no client is
  * named, so reads aren't audited. Changes to a service or a discipline are.
@@ -41,104 +197,41 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
   const tz = config.timeZone;
 
   app.get('/api/services/catalog', { preHandler: requirePermission(db, 'services.read') }, async (req) => {
-    // Last week = the previous Monday 00:00 to this Monday 00:00, in the clinic's time zone.
-    const { rows: week } = await db.query<{ from_ts: Date; to_ts: Date; from_day: string; to_day: string }>(
-      `WITH b AS (SELECT date_trunc('week', now() AT TIME ZONE $1) AS this_monday)
-       SELECT (this_monday - interval '7 days') AT TIME ZONE $1 AS from_ts, this_monday AT TIME ZONE $1 AS to_ts,
-              to_char(this_monday - interval '7 days', 'YYYY-MM-DD') AS from_day, to_char(this_monday - interval '1 day', 'YYYY-MM-DD') AS to_day
-         FROM b`,
-      [tz],
-    );
-    const lastWeek = week[0]!;
-    const [groups, disciplines, services, rates, check] = await Promise.all([
-      db.query<PriceGroupSummary>(
-        `SELECT g.id, g.name, g.kind,
-                (SELECT count(*)::int FROM clients c WHERE c.price_group_id = g.id AND c.deleted_at IS NULL AND NOT c.archived) AS "clientCount"
-           FROM price_groups g
-          WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL
-          ORDER BY g.kind = 'custom', lower(g.name)`,
-        [ws],
-      ),
-      db.query<Discipline>(
-        `SELECT d.id, d.name,
-                (SELECT count(*)::int FROM services s WHERE s.discipline_id = d.id AND s.workspace_id = ANY($1::text[])) AS "serviceCount"
-           FROM disciplines d
-          WHERE d.deleted_at IS NULL
-          ORDER BY lower(d.name)`,
-        [ws],
-      ),
-      db.query<{
-        id: string;
-        name: string;
-        active: boolean;
-        kind: 'client' | 'internal';
-        disciplineId: string | null;
-        sessionsLastWeek: number;
-        clientCount: number;
-      }>(
-        `SELECT s.id, s.name, s.active, s.kind, s.discipline_id AS "disciplineId",
-                (SELECT count(*)::int FROM clockify_time_entries e
-                  WHERE e.workspace_id = s.workspace_id AND e.task_name = s.name AND e.deleted_in_source_at IS NULL
-                    AND e.start_at >= $2 AND e.start_at < $3) AS "sessionsLastWeek",
-                (SELECT count(*)::int FROM client_services cs JOIN clients c ON c.id = cs.client_id
-                  WHERE cs.service_id = s.id AND cs.deleted_at IS NULL AND c.deleted_at IS NULL) AS "clientCount"
-           FROM services s
-          WHERE s.workspace_id = ANY($1::text[])
-          ORDER BY lower(s.name)`,
-        [ws, lastWeek.from_ts, lastWeek.to_ts],
-      ),
-      db.query<{ service_id: string; price_group_id: string; rate_cents: number; currency: string }>(
-        `SELECT r.service_id, r.price_group_id, r.rate_cents, r.currency
-           FROM price_group_rates r JOIN price_groups g ON g.id = r.price_group_id
-          WHERE g.workspace_id = ANY($1::text[]) AND g.deleted_at IS NULL AND r.deleted_at IS NULL`,
-        [ws],
-      ),
-      db.query<{ group_id: string | null; unassigned: number; mismatched: number }>(
-        `SELECT CASE WHEN c.price_group_id IS NULL THEN c.suggested_price_group_id END AS group_id,
-                count(*) FILTER (WHERE c.price_group_id IS NULL)::int AS unassigned,
-                count(*) FILTER (WHERE c.price_group_id IS NOT NULL AND c.suggested_price_group_id IS NOT NULL
-                                   AND c.price_group_id <> c.suggested_price_group_id)::int AS mismatched
-           FROM clients c
-          WHERE c.workspace_id = ANY($1::text[]) AND c.deleted_at IS NULL AND NOT c.archived
-          GROUP BY 1`,
-        [ws],
-      ),
-    ]);
-
-    const byService = new Map<string, { rates: Record<string, number>; currency: string | null }>();
-    for (const r of rates.rows) {
-      const e = byService.get(r.service_id) ?? { rates: {}, currency: r.currency };
-      e.rates[r.price_group_id] = r.rate_cents;
-      byService.set(r.service_id, e);
-    }
-    const suggested: Record<string, number> = {};
-    let unassigned = 0;
-    let noSuggestion = 0;
-    let mismatched = 0;
-    for (const r of check.rows) {
-      unassigned += r.unassigned;
-      mismatched += r.mismatched;
-      if (r.group_id) suggested[r.group_id] = r.unassigned;
-      else noSuggestion += r.unassigned;
-    }
-    const body: ServicesCatalog = {
-      lastWeek: { from: lastWeek.from_day, to: lastWeek.to_day },
-      priceGroups: groups.rows,
-      disciplines: disciplines.rows,
-      services: services.rows.map((s) => ({ ...s, rates: byService.get(s.id)?.rates ?? {}, currency: byService.get(s.id)?.currency ?? null })),
-      rateCheck: { unassigned, suggested, noSuggestion, mismatched },
-    };
-    // Rates and price groups are dollar values: only with billing.read.
-    if (!seesMoney(req)) {
-      return {
-        ...body,
-        priceGroups: [],
-        services: body.services.map((x) => ({ ...x, rates: {}, currency: null })),
-        rateCheck: { unassigned: 0, suggested: {}, noSuggestion: 0, mismatched: 0 },
-      } satisfies ServicesCatalog;
-    }
-    return body;
+    return loadServicesCatalog(db, ws, tz, seesMoney(req));
   });
+
+  app.post(
+    '/api/services/export',
+    { preHandler: [requirePermission(db, 'services.read'), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const body = servicesExportSchema.parse(req.body);
+      const money = seesMoney(req);
+      if (!money && body.columns.some((c) => c.startsWith('rate:'))) {
+        throw billingOnly();
+      }
+      const catalog = await loadServicesCatalog(db, ws, tz, money);
+      const uniqueIds = [...new Set(body.ids)];
+      const byId = new Map(catalog.services.map((s) => [s.id, s]));
+      const ordered = uniqueIds.map((id) => byId.get(id)).filter((s): s is CatalogService => s !== undefined);
+
+      const columns = serviceExportColumns(body.columns, catalog.disciplines, catalog.priceGroups);
+      const buffer = await buildWorkbook('Services', columns, ordered);
+
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'services.exported',
+        outcome: 'success',
+        entityType: 'services',
+        metadata: {
+          count: ordered.length,
+          scope: body.scope,
+          columns: body.columns,
+        },
+      });
+
+      return sendXlsx(reply, `services-${clinicToday(tz)}.xlsx`, buffer);
+    },
+  );
 
   app.patch('/api/services/:id', { preHandler: requirePermission(db, 'services.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);

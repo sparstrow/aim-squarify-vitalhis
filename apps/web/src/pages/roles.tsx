@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Loader2, Lock, Minus, RotateCcw } from 'lucide-react';
+import { Check, Download, Loader2, Lock, Minus, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ACCESS_AREAS,
@@ -27,9 +27,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { sessionQuery, useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -59,12 +60,27 @@ function withoutPermission(current: readonly Permission[], p: Permission): Permi
 
 export function RolesPage() {
   const allowed = useCan('users.manage');
+  const canExport = useCan('data.export');
   const myRole = useSession().data?.user.role;
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: rolesKey, queryFn: () => api<RolesResponse>('/roles'), enabled: allowed });
   const [draft, setDraft] = useState<Grants>({});
+  const [exportOpen, setExportOpen] = useState(false);
 
   const roles = query.data?.roles ?? [];
+  const exportScopes = useMemo<ExportScopeOption[]>(
+    () => [{ id: 'all', label: 'All saved permissions', count: query.data ? PERMISSIONS.length : 0 }],
+    [query.data],
+  );
+  const exportColumns = useMemo(
+    () => [
+      { key: 'group', label: 'Group' },
+      { key: 'permission', label: 'Permission' },
+      { key: 'description', label: 'Description' },
+      ...roles.map((r) => ({ key: r.role, label: r.label })),
+    ],
+    [roles],
+  );
   const current = (r: RoleAccess): Permission[] => draft[r.role] ?? r.permissions;
   const changed = roles.filter((r) => draft[r.role] && !sameSet(draft[r.role]!, r.permissions));
   const dirty = changed.length > 0;
@@ -115,20 +131,43 @@ export function RolesPage() {
 
   if (!allowed) return <NoAccess />;
 
-  const actions = dirty ? (
-    <div className="flex items-center gap-2">
-      <span className="text-sm text-muted-foreground" aria-live="polite">
-        {changed.length === 1 ? `${changed[0]!.label} changed` : `${changed.length} roles changed`}
-      </span>
-      <Button variant="outline" size="sm" onClick={() => setDraft({})} disabled={save.isPending}>
-        Discard
-      </Button>
-      <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-        {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-        Save changes
-      </Button>
-    </div>
-  ) : undefined;
+  const actions =
+    dirty || canExport ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {dirty && (
+          <>
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {changed.length === 1 ? `${changed[0]!.label} changed` : `${changed.length} roles changed`}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => setDraft({})} disabled={save.isPending}>
+              Discard
+            </Button>
+            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Save changes
+            </Button>
+          </>
+        )}
+        {canExport && (
+          <span className="inline-flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              disabled={query.isPending || query.isError || !query.data}
+              onClick={() => setExportOpen(true)}
+            >
+              <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              <span>Export</span>
+            </Button>
+            <HelpTarget help={ADMIN_HELP.rolesExport} label="Export">
+              {null}
+            </HelpTarget>
+          </span>
+        )}
+      </div>
+    ) : undefined;
 
   return (
     <>
@@ -235,6 +274,20 @@ export function RolesPage() {
           </Card>
           <CrudSummary roles={roles} grants={grantsByRole} />
         </>
+      )}
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export roles & access"
+          subtitle="Two sheets: permissions, and create/read/update/delete"
+          phi={false}
+          noun={['permission', 'permissions']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="roles"
+          onExport={() => apiBlob('/roles/export', undefined)}
+        />
       )}
     </>
   );

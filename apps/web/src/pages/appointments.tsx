@@ -12,6 +12,7 @@ import {
   CloudOff,
   Command as CommandIcon,
   DoorOpen,
+  Download,
   Loader2,
   MapPin,
   Maximize2,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  APPOINTMENT_EXPORT_COLUMNS,
   APPOINTMENT_GROUP_BY,
   APPOINTMENT_READ_PERMISSIONS,
   APPOINTMENT_TABS,
@@ -37,15 +39,18 @@ import {
   isSimpleFilterTree,
   PAGE_SIZES,
   type Appointment,
+  type AppointmentExportColumn,
   type AppointmentFilterField,
   type AppointmentFilterOptions,
   type AppointmentFilterTree,
   type AppointmentGroupBy,
   type AppointmentSort,
   type AppointmentSortKey,
+  type AppointmentsExport,
   type AppointmentsFacetsResponse,
   type AppointmentsResponse,
   type AppointmentTab,
+  type ExportScope,
   type SyncStatus,
   type TableView,
   type TableViewConfig,
@@ -85,8 +90,9 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { DateRangePicker } from '@/components/date-range-picker';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { api } from '@/lib/api';
+import { api, apiBlob } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
 import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
@@ -485,6 +491,7 @@ export function AppointmentsPage() {
   const canSync = useCan('clockify.sync');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
+  const canExport = useCan('data.export');
   const canSelect = canEdit || canDelete;
 
   const status = useSyncStatus();
@@ -505,6 +512,7 @@ export function AppointmentsPage() {
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkRows, setBulkRows] = useState<Appointment[]>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Popover/sheet controlled open states (so keyboard shortcuts F / Shift+F / G / V can open them)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -789,6 +797,55 @@ export function AppointmentsPage() {
 
   const picked = useMemo(() => rows.filter((r) => selected.has(r.id)), [rows, selected]);
   const allPicked = rows.length > 0 && picked.length === rows.length;
+
+  const exportColumns = useMemo(
+    () =>
+      frozen.ordered.filter(
+        (c): c is TableColumnDef & { key: AppointmentExportColumn } =>
+          (APPOINTMENT_EXPORT_COLUMNS as readonly string[]).includes(c.key) && (seesMoney || c.key !== 'amount'),
+      ),
+    [frozen.ordered, seesMoney],
+  );
+
+  const exportScopes = useMemo<ExportScopeOption[]>(() => {
+    const opts: ExportScopeOption[] = [];
+    if (canSelect) {
+      opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
+    }
+    opts.push(
+      { id: 'page', label: 'This page', count: rows.length },
+      { id: 'all', label: 'All rows in this view', count: total },
+    );
+    return opts;
+  }, [canSelect, picked.length, rows.length, total]);
+
+  const handleExport = useCallback(
+    (scope: ExportScope) => {
+      const columns = exportColumns.map((c) => c.key);
+      const body: AppointmentsExport =
+        scope === 'all'
+          ? {
+              scope: 'all',
+              columns,
+              query: {
+                from: fromIso,
+                to: toIso,
+                ...(search ? { search } : {}),
+                tab,
+                ...(hasFilter ? { filter: filterTree } : {}),
+                groupBy: effectiveGroupBy,
+                ...(sort ? { sort } : {}),
+              },
+            }
+          : {
+              scope,
+              columns,
+              ids: (scope === 'selected' ? picked : rows).map((r) => r.id),
+            };
+      return apiBlob('/appointments/export', body);
+    },
+    [exportColumns, fromIso, toIso, search, tab, hasFilter, filterTree, effectiveGroupBy, sort, picked, rows],
+  );
 
   const toggleSelectOne = useCallback((id: string) => {
     setSelected((cur) => {
@@ -1228,6 +1285,33 @@ export function AppointmentsPage() {
                 open={viewsOpen}
                 onOpenChange={setViewsOpen}
               />
+
+              {canExport && (
+                <span className="inline-flex items-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    disabled={
+                      !rangeOk ||
+                      query.isPending ||
+                      query.isPlaceholderData ||
+                      query.isError ||
+                      total === 0 ||
+                      rows.length === 0 ||
+                      searchInput.trim() !== search
+                    }
+                    onClick={() => setExportOpen(true)}
+                  >
+                    <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <span>Export</span>
+                  </Button>
+                  <HelpTarget help={APPOINTMENTS_HELP.export} label="Export">
+                    {null}
+                  </HelpTarget>
+                </span>
+              )}
             </div>
           </div>
 
@@ -1506,6 +1590,19 @@ export function AppointmentsPage() {
           if (keep) setSelected(new Set(keep));
         }}
       />
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export appointments"
+          subtitle={savedViews.find((v) => v.id === activeViewId)?.name ?? `${TAB_LABELS[tab]} appointments`}
+          noun={['appointment', 'appointments']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="appointments"
+          onExport={handleExport}
+        />
+      )}
     </>
   );
 }

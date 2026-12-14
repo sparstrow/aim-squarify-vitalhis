@@ -1,10 +1,14 @@
 import type { FastifyInstance } from 'fastify';
+import type { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
+  EXPORT_MAX_ROWS,
+  appointmentsExportSchema,
   appointmentsFacetsQuerySchema,
   appointmentsQuerySchema,
   countFilterConditions,
   filterFieldNames,
+  type AppointmentExportColumn,
   type AppointmentFilterField,
   type AppointmentFilterOptions,
   type AppointmentGroupBy,
@@ -21,8 +25,10 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
+import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
+import { buildWorkbook, dateCell, moneyCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 import { clockifyConfigured, type Jobs } from '../jobs/index.ts';
 import { STALE_RUN_MINUTES } from '../clockify/sync.ts';
 
@@ -103,6 +109,110 @@ function sortSql(sort: AppointmentSort | undefined): string {
   }
 }
 
+const APPOINTMENT_SELECT_COLUMNS = `id, workspace_id, start_at, end_at, duration_seconds, project_name, task_name, user_name,
+              billable, amount_cents, currency, location, room, tags`;
+
+const billingOnly = () => new HttpError(403, 'billing_only', 'Session amounts need billing access.');
+
+/** Shared WHERE / ORDER BY builder for both /api/appointments/query and /api/appointments/export ('all'). */
+function buildAppointmentsQuery(
+  q: z.output<typeof appointmentsQuerySchema>,
+  config: Config,
+  ownUserId: string | null,
+  money: boolean,
+) {
+  const search = q.search ? likePattern(q.search) : null;
+  // location / room: undefined = all, null = not set, a name = that one.
+  const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
+  const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone), baseParams.length + 1);
+  const filterParams = [...baseParams, ...compiled.params];
+
+  // Only workspaces that are still configured: dropping one from the config hides its data.
+  const baseWhere = `deleted_in_source_at IS NULL
+        AND workspace_id = ANY($5::text[])
+        AND start_at >= $1 AND start_at < $2
+        AND ($3::text IS NULL OR lower(location) = lower($3))
+        AND (NOT $6::boolean OR location IS NULL)
+        AND ($7::text IS NULL OR lower(room) = lower($7))
+        AND (NOT $8::boolean OR room IS NULL)
+        AND ${ownSessionsSql(9)}
+        AND ($4::text IS NULL OR project_name ILIKE $4 OR task_name ILIKE $4 OR user_name ILIKE $4)${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
+
+  const tabClause = q.tab === 'billable' ? '\n        AND billable' : q.tab === 'non_billable' ? '\n        AND NOT billable' : '';
+  const tabWhere = `${baseWhere}${tabClause}`;
+
+  const needsTz = q.groupBy === 'date';
+  const tzParamIdx = filterParams.length + 1;
+  const groupParams = needsTz ? [...filterParams, config.timeZone] : filterParams;
+  const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy, tzParamIdx) : null;
+  // Sorting by amount would reveal amounts: without billing.read it falls back to the default order.
+  const sort = q.sort?.key === 'amount' && !money ? undefined : q.sort;
+  const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(sort)}` : sortSql(sort);
+
+  return { filterParams, baseWhere, tabWhere, groupParams, groupDef, orderBy, filterFields: filterFieldNames(q.filter) };
+}
+
+function appointmentExportColumns(keys: readonly AppointmentExportColumn[], timeZone: string): XlsxColumn<Row>[] {
+  const cols: XlsxColumn<Row>[] = [];
+  for (const key of keys) {
+    switch (key) {
+      case 'client':
+        cols.push({ header: 'Client', width: 28, cell: (r) => textCell(r.project_name) });
+        break;
+      case 'date':
+        cols.push({ header: 'Date', width: 14, cell: (r) => dateCell(r.start_at, timeZone) });
+        break;
+      case 'start':
+        cols.push({ header: 'Start', width: 12, cell: (r) => textCell(clinicTimeLabel(timeZone, r.start_at)) });
+        break;
+      case 'end':
+        cols.push({
+          header: 'End',
+          width: 14,
+          cell: (r) => {
+            if (!r.end_at) return textCell('Running');
+            const days = clinicDaysApart(timeZone, r.start_at, r.end_at);
+            return textCell(`${clinicTimeLabel(timeZone, r.end_at)}${days > 0 ? ` +${days}d` : ''}`);
+          },
+        });
+        break;
+      case 'service':
+        cols.push({ header: 'Service', width: 24, cell: (r) => textCell(r.task_name) });
+        break;
+      case 'staff':
+        cols.push({ header: 'Staff', width: 22, cell: (r) => textCell(r.user_name) });
+        break;
+      case 'location':
+        cols.push({ header: 'Location', width: 18, cell: (r) => textCell(r.location) });
+        break;
+      case 'room':
+        cols.push({ header: 'Room', width: 14, cell: (r) => textCell(r.room) });
+        break;
+      case 'billable':
+        cols.push({ header: 'Billable', width: 14, cell: (r) => textCell(r.billable ? 'Billable' : 'Non-billable') });
+        break;
+      case 'tags':
+        cols.push({ header: 'Tags', width: 24, cell: (r) => textCell(r.tags?.length ? r.tags.join(', ') : null) });
+        break;
+      case 'duration':
+        cols.push({
+          header: 'Duration',
+          width: 12,
+          cell: (r) => (r.duration_seconds === null ? null : numberCell(r.duration_seconds / 86_400, '[h]:mm')),
+        });
+        break;
+      case 'amount':
+        cols.push({
+          header: 'Amount',
+          width: 14,
+          cell: (r) => (r.billable && r.amount_cents !== null ? moneyCell(Number(r.amount_cents), r.currency) : null),
+        });
+        break;
+    }
+  }
+  return cols;
+}
+
 export async function appointmentRoutes(
   app: FastifyInstance,
   { config, db, jobs }: { config: Config; db: Db; jobs: Pick<Jobs, 'requestClockifySync'> | null },
@@ -117,49 +227,22 @@ export async function appointmentRoutes(
 
   app.post('/api/appointments/query', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const q = appointmentsQuerySchema.parse(req.body);
-    const search = q.search ? likePattern(q.search) : null;
     // Staff accounts see only their linked staff's sessions, and no amounts.
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
     // Amounts need billing.read (Staff-role accounts never have it).
     const money = seesMoney(req);
-    // location / room: undefined = all, null = not set, a name = that one.
-    const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
-    const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone), baseParams.length + 1);
-    const filterParams = [...baseParams, ...compiled.params];
+    const built = buildAppointmentsQuery(q, config, ownUserId, money);
 
-    // Only workspaces that are still configured: dropping one from the config hides its data.
-    const baseWhere = `deleted_in_source_at IS NULL
-        AND workspace_id = ANY($5::text[])
-        AND start_at >= $1 AND start_at < $2
-        AND ($3::text IS NULL OR lower(location) = lower($3))
-        AND (NOT $6::boolean OR location IS NULL)
-        AND ($7::text IS NULL OR lower(room) = lower($7))
-        AND (NOT $8::boolean OR room IS NULL)
-        AND ${ownSessionsSql(9)}
-        AND ($4::text IS NULL OR project_name ILIKE $4 OR task_name ILIKE $4 OR user_name ILIKE $4)${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
-
-    const tabClause = q.tab === 'billable' ? '\n        AND billable' : q.tab === 'non_billable' ? '\n        AND NOT billable' : '';
-    const tabWhere = `${baseWhere}${tabClause}`;
-
-    const needsTz = q.groupBy === 'date';
-    const tzParamIdx = filterParams.length + 1;
-    const groupParams = needsTz ? [...filterParams, config.timeZone] : filterParams;
-    const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy, tzParamIdx) : null;
-    // Sorting by amount would reveal amounts: without billing.read it falls back to the default order.
-    const sort = q.sort?.key === 'amount' && !money ? undefined : q.sort;
-    const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(sort)}` : sortSql(sort);
-
-    const rowParams = [...groupParams, q.pageSize, (q.page - 1) * q.pageSize];
+    const rowParams = [...built.groupParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
     const offsetIdx = rowParams.length;
 
     const { rows } = await db.query<Row>(
-      `SELECT id, workspace_id, start_at, end_at, duration_seconds, project_name, task_name, user_name,
-              billable, amount_cents, currency, location, room, tags
+      `SELECT ${APPOINTMENT_SELECT_COLUMNS}
          FROM clockify_time_entries
-        WHERE ${tabWhere}
-        ORDER BY ${orderBy}
+        WHERE ${built.tabWhere}
+        ORDER BY ${built.orderBy}
         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       rowParams,
     );
@@ -169,8 +252,8 @@ export async function appointmentRoutes(
               coalesce(sum(duration_seconds), 0)::bigint AS total_seconds,
               coalesce(sum(amount_cents) FILTER (WHERE billable), 0)::bigint AS billable_cents,
               CASE WHEN count(DISTINCT currency) = 1 THEN min(currency) END AS currency
-         FROM clockify_time_entries WHERE ${tabWhere}`,
-      filterParams,
+         FROM clockify_time_entries WHERE ${built.tabWhere}`,
+      built.filterParams,
     );
     const t = totals[0]!;
 
@@ -178,23 +261,23 @@ export async function appointmentRoutes(
       `SELECT count(*)::int AS all,
               count(*) FILTER (WHERE billable)::int AS billable,
               count(*) FILTER (WHERE NOT billable)::int AS non_billable
-         FROM clockify_time_entries WHERE ${baseWhere}`,
-      filterParams,
+         FROM clockify_time_entries WHERE ${built.baseWhere}`,
+      built.filterParams,
     );
     const tabCounts = tabRows[0]!;
 
     let groups: AppointmentGroupSummary[] | undefined;
-    if (groupDef) {
+    if (built.groupDef) {
       const { rows: groupRows } = await db.query<{ key: string | null; count: number; total_seconds: string }>(
-        `SELECT ${groupDef.keyExpr} AS key,
+        `SELECT ${built.groupDef.keyExpr} AS key,
                 count(*)::int AS count,
                 coalesce(sum(duration_seconds), 0)::bigint AS total_seconds
            FROM clockify_time_entries
-          WHERE ${tabWhere}
-          GROUP BY ${groupDef.keyExpr}
-          ORDER BY ${groupDef.orderExpr}
+          WHERE ${built.tabWhere}
+          GROUP BY ${built.groupDef.keyExpr}
+          ORDER BY ${built.groupDef.orderExpr}
           LIMIT 500`,
-        groupParams,
+        built.groupParams,
       );
       groups = groupRows.map((g) => ({ key: g.key, count: g.count, totalSeconds: Number(g.total_seconds) }));
     }
@@ -216,7 +299,7 @@ export async function appointmentRoutes(
         tab: q.tab,
         groupBy: q.groupBy,
         scope: own ? 'own' : 'all',
-        filterFields: filterFieldNames(q.filter),
+        filterFields: built.filterFields,
         conditionCount: countFilterConditions(q.filter),
       },
     });
@@ -247,6 +330,88 @@ export async function appointmentRoutes(
     };
     return body;
   });
+
+  app.post(
+    '/api/appointments/export',
+    { preHandler: [requirePermission(db, APPOINTMENT_READ_PERMISSIONS), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const body = appointmentsExportSchema.parse(req.body);
+      const ownUserId = ownSessionsUserId(req);
+      const money = seesMoney(req);
+      if (!money && (body.columns.includes('amount') || (body.scope === 'all' && body.query.sort?.key === 'amount'))) {
+        throw billingOnly();
+      }
+
+      let rows: Row[];
+      let extraMetadata: Record<string, unknown> = {};
+
+      if (body.scope === 'all') {
+        const built = buildAppointmentsQuery(body.query, config, ownUserId, money);
+        const params = [...built.groupParams, EXPORT_MAX_ROWS + 1];
+        const limitIdx = params.length;
+        const result = await db.query<Row>(
+          `SELECT ${APPOINTMENT_SELECT_COLUMNS}
+             FROM clockify_time_entries
+            WHERE ${built.tabWhere}
+            ORDER BY ${built.orderBy}
+            LIMIT $${limitIdx}`,
+          params,
+        );
+        if (result.rows.length > EXPORT_MAX_ROWS) {
+          throw new HttpError(
+            400,
+            'export_too_large',
+            `More than ${EXPORT_MAX_ROWS.toLocaleString()} appointments match. Narrow your filters and try again.`,
+          );
+        }
+        rows = result.rows;
+        extraMetadata = {
+          from: body.query.from,
+          to: body.query.to,
+          location: filterKind(body.query.location),
+          room: filterKind(body.query.room),
+          hasSearch: !!body.query.search,
+          tab: body.query.tab,
+          groupBy: body.query.groupBy,
+          filterFields: built.filterFields,
+          conditionCount: countFilterConditions(body.query.filter),
+        };
+      } else {
+        const uniqueIds = [...new Set(body.ids)];
+        const result = await db.query<Row>(
+          `SELECT ${APPOINTMENT_SELECT_COLUMNS}
+             FROM clockify_time_entries
+            WHERE id = ANY($1::uuid[])
+              AND deleted_in_source_at IS NULL
+              AND workspace_id = ANY($2::text[])
+              AND ${ownSessionsSql(3)}`,
+          [uniqueIds, config.clockify.workspaceIds, ownUserId],
+        );
+        const byId = new Map(result.rows.map((r) => [r.id, r]));
+        rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
+      }
+
+      const columns = appointmentExportColumns(body.columns, config.timeZone);
+      const buffer = await buildWorkbook('Appointments', columns, rows);
+
+      // Audit before sending (fail closed). Never names, search text or filter values.
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'appointments.exported',
+        outcome: 'success',
+        entityType: 'clockify_time_entries',
+        metadata: {
+          count: rows.length,
+          scope: body.scope,
+          columns: body.columns,
+          ownOnly: ownUserId !== null,
+          ...extraMetadata,
+        },
+      });
+
+      return sendXlsx(reply, `appointments-${clinicToday(config.timeZone)}.xlsx`, buffer);
+    },
+  );
 
   // Value lists with counts for the Filter dropdown over the selected date range.
   // Lists client names, so it is a PHI read and audited.

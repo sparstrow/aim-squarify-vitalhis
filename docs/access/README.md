@@ -32,7 +32,7 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | Clockify sync | U sync now | ✓ | ✓ | ✓ | ✓ | – |
 | Clients | R see clients | ✓ | ✓ | ✓ | ✓ | – |
 | | U care status, services taken | ✓ | ✓ | ✓ | ✓ | – |
-| Data export | R export Clients and Staff tables to Excel (`data.export`) | ✓ | ✓ | – | – | – |
+| Data export | R export tables to Excel (`data.export`, plus the table's own read permission) | ✓ | ✓ | – | – | – |
 | Services & disciplines | C add disciplines | ✓ | ✓ | – | – | – |
 | | R see services | ✓ | ✓ | ✓ | ✓ | – |
 | | U type and discipline | ✓ | ✓ | – | – | – |

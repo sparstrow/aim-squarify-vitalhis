@@ -34,3 +34,46 @@ export function localSpan(start: Date, end: Date, timeZone: string): LocalSpan {
 export function clinicToday(timeZone: string, now = new Date()): string {
   return parts(now, timeZone).date;
 }
+
+/** Clinic-local date and 24-hour time parts for a timestamp. */
+export function clinicDateTimeParts(timeZone: string, date: Date): { date: string; hour: string; minute: string; second: string } {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(date)
+      .map((x) => [x.type, x.value]),
+  );
+  return {
+    date: `${p.year}-${p.month}-${p.day}`,
+    hour: p.hour === '24' ? '00' : p.hour!,
+    minute: p.minute!,
+    second: p.second!,
+  };
+}
+
+/** Clinic-local clock time formatted like "9:00 AM" / "1:30 PM" to match the UI. */
+export function clinicTimeLabel(timeZone: string, date: Date): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(date)
+    .replace(/\s+/g, ' ');
+}
+
+/** Whole clinic-local calendar days between two instants (1 when ending the next day). */
+export function clinicDaysApart(timeZone: string, start: Date, end: Date): number {
+  const a = Date.parse(`${clinicToday(timeZone, start)}T00:00:00Z`);
+  const b = Date.parse(`${clinicToday(timeZone, end)}T00:00:00Z`);
+  return Math.round((b - a) / 86_400_000);
+}

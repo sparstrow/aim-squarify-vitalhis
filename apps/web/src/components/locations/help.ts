@@ -73,6 +73,11 @@ export const ADMIN_HELP = {
     body: 'Rooms at the chosen location that suit the service’s discipline, with how much space each has at the session’s time. A full room is shown but can’t be picked. “Joins a session here” means the child or therapist is already in that room then, so no extra space is needed.',
     note: 'Saved to Clockify’s Room no. field.',
   },
+  roomsExport: {
+    title: 'Export rooms',
+    body: 'Downloads the rooms shown in this table as an Excel (.xlsx) file, including their capacity and session usage for the selected week.',
+    note: 'Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 
   // ─── Roles & access ───
   roles: {
@@ -93,6 +98,11 @@ export const ADMIN_HELP = {
     title: 'Own only',
     body: 'The role only gets this for its own records, such as a therapist seeing their own sessions.',
   },
+  rolesExport: {
+    title: 'Export roles & access',
+    body: 'Downloads the saved permissions matrix as an Excel (.xlsx) file, showing what each role can do.',
+    note: 'Exports the saved permissions only — unsaved ticks are not included. Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 
   // ─── Audit log ───
   auditLog: {
@@ -107,6 +117,11 @@ export const ADMIN_HELP = {
   auditRecord: {
     title: 'Record',
     body: 'The kind of record involved and its internal id. It is an id, not a name, so the log itself holds no client details.',
+  },
+  auditExport: {
+    title: 'Export audit log',
+    body: 'Downloads the audit log as an Excel (.xlsx) file. Export the events currently loaded on screen, or the newest events up to 10,000.',
+    note: 'Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
   },
 
   // ─── Notifications ───
