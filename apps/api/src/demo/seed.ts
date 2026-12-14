@@ -166,13 +166,13 @@ for (const [i, s] of STAFF.entries()) {
 }
 
 // ---------------------------------------------------------------- clients
-const CLIENTS: [string, 'active' | 'on_hold' | 'discharged'][] = [
+const CLIENTS: [string, 'new' | 'active' | 'on_hold' | 'discharged'][] = [
   ['Ava Thompson (AT)', 'active'], ['Ben Carter (BC)', 'active'], ['Chloe Nguyen (CN)', 'active'], ['Daniel Brooks (DB)', 'active'],
   ['Ella Fischer (EF)', 'active'], ['Finn Walsh (FW)', 'active'], ['Hana Ito (HI)', 'active'], ['Isaac Moreau (IM)', 'active'],
   ['Jade Wilson (JW)', 'active'], ['Kai Bennett (KB)', 'active'], ['Lily Chen (LC)', 'active'], ['Mason Reid (MR)', 'active'],
   ['Nora Patel (NP)', 'discharged'], ['Owen Clarke (OC)', 'on_hold'],
   // New client waiting for a schedule (step 11): goals and availability, no sessions yet.
-  ['Maya Singh (MS)', 'active'],
+  ['Maya Singh (MS)', 'new'],
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {

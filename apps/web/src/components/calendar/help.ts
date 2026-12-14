@@ -72,6 +72,6 @@ export const CALENDAR_HELP = {
   },
   careStatus: {
     title: 'Care status',
-    body: 'Shown for clients who aren’t currently active: “On hold” (care paused for now) or “Stopped service” (discharged). They are listed here while they still have sessions in the range.',
+    body: 'Shown for clients who aren’t marked active: “New” (just added from Clockify, details not filled in yet), “On hold” (care paused for now) or “Stopped service” (discharged). They are listed here while they still have sessions in the range.',
   },
 } satisfies HelpMap;

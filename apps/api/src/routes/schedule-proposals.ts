@@ -301,7 +301,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
          ) v ON true
         WHERE c.workspace_id = ANY($1::text[]) AND c.deleted_at IS NULL
           AND (p.id IS NOT NULL OR (
-                c.care_status = 'active' AND NOT c.archived
+                c.care_status IN ('new', 'active') AND NOT c.archived
             AND EXISTS (SELECT 1 FROM client_goals g WHERE g.client_id = c.id AND g.deleted_at IS NULL AND (g.ends_on IS NULL OR g.ends_on >= $2::date))
             AND NOT EXISTS (SELECT 1 FROM standing_sessions s WHERE s.client_id = c.id AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date))))
         ORDER BY lower(c.name)`,

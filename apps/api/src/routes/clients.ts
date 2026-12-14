@@ -248,7 +248,7 @@ function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; o
     case 'careStatus':
       return {
         keyExpr: 'c.care_status',
-        orderExpr: "CASE c.care_status WHEN 'active' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END",
+        orderExpr: "CASE c.care_status WHEN 'new' THEN 0 WHEN 'active' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END",
         needsPgJoin: false,
       };
     case 'priceGroup':

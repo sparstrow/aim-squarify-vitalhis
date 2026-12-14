@@ -166,6 +166,29 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'client-new',
+    area: 'Clients',
+    title: 'Fill in a new client',
+    summary: 'A client added in Clockify appears here with the status New, so you can see whose details still need filling in.',
+    who: 'Admins and owners (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open Clients. New clients carry a green New badge in the Status column. To see only them, click Filter and pick Status, New.',
+        shot: { src: 'client-status-new.png', caption: 'A client’s profile showing the New badge.' },
+      },
+      {
+        text: 'Click the client and fill in what you know: parents and contacts, services taken, price group and agreed schedule.',
+      },
+      {
+        text: 'Set Status to Active (or On hold) once their details are in.',
+      },
+    ],
+    situations: [
+      { when: 'A new client already has sessions', shows: 'They stay New until someone changes the status.' },
+      { when: 'You plan schedules or look at the Calendar', shows: 'New clients are included, the same as Active ones.' },
+    ],
+  },
+  {
     id: 'client-last-day',
     area: 'Clients',
     title: 'Enter a client’s last day',

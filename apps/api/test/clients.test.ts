@@ -89,6 +89,8 @@ beforeAll(async () => {
   const now = Date.now();
   entries.push(entry('e1', 'p1', now - 3 * DAY), entry('e2', 'p1', now - 1 * DAY), entry('e3', 'p1', now + 2 * DAY));
   await sync();
+  // Synced clients start as New; these tests are about clients already in care.
+  await t.db.query(`UPDATE clients SET care_status = 'active'`);
 });
 afterAll(async () => t?.close());
 
@@ -605,6 +607,7 @@ describe('client care status', () => {
 
     const facets = (await t.app.inject({ method: 'POST', url: '/api/clients/facets', headers: owner, payload: {} })).json();
     expect(facets.careStatus).toEqual([
+      { value: 'new', label: 'New', count: 0 },
       { value: 'active', label: 'Active', count: all.total - 1 },
       { value: 'on_hold', label: 'On hold', count: 1 },
       { value: 'discharged', label: 'Stopped service', count: 0 },
@@ -698,5 +701,14 @@ describe('clients bulk edit', () => {
     const { 'x-vitalhis-csrf': _, ...noCsrf } = owner;
     expect((await bulk({ ids: [alpha], changes: { careStatus: 'on_hold' } }, noCsrf)).statusCode).toBe(403);
     expect(await state(alpha)).toEqual(before);
+  });
+});
+
+describe('new clients', () => {
+  it('a client the sync creates starts as New', async () => {
+    projects = [...projects, { id: 'p-new', name: 'New Arrival (NA)', archived: false, tasks: [task('Speech Therapy')] }];
+    await sync();
+    const { rows } = await t.db.query(`SELECT care_status FROM clients WHERE clockify_project_id = 'p-new'`);
+    expect(rows[0].care_status).toBe('new');
   });
 });

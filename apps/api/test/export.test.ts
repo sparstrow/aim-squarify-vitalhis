@@ -296,6 +296,8 @@ beforeAll(async () => {
   ];
 
   await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+  // Synced clients start as New; these tests are about clients already in care.
+  await t.db.query(`UPDATE clients SET care_status = 'active'`);
 
   const cid = async (name: string) => (await t.db.query<{ id: string }>(`SELECT id FROM clients WHERE name = $1`, [name])).rows[0]!.id;
   const sid = async (name: string) => (await t.db.query<{ id: string }>(`SELECT id FROM services WHERE name = $1`, [name])).rows[0]!.id;
