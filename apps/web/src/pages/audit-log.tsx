@@ -47,10 +47,11 @@ export function AuditLogPage() {
   });
 
   const events = query.data?.pages.flatMap((p) => p.events) ?? [];
+  // The log grows as it is read (viewing it is itself an event), so 'all' never shows a number.
   const exportScopes = useMemo<ExportScopeOption[]>(
     () => [
       { id: 'page', label: 'Events loaded on screen', count: events.length },
-      { id: 'all', label: 'Newest events, up to 10,000', count: query.hasNextPage ? EXPORT_MAX_ROWS : events.length, unknownCount: !!query.hasNextPage },
+      { id: 'all', label: 'Newest events, up to 10,000', count: query.hasNextPage ? EXPORT_MAX_ROWS : events.length, unknownCount: true },
     ],
     [events.length, query.hasNextPage],
   );
