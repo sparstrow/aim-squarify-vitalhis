@@ -19,6 +19,7 @@ import {
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
 import { TherapistAssistantSection } from '@/components/schedule/therapist-assistant';
+import { ServiceLocationsSection } from '@/components/schedule/service-locations';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -228,6 +229,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
 
         <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <PreferredStaffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
+        <ServiceLocationsSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <TherapistAssistantSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
         <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>
@@ -478,6 +480,13 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
   const standingNow = query.data?.standing.filter((x) => x.endsOn === null || x.endsOn >= on).length ?? 0;
   const assistantServices =
     query.data?.services.filter((s) => !isAssistantService(s.name) && query.data!.assistant.serviceIds.includes(s.id)).map((s) => s.name) ?? [];
+  const places = query.data?.serviceLocations.enabled
+    ? query.data.serviceLocations.services.flatMap((x) => {
+        const service = query.data!.services.find((s) => s.id === x.serviceId)?.name;
+        const place = query.data!.serviceLocations.options.find((o) => o.id === x.locationId)?.name;
+        return service && place ? [`${service}: ${place}`] : [];
+      })
+    : [];
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -486,7 +495,7 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
           <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>
         </h3>
         <Button variant="outline" size="sm" className="h-7" onClick={() => (onEdit ? onEdit() : agreed.open(client))} disabled={!query.data}>
-          {current.length || standingNow > 0 || assistantServices.length > 0 ? 'Edit' : 'Add goal'}
+          {current.length || standingNow > 0 || assistantServices.length > 0 || places.length > 0 ? 'Edit' : 'Add goal'}
         </Button>
       </div>
       {query.isError ? (
@@ -510,6 +519,11 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           {standingNow} standing {standingNow === 1 ? 'session' : 'sessions'} a week
           <StandingWarningsBadge standing={query.data!.standing} />
+        </p>
+      )}
+      {places.length > 0 && (
+        <p className="truncate text-xs text-muted-foreground" title={places.join(', ')}>
+          Locations: {places.join(', ')}
         </p>
       )}
       {assistantServices.length > 0 && (

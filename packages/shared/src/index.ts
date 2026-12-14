@@ -12,6 +12,7 @@ export * from './calendar.ts';
 export * from './table-filter.ts';
 export * from './table-views.ts';
 export * from './assistant.ts';
+export * from './service-locations.ts';
 export * from './access.ts';
 export * from './staff-profile.ts';
 export * from './locations.ts';

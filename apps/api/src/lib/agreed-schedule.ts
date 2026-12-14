@@ -4,6 +4,7 @@ import {
   clientAvailableAt,
   clientAwayAt,
   isAssistantService,
+  isOtherLocation,
   sessionSetting,
   settingMismatch,
   type WorkSetting,
@@ -21,6 +22,7 @@ import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { loadClientTimeOff } from './client-time-off.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
+import { loadServiceLocations } from './service-locations.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 
@@ -133,7 +135,14 @@ interface StandingRow {
  * therapist's hours and location, first and last day, booking status, and other standing sessions at
  * the same time. Warnings only.
  */
-async function loadStanding(q: DbClient, config: Config, client: AgreedClient, flaggedServiceIds: ReadonlySet<string>): Promise<StandingSession[]> {
+async function loadStanding(
+  q: DbClient,
+  config: Config,
+  client: AgreedClient,
+  flaggedServiceIds: ReadonlySet<string>,
+  /** Service id → the client's usual location for it (empty when locations per service is off). */
+  usual: ReadonlyMap<string, { name: string; clockifyValue: string }>,
+): Promise<StandingSession[]> {
   const today = clinicToday(config.timeZone);
   const { rows } = await q.query<StandingRow>(
     `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
@@ -226,6 +235,8 @@ async function loadStanding(q: DbClient, config: Config, client: AgreedClient, f
         );
         if (!covered) warnings.push({ kind: 'needs_assistant' });
       }
+      const home = isAssistantService(r.service_name) ? undefined : usual.get(r.service_id);
+      if (home && isOtherLocation(r.location, home.clockifyValue)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away, checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
       if (clientAvailableAt(windows, checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
@@ -270,7 +281,13 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   );
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
   const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
-  const standing = await loadStanding(q, config, client, new Set(assistantServiceIds));
+  const serviceLocations = await loadServiceLocations(q, client.id);
+  const usual = new Map(
+    serviceLocations.enabled
+      ? serviceLocations.services.map((x) => [x.serviceId, serviceLocations.options.find((o) => o.id === x.locationId)!] as const)
+      : [],
+  );
+  const standing = await loadStanding(q, config, client, new Set(assistantServiceIds), usual);
   const staff = await q.query<{
     id: string;
     name: string;
@@ -299,6 +316,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   );
   const assistantProviders = await loadAssistantProviders(q, client.workspace_id);
   return {
+    serviceLocations,
     assistant: {
       serviceIds: assistantServiceIds,
       preferred: preferredAssistants.rows,

@@ -122,6 +122,30 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'service-locations',
+    area: 'Clients',
+    title: 'Set a different location for each service',
+    summary:
+      'For a client who has some services at one clinic and some at another. Booking then fills in the right location for the service and warns you if you pick a different one.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open the client’s profile and the Agreed schedule. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
+        shot: { src: 'locations-client.png', caption: 'Each service with its own location.' },
+      },
+      {
+        text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',
+        shot: { src: 'locations-booking.png', caption: 'A different location picked, with the warning.' },
+      },
+    ],
+    situations: [
+      { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
+      { when: 'A standing session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
+      { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
+      { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
+    ],
+  },
+  {
     id: 'export-excel',
     area: 'Clients',
     title: 'Export a table to Excel',

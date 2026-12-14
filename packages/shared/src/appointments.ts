@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 
@@ -292,7 +293,10 @@ export type NamedOption = z.infer<typeof namedOptionSchema>;
 /** Choices for the edit form: Clockify projects (clients) and tags. Services come per client. */
 export const editOptionsSchema = z.object({ clients: z.array(namedOptionSchema), tags: z.array(namedOptionSchema) });
 export type EditOptions = z.infer<typeof editOptionsSchema>;
-export const serviceOptionsSchema = z.object({ services: z.array(namedOptionSchema) });
+export const serviceOptionsSchema = z.object({
+  /** `usualLocation`: where this client has the service (locations per service), when set. */
+  services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.optional() })),
+});
 export type ServiceOptions = z.infer<typeof serviceOptionsSchema>;
 
 // ─── Booking: one session, or a repeating series, saved to Clockify ───

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, isAssistantService } from '@vitalhis/shared';
+import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, isAssistantService } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -30,7 +30,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       | 'client.preferred_staff_removed'
       | 'client.assistant_services_updated'
       | 'client.preferred_assistant_added'
-      | 'client.preferred_assistant_removed',
+      | 'client.preferred_assistant_removed'
+      | 'client.service_locations_updated',
     clientId: string,
     metadata: Record<string, unknown>,
   ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
@@ -163,6 +164,44 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
           added: added.length,
           removed: removed.length,
         });
+      }
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** Where the client has each service, when they differ (off: saved locations are kept but unused). */
+  app.put('/api/clients/:id/service-locations', { preHandler: plan }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientServiceLocationsInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rows: taken } = await tx.query<{ id: string; name: string; location_id: string | null }>(
+        `SELECT sv.id, sv.name, cs.location_id
+           FROM client_services cs
+           JOIN services sv ON sv.id = cs.service_id
+          WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND sv.kind = 'client'`,
+        [id],
+      );
+      const services = new Map(taken.map((s) => [s.id, s]));
+      for (const l of input.locations) {
+        const service = services.get(l.serviceId);
+        if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
+        if (isAssistantService(service.name)) {
+          throw new HttpError(400, 'assistant_service', 'The assistant goes where the session is, so Therapy Assistance has no location of its own.');
+        }
+      }
+      const wanted = [...new Set(input.locations.flatMap((l) => (l.locationId ? [l.locationId] : [])))];
+      if (wanted.length) {
+        const { rowCount } = await tx.query(`SELECT 1 FROM locations WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [wanted]);
+        if (rowCount !== wanted.length) throw new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
+      }
+      const changed = input.locations.filter((l) => services.get(l.serviceId)!.location_id !== l.locationId);
+      for (const l of changed) {
+        await tx.query(`UPDATE client_services SET location_id = $3 WHERE client_id = $1 AND service_id = $2`, [id, l.serviceId, l.locationId]);
+      }
+      const flag = await tx.query(`UPDATE clients SET per_service_locations = $2 WHERE id = $1 AND per_service_locations <> $2`, [id, input.enabled]);
+      if (changed.length || flag.rowCount) {
+        await audit(req, tx, 'client.service_locations_updated', id, { enabled: input.enabled, serviceIds: changed.map((l) => l.serviceId) });
       }
       return loadSchedule(tx, config, client);
     });

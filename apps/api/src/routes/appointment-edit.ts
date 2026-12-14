@@ -31,6 +31,7 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
 import { loadClinicSettings, workSettingsSql } from '../lib/clinic-settings.ts';
+import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 
 /**
@@ -218,7 +219,17 @@ export async function appointmentEditRoutes(
   app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
-    const body: ServiceOptions = { services: await tasks(q.workspaceId, q.clientId) };
+    const list = await tasks(q.workspaceId, q.clientId);
+    const { clientId, byService } = await usualLocationsByService(db, q.workspaceId, q.clientId);
+    const services = list.map((s) => {
+      const usualLocation = byService.get(s.name.trim().toLowerCase());
+      return usualLocation ? { ...s, usualLocation } : s;
+    });
+    // Where the client has a service is client data: record when it was read.
+    if (clientId && services.some((s) => 'usualLocation' in s)) {
+      await writeAudit(db, { ...auditContext(req), action: 'client.service_locations_viewed', outcome: 'success', entityType: 'clients', entityId: clientId });
+    }
+    const body: ServiceOptions = { services };
     return body;
   });
 

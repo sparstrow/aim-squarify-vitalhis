@@ -9,6 +9,8 @@ import {
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
+  isOtherLocation,
+  usualLocationText,
   serviceKey,
   sessionSetting,
   type AppointmentCreate,
@@ -293,15 +295,17 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
   const staffOptions = [...(options.data?.staff ?? [])].sort((a, b) => fit(a) - fit(b));
 
-  // Location follows where their hours put them at the first session (else their primary location),
-  // until it's picked by hand.
+  // Where this client has the service (locations per service), else where their hours put the
+  // therapist at the first session (else their primary location), until it's picked by hand.
   const workLocation = check.data?.results[0]?.workLocation ?? null;
+  const usualLocation = services.data?.services.find((x) => x.id === form.serviceId)?.usualLocation ?? null;
   useEffect(() => {
-    if (placeTouched || bookingOutcome || !form.staffId || !check.data) return;
-    const next = workLocation ?? '';
+    if (placeTouched || bookingOutcome || (!usualLocation && (!form.staffId || !check.data))) return;
+    const next = usualLocation?.value ?? workLocation ?? '';
     if (next !== form.location) set({ location: next, room: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workLocation, placeTouched, form.staffId, check.data]);
+  }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
+  const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
   const body: AppointmentCreate | null =
     form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
@@ -392,7 +396,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const locked = !!bookingOutcome || save.isPending;
   const today = toInputDate(new Date());
   const tomorrow = toInputDate(addDays(new Date(), 1));
-  const hasAnyNote = !!(bookingNote || wrongSetting || assistantBookingNote || assistantWrongSetting);
+  const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
   // Don't book before we know whether this client needs an assistant.
   const assistantLoading = !!form.clientId && assistantOptions.isLoading;
   const canSubmit = !!body && !roomBlocked && !excluded && !assistantLoading && !assistantMissingPick && !assistantExcluded && !locked;
@@ -826,6 +830,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             onBlocked={setRoomBlocked}
             suggestions={filterOptions}
           />
+          {otherLocation && (
+            <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+              {usualLocationText(otherLocation.name)}
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <HelpTarget help={APPOINTMENTS_HELP.tags}>
@@ -880,7 +890,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                           : totalWarnings
                             ? `${totalWarnings} with a warning`
                             : hasAnyNote
-                              ? bookingNote || wrongSetting
+                              ? otherLocation
+                                ? 'Check the location'
+                                : bookingNote || wrongSetting
                                 ? 'Check the therapist note'
                                 : 'Check the assistant note'
                               : alsoBookAssistant
