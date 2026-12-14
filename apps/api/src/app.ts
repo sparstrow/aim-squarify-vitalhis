@@ -140,7 +140,7 @@ export async function buildApp({
   await app.register(authPlugin, { config, db });
   await app.register(healthRoutes, { db });
   await app.register(authRoutes, { config, db });
-  await app.register(auditRoutes, { db });
+  await app.register(auditRoutes, { config, db });
   await app.register(appointmentRoutes, { config, db, jobs });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
@@ -157,7 +157,7 @@ export async function buildApp({
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
-  await app.register(rolesRoutes, { db });
+  await app.register(rolesRoutes, { config, db });
   await app.register(clinicSettingsRoutes, { db });
   await app.register(exclusionRoutes, { config, db });
   await app.register(slotFinderRoutes, { config, db });

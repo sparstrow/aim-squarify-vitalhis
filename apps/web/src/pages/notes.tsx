@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { MapPin, NotebookPen, Search, Stethoscope, UserCog, UserRound, X, type LucideIcon } from 'lucide-react';
+import { Download, MapPin, NotebookPen, Search, Stethoscope, UserCog, UserRound, X, type LucideIcon } from 'lucide-react';
 import {
   can,
   NOTE_ENTITY_LABELS,
   NOTE_ENTITY_TYPES,
   NOTE_READ_PERMISSION,
   type NoteEntityType,
+  type NotesExport,
   type NotesQuery,
   type NotesQueryResponse,
   type NoteStatus,
@@ -22,13 +23,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { StatusTabs } from '@/components/data-table';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { NOTES_HELP } from '@/components/notes/help';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { ApiRequestError, api } from '@/lib/api';
+import { ApiRequestError, api, apiBlob } from '@/lib/api';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import { formatDate, formatRelative, formatTime } from '@/lib/format';
-import { useCanAny, useSession } from '@/lib/session';
+import { useCan, useCanAny, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
@@ -53,11 +55,25 @@ const initials = (name: string) =>
 
 const when = (iso: string) => `${formatDate(iso)} · ${formatTime(iso)}`;
 
+const NOTE_EXPORT_COLUMNS = [
+  { key: 'record', label: 'Record' },
+  { key: 'type', label: 'Type' },
+  { key: 'note', label: 'Note' },
+  { key: 'author', label: 'Added by' },
+  { key: 'createdAt', label: 'Date & time' },
+  { key: 'status', label: 'Status' },
+  { key: 'invalidReason', label: 'Invalid reason' },
+  { key: 'invalidBy', label: 'Marked invalid by' },
+  { key: 'invalidAt', label: 'Marked invalid at' },
+];
+
 export function NotesPage() {
   const allowed = useCanAny(NOTE_READ_PERMISSIONS);
+  const canExport = useCan('data.export');
   const { data: session } = useSession();
   const navigate = useNavigate();
   const openClientProfile = useOpenClientProfile();
+  const [exportOpen, setExportOpen] = useState(false);
 
   // Filters live in state only and are sent in the POST body so search text never sits in a URL.
   const [search, setSearch] = useState('');
@@ -95,14 +111,19 @@ export function NotesPage() {
     [session],
   );
 
-  if (!allowed) return <NoAccess />;
-  if (query.isError && query.error instanceof ApiRequestError && query.error.status === 403) return <NoAccess />;
-
   const data = query.data;
   const availableTypes = data?.types ?? sessionTypes;
   const notes = data?.notes ?? [];
   const authors = data?.authors ?? [];
   const counts = data?.counts;
+  const exportScopes = useMemo<ExportScopeOption[]>(
+    // The list stops at the newest 200; the file has every match, so a full list has no exact count.
+    () => [{ id: 'all', label: 'All notes matching these filters', count: notes.length, unknownCount: notes.length >= 200 }],
+    [notes.length],
+  );
+
+  if (!allowed) return <NoAccess />;
+  if (query.isError && query.error instanceof ApiRequestError && query.error.status === 403) return <NoAccess />;
 
   const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS;
 
@@ -146,20 +167,42 @@ export function NotesPage() {
         title="Notes"
         description="Every note across the records you can read, newest first. Click a row to open its record."
         actions={
-          counts ? (
-            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-              <Badge variant="secondary" className="font-normal tabular-nums">
-                {counts.total.toLocaleString()} {counts.total === 1 ? 'note' : 'notes'}
-              </Badge>
-              <Badge
-                variant="outline"
-                className={cn(
-                  'font-normal tabular-nums',
-                  counts.invalid > 0 ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {counts.invalid.toLocaleString()} invalid
-              </Badge>
+          counts || canExport ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {counts && (
+                <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+                  <Badge variant="secondary" className="font-normal tabular-nums">
+                    {counts.total.toLocaleString()} {counts.total === 1 ? 'note' : 'notes'}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'font-normal tabular-nums',
+                      counts.invalid > 0 ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'text-muted-foreground',
+                    )}
+                  >
+                    {counts.invalid.toLocaleString()} invalid
+                  </Badge>
+                </div>
+              )}
+              {canExport && (
+                <span className="inline-flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    disabled={query.isPending || query.isPlaceholderData || query.isError || notes.length === 0}
+                    onClick={() => setExportOpen(true)}
+                  >
+                    <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    <span>Export</span>
+                  </Button>
+                  <HelpTarget help={NOTES_HELP.export} label="Export">
+                    {null}
+                  </HelpTarget>
+                </span>
+              )}
             </div>
           ) : undefined
         }
@@ -393,6 +436,21 @@ export function NotesPage() {
             </p>
           )}
         </Card>
+      )}
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export notes"
+          noun={['note', 'notes']}
+          scopes={exportScopes}
+          columns={NOTE_EXPORT_COLUMNS}
+          filenamePrefix="notes"
+          onExport={() => {
+            const { limit: _, ...exportQuery } = queryBody;
+            return apiBlob('/notes/export', { query: exportQuery } satisfies NotesExport);
+          }}
+        />
       )}
     </>
   );

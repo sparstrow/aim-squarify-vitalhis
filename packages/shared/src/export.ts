@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { appointmentsQuerySchema } from './appointments.ts';
+import { notesQuerySchema } from './notes.ts';
 import { clientsQuerySchema } from './clients.ts';
 
 /**
- * Excel export of the Clients and Staff tables (needs `data.export` on top of the table's read
+ * Excel export of the app's tables (needs `data.export` on top of the table's read
  * permission). The request says which rows and which columns, in the order they're on screen; the
  * server builds the .xlsx from its own data. POST bodies, so names never land in a URL.
  */
@@ -42,3 +44,58 @@ export const staffExportSchema = z.object({
   ids: rowIds,
 });
 export type StaffExport = z.input<typeof staffExportSchema>;
+
+/**
+ * Appointments. Ticked rows and this page send ids (on-screen order); "all" sends the table's own
+ * query (`page` and `pageSize` ignored). `amount` needs billing.read.
+ */
+export const APPOINTMENT_EXPORT_COLUMNS = [
+  'client', 'date', 'start', 'end', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'duration', 'amount',
+] as const;
+export type AppointmentExportColumn = (typeof APPOINTMENT_EXPORT_COLUMNS)[number];
+
+export const appointmentsExportSchema = z.discriminatedUnion('scope', [
+  z.object({ scope: z.enum(['selected', 'page']), columns: columnsOf(APPOINTMENT_EXPORT_COLUMNS), ids: rowIds }),
+  z.object({ scope: z.literal('all'), columns: columnsOf(APPOINTMENT_EXPORT_COLUMNS), query: appointmentsQuerySchema }),
+]);
+export type AppointmentsExport = z.input<typeof appointmentsExportSchema>;
+
+/**
+ * Services. Filtered in the browser, so both scopes send ids. Besides the fixed columns, each price
+ * group's rate column is `rate:<priceGroupId>` (needs billing.read).
+ */
+export const SERVICE_EXPORT_COLUMNS = ['name', 'discipline', 'status', 'kind', 'sessions', 'clients'] as const;
+export type ServiceExportColumn = (typeof SERVICE_EXPORT_COLUMNS)[number] | `rate:${string}`;
+
+const serviceColumn = z.union([z.enum(SERVICE_EXPORT_COLUMNS), z.templateLiteral(['rate:', z.string().uuid()])]);
+export const servicesExportSchema = z.object({
+  scope: z.enum(['selected', 'all']),
+  columns: z
+    .array(serviceColumn)
+    .min(1)
+    .max(40)
+    .refine((cols) => new Set(cols).size === cols.length, 'Each column once.'),
+  ids: rowIds,
+});
+export type ServicesExport = z.input<typeof servicesExportSchema>;
+
+/** Notes: every note matching the page's filters, not just the newest 200 shown (`limit` ignored). */
+export const notesExportSchema = z.object({ query: notesQuerySchema });
+export type NotesExport = z.input<typeof notesExportSchema>;
+
+/** Audit log: the events loaded on screen (ids), or the newest EXPORT_MAX_ROWS. */
+export const auditExportSchema = z.discriminatedUnion('scope', [
+  z.object({ scope: z.literal('page'), ids: z.array(z.string().regex(/^\d{1,18}$/)).min(1).max(EXPORT_MAX_ROWS) }),
+  z.object({ scope: z.literal('all') }),
+]);
+export type AuditExport = z.input<typeof auditExportSchema>;
+
+/** The rooms table of one location (or one unit), with the week's use as shown. */
+export const roomsExportSchema = z.object({
+  locationId: z.string().uuid(),
+  unitId: z.string().uuid().nullable(),
+  /** Monday of the week on screen. */
+  week: z.iso.date(),
+});
+export type RoomsExport = z.input<typeof roomsExportSchema>;
+// Roles & access (POST /api/roles/export) takes no options: the whole saved matrix.

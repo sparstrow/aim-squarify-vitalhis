@@ -1,22 +1,48 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
+  ACCESS_AREAS,
+  ACCESS_OPS,
+  accessLevel,
   DEFAULT_GRANTS,
   LOCKED_ROLES,
   normalizePermissions,
+  PERMISSION_GROUPS,
   PERMISSION_INFO,
+  PERMISSION_REQUIRES,
+  PERMISSIONS,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   ROLES,
   rolesUpdateSchema,
+  type AccessArea,
+  type AccessLevel,
+  type AccessOp,
   type Permission,
   type Role,
   type RolesResponse,
 } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { effectivePermissions } from '../auth/permissions.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { buildMultiSheetWorkbook, makeSheet, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
+
+const OP_LABELS: Record<AccessOp, string> = {
+  create: 'Create',
+  read: 'Read',
+  update: 'Update',
+  delete: 'Delete',
+};
+
+const LEVEL_LABELS: Record<AccessLevel, string> = {
+  yes: 'Yes',
+  own: 'Own only',
+  no: 'No',
+  'n/a': '',
+};
 
 /**
  * Roles & access page: what each role can do, stored in role_permissions and read on every request.
@@ -49,7 +75,7 @@ async function loadRoles(db: DbClient): Promise<RolesResponse> {
   };
 }
 
-export async function rolesRoutes(app: FastifyInstance, { db }: { db: Db }) {
+export async function rolesRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const manage = requirePermission(db, 'users.manage');
 
   async function refuse(req: FastifyRequest, role: Role, code: string, message: string): Promise<never> {
@@ -58,6 +84,87 @@ export async function rolesRoutes(app: FastifyInstance, { db }: { db: Db }) {
   }
 
   app.get('/api/roles', { preHandler: manage }, async () => loadRoles(db));
+
+  app.post(
+    '/api/roles/export',
+    { preHandler: [manage, requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const { roles } = await loadRoles(db);
+
+      interface PermExportRow {
+        group: string;
+        permission: Permission;
+        label: string;
+        description: string;
+      }
+      const permRows: PermExportRow[] = PERMISSION_GROUPS.flatMap((g) =>
+        PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === g.key).map((p) => {
+          const reqs = PERMISSION_REQUIRES[p];
+          const suffix = reqs ? ` Includes ${reqs.map((r) => PERMISSION_INFO[r].label).join(', ').toLowerCase()}.` : '';
+          return {
+            group: g.label,
+            permission: p,
+            label: PERMISSION_INFO[p].label,
+            description: `${PERMISSION_INFO[p].hint}${suffix}`,
+          };
+        }),
+      );
+      const permColumns: XlsxColumn<PermExportRow>[] = [
+        { header: 'Group', width: 24, cell: (r) => textCell(r.group) },
+        { header: 'Permission', width: 28, cell: (r) => textCell(r.label) },
+        { header: 'Description', width: 56, cell: (r) => textCell(r.description) },
+        ...roles.map<XlsxColumn<PermExportRow>>((role) => ({
+          header: role.label,
+          width: 14,
+          cell: (r) => textCell(role.permissions.includes(r.permission) ? 'Yes' : 'No'),
+        })),
+      ];
+
+      interface CrudExportRow {
+        area: AccessArea;
+        op: AccessOp;
+        covers: string;
+      }
+      const crudRows: CrudExportRow[] = ACCESS_AREAS.flatMap((area) =>
+        ACCESS_OPS.filter((op) => area.ops[op]).map((op) => ({
+          area,
+          op,
+          covers: area.ops[op]!.label,
+        })),
+      );
+      const crudColumns: XlsxColumn<CrudExportRow>[] = [
+        { header: 'Area', width: 24, cell: (r) => textCell(r.area.label) },
+        { header: 'Operation', width: 12, cell: (r) => textCell(OP_LABELS[r.op]) },
+        { header: 'What it covers', width: 48, cell: (r) => textCell(r.covers) },
+        ...roles.map<XlsxColumn<CrudExportRow>>((role) => ({
+          header: role.label,
+          width: 14,
+          cell: (r) => textCell(LEVEL_LABELS[accessLevel(role.permissions, r.area, r.op)]),
+        })),
+      ];
+
+      const buffer = await buildMultiSheetWorkbook([
+        makeSheet('Permissions', permColumns, permRows),
+        makeSheet('CRUD', crudColumns, crudRows),
+      ]);
+
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'roles.exported',
+        outcome: 'success',
+        entityType: 'roles',
+        metadata: {
+          count: permRows.length,
+          scope: 'all',
+          columns: ['group', 'permission', 'description', ...roles.map((r) => r.role)],
+          roles: roles.length,
+          crudRows: crudRows.length,
+        },
+      });
+
+      return sendXlsx(reply, `roles-${clinicToday(config.timeZone)}.xlsx`, buffer);
+    },
+  );
 
   /** Replace what the given roles can do. Required permissions are added (e.g. edit needs see). */
   app.put('/api/roles', { preHandler: manage }, async (req) => {

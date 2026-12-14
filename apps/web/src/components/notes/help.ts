@@ -47,4 +47,9 @@ export const NOTES_HELP = {
     title: 'Status',
     body: 'Valid notes are active parts of the record’s history. Invalid notes were crossed out with a permanent reason.',
   },
+  export: {
+    title: 'Export notes',
+    body: 'Downloads every note matching your current filters as an Excel (.xlsx) file, even when more than 200 are shown on screen.',
+    note: 'Contains protected health information. Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 } satisfies HelpMap;

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, format } from 'date-fns';
@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   DoorOpen,
+  Download,
   Info,
   Link2,
   Link2Off,
@@ -17,13 +18,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { roomsCapacity, type Location, type LocationsResponse, type LocationUsage, type Room, type Unit, type UsageCounts } from '@vitalhis/shared';
+import { roomsCapacity, type Location, type LocationsResponse, type LocationUsage, type Room, type RoomsExport, type Unit, type UsageCounts } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { SectionTabs } from '@/components/section-tabs';
 import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
@@ -31,6 +33,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { LocationDialog, RemoveDialog, RoomDialog, UnitDialog } from '@/components/locations/dialogs';
 import { HoursTab, hoursSummary } from '@/components/locations/hours';
 import { NotesSection } from '@/components/notes/notes-section';
+import { apiBlob } from '@/lib/api';
 import { disciplineTone, locationsQuery, normValue, useLocationUsage, weekEnd, weekOf } from '@/lib/locations';
 import { formatTime } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -524,6 +527,9 @@ function LocationView({
             <RoomsTable
               rooms={rooms}
               location={location}
+              unitId={unit?.id ?? null}
+              unitName={unit?.name}
+              monday={monday}
               showUnit={!unit && location.units.length > 0}
               disciplines={data.disciplines}
               roomUsage={roomUsage}
@@ -633,6 +639,9 @@ function DayStrip({ usage, capacity }: { usage: LocationUsage; capacity: number 
 function RoomsTable({
   rooms,
   location,
+  unitId,
+  unitName,
+  monday,
   showUnit,
   disciplines,
   roomUsage,
@@ -643,6 +652,9 @@ function RoomsTable({
 }: {
   rooms: Room[];
   location: Location;
+  unitId: string | null;
+  unitName?: string;
+  monday: string;
   showUnit: boolean;
   disciplines: Disciplines;
   roomUsage: (id: string) => (UsageCounts & { roomId: string }) | undefined;
@@ -651,6 +663,25 @@ function RoomsTable({
   canEdit: boolean;
   open: (d: DialogState) => void;
 }) {
+  const canExport = useCan('data.export');
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportScopes = useMemo<ExportScopeOption[]>(
+    () => [{ id: 'all', label: 'All rooms in this view', count: rooms.length }],
+    [rooms.length],
+  );
+  const exportColumns = useMemo(
+    () => [
+      { key: 'room', label: 'Room' },
+      ...(showUnit ? [{ key: 'unit', label: 'Unit' }] : []),
+      { key: 'clockifyRoom', label: 'Clockify Room no.' },
+      { key: 'disciplines', label: 'For' },
+      { key: 'capacity', label: 'Capacity' },
+      { key: 'thisWeek', label: 'This week' },
+      { key: 'busiest', label: 'Busiest' },
+    ],
+    [showUnit],
+  );
+
   if (!rooms.length)
     return (
       <EmptyState
@@ -663,8 +694,29 @@ function RoomsTable({
     );
   const discName = (id: string) => disciplines.find((d) => d.id === id)?.name;
   return (
-    <Card className="gap-0 overflow-hidden py-0">
-      <Table className="text-sm">
+    <>
+      <Card className="gap-0 overflow-hidden py-0">
+        {canExport && (
+          <div className="flex items-center justify-between border-b px-4 py-2">
+            <span className="text-xs font-medium text-muted-foreground">Rooms</span>
+            <span className="inline-flex items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 text-xs"
+                onClick={() => setExportOpen(true)}
+              >
+                <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>Export</span>
+              </Button>
+              <HelpTarget help={ADMIN_HELP.roomsExport} label="Export">
+                {null}
+              </HelpTarget>
+            </span>
+          </div>
+        )}
+        <Table className="text-sm">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>Room</TableHead>
@@ -740,12 +792,33 @@ function RoomsTable({
           })}
         </TableBody>
       </Table>
-      {!!withoutRoom && (
-        <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-          {plural(withoutRoom, 'session')} this week at {location.name} had no room (or one that isn’t listed) in Clockify.
-        </p>
+        {!!withoutRoom && (
+          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+            {plural(withoutRoom, 'session')} this week at {location.name} had no room (or one that isn’t listed) in Clockify.
+          </p>
+        )}
+      </Card>
+      {canExport && (
+        <ExportDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          title="Export rooms"
+          subtitle={unitName ? `${location.name} · ${unitName}` : location.name}
+          phi={false}
+          noun={['room', 'rooms']}
+          scopes={exportScopes}
+          columns={exportColumns}
+          filenamePrefix="rooms"
+          onExport={() =>
+            apiBlob('/locations/export', {
+              locationId: location.id,
+              unitId,
+              week: monday,
+            } satisfies RoomsExport)
+          }
+        />
       )}
-    </Card>
+    </>
   );
 }
 

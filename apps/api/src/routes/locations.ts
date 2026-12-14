@@ -10,6 +10,7 @@ import {
   roomAvailabilityQuerySchema,
   roomInputSchema,
   roomsCapacity,
+  roomsExportSchema,
   unitInputSchema,
   type ClockifyValue,
   type Location,
@@ -26,7 +27,9 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { buildWorkbook, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
  * Locations, units and rooms, with opening hours and holidays (see packages/shared/src/locations.ts).
@@ -557,25 +560,32 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
 
   // ─── Usage ───
 
-  /** Sessions per location, room and day over a date range (clinic time), and how full each got. */
-  app.get('/api/locations/usage', { preHandler: requirePermission(db, 'locations.read') }, async (req) => {
-    const q = locationUsageQuerySchema.parse(req.query);
-    const [locations, entries] = await Promise.all([
-      loadLocations(db),
-      db.query<{ start_at: Date; end_at: Date; day: string; location: string; room: string | null; staff: string | null; client: string | null }>(
-        `SELECT e.start_at, e.end_at, to_char((e.start_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
-                e.location, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
-           FROM clockify_time_entries e
-          WHERE ${SESSION_WHERE}
-            AND e.location IS NOT NULL
-            AND e.start_at >= ($2::date)::timestamp AT TIME ZONE $4
-            AND e.start_at < ($3::date + 1)::timestamp AT TIME ZONE $4`,
-        [ws, q.from, q.to, tz],
-      ),
-    ]);
+  async function computeLocationsUsage(
+    locations: readonly Location[],
+    from: string,
+    to: string,
+  ): Promise<{ locations: LocationUsage[]; totalSessions: number }> {
+    const entries = await db.query<{
+      start_at: Date;
+      end_at: Date;
+      day: string;
+      location: string;
+      room: string | null;
+      staff: string | null;
+      client: string | null;
+    }>(
+      `SELECT e.start_at, e.end_at, to_char((e.start_at AT TIME ZONE $4)::date, 'YYYY-MM-DD') AS day,
+              e.location, e.room, e.clockify_user_id AS staff, e.clockify_project_id AS client
+         FROM clockify_time_entries e
+        WHERE ${SESSION_WHERE}
+          AND e.location IS NOT NULL
+          AND e.start_at >= ($2::date)::timestamp AT TIME ZONE $4
+          AND e.start_at < ($3::date + 1)::timestamp AT TIME ZONE $4`,
+      [ws, from, to, tz],
+    );
 
     const days: string[] = [];
-    for (let d = new Date(`${q.from}T00:00:00Z`); d <= new Date(`${q.to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
+    for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
 
     type Row = (typeof entries.rows)[number];
     const timed = (rows: Row[]): TimedEntry[] => rows.map((e) => ({ start: e.start_at.getTime(), end: e.end_at.getTime(), staff: e.staff, client: e.client }));
@@ -584,13 +594,13 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
       return { sessions: c.sessions, peak: c.peak, peakAt: c.peakAt === null ? null : new Date(c.peakAt).toISOString(), overCapacityMinutes: c.overMinutes };
     };
 
-    let total = 0;
+    let totalSessions = 0;
     const result: LocationUsage[] = locations.map((loc) => {
       const here = entries.rows.filter((e) => norm(e.location) === norm(loc.clockifyValue));
       const inRoom = new Map(loc.rooms.map((r) => [r.id, here.filter((e) => e.room !== null && norm(e.room) === norm(r.clockifyValue))]));
       const roomless = here.filter((e) => !loc.rooms.some((r) => e.room !== null && norm(e.room) === norm(r.clockifyValue)));
       const all = counts(here, roomsCapacity(loc.rooms));
-      total += all.sessions;
+      totalSessions += all.sessions;
       return {
         locationId: loc.id,
         total: all,
@@ -602,14 +612,86 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
         }),
       };
     });
+    return { locations: result, totalSessions };
+  }
+
+  /** Sessions per location, room and day over a date range (clinic time), and how full each got. */
+  app.get('/api/locations/usage', { preHandler: requirePermission(db, 'locations.read') }, async (req) => {
+    const q = locationUsageQuerySchema.parse(req.query);
+    const locations = await loadLocations(db);
+    const { locations: result, totalSessions } = await computeLocationsUsage(locations, q.from, q.to);
 
     await writeAudit(db, {
       ...auditContext(req),
       action: 'locations.usage_viewed',
       outcome: 'success',
-      metadata: { from: q.from, to: q.to, locations: result.length, sessions: total },
+      metadata: { from: q.from, to: q.to, locations: result.length, sessions: totalSessions },
     });
     const body: LocationUsageResponse = { from: q.from, to: q.to, locations: result };
     return body;
   });
+
+  app.post(
+    '/api/locations/export',
+    { preHandler: [requirePermission(db, 'locations.read'), requirePermission(db, 'data.export')] },
+    async (req, reply) => {
+      const body = roomsExportSchema.parse(req.body);
+      const location = await loadLocation(db, body.locationId);
+      if (body.unitId !== null && !location.units.some((u) => u.id === body.unitId)) {
+        throw unitNotFound();
+      }
+      const endDate = new Date(`${body.week}T00:00:00Z`);
+      endDate.setUTCDate(endDate.getUTCDate() + 6);
+      const weekEnd = endDate.toISOString().slice(0, 10);
+
+      const [{ locations: usageList }, disciplinesRes] = await Promise.all([
+        computeLocationsUsage([location], body.week, weekEnd),
+        db.query<{ id: string; name: string }>(`SELECT id, name FROM disciplines WHERE deleted_at IS NULL`),
+      ]);
+      const usage = usageList[0];
+      const usageByRoom = new Map((usage?.rooms ?? []).map((u) => [u.roomId, u]));
+      const unitById = new Map(location.units.map((u) => [u.id, u.name]));
+      const discById = new Map(disciplinesRes.rows.map((d) => [d.id, d.name]));
+
+      const rooms = body.unitId ? location.rooms.filter((r) => r.unitId === body.unitId) : location.rooms;
+      const showUnit = body.unitId === null && location.units.length > 0;
+
+      const columns: XlsxColumn<Room>[] = [
+        { header: 'Room', width: 24, cell: (r) => textCell(r.name) },
+        ...(showUnit
+          ? [{ header: 'Unit', width: 20, cell: (r: Room) => textCell(r.unitId ? (unitById.get(r.unitId) ?? null) : null) }]
+          : []),
+        { header: 'Clockify Room no.', width: 20, cell: (r) => textCell(r.clockifyValue) },
+        {
+          header: 'For',
+          width: 26,
+          cell: (r) => textCell(r.disciplineIds.length ? r.disciplineIds.map((id) => discById.get(id) ?? 'Removed').join(', ') : 'Any'),
+        },
+        { header: 'Capacity', width: 12, cell: (r) => numberCell(r.capacity) },
+        { header: 'This week', width: 12, cell: (r) => numberCell(usageByRoom.get(r.id)?.sessions ?? 0) },
+        { header: 'Busiest', width: 14, cell: (r) => textCell(`${usageByRoom.get(r.id)?.peak ?? 0} / ${r.capacity}`) },
+      ];
+
+      const buffer = await buildWorkbook('Rooms', columns, rooms);
+
+      const exportedColumns = ['room', ...(showUnit ? ['unit'] : []), 'clockifyRoom', 'for', 'capacity', 'thisWeek', 'busiest'];
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'rooms.exported',
+        outcome: 'success',
+        entityType: 'location',
+        entityId: location.id,
+        metadata: {
+          count: rooms.length,
+          scope: body.unitId ? 'unit' : 'location',
+          columns: exportedColumns,
+          locationId: location.id,
+          ...(body.unitId ? { unitId: body.unitId } : {}),
+          week: body.week,
+        },
+      });
+
+      return sendXlsx(reply, `rooms-${clinicToday(tz)}.xlsx`, buffer);
+    },
+  );
 }

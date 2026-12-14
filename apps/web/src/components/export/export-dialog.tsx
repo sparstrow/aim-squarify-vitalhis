@@ -13,6 +13,8 @@ export interface ExportScopeOption {
   id: ExportScope;
   label: string;
   count: number;
+  /** The server may include more rows than `count` (a capped list): no number is shown. */
+  unknownCount?: boolean;
 }
 
 export interface ExportColumnPreview {
@@ -25,6 +27,8 @@ export interface ExportDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Dialog heading, e.g. "Export clients" or "Export staff". */
   title: string;
+  /** False for tables with no patient data (services, rooms, roles): drops the PHI wording. */
+  phi?: boolean;
   /** Optional subtitle describing the current view/tab, e.g. "Active clients". */
   subtitle?: string;
   /** Singular and plural labels for the success toast, e.g. ['client', 'clients']. */
@@ -53,7 +57,7 @@ function localYmd(): string {
 }
 
 /**
- * Reusable Excel (.xlsx) export dialog for the Clients and Staff tables.
+ * Reusable Excel (.xlsx) export dialog for the app's tables.
  * Shows a PHI & audit-log notice, lets the user pick a row scope, previews the exact columns in
  * on-screen order, and handles loading, error-with-retry, nothing-to-export, and success states.
  */
@@ -67,6 +71,7 @@ export function ExportDialog({
   columns,
   filenamePrefix,
   onExport,
+  phi = true,
 }: ExportDialogProps) {
   const session = useSession();
   const userName = session.data?.user.name;
@@ -94,6 +99,7 @@ export function ExportDialog({
       : (scopes.find((s) => s.id === defaultScopeFor(scopes)) ?? scopes[0]);
 
   const rowCount = activeScope?.count ?? 0;
+  const exportLabel = activeScope?.unknownCount ? 'Export' : `Export ${rowCount.toLocaleString()} ${rowCount === 1 ? 'row' : 'rows'}`;
 
   const disabledReason =
     columns.length === 0
@@ -116,8 +122,8 @@ export function ExportDialog({
       const filename = `${filenamePrefix}-${localYmd()}.xlsx`;
       saveBlob(blob, filename);
       onOpenChange(false);
-      const word = rowCount === 1 ? noun[0] : noun[1];
-      toast.success(`Exported ${rowCount.toLocaleString()} ${word} to ${filename}`);
+      const what = activeScope.unknownCount ? noun[1] : `${rowCount.toLocaleString()} ${rowCount === 1 ? noun[0] : noun[1]}`;
+      toast.success(`Exported ${what} to ${filename}`);
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : 'Something went wrong. Please try again.');
     } finally {
@@ -152,8 +158,12 @@ export function ExportDialog({
           <div className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
             <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
             <p>
-              Exports contain <strong className="font-medium text-foreground">protected health information</strong>. This
-              download is recorded in the audit log against{' '}
+              {phi && (
+                <>
+                  Exports contain <strong className="font-medium text-foreground">protected health information</strong>.{' '}
+                </>
+              )}
+              This download is recorded in the audit log against{' '}
               <strong className="font-medium text-foreground">{userName ?? 'your account'}</strong>. Export only what is
               needed and keep the file safe.
             </p>
@@ -200,7 +210,7 @@ export function ExportDialog({
                     <span
                       className={cn('text-xs font-semibold tabular-nums', checked ? 'text-primary' : 'text-muted-foreground')}
                     >
-                      {s.count.toLocaleString()}
+                      {s.unknownCount ? '' : s.count.toLocaleString()}
                     </span>
                   </label>
                 );
@@ -259,7 +269,7 @@ export function ExportDialog({
               ) : (
                 <>
                   <Download className="size-4" aria-hidden="true" />
-                  Export {rowCount.toLocaleString()} {rowCount === 1 ? 'row' : 'rows'}
+                  {exportLabel}
                 </>
               )}
             </Button>

@@ -43,4 +43,9 @@ export const SERVICES_HELP = {
     body: 'The list of categories for services. Add one, rename it in place, or delete it; a deleted discipline’s services go back to “No discipline”.',
     note: 'Kept in VitalHIS only. Needs the “Edit services” permission.',
   },
+  export: {
+    title: 'Export services',
+    body: 'Downloads the services list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows or every service matching your current filters.',
+    note: 'Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
+  },
 } satisfies HelpMap;
