@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
 import { sessionQuery } from '@/lib/session';
+import { useTabTitle } from '@/lib/tab-title';
 
 /**
  * Read the invite token from the link (`/accept-invite#token=…`) once, then take it out of the address
@@ -27,6 +28,7 @@ const fmtDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numer
 
 /** Public page: set up the account an owner or admin invited you to. Signs you in when done. */
 export function AcceptInvitePage() {
+  useTabTitle('Set up your account');
   const [token, setToken] = useState(takeToken);
   // Another invite link opened in this tab while the page is open.
   useEffect(() => {

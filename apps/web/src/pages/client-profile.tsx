@@ -23,6 +23,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { useCan, useCanAny } from '@/lib/session';
+import { useTabTitle } from '@/lib/tab-title';
 
 /**
  * Client profile (/clients/profile): header, then Overview, Schedule (their sessions by day, week,
@@ -50,6 +51,8 @@ export function ClientProfilePage() {
     enabled: allowed && !!clientId,
     retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2,
   });
+
+  useTabTitle(detail.data?.name ?? 'Client profile');
 
   // Opened in a new tab from the calendar: swap the one-time token for the client, in history state.
   const token = search.open;

@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
 import { safeRedirect, sessionQuery } from '@/lib/session';
+import { useTabTitle } from '@/lib/tab-title';
 
 const REASONS = {
   idle: 'You were signed out after a period of inactivity.',
@@ -19,6 +20,7 @@ const REASONS = {
 } as const;
 
 export function LoginPage() {
+  useTabTitle('Sign in');
   const search = useSearch({ from: '/login' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
