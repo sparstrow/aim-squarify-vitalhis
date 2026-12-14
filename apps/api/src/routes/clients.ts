@@ -6,6 +6,7 @@ import {
   EXPORT_MAX_ROWS,
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
+  clientLastDayUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
   clientsExportSchema,
@@ -41,6 +42,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
@@ -57,6 +59,7 @@ interface ClientRow {
   name: string;
   archived: boolean;
   care_status: CareStatus;
+  last_day: string | null;
   services: LinkedService[];
   price_group: PriceGroupRef | null;
   rate_match: RateMatch;
@@ -294,7 +297,7 @@ const SESS_LATERAL = `
 
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
-  c.id, c.workspace_id, c.name, c.archived, c.care_status,
+  c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
   ${linkedServicesJson('client', 'c.id')} AS services,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
   c.rate_match,
@@ -309,6 +312,7 @@ const toClient = (r: ClientRow) => ({
   name: r.name,
   archived: r.archived,
   careStatus: r.care_status,
+  lastDay: r.last_day,
   services: r.services,
   priceGroup: r.price_group,
   rateMatch: r.rate_match,
@@ -852,6 +856,36 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityType: 'clients',
         entityId: id,
         metadata: { changed: ['careStatus'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /**
+   * Set or clear the client's last day. The day after it the app sets them to stopped service
+   * (lib/client-departures); a last day already passed does that right away.
+   */
+  app.put('/api/clients/:id/last-day', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { lastDay } = clientLastDayUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.lastDay === lastDay) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET last_day = $2::date WHERE id = $1`, [id, lastDay]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['lastDay'] },
+      });
+      await processClientDepartures(tx, {
+        timeZone: config.timeZone,
+        workspaceIds: config.clockify.workspaceIds,
+        clientId: id,
+        actorUserId: req.auth!.user.id,
+        via: 'save',
       });
     });
     return loadDetail(id, seesMoney(req));

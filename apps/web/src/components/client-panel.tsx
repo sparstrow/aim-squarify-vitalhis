@@ -2,9 +2,11 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import { format } from 'date-fns';
 import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -170,7 +172,69 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">Active, on hold, or stopped service. Kept in VitalHIS only.</p>
+      <LastDayField key={`${c.id}-${c.lastDay ?? ''}`} c={c} canEdit={canEdit} />
     </section>
+  );
+}
+
+/** The client's last day of service. The day after it, the app sets them to stopped service. */
+function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(c.lastDay ?? '');
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const save = useMutation({
+    mutationFn: (lastDay: string | null) => api<ClientDetail>(`/clients/${c.id}/last-day`, { method: 'PUT', body: { lastDay } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      toast.success(
+        !next.lastDay
+          ? 'Last day cleared'
+          : next.careStatus !== c.careStatus
+            ? `Last day saved. Status set to ${CARE_STATUS_LABELS[next.careStatus]}`
+            : 'Last day saved',
+      );
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const dirty = value !== (c.lastDay ?? '');
+  const past = dirty && !!value && value < today && c.careStatus !== 'discharged';
+
+  return (
+    <div className="space-y-2 pt-2">
+      <Label htmlFor={`ld-${c.id}`} className="flex items-center gap-2">
+        <CalendarDays className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.lastDay}>Last day</HelpTarget>
+      </Label>
+      {canEdit ? (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dirty) save.mutate(value || null);
+          }}
+        >
+          <Input id={`ld-${c.id}`} type="date" value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
+          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Save
+          </Button>
+          {!!c.lastDay && (
+            <Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => save.mutate(null)}>
+              Clear
+            </Button>
+          )}
+        </form>
+      ) : (
+        <p className="text-sm">{c.lastDay ? formatDate(`${c.lastDay}T12:00:00`) : <span className="text-muted-foreground">None</span>}</p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {past
+          ? 'Will change the status to Stopped service when you save: that day has passed.'
+          : 'The day after it, the status changes to Stopped service and owners and admins are notified.'}
+      </p>
+    </div>
   );
 }
 

@@ -72,6 +72,13 @@ export function useReviewFromNotification() {
 
 /** The headline and the problem, in plain words. */
 export function describeNotification(n: Notification): { title: string; problem: string } {
+  if (n.kind === 'client_left') {
+    const day = n.left ? formatDate(`${n.left.lastDay}T12:00:00`) : 'their last day';
+    return {
+      title: `${n.subject.name} has stopped service`,
+      problem: `Their last day was ${day}, so the app set their status to Stopped service. If they’re continuing after all, change their status and last day on their profile.`,
+    };
+  }
   if (n.kind === 'staff_left') {
     const day = n.left ? formatDate(`${n.left.lastDay}T12:00:00`) : 'their last day';
     return {

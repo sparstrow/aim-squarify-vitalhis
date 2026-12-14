@@ -6,9 +6,13 @@ import { createClockifyClient } from '../clockify/client.ts';
 import { runClockifySync, type SyncTrigger } from '../clockify/sync.ts';
 import { withTransaction } from '../db/pool.ts';
 import { processDepartures } from '../lib/staff-departures.ts';
+import { processClientDepartures } from '../lib/client-departures.ts';
 
 export const CLOCKIFY_SYNC_QUEUE = 'clockify-sync';
-/** Therapists whose last day has passed: set inactive, account off, notify (lib/staff-departures). */
+/**
+ * Last days that have passed. Therapists: set inactive, account off, notify (lib/staff-departures).
+ * Clients: set to stopped service, notify (lib/client-departures).
+ */
 export const STAFF_DEPARTURES_QUEUE = 'staff-departures';
 /** Just after midnight, clinic time: the day after a last day. */
 const DEPARTURES_CRON = '5 0 * * *';
@@ -44,6 +48,8 @@ export async function startJobs({ config, db, log }: { config: Config; db: Db; l
   await boss.work(STAFF_DEPARTURES_QUEUE, async () => {
     const done = await withTransaction(db, (tx) => processDepartures(tx, { timeZone: config.timeZone, workspaceIds: config.clockify.workspaceIds, via: 'job' }));
     if (done.length) log.info({ staff: done.length, accountsTurnedOff: done.filter((d) => d.accountTurnedOff).length }, 'staff: last days processed');
+    const clients = await withTransaction(db, (tx) => processClientDepartures(tx, { timeZone: config.timeZone, workspaceIds: config.clockify.workspaceIds, via: 'job' }));
+    if (clients.length) log.info({ clients: clients.length }, 'clients: last days processed');
   });
   await boss.schedule(STAFF_DEPARTURES_QUEUE, DEPARTURES_CRON, {}, { tz: config.timeZone });
   await boss.send(STAFF_DEPARTURES_QUEUE, {});

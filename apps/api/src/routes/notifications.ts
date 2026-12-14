@@ -42,7 +42,7 @@ interface Row {
   subject_type: 'client' | 'staff';
   subject_id: string;
   subject_name: string | null;
-  kind: 'service_review' | 'staff_left';
+  kind: 'service_review' | 'staff_left' | 'client_left';
   details: { lastDay: string; account?: StaffLeftAccount; accountTurnedOff?: boolean } | null;
   service_id: string | null;
   service_name: string | null;
@@ -122,7 +122,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
         subject: { type: r.subject_type, id: r.subject_id, name: r.subject_name ?? 'Removed profile' },
         service: r.service_id ? { id: r.service_id, name: r.service_name! } : null,
         left:
-          r.kind === 'staff_left' && r.details
+          r.kind !== 'service_review' && r.details
             ? { lastDay: r.details.lastDay, account: r.details.account ?? (r.details.accountTurnedOff ? 'turned_off' : 'none') }
             : null,
         link: r.link_source

@@ -113,7 +113,7 @@ export function SettingsPage() {
   );
 }
 
-const SETTING_HELP: Record<NotificationSettingKind, HelpEntry> = { staff_left: SETTINGS_HELP.staffLeft };
+const SETTING_HELP: Record<NotificationSettingKind, HelpEntry> = { staff_left: SETTINGS_HELP.staffLeft, client_left: SETTINGS_HELP.clientLeft };
 const notificationSettingsKey = ['notification-settings'] as const;
 
 /** Which notifications owners and admins get, one group per module. */

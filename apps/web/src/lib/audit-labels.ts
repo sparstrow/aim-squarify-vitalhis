@@ -41,6 +41,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'clients.facets_viewed': 'Loaded client filter options',
   'client.viewed': 'Viewed a client',
   'client.updated': 'Edited a client',
+  'client.left': 'Client set to stopped service after last day',
   'client.goals_viewed': 'Viewed a client’s agreed schedule',
   'client.contacts_viewed': 'Viewed a client’s parents',
   'client.contact_created': 'Added a parent or contact',

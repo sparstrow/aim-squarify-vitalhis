@@ -166,6 +166,34 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'client-last-day',
+    area: 'Clients',
+    title: 'Enter a client’s last day',
+    summary:
+      'When a family tells you their last day, enter it once. The day after it, the app sets the client to Stopped service and tells owners and admins.',
+    who: 'Admins and owners (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save.',
+        shot: { src: 'client-last-day-field.png', caption: 'The Last day field under Status.' },
+      },
+      {
+        text: 'The day after the last day, their status changes to Stopped service and a notification appears in the bell and on the Notifications page. Close it with X once you’ve seen it.',
+        shot: { src: 'client-last-day-notification.png', caption: 'Notifications: a client has stopped service.' },
+      },
+      {
+        text: 'To stop these notifications, open Settings. Under Notifications, Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
+        shot: { src: 'client-last-day-settings.png', caption: 'Settings: the client notification switch.' },
+      },
+    ],
+    situations: [
+      { when: 'The date you enter has already passed', shows: 'Before you save, a note says the status will change. On save the client is set to Stopped service right away.' },
+      { when: 'They’re continuing after all', shows: 'Set Status back to Active and change or clear the last day. Set back by hand, they stay Active; only a new date starts it again.' },
+      { when: 'They are already on Stopped service', shows: 'The date is saved and no notification is sent.' },
+      { when: 'They have sessions booked in Clockify after that day', shows: 'Those are not removed. Take them out in Clockify or the Schedule.' },
+    ],
+  },
+  {
     id: 'staff-full-name',
     area: 'Staff',
     title: 'Add a staff member’s full name',
