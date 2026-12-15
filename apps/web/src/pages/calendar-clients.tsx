@@ -7,6 +7,7 @@ import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession,
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import type { ClientDays } from '@/components/calendar/client-days';
 import { OpenClientProfile } from '@/components/calendar/open-profile-button';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
@@ -184,13 +185,14 @@ export function ClientViewPage() {
             </>
           ),
           sessions: list,
-          away: awayByClient.get(c.id),
+          client: { lastDay: c.lastDay, away: awayByClient.get(c.id) ?? [] },
         };
       });
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
-    // A client with a goal this week stays listed with no sessions: that's the one to book.
-    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || r.away?.length || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, navigate]);
+    // Listed with no sessions too: a goal this week (the one to book), time off, or a last day this week.
+    const marked = (c?: ClientDays) => !!c && (c.away.length > 0 || (!!c.lastDay && c.lastDay >= from && c.lastDay < to));
+    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || marked(r.client) || (goalsOn && goalsByClient.has(r.id))) : all;
+  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, to, navigate]);
 
   if (!allowed) return <NoAccess />;
 

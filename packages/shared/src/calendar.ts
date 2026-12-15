@@ -85,6 +85,8 @@ export const calendarClientSchema = z.object({
   careStatus: z.enum(CARE_STATUSES),
   /** The client's Clockify project id, to fill in the booking form. */
   projectId: z.string(),
+  /** Their last day of service (YYYY-MM-DD): the days after it show "Left". */
+  lastDay: z.string().nullable(),
 });
 export type CalendarClient = z.infer<typeof calendarClientSchema>;
 

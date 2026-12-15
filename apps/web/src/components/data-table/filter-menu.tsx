@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, ListFilter, Search } from 'lucide-react';
 import {
   extractQuickFilters,
+  flattenFilterConditions,
   isSimpleFilterTree,
+  setQuickFilterCondition,
   setQuickFilterValues,
   type FilterTree,
 } from '@vitalhis/shared';
@@ -13,7 +15,54 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { RANGE_BOUNDS } from './range';
 import type { FilterFieldDef } from './types';
+
+const hasList = (f: FilterFieldDef) => f.kind === 'enum' || f.kind === 'boolean';
+
+/** "Contains" for text, "From / To" for dates and numbers: what a field without a list of values gets. */
+function ValueForm({ field, values, onApply }: { field: FilterFieldDef; values: string[]; onApply: (op: 'contains' | 'between', values: string[]) => void }) {
+  const bounds = field.kind === 'date' || field.kind === 'number' ? RANGE_BOUNDS[field.kind] : null;
+  const shown = (i: number) => (bounds && values[i] === bounds[i] ? '' : (values[i] ?? ''));
+  const [first, setFirst] = useState(shown(0));
+  const [second, setSecond] = useState(shown(1));
+  const type = field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text';
+
+  const apply = () => {
+    if (!bounds) return onApply('contains', first.trim() ? [first.trim()] : []);
+    const from = first.trim();
+    const to = second.trim();
+    onApply('between', from || to ? [from || bounds[0], to || bounds[1]] : []);
+  };
+  const input = (label: string, value: string, set: (v: string) => void, focus: boolean) => (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <Input type={type} min={type === 'number' ? 0 : undefined} value={value} onChange={(e) => set(e.target.value)} className="h-8 text-xs text-foreground" autoFocus={focus} />
+    </label>
+  );
+
+  return (
+    <form
+      className="flex flex-col gap-2 p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        apply();
+      }}
+    >
+      {bounds ? (
+        <>
+          {input(field.unit ? `From (${field.unit})` : 'From', first, setFirst, true)}
+          {input(field.unit ? `To (${field.unit})` : 'To', second, setSecond, false)}
+        </>
+      ) : (
+        input('Contains', first, setFirst, true)
+      )}
+      <Button type="submit" size="sm" className="h-7 self-end text-xs">
+        Apply
+      </Button>
+    </form>
+  );
+}
 
 /**
  * Quick Filter dropdown: search fields -> pick a field -> checkbox list of values with counts
@@ -50,15 +99,12 @@ export function FilterMenu<F extends string>({
     }
   }, [open, initialField]);
 
-  const quickFields = useMemo(
-    () => fields.filter((f) => f.quickFilter !== false && (f.kind === 'enum' || f.kind === 'boolean')),
-    [fields],
-  );
-
   const simple = isSimpleFilterTree(value);
   const quickMap = useMemo(() => extractQuickFilters(value), [value]);
-  const activeFieldCount = Object.keys(quickMap).length;
-  const activeField = activeFieldKey ? quickFields.find((f) => f.key === activeFieldKey) ?? null : null;
+  const conditions = useMemo(() => (simple ? flattenFilterConditions(value) : []), [simple, value]);
+  const activeFieldCount = conditions.length;
+  const activeField = activeFieldKey ? fields.find((f) => f.key === activeFieldKey) ?? null : null;
+  const activeValues = activeField ? (conditions.find((c) => c.field === activeField.key)?.values ?? []) : [];
 
   const filteredOptions = useMemo(() => {
     if (!activeField) return [];
@@ -100,9 +146,10 @@ export function FilterMenu<F extends string>({
             <CommandList>
               <CommandEmpty>No matching fields.</CommandEmpty>
               <CommandGroup heading={simple ? 'Fields' : 'Pick a field (replaces advanced filter)'}>
-                {quickFields.map((f) => {
+                {fields.map((f) => {
                   const Icon = f.icon;
-                  const count = (quickMap[f.key] ?? []).length;
+                  const condition = conditions.find((c) => c.field === f.key);
+                  const count = !condition ? 0 : condition.op === 'is' ? condition.values.length : 1;
                   return (
                     <CommandItem
                       key={f.key}
@@ -144,7 +191,7 @@ export function FilterMenu<F extends string>({
                 <ArrowLeft className="size-3.5" />
               </Button>
               <span className="truncate text-sm font-medium">{activeField.label}</span>
-              {(quickMap[activeField.key]?.length ?? 0) > 0 && (
+              {activeValues.length > 0 && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -156,6 +203,18 @@ export function FilterMenu<F extends string>({
                 </Button>
               )}
             </div>
+            {!hasList(activeField) ? (
+              <ValueForm
+                key={`${activeField.key}:${activeValues.join('|')}`}
+                field={activeField}
+                values={activeValues}
+                onApply={(op, next) => {
+                  onChange(setQuickFilterCondition(value, activeField.key, op, next));
+                  setOpen(false);
+                }}
+              />
+            ) : (
+              <>
             <div className="relative border-b p-2">
               <Search className="pointer-events-none absolute top-1/2 left-4 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input
@@ -191,6 +250,8 @@ export function FilterMenu<F extends string>({
                 })
               )}
             </div>
+              </>
+            )}
           </div>
         )}
       </PopoverContent>

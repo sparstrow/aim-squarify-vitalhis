@@ -259,6 +259,50 @@ describe('appointments query: filter tree, tabs, sort, groupBy, audit', () => {
   });
 });
 
+describe('appointments: every column sorts and filters', () => {
+  const query = async (body: Record<string, unknown>, headers = headersA) =>
+    t.app.inject({ method: 'POST', url: '/api/appointments/query', headers, payload: { ...RANGE, ...body } });
+  const ids = async (body: Record<string, unknown>) => (await query(body)).json().appointments.map((a: { id: string }) => a.id) as string[];
+  const rowIds = async (...keys: string[]) => {
+    const { rows } = await t.db.query<{ id: string; k: string }>(`SELECT id, clockify_id AS k FROM clockify_time_entries`);
+    return keys.map((k) => rows.find((r) => r.k === k)!.id);
+  };
+  const where = (field: string, values: string[], op = 'is') => ({ filter: { match: 'all', items: [{ field, op, values }] } });
+
+  beforeAll(async () => {
+    await t.db.query(`UPDATE clockify_time_entries SET tags = '{Parent meeting,Virtual}' WHERE clockify_id = 'a1'`);
+    await t.db.query(`UPDATE clockify_time_entries SET tags = '{virtual}' WHERE clockify_id = 'a3'`);
+  });
+  afterAll(async () => void (await t.db.query(`UPDATE clockify_time_entries SET tags = '{}'`)));
+
+  it('filters by tag, clock time and amount', async () => {
+    expect((await ids(where('tags', ['VIRTUAL']))).sort()).toEqual((await rowIds('a1', 'a3')).sort());
+    expect((await ids(where('tags', ['Parent meeting'], 'is_not'))).sort()).toEqual((await rowIds('a2', 'a3', 'a4', 'a5')).sort());
+    expect((await ids(where('tags', [], 'is_empty'))).sort()).toEqual((await rowIds('a2', 'a4', 'a5')).sort());
+    // 10:00 clinic time is 14:00 UTC.
+    expect(await ids(where('startTime', ['10:00']))).toEqual(await rowIds('a1'));
+    expect(await ids(where('endTime', ['11:00']))).toEqual(await rowIds('a1'));
+    expect((await ids(where('amount', ['150', '170'], 'between'))).sort()).toEqual(await rowIds('a1'));
+    // Amounts need billing access, to filter as to see.
+    expect((await query(where('amount', ['1'], 'gt'), headersStaff)).statusCode).toBe(403);
+  });
+
+  it('sorts the columns that are not plain text', async () => {
+    expect((await ids({ sort: { key: 'startTime', dir: 'asc' } }))[0]).toBe((await rowIds('a1'))[0]);
+    expect((await ids({ sort: { key: 'startTime', dir: 'desc' }, groupBy: 'client' }))).toHaveLength(5);
+    expect((await ids({ sort: { key: 'endTime', dir: 'asc' }, groupBy: 'date' }))).toHaveLength(5);
+    expect((await ids({ sort: { key: 'tags', dir: 'asc' } })).slice(0, 2)).toEqual(await rowIds('a1', 'a3'));
+    for (const key of ['location', 'room', 'billable']) expect(await ids({ sort: { key, dir: 'asc' } })).toHaveLength(5);
+  });
+
+  it('offers tags and clock times in the facets', async () => {
+    const body = (await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: RANGE })).json();
+    expect(body.tags).toContainEqual({ value: 'Parent meeting', count: 1 });
+    expect(body.tags.at(-1)).toEqual({ value: null, count: 3 });
+    expect(body.startTime).toContainEqual({ value: '10:00', count: 1 });
+  });
+});
+
 describe('appointments facets API', () => {
   it('returns facet buckets with counts and audits as a PHI read without names', async () => {
     const res = await t.app.inject({ method: 'POST', url: '/api/appointments/facets', headers: headersA, payload: RANGE });

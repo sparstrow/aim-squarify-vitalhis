@@ -153,6 +153,18 @@ describe('client time off', () => {
     ]);
   });
 
+  it('gives the calendar each client’s last day, and lists someone who left that week with no sessions', async () => {
+    const week = { from: '2027-03-01T05:00:00Z', to: '2027-03-08T05:00:00Z', view: 'clients' };
+    const listed = async () => ((await req('POST', '/api/calendar/query', h.scheduler!, week)).json() as CalendarResponse).clients;
+    expect((await listed())[0]!.lastDay).toBeNull();
+    // Once they're stopped service they're only listed for the range their last day is in.
+    await t.db.query(`UPDATE clients SET care_status = 'discharged', last_day = '2027-03-03' WHERE id = $1`, [client]);
+    expect((await listed()).map((c) => [c.id, c.lastDay])).toEqual([[client, '2027-03-03']]);
+    await t.db.query(`UPDATE clients SET last_day = '2027-02-10' WHERE id = $1`, [client]);
+    expect(await listed()).toEqual([]);
+    await t.db.query(`UPDATE clients SET care_status = 'active', last_day = NULL WHERE id = $1`, [client]);
+  });
+
   it('changes and removes time off', async () => {
     const put = await req('PUT', `/api/clients/${client}/time-off/${wedOff}`, h.scheduler!, { startsOn: '2027-03-03', endsOn: '2027-03-05', reason: 'sick', note: null });
     expect(put.statusCode).toBe(200);

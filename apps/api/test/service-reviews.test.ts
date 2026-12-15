@@ -159,7 +159,7 @@ describe('needs review', () => {
       method: 'POST',
       url: '/api/clients/query',
       headers: owner,
-      payload: { filter: { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] } },
+      payload: { tab: 'all', filter: { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] } },
     });
     expect(q.json().clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'notifications.viewed' ORDER BY id DESC LIMIT 1`);

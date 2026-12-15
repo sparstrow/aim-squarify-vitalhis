@@ -1,5 +1,6 @@
 import { format } from 'date-fns';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import { awayText, clientDay, type ClientDays } from '@/components/calendar/client-days';
 import { toneFor } from '@/lib/calendar';
 import { formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -10,18 +11,24 @@ export function Agenda({
   disciplines,
   onOpen,
   selectedId,
+  client,
 }: {
   groups: { day: Date; sessions: CalendarSession[] }[];
   disciplines: CalendarResponse['disciplines'];
   onOpen: (id: string) => void;
   selectedId?: string | null;
+  /** One client's agenda: a day they've left or are away is named in its heading. */
+  client?: ClientDays;
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border bg-card">
-      {groups.map(({ day, sessions }) => (
+      {groups.map(({ day, sessions }) => {
+        const status = clientDay(client, day);
+        return (
         <section key={format(day, 'yyyy-MM-dd')} aria-label={format(day, 'EEEE, MMM d')}>
           <h2 className="sticky top-0 z-10 border-b bg-muted px-3 py-1.5 text-xs font-semibold">
             {format(day, 'EEEE, MMM d')} · {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}
+            {status && <span className="text-destructive"> · {status.left ? 'Left' : status.away.map(awayText).join(', ')}</span>}
           </h2>
           <ul className="divide-y">
             {sessions.map((s) => (
@@ -47,7 +54,8 @@ export function Agenda({
             ))}
           </ul>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }

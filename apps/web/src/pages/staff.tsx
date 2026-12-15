@@ -3,8 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Activity,
-  ArrowDown,
-  ArrowUp,
   Calendar,
   CalendarClock,
   Command as CommandIcon,
@@ -17,6 +15,7 @@ import {
   UserCog,
   X,
   ShieldCheck,
+  Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -53,6 +52,7 @@ import {
   evaluateFilterTree,
   FilterChips,
   FilterMenu,
+  SortHeader,
   GroupByMenu,
   GroupHeaderRow,
   SELECT_COL_WIDTH,
@@ -81,7 +81,7 @@ import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane,
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
 
-type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'nextSession';
+type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'services' | 'account' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'recentHours' | 'nextSession';
 type StaffFilterTree = FilterTree<StaffFilterField>;
 type StaffSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -154,7 +154,7 @@ export function StaffPage() {
     () => [
       { key: 'name', label: 'Name', width: 240, locked: true, sortKey: 'name' },
       { key: 'status', label: 'Status', width: 140, sortKey: 'status' },
-      { key: 'services', label: 'Services offered', width: 280 },
+      { key: 'services', label: 'Services offered', width: 280, sortKey: 'services' },
       { key: 'account', label: 'App account', width: 200, sortKey: 'account' },
       { key: 'lastSession', label: 'Last session', width: 150, sortKey: 'lastSession' },
       { key: 'nextSession', label: 'Next session', width: 150, sortKey: 'nextSession' },
@@ -212,9 +212,12 @@ export function StaffPage() {
       status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
       booking: { kind: 'text', getValue: (s) => s.bookingStatus },
       leaving: { kind: 'text', getValue: (s) => leavingState(s) ?? 'staying' },
+      services: { kind: 'list', getValue: (s) => s.services.map((x) => x.name) },
+      account: { kind: 'text', getValue: (s) => s.user?.name ?? null },
       serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
       lastSession: { kind: 'date', getValue: (s) => localDay(s.lastSessionAt) },
       recentSessions: { kind: 'number', getValue: (s) => s.recentSessions },
+      recentHours: { kind: 'number', getValue: (s) => s.recentSeconds / 3600 },
       nextSession: { kind: 'date', getValue: (s) => localDay(s.nextSessionAt) },
     }),
     [],
@@ -226,9 +229,12 @@ export function StaffPage() {
       status: 'Status',
       booking: 'Booking',
       leaving: 'Leaving',
+      services: 'Service',
+      account: 'App account',
       serviceCheck: 'Service check',
       lastSession: 'Last session',
       recentSessions: `Sessions (${STAFF_RECENT_DAYS} d)`,
+      recentHours: `Hours (${STAFF_RECENT_DAYS} d)`,
       nextSession: 'Next session',
     }),
     [],
@@ -237,8 +243,20 @@ export function StaffPage() {
   const filterFields = useMemo<FilterFieldDef<StaffFilterField>[]>(() => {
     const all = data?.staff ?? [];
     const activeCount = all.filter((s) => s.active).length;
+    // Values with how many staff have each; the empty value is "none".
+    const counted = (values: (s: StaffMember) => string[], none: string) => {
+      const counts = new Map<string, number>();
+      let empty = 0;
+      for (const s of all) {
+        const list = values(s);
+        if (list.length === 0) empty++;
+        for (const v of new Set(list)) counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+      const options = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, label: value, count }));
+      return empty ? [...options, { value: '', label: none, count: empty }] : options;
+    };
     return [
-      { key: 'name', label: 'Name', kind: 'text', icon: UserCog, quickFilter: false },
+      { key: 'name', label: 'Name', kind: 'text', icon: UserCog },
       {
         key: 'status',
         label: 'Status',
@@ -269,6 +287,8 @@ export function StaffPage() {
           { value: 'left', label: 'Last day passed', count: all.filter((s) => leavingState(s) === 'left').length },
         ],
       },
+      { key: 'services', label: 'Service', kind: 'enum', icon: Stethoscope, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => s.services.map((x) => x.name), 'No services') },
+      { key: 'account', label: 'App account', kind: 'enum', icon: UserCog, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => (s.user ? [s.user.name] : []), 'No account') },
       {
         key: 'serviceCheck',
         label: 'Service check',
@@ -277,9 +297,10 @@ export function StaffPage() {
         ops: ['is', 'is_not'],
         options: [{ value: 'needs_review', label: 'Needs review', count: all.filter((s) => s.services.some((x) => x.needsReview)).length }],
       },
-      { key: 'lastSession', label: 'Last session', kind: 'date', icon: History, quickFilter: false },
-      { key: 'recentSessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Calendar, quickFilter: false },
-      { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock, quickFilter: false },
+      { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
+      { key: 'recentSessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Calendar },
+      { key: 'recentHours', label: `Hours (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Clock, unit: 'h' },
+      { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },
     ];
   }, [data]);
 
@@ -310,6 +331,8 @@ export function StaffPage() {
         return STATUS_LABEL(s.active);
       case 'account':
         return s.user?.name ?? null;
+      case 'services':
+        return s.services.map((x) => x.name).sort().join(', ') || null;
       case 'lastSession':
         return s.lastSessionAt;
       case 'nextSession':
@@ -502,7 +525,7 @@ export function StaffPage() {
 
   const toggleSort = (key: string) => {
     setActiveViewId(null);
-    const defaultDir = key === 'name' || key === 'status' ? 'asc' : 'desc';
+    const defaultDir = key === 'name' || key === 'status' || key === 'services' ? 'asc' : 'desc';
     const otherDir = defaultDir === 'desc' ? 'asc' : 'desc';
     setSort((cur) => {
       if (!cur || cur.key !== key) return { key, dir: defaultDir };
@@ -927,22 +950,7 @@ export function StaffPage() {
                           )}
                         >
                           {col.sortKey ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleSort(col.sortKey!)}
-                              className={cn(
-                                'inline-flex w-full items-center gap-1 rounded-sm py-0.5 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                col.align === 'end' && 'justify-end',
-                              )}
-                            >
-                              <span className="truncate">{col.label}</span>
-                              {isSorted &&
-                                (sort.dir === 'asc' ? (
-                                  <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ) : (
-                                  <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ))}
-                            </button>
+                            <SortHeader label={col.label} dir={isSorted ? sort.dir : null} onToggle={() => toggleSort(col.sortKey!)} align={col.align} />
                           ) : (
                             <span className="block truncate">{col.label}</span>
                           )}

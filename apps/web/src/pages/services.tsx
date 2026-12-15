@@ -4,8 +4,6 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   Activity,
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   Calendar,
   Command as CommandIcon,
   DollarSign,
@@ -62,6 +60,7 @@ import {
   evaluateFilterTree,
   FilterChips,
   FilterMenu,
+  SortHeader,
   GroupByMenu,
   GroupHeaderRow,
   SELECT_COL_WIDTH,
@@ -689,7 +688,7 @@ export function ServicesPage() {
       else inactiveCount++;
     }
     return [
-      { key: 'name', label: 'Service', kind: 'text', icon: Stethoscope, quickFilter: false },
+      { key: 'name', label: 'Service', kind: 'text', icon: Stethoscope },
       {
         key: 'discipline',
         label: 'Discipline',
@@ -729,10 +728,9 @@ export function ServicesPage() {
         kind: 'number',
         icon: DollarSign,
         unit: '$ / hr',
-        quickFilter: false,
       })),
-      { key: 'sessionsLastWeek', label: 'Sessions last week', kind: 'number', icon: Calendar, quickFilter: false },
-      { key: 'clientCount', label: 'Clients taking', kind: 'number', icon: Users, quickFilter: false },
+      { key: 'sessionsLastWeek', label: 'Sessions last week', kind: 'number', icon: Calendar },
+      { key: 'clientCount', label: 'Clients taking', kind: 'number', icon: Users },
     ];
   }, [data, templates, disciplines]);
 
@@ -1406,22 +1404,7 @@ export function ServicesPage() {
                             )}
                           >
                             {col.sortKey ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleSort(col.sortKey!)}
-                                className={cn(
-                                  'inline-flex w-full items-center gap-1 rounded-sm py-0.5 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                  col.align === 'end' && 'justify-end',
-                                )}
-                              >
-                                <span className="truncate">{col.label}</span>
-                                {isSorted &&
-                                  (sort.dir === 'asc' ? (
-                                    <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                  ) : (
-                                    <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                  ))}
-                              </button>
+                              <SortHeader label={col.label} dir={isSorted ? sort.dir : null} onToggle={() => toggleSort(col.sortKey!)} align={col.align} />
                             ) : (
                               <span className="block truncate">{col.label}</span>
                             )}

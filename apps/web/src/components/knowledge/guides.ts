@@ -168,8 +168,8 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You don’t see the Export button', shows: 'Your role doesn’t have the Export to Excel permission. An owner or admin can turn it on under Roles & access.' },
       { when: 'No rows are ticked', shows: 'Selected rows is off in the dialog; pick another choice.' },
-      { when: 'You export Notes and more than 200 match', shows: 'The screen shows the newest 200; the file has every note matching your filters.' },
-      { when: 'You export the Audit log', shows: 'Choose the events loaded on screen, or the newest events up to 10,000.' },
+      { when: 'You export Notes and more than 200 match', shows: 'The screen shows the first 200 (the newest, unless you sorted a column); the file has every note matching your filters.' },
+      { when: 'You export the Audit log', shows: 'Choose the events loaded on screen, or all that match your filters, up to 10,000.' },
       { when: 'You export Roles & access with unsaved ticks', shows: 'The file holds what is saved; save first to include your changes.' },
       { when: 'You don’t have billing access', shows: 'Prices, rates and session amounts aren’t shown in the tables or included in the files.' },
       { when: 'There are no rows in the current view', shows: 'The Export button is off until you change or clear your filters.' },
@@ -222,6 +222,42 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'table-sort-filter',
+    area: 'Clients',
+    title: 'Sort and filter any table',
+    summary:
+      'Every list sorts by any of its columns and filters on any of them: Clients, Appointments, Standing sessions, Staff, Services, Notes, the audit log and a location’s rooms.',
+    who: 'Everyone, on the pages they can open',
+    steps: [
+      {
+        text: 'Click a column’s name to sort by it. An arrow shows which way; click again to turn it around. On Clients, the tabs above the table also narrow the list: Active, New, On hold, Stopped service, Archived and All.',
+        shot: { src: 'table-sorted.png', caption: 'Clients sorted by parent name.' },
+      },
+      {
+        text: 'Click Filter (or press F) and pick the column to filter.',
+        shot: { src: 'table-filter-menu.png', caption: 'The Filter menu lists the columns.' },
+      },
+      {
+        text: 'For words such as a name, type part of it and click Apply. For a date or a number, fill in From, To or both.',
+        shot: { src: 'table-filter-text.png', caption: 'Parent name contains what you type.' },
+      },
+      {
+        text: 'For a column with set values, such as Tags or Status, tick the ones you want. The number beside each is how many rows have it.',
+        shot: { src: 'table-filter-tags.png', caption: 'Appointments filtered by tag.' },
+      },
+      {
+        text: 'Each filter shows as a chip above the table. Click its X to remove it, or Clear all.',
+      },
+    ],
+    situations: [
+      { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
+      { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },
+      { when: 'You can’t find a client on Clients', shows: 'Look at the tab. Active shows only clients set to Active; New, On hold and Stopped service have their own tabs, and All has everyone.' },
+      { when: 'You filter Notes or the audit log', shows: 'The filter looks through all of them, not just the rows on screen.' },
+      { when: 'You filter a location’s rooms and export', shows: 'The file has every room there, filtered or not.' },
+    ],
+  },
+  {
     id: 'client-new',
     area: 'Clients',
     title: 'Fill in a new client',
@@ -229,7 +265,7 @@ export const GUIDES: Guide[] = [
     who: 'Admins and owners (anyone who can edit clients)',
     steps: [
       {
-        text: 'Open Clients. New clients carry a green New badge in the Status column. To see only them, click Filter and pick Status, New.',
+        text: 'Open Clients. New clients carry a green New badge in the Status column. To see only them, click the New tab above the table.',
         shot: { src: 'client-status-new.png', caption: 'A client’s profile showing the New badge.' },
       },
       {
@@ -261,6 +297,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-last-day-notification.png', caption: 'Notifications: a client has stopped service.' },
       },
       {
+        text: 'On the client’s Schedule tab, and in the Calendar’s Client view, every day after the last day is hatched and marked Left.',
+        shot: { src: 'client-last-day-schedule.png', caption: 'A last day of Wednesday: Thursday onwards shows Left.' },
+      },
+      {
         text: 'To stop these notifications, open Settings. Under Notifications, Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
         shot: { src: 'client-last-day-settings.png', caption: 'Settings: the client notification switch.' },
       },
@@ -269,6 +309,7 @@ export const GUIDES: Guide[] = [
       { when: 'The date you enter has already passed', shows: 'Before you save, a note says the status will change. On save the client is set to Stopped service right away.' },
       { when: 'They’re continuing after all', shows: 'Set Status back to Active and change or clear the last day. Set back by hand, they stay Active; only a new date starts it again.' },
       { when: 'They are already on Stopped service', shows: 'The date is saved and no notification is sent.' },
+      { when: 'You look for them on Clients', shows: 'They’re under the Stopped service tab, not Active.' },
       { when: 'They have sessions booked in Clockify after that day', shows: 'Those are not removed. Take them out in Clockify or the Schedule.' },
     ],
   },
@@ -315,6 +356,46 @@ export const GUIDES: Guide[] = [
       { when: 'The address isn’t a full email', shows: '“Enter a full email address”, and Save is greyed out.' },
       { when: 'You send an invite to a different address', shows: 'That address becomes the saved email.' },
       { when: 'The person already has an account', shows: 'The Access section shows the account instead: the saved email isn’t needed.' },
+    ],
+  },
+  {
+    id: 'standing-sessions',
+    area: 'Scheduling',
+    title: 'Work with standing sessions',
+    summary:
+      'See every client’s regular weekly sessions in one table, find the ones that need attention, and add, change, end or remove them, one at a time or several at once.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open Standing sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
+        shot: { src: 'standing-list.png', caption: 'One therapist’s weekly sessions, filtered and grouped.' },
+      },
+      {
+        text: 'Open To check to work through what needs attention. The Checks column says why each row is there.',
+        shot: { src: 'standing-check.png', caption: 'Sessions with a warning.' },
+      },
+      {
+        text: 'Click a row to see all its details. Edit changes it, Remove is for one entered by mistake, and Open the client’s agreed schedule goes to the client.',
+        shot: { src: 'standing-pane.png', caption: 'A session that still needs a therapist assistant.' },
+      },
+      {
+        text: 'Click New standing session, pick the client, then the service, therapist, day, time and place, and click Add standing session. Nothing is booked in Clockify.',
+        shot: { src: 'standing-new.png', caption: 'A new weekly session for a client.' },
+      },
+      {
+        text: 'To change several at once, tick their rows, then click Edit sessions (or Remove).',
+        shot: { src: 'standing-bulk-bar.png', caption: 'Two rows ticked.' },
+      },
+      {
+        text: 'Switch on only what should change: therapist, location and room, or the Until date. Then click Update. To end sessions, set their Until date to the last day they happen.',
+        shot: { src: 'standing-bulk-edit.png', caption: 'Setting an end date on two sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
+      { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
+      { when: 'A client isn’t listed in New standing session', shows: 'They have no services taken. Add their services on the Clients page first.' },
+      { when: 'You want the same list again later', shows: 'Set the filters, grouping and columns, then save them under Views. Export downloads the list to Excel if you may export data.' },
     ],
   },
   {
@@ -460,6 +541,10 @@ export const GUIDES: Guide[] = [
       {
         text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists come first in the Slot Finder.',
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
+      },
+      {
+        text: 'When the family will be away, find Time off on the same Agreed schedule tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],
     situations: [

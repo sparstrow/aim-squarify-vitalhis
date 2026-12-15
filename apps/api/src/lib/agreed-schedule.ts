@@ -19,7 +19,7 @@ import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
-import { loadClientTimeOff } from './client-time-off.ts';
+import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
@@ -131,18 +131,14 @@ interface StandingRow {
 }
 
 /**
- * The client's standing sessions, each checked on its next date from today (clinic time): the
- * therapist's hours and location, first and last day, booking status, and other standing sessions at
- * the same time. Warnings only.
+ * These clients' standing sessions (by weekday, time and service), each checked on its next date
+ * from today (clinic time): the therapist's hours and location, first and last day, booking status,
+ * other standing sessions at the same time, the client's time off, times and usual location, and a
+ * missing therapist assistant. Warnings only.
  */
-async function loadStanding(
-  q: DbClient,
-  config: Config,
-  client: AgreedClient,
-  flaggedServiceIds: ReadonlySet<string>,
-  /** Service id → the client's usual location for it (empty when locations per service is off). */
-  usual: ReadonlyMap<string, { name: string; clockifyValue: string }>,
-): Promise<StandingSession[]> {
+export async function loadStanding(q: DbClient, config: Config, clients: readonly AgreedClient[]): Promise<StandingSession[]> {
+  if (!clients.length) return [];
+  const clientIds = clients.map((c) => c.id);
   const today = clinicToday(config.timeZone);
   const { rows } = await q.query<StandingRow>(
     `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
@@ -168,9 +164,9 @@ async function loadStanding(
        FROM standing_sessions ss
        JOIN services sv ON sv.id = ss.service_id
        JOIN staff st ON st.id = ss.staff_id
-      WHERE ss.client_id = $1 AND ss.deleted_at IS NULL
+      WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL
       ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
-    [client.id, today, ASSISTANT_SERVICE_NAME],
+    [clientIds, today, ASSISTANT_SERVICE_NAME],
   );
   if (!rows.length) return [];
 
@@ -178,17 +174,38 @@ async function loadStanding(
   // One query at a time: q may be a transaction's client.
   const hours = await loadScheduleHours(q, staffIds);
   // "No new clients": staff who have had a session with this client (any time).
-  const seen = await q.query<{ id: string }>(
-    `SELECT st.id FROM staff st
-        WHERE st.id = ANY($1::uuid[]) AND EXISTS (
-          SELECT 1 FROM clockify_time_entries e
-           WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
-             AND e.clockify_project_id = $2 AND e.workspace_id = $3 AND e.deleted_in_source_at IS NULL)`,
-    [staffIds, client.clockify_project_id, client.workspace_id],
+  const seen = await q.query<{ client_id: string; staff_id: string }>(
+    `SELECT c.id AS client_id, st.id AS staff_id FROM clients c
+       JOIN staff st ON st.id = ANY($1::uuid[]) AND st.workspace_id = c.workspace_id
+      WHERE c.id = ANY($2::uuid[]) AND st.booking_status = 'no_new_clients' AND EXISTS (
+        SELECT 1 FROM clockify_time_entries e
+         WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
+           AND e.clockify_project_id = c.clockify_project_id AND e.deleted_in_source_at IS NULL)`,
+    [staffIds, clientIds],
   );
-  const hadSession = new Set(seen.rows.map((r) => r.id));
-  const away = await loadClientTimeOff(q, [client.id], today, null);
-  const windows = await loadClientAvailability(q, [client.id]);
+  const hadSession = new Set(seen.rows.map((r) => `${r.client_id}|${r.staff_id}`));
+  const away = byClient(await loadClientTimeOff(q, clientIds, today, null));
+  const windows = byClient(await loadClientAvailability(q, clientIds));
+  const flagged = await q.query<{ client_id: string; service_id: string }>(
+    `SELECT cas.client_id, cas.service_id
+       FROM client_assistant_services cas
+       JOIN client_services cs ON cs.client_id = cas.client_id AND cs.service_id = cas.service_id AND cs.deleted_at IS NULL
+       JOIN services sv ON sv.id = cas.service_id
+      WHERE cas.client_id = ANY($1::uuid[]) AND cas.deleted_at IS NULL AND sv.kind = 'client'`,
+    [clientIds],
+  );
+  const needsAssistant = new Set(flagged.rows.map((r) => `${r.client_id}|${r.service_id}`));
+  // Where each client usually has a service (only clients with locations per service on).
+  const places = await q.query<{ client_id: string; service_id: string; name: string; value: string }>(
+    `SELECT cs.client_id, cs.service_id, l.name, l.clockify_value AS value
+       FROM clients c
+       JOIN client_services cs ON cs.client_id = c.id AND cs.deleted_at IS NULL
+       JOIN services s ON s.id = cs.service_id AND s.kind = 'client'
+       JOIN locations l ON l.id = cs.location_id AND l.deleted_at IS NULL
+      WHERE c.id = ANY($1::uuid[]) AND c.per_service_locations`,
+    [clientIds],
+  );
+  const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
 
   return rows.map((r) => {
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
@@ -217,13 +234,14 @@ async function loadStanding(
       const wrongSetting = settingMismatch(sessionSetting(r.service_name), r.work_settings);
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
-      else if (r.booking_status === 'no_new_clients' && !hadSession.has(r.staff_id)) warnings.push({ kind: 'new_client' });
+      else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
       if (r.therapist_clash) warnings.push({ kind: 'therapist_clash', count: r.therapist_clash });
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
-      if (flaggedServiceIds.has(r.service_id) && !isAssistantService(r.service_name)) {
+      if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name)) {
         const covered = rows.some(
           (a) =>
             a.id !== r.id &&
+            a.client_id === r.client_id &&
             a.staff_id !== r.staff_id &&
             isAssistantService(a.service_name) &&
             a.weekday === r.weekday &&
@@ -235,11 +253,11 @@ async function loadStanding(
         );
         if (!covered) warnings.push({ kind: 'needs_assistant' });
       }
-      const home = isAssistantService(r.service_name) ? undefined : usual.get(r.service_id);
-      if (home && isOtherLocation(r.location, home.clockifyValue)) warnings.push({ kind: 'other_location', location: home.name });
-      const off = clientAwayAt(away, checkedOn, span.startMin, span.endMin);
+      const home = isAssistantService(r.service_name) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
+      if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
+      const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
-      if (clientAvailableAt(windows, checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+      if (clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
       id: r.id,
@@ -282,12 +300,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
   const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);
   const serviceLocations = await loadServiceLocations(q, client.id);
-  const usual = new Map(
-    serviceLocations.enabled
-      ? serviceLocations.services.map((x) => [x.serviceId, serviceLocations.options.find((o) => o.id === x.locationId)!] as const)
-      : [],
-  );
-  const standing = await loadStanding(q, config, client, new Set(assistantServiceIds), usual);
+  const standing = await loadStanding(q, config, [client]);
   const staff = await q.query<{
     id: string;
     name: string;

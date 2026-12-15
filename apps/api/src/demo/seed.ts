@@ -356,6 +356,9 @@ await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
   [C('FW').id, dayOf(nextMonday, 2), dayOf(nextMonday, 4), ownerId]);
 
+// A client who has left: calendars mark their days after the last one.
+await q(`UPDATE clients SET last_day = $2 WHERE id = $1 RETURNING id`, [C('NP').id, dayOf(thisMonday, 3)]);
+
 // ---------------------------------------------------------------- avoid list
 await q(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason, note, created_by, updated_by) VALUES ($1, $2, 'family_request', $3, $4, $4) RETURNING id`,
   [staff['Omar Haddad']!.id, C('CN').id, 'Family asked for a different therapist (email to the front desk, early in the month).', ownerId]);

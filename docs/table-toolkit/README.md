@@ -7,12 +7,18 @@ Toolbar controls (left to right):
 1. **Status tabs** with live counts across the filtered set (excluding the active tab); `[` / `]` cycle tabs.
 2. **Search** (`/` focuses it), page-specific controls (date range on Appointments), **Filter** (two-step field → multi-select values with counts; `F`), and **Advanced** (right-hand sheet with Match All/Any, conditions, 1-level nested groups, Reset, and debounced "Show N …" count preview; `Shift+F`).
 3. Right side: result count, **Keyboard shortcuts** button (`⌘?`), **Group by** (`G`), **Collapse all / Expand all** (when grouped), **Display** (Compact / Standard / Comfortable row density, column visibility, pointer drag + Up/Down keyboard reordering, left/right column freezing, Reset columns), and **Views** (per-user server-side saved views with Default toggle and delete confirmation; `V`).
-4. **Filter chips** underneath the toolbar: simple all-AND `is` filters render one removable chip per field; any group, Any match, range, or text/negation operator renders one **Advanced filter (N conditions)** chip that reopens the sheet, plus **Clear all**.
+4. **Filter chips** underneath the toolbar: simple all-AND `is`, `contains` and `between` filters (one per field) render one removable chip per field; any group, Any match, or negation operator renders one **Advanced filter (N conditions)** chip that reopens the sheet, plus **Clear all**.
+
+## Every column sorts and filters
+- Each column header is a `SortHeader` (`components/data-table/sort-header.tsx`): the name sorts, and the ⓘ sits beside the button.
+- The **Filter** menu lists every field. Text fields ask what they **contain**, date and number fields ask **from** / **to** (`range.ts`), and set values are ticked from a list with counts.
+- The same applies on Standing sessions, Staff, Notes, the audit log and a location's rooms. Notes and the audit log filter and sort on the server; Staff, Services and rooms in the browser. The Roles & access grid is a permission matrix and has neither.
+- Searches and filter values always travel in a POST body, never in a URL.
 
 ## Data model (`apps/api/migrations/0007_table_views.sql`)
 | Table | Purpose |
 |---|---|
-| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
+| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services' \| 'standing_sessions'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
 
 ### Shared filter tree (`packages/shared/src/table-filter.ts`)
 - Operators: `is`, `is_not`, `contains`, `not_contains`, `is_empty`, `is_not_empty`, `gt`, `lt`, `between`.
@@ -34,8 +40,8 @@ Toolbar controls (left to right):
 | PATCH | `/api/table-views/:id` | Table read | Body: `{ name?, isDefault?, config? }`. Own views only (`404` otherwise). |
 | DELETE | `/api/table-views/:id` | Table read | Soft-deletes the view (`deleted_at = now()`, `is_default = false`). Own views only (`404` otherwise). |
 | POST | `/api/appointments/query` | `appointments.read` | Extended with `tab`, `filter`, `groupBy`, `sort`; returns `tabCounts` and (when grouped) whole-set `groups` (capped at 500). |
-| POST | `/api/appointments/facets` | `appointments.read` | Body: `{ from, to }`. Returns `{ client, service, staff, location, room }` value buckets with counts for the Filter dropdown. |
-| POST | `/api/clients/query` | `clients.read` | Extended with `tab`, `filter`, `groupBy` (`priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `lastSession`, `nextSession`); returns `tabCounts` and whole-set `groups` (capped at 500). Legacy `status`/`service`/`priceGroup` params remain supported. |
+| POST | `/api/appointments/facets` | `appointments.read` | Body: `{ from, to }`. Returns `{ client, service, staff, location, room, tags, startTime, endTime }` value buckets with counts for the Filter dropdown. |
+| POST | `/api/clients/query` | `clients.read` | Extended with `tab`, `filter`, `groupBy` (`priceGroup`, `rateMatch`, `archived`), `sort` (every column); returns `tabCounts` and whole-set `groups` (capped at 500). Legacy `status`/`service`/`priceGroup` params remain supported. |
 | POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }`. Returns `{ service, priceGroup, rateMatch, priceCheck }` options (ids + labels + client counts; no client names) for the Filter dropdown. |
 
 ## Access & audit

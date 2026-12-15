@@ -10,12 +10,13 @@ import {
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { rangeLabel } from './range';
 import type { FilterFieldDef } from './types';
 
 /**
  * Removable active filter chips under the toolbar + Clear all.
- * - Simple trees (flat, all-AND, `is` only) render one chip per field.
- * - Anything else (a group, match Any, range, text match, is_not, etc.) renders
+ * - Simple trees (flat, all-AND; `is`, `contains` or `between`) render one chip per field.
+ * - Anything else (a group, match Any, is_not, etc.) renders
  *   one "Advanced filter (N conditions)" chip that reopens the Advanced sheet.
  */
 export function FilterChips<F extends string>({
@@ -28,7 +29,8 @@ export function FilterChips<F extends string>({
   fields: FilterFieldDef<F>[];
   value: FilterTree<F>;
   onChange: (next: FilterTree<F>) => void;
-  onOpenAdvanced: () => void;
+  /** Left out on the small tables that only have the Filter dropdown. */
+  onOpenAdvanced?: () => void;
   onOpenField?: (field: F) => void;
 }) {
   const count = countFilterConditions(value);
@@ -86,14 +88,20 @@ export function FilterChips<F extends string>({
         const def = byField.get(c.field);
         const label = def?.label ?? c.field;
         const formatted = c.values.map((v) => labelForValue(c.field, v));
-        const preview = formatted.length <= 2 ? formatted.join(', ') : `${formatted[0]}, ${formatted[1]} +${formatted.length - 2}`;
+        const text =
+          c.op === 'contains'
+            ? `contains “${c.values[0]}”`
+            : c.op === 'between'
+              ? `${rangeLabel(c.values)}${def?.unit ? ` ${def.unit}` : ''}`
+              : null;
+        const preview = text ?? (formatted.length <= 2 ? formatted.join(', ') : `${formatted[0]}, ${formatted[1]} +${formatted.length - 2}`);
         return (
           <Badge key={c.field} variant="secondary" className="h-7 max-w-72 gap-1 pr-1 pl-2.5 text-xs font-normal">
             <button
               type="button"
               onClick={() => onOpenField?.(c.field)}
               className="flex min-w-0 items-center gap-1 hover:underline focus-visible:outline-none"
-              title={`${label}: ${formatted.join(', ')}`}
+              title={`${label}: ${text ?? formatted.join(', ')}`}
             >
               <span className="shrink-0 text-muted-foreground">{label}:</span>
               <span className="truncate font-medium text-foreground">{preview}</span>

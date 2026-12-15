@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, House, MapPin, Keyboard, LogOut, Moon, NotebookPen, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Keyboard, LogOut, Moon, NotebookPen, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -19,7 +19,7 @@ import { useTheme } from '@/lib/theme';
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface PageEntry {
-  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -31,6 +31,7 @@ const PAGES: PageEntry[] = [
   { to: '/calendar/staff', label: 'Calendar: Staff view', icon: UserCog, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/calendar/clients', label: 'Calendar: Client view', icon: Users, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
+  { to: '/standing-sessions', label: 'Standing sessions', icon: Repeat, permission: 'schedule.plan' },
   { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
   { to: '/schedule-proposals', label: 'Schedule Proposals', icon: CalendarCheck2, permission: 'schedule.plan' },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },

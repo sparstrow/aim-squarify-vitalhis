@@ -4,6 +4,7 @@ import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
+import { ClientDayLabels, clientDay, type ClientDays } from '@/components/calendar/client-days';
 
 const MAX_CHIPS = 3;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -22,6 +23,7 @@ export function MonthGrid({
   onOpenDay,
   selectedId,
   staffId,
+  client,
 }: {
   days: Date[];
   /** Any date in the month being shown; days outside it are dimmed. */
@@ -33,6 +35,8 @@ export function MonthGrid({
   selectedId?: string | null;
   /** One person's month (staff profile): mark their time off and days they don't work. */
   staffId?: string;
+  /** One client's month (client profile): mark the days they've left and their time off. */
+  client?: ClientDays;
 }) {
   const av = useStaffAvailability(staffId);
   return (
@@ -53,13 +57,14 @@ export function MonthGrid({
             const label = format(d, 'EEEE, MMM d');
             const status = dayStatus(av, d);
             const off = status?.timeOff;
+            const clientStatus = clientDay(client, d);
             return (
               <div
                 key={dayKey(d)}
                 className={cn(
                   'flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0',
                   !inMonth && 'bg-muted/30',
-                  (off?.status === 'approved' || status?.dayOff) && 'bg-unavailable',
+                  (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
                   off?.status === 'pending' && 'bg-warning/[0.06]',
                   off?.status === 'approved' && 'bg-destructive/10',
                 )}
@@ -84,6 +89,7 @@ export function MonthGrid({
                 ) : (
                   status?.dayOff && <span className="px-1 text-[10.5px] font-medium text-destructive/80">{dayOffText(status)}</span>
                 )}
+                <ClientDayLabels status={clientStatus} />
                 {status?.partOff.map((t) => (
                   <span
                     key={`${t.hours[0]?.start}-${t.status}`}

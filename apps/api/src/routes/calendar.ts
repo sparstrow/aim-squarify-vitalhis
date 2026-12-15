@@ -92,16 +92,19 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       [ws, ownUserId, can(granted, 'staff.read'), seenStaff, staffId],
     );
 
-    // Client rows: clients in care (when the account may read clients) plus anyone in the range.
+    // Client rows: clients in care (when the account may read clients), anyone whose last day is in
+    // the range (they show "Left" after it), plus anyone with a session in the range.
     // Own accounts only ever get clients from their own sessions.
     const rosterClients = !own && can(granted, 'clients.read');
-    const { rows: clients } = await db.query<{ id: string; name: string; care_status: CareStatus; clockify_project_id: string }>(
-      `SELECT c.id, c.name, c.care_status, c.clockify_project_id
+    const { rows: clients } = await db.query<{ id: string; name: string; care_status: CareStatus; clockify_project_id: string; last_day: string | null }>(
+      `SELECT c.id, c.name, c.care_status, c.clockify_project_id, to_char(c.last_day, 'YYYY-MM-DD') AS last_day
          FROM clients c
         WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
-          AND (($2::boolean AND NOT c.archived AND c.care_status IN ('new', 'active', 'on_hold')) OR c.id = ANY($3::uuid[]))
+          AND (($2::boolean AND NOT c.archived AND (c.care_status IN ('new', 'active', 'on_hold')
+                 OR c.last_day BETWEEN ($4::timestamptz AT TIME ZONE $6)::date AND ($5::timestamptz AT TIME ZONE $6)::date))
+               OR c.id = ANY($3::uuid[]))
         ORDER BY lower(c.name), c.id`,
-      [ws, rosterClients, seenClients],
+      [ws, rosterClients, seenClients, q.from, q.to, config.timeZone],
     );
 
     // Weekly hours (per dated schedule) and time off of the people shown, to mark when they can't work. Only that they're
@@ -194,7 +197,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         billable: s.billable,
       })),
       staff,
-      clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id })),
+      clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id, lastDay: c.last_day })),
       disciplines,
       truncated,
       availability,

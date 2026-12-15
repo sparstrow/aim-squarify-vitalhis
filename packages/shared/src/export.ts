@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { auditSearchSchema } from './audit.ts';
 import { appointmentsQuerySchema } from './appointments.ts';
 import { notesQuerySchema } from './notes.ts';
 import { clientsQuerySchema } from './clients.ts';
@@ -83,10 +84,10 @@ export type ServicesExport = z.input<typeof servicesExportSchema>;
 export const notesExportSchema = z.object({ query: notesQuerySchema });
 export type NotesExport = z.input<typeof notesExportSchema>;
 
-/** Audit log: the events loaded on screen (ids), or the newest EXPORT_MAX_ROWS. */
+/** Audit log: the events loaded on screen (ids), or the first EXPORT_MAX_ROWS matching the table's filter and sort. */
 export const auditExportSchema = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('page'), ids: z.array(z.string().regex(/^\d{1,18}$/)).min(1).max(EXPORT_MAX_ROWS) }),
-  z.object({ scope: z.literal('all') }),
+  z.object({ scope: z.literal('all'), query: auditSearchSchema.optional() }),
 ]);
 export type AuditExport = z.input<typeof auditExportSchema>;
 

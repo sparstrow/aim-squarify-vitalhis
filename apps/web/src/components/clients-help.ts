@@ -24,6 +24,10 @@ export const CLIENTS_HELP = {
     title: 'Search',
     body: 'Finds clients by their name, or by a parent’s name or email. Paste the address from a parent’s email to find their child.',
   },
+  tabs: {
+    title: 'Active, New, On hold, Stopped service, Archived, All',
+    body: 'The first four are each client’s status. Archived has those archived in Clockify, whatever their status, and All has everyone.',
+  },
   clients: {
     title: 'Clients',
     body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',

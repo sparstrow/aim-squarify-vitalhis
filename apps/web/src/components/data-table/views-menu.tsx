@@ -4,6 +4,7 @@ import { Bookmark, Loader2, Plus, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   countFilterConditions,
+  flattenFilterConditions,
   isFilterGroup,
   isSimpleFilterTree,
   type TableKey,
@@ -53,7 +54,7 @@ export function summarizeViewConfig(
   if (config.filter) {
     const total = countFilterConditions(config.filter);
     if (total > 0) {
-      if (isSimpleFilterTree(config.filter)) {
+      if (isSimpleFilterTree(config.filter) && flattenFilterConditions(config.filter).every((c) => c.op === 'is')) {
         for (const item of config.filter.items) {
           if (!isFilterGroup(item) && item.values.length > 0) {
             const label = (opts.fieldLabels[item.field] ?? item.field).toLowerCase();

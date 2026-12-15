@@ -37,8 +37,6 @@ export interface FilterFieldDef<F extends string = string> {
   unit?: string;
   /** Optional explicit operator list (e.g. to omit text ops on ID-backed enum fields). */
   ops?: FilterOp[];
-  /** Whether to show this field in the quick Filter dropdown (enum/boolean by default). */
-  quickFilter?: boolean;
 }
 
 export interface GroupByOption<G extends string = string> {

@@ -7,7 +7,7 @@ import { genericFilterTreeSchema } from './table-filter.ts';
  * contain PHI (such as client names). Search text is deliberately excluded.
  */
 
-export const TABLE_KEYS = ['appointments', 'clients', 'services', 'staff'] as const;
+export const TABLE_KEYS = ['appointments', 'clients', 'services', 'staff', 'standing_sessions'] as const;
 export type TableKey = (typeof TABLE_KEYS)[number];
 
 export const TABLE_DENSITIES = ['compact', 'standard', 'comfortable'] as const;

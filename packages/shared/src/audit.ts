@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { filterTreeSchema, type FilterTree } from './table-filter.ts';
 
 /**
  * Audit actions. Every read or write of PHI, and every security event, gets one.
@@ -133,6 +134,9 @@ export const AUDIT_ACTIONS = [
   'client.standing_session_created',
   'client.standing_session_updated',
   'client.standing_session_deleted',
+  'standing_sessions.viewed',
+  'standing_sessions.options_viewed',
+  'standing_sessions.exported',
   'client.time_off_created',
   'client.time_off_updated',
   'client.time_off_deleted',
@@ -209,6 +213,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'client.standing_session_created': 'Added a standing session',
   'client.standing_session_updated': 'Changed a standing session',
   'client.standing_session_deleted': 'Removed a standing session',
+  'standing_sessions.viewed': 'Viewed Standing sessions',
+  'standing_sessions.options_viewed': 'Listed clients and therapists for a standing session',
+  'standing_sessions.exported': 'Exported standing sessions',
   'client.time_off_created': 'Added client time off',
   'client.time_off_updated': 'Changed client time off',
   'client.time_off_deleted': 'Removed client time off',
@@ -330,6 +337,30 @@ export const auditListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type AuditListQuery = z.infer<typeof auditListQuerySchema>;
+
+/** Every column of the audit log filters and sorts. `when` is a clinic date, `record` is "type:id". */
+export const AUDIT_COLUMNS = ['when', 'user', 'event', 'result', 'record', 'ipAddress'] as const;
+export type AuditColumn = (typeof AUDIT_COLUMNS)[number];
+export type AuditFilterTree = FilterTree<AuditColumn>;
+
+/** Which events, in what order. A POST body, so emails in a filter never sit in a URL. */
+export const auditSearchSchema = z.object({
+  filter: filterTreeSchema(AUDIT_COLUMNS).optional(),
+  /** Newest first when not given. */
+  sort: z.object({ key: z.enum(AUDIT_COLUMNS), dir: z.enum(['asc', 'desc']) }).optional(),
+});
+export type AuditSearch = z.input<typeof auditSearchSchema>;
+
+export const auditQuerySchema = auditSearchSchema.extend({
+  page: z.number().int().min(1).max(10_000).default(1),
+  limit: z.number().int().min(1).max(100).default(50),
+  /** The newest event of the first page, so later pages don't shift as the log grows. */
+  upTo: z.string().regex(/^\d{1,18}$/).optional(),
+});
+export type AuditQuery = z.input<typeof auditQuerySchema>;
+
+export const auditQueryResponseSchema = z.object({ events: z.array(auditEventSchema), upTo: z.string().nullable(), hasMore: z.boolean() });
+export type AuditQueryResponse = z.infer<typeof auditQueryResponseSchema>;
 
 export const auditListResponseSchema = z.object({
   events: z.array(auditEventSchema),

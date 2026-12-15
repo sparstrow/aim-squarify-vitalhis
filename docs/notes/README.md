@@ -8,7 +8,7 @@ Every **Client**, **Staff** member, **Location** and **Service** has an append-o
   - Staff profile **Overview** tab (and staff details pane);
   - Location detail **Overview**;
   - Services page detail pane/panel;
-  - **Notes page** (`/notes`, sidebar), listing every note on record types the user may see, with total and invalid counts, filters (search, record type, status All/Valid/Invalid, author) and click-through to the record (clients open via `useOpenClientProfile()` so client ids never sit in URLs).
+  - **Notes page** (`/notes`, sidebar), listing every note on record types the user may see, with total and invalid counts, filters (search, record type, status All/Valid/Invalid, author, and a Filter menu for record, note words and date), every column sortable, and click-through to the record (clients open via `useOpenClientProfile()` so client ids never sit in URLs).
 - On a record, invalid notes are hidden behind a "Show N invalid" / "Hide N invalid" toggle. A note can be marked invalid by its author or a user with `users.manage`.
 - States: loading skeleton, empty ("No notes yet. The first one starts this record's history."), error with retry, and no-access (403).
 
@@ -24,7 +24,7 @@ Every **Client**, **Staff** member, **Location** and **Service** has an append-o
 | GET | `/api/notes/:entityType/:entityId` | `NOTE_READ_PERMISSION[entityType]` | `{ notes: Note[] }`, newest first. 404 if the target record doesn't exist in the clinic. |
 | POST | `/api/notes/:entityType/:entityId` | `NOTE_READ_PERMISSION[entityType]` | Body `{ body }`. 201 `{ notes }`. Adding a note needs only read access to that record. |
 | POST | `/api/notes/:noteId/invalidate` | `NOTE_READ_PERMISSION[entityType]` + author or `users.manage` | Body `{ reason }`. Returns `{ notes }` for that note's record. 403 if neither author nor `users.manage`; 409 if already invalid. |
-| POST | `/api/notes/query` | Any of the four read permissions | Body `notesQuerySchema` (`types`, `status`, `authorId`, `search`, `limit` default 200 / max 500; POST keeps search text out of URLs). Returns `{ notes, authors, counts: { total, invalid }, types }` filtered to readable record types. |
+| POST | `/api/notes/query` | Any of the four read permissions | Body `notesQuerySchema` (`types`, `status`, `authorId`, `search`, `filter` (over `record`, `note`, `date`), `sort` (`record`, `type`, `note`, `addedBy`, `date`, `status`), `limit` default 200 / max 500; POST keeps search text out of URLs). Returns `{ notes, authors, counts: { total, invalid }, types }` filtered to readable record types. |
 
 ## Access & audit
 - Notes on clients are **PHI**. Read/create permission per record type is `NOTE_READ_PERMISSION`: `client` → `clients.read`, `staff` → `staff.read`, `location` → `locations.read`, `service` → `services.read`. Invalidation requires the record type's read permission plus being the note's author or having `users.manage`.

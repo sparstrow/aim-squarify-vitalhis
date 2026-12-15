@@ -4,6 +4,7 @@ import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
 import { UnavailableOverlay } from './availability';
+import { clientDay, ClientDayLabels, ClientDayOverlay, type ClientDays } from './client-days';
 
 export interface TimeColumn {
   key: string;
@@ -18,6 +19,8 @@ export interface TimeColumn {
   day: Date;
   /** One person's column: hatch the hours they can't work and mark their time off. */
   staffId?: string;
+  /** One client's column: mark the days they've left and their time off. */
+  client?: ClientDays;
 }
 
 interface Placed {
@@ -229,6 +232,8 @@ export function TimeColumns({
             className={cn('sticky top-0 z-20 min-w-0 border-b border-l bg-muted px-2 py-1.5 text-xs', c.highlight && 'text-primary')}
           >
             {c.header}
+            {/* In the header, which stays put: the hatched hours below may be scrolled away. */}
+            {c.client && <div className="text-center"><ClientDayLabels status={clientDay(c.client, c.day)} /></div>}
           </div>
         ))}
 
@@ -259,6 +264,7 @@ export function TimeColumns({
                 />
               ))}
               {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
+              {c.client && <ClientDayOverlay client={c.client} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
               {!c.sessions.length && emptyColumnHint && (
                 <span className="pointer-events-none absolute inset-x-0 top-3 text-center text-[11px] text-muted-foreground/70">{emptyColumnHint}</span>
               )}

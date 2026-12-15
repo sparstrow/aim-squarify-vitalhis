@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   CARE_STATUS_LABELS,
   CARE_STATUSES,
+  CLIENT_TABS,
   EXPORT_MAX_ROWS,
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
@@ -25,6 +26,8 @@ import {
   type ClientGroupBy,
   type ClientGroupSummary,
   type ClientSort,
+  type ClientTab,
+  type ClientsTabCounts,
   type ClientsFacetsResponse,
   type ClientsResponse,
   type PriceGroupRef,
@@ -137,9 +140,35 @@ function enumField(column: string, allowed: readonly string[]): SqlFieldDef {
   };
 }
 
+/** A text filter on any of the client's parents, like the search box. "Is not" means no parent matches. */
+function contactFilter(column: 'name' | 'email'): SqlFieldDef {
+  return {
+    kind: 'custom',
+    build(op, values, bind, field) {
+      const any = (cond: string) => `EXISTS (SELECT 1 FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL AND ${cond})`;
+      const filled = any(`coalesce(cc.${column}, '') <> ''`);
+      if (op === 'is_empty') return `(NOT ${filled})`;
+      if (op === 'is_not_empty') return filled;
+      const wanted = values.filter((v) => v !== '');
+      if (wanted.length === 0) return null;
+      if (op === 'is' || op === 'is_not') {
+        const match = any(`lower(cc.${column}) = ANY(${bind(wanted.map((v) => v.toLowerCase()))}::text[])`);
+        return op === 'is' ? match : `(NOT ${match})`;
+      }
+      if (op === 'contains' || op === 'not_contains') {
+        const match = any(`cc.${column} ILIKE ANY(${bind(wanted.map(likePattern))}::text[])`);
+        return op === 'contains' ? match : `(NOT ${match})`;
+      }
+      throw invalidFilter(field);
+    },
+  };
+}
+
 function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
   return {
     name: { kind: 'text', expr: 'c.name' },
+    parentName: contactFilter('name'),
+    parentEmail: contactFilter('email'),
     careStatus: enumField('c.care_status', CARE_STATUSES),
     service: {
       kind: 'custom',
@@ -272,12 +301,28 @@ function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; o
   }
 }
 
+/** The parent the table shows (CONTACT_LATERAL's first), as a sort value. */
+const shownContact = (column: 'name' | 'email') =>
+  `(SELECT lower(NULLIF(cc.${column}, '')) FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL ORDER BY cc.created_at, cc.id LIMIT 1)`;
+
 function sortSql(sort: ClientSort | undefined): string {
   if (!sort) return 'lower(c.name) ASC, c.id ASC';
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
     case 'name':
       return `lower(c.name) ${dir}, c.id ${dir}`;
+    case 'parentName':
+      return `${shownContact('name')} ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'parentEmail':
+      return `${shownContact('email')} ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'careStatus':
+      // In the order a client moves through them, like grouping by status.
+      return `CASE c.care_status WHEN 'new' THEN 0 WHEN 'active' THEN 1 WHEN 'on_hold' THEN 2 ELSE 3 END ${dir}, lower(c.name) ASC, c.id ASC`;
+    case 'priceGroup':
+      return `(SELECT lower(g.name) FROM price_groups g WHERE g.id = c.price_group_id) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'services':
+      return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_services cs JOIN services sv ON sv.id = cs.service_id
+                WHERE cs.client_id = c.id AND cs.deleted_at IS NULL) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'lastSession':
       return `sess.last_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'nextSession':
@@ -332,11 +377,22 @@ function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
     q.priceGroup !== undefined ||
     q.groupBy === 'priceGroup' ||
     q.groupBy === 'rateMatch' ||
+    q.sort?.key === 'priceGroup' ||
     fields.includes('priceGroup') ||
     fields.includes('rateMatch') ||
     fields.includes('priceCheck')
   );
 }
+
+/** What each tab keeps (CLIENT_TABS). Fixed SQL: no input goes into it. */
+const TAB_SQL: Record<ClientTab, string> = {
+  active: "AND NOT c.archived AND c.care_status = 'active'",
+  new: "AND NOT c.archived AND c.care_status = 'new'",
+  on_hold: "AND NOT c.archived AND c.care_status = 'on_hold'",
+  discharged: "AND NOT c.archived AND c.care_status = 'discharged'",
+  archived: 'AND c.archived',
+  all: '',
+};
 
 /** Shared WHERE / ORDER BY builder for both /api/clients/query and /api/clients/export ('all'). */
 function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config) {
@@ -366,9 +422,7 @@ function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Confi
              OR ($6 = 'none' AND c.price_group_id IS NULL)
              OR ($6 = 'review' AND ${PRICE_CHECK_REVIEW_SQL}))${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
 
-  const tabClause =
-    effectiveTab === 'active' ? '\n        AND NOT c.archived' : effectiveTab === 'archived' ? '\n        AND c.archived' : '';
-  const tabWhere = `${baseWhere}${tabClause}`;
+  const tabWhere = `${baseWhere}\n        ${TAB_SQL[effectiveTab]}`;
 
   const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
   const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
@@ -428,10 +482,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       rowParams,
     );
 
-    const { rows: tabRows } = await db.query<{ active: number; archived: number; all: number }>(
-      `SELECT count(*) FILTER (WHERE NOT c.archived)::int AS active,
-              count(*) FILTER (WHERE c.archived)::int AS archived,
-              count(*)::int AS all
+    const { rows: tabRows } = await db.query<ClientsTabCounts>(
+      `SELECT ${CLIENT_TABS.map((t) => `count(*) FILTER (WHERE true ${TAB_SQL[t]})::int AS "${t}"`).join(',\n              ')}
          FROM clients c${built.needsSessInWhere ? SESS_LATERAL : ''}
         WHERE ${built.baseWhere}`,
       built.filterParams,
@@ -572,7 +624,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   // No client names returned; still requires clients.read and is audited with counts only.
   app.post('/api/clients/facets', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const q = clientsFacetsQuerySchema.parse(req.body ?? {});
-    const tabFilter = q.tab === 'active' ? 'AND NOT c.archived' : q.tab === 'archived' ? 'AND c.archived' : '';
+    const tabFilter = TAB_SQL[q.tab];
     const ws = config.clockify.workspaceIds;
 
     const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows] = await Promise.all([

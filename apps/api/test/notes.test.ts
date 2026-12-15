@@ -187,6 +187,22 @@ describe('record notes', () => {
     await expect(t.db.query(`DELETE FROM notes WHERE id = $1`, [n2])).rejects.toThrow(/append-only/);
   });
 
+  it('sorts and filters by column', async () => {
+    const run = async (body: Record<string, unknown>) => {
+      const res = await req('POST', '/api/notes/query', sched, body);
+      expect(res.statusCode).toBe(200);
+      return (res.json() as { notes: { body: string; createdAt: string }[] }).notes;
+    };
+    const all = await run({});
+    expect((await run({ sort: { key: 'date', dir: 'asc' } })).map((n) => n.createdAt)).toEqual(all.map((n) => n.createdAt).reverse());
+    for (const key of ['record', 'type', 'note', 'addedBy', 'status']) expect(await run({ sort: { key, dir: 'asc' } })).toHaveLength(all.length);
+    const word = all[0]!.body.split(' ')[0]!;
+    const found = await run({ filter: { match: 'all', items: [{ field: 'note', op: 'contains', values: [word] }] } });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((n) => n.body.toLowerCase().includes(word.toLowerCase()))).toBe(true);
+    expect(await run({ filter: { match: 'all', items: [{ field: 'date', op: 'lt', values: ['2000-01-01'] }] } })).toEqual([]);
+  });
+
   it('queries across types with filters and hides types the user cannot read', async () => {
     await tick();
     await req('POST', `/api/notes/staff/${staffNoFullNameId}`, sched, { body: 'Short-name staff note' });

@@ -6,8 +6,7 @@ import {
   ArrowUp,
   Calendar,
   CalendarX2,
-  ChevronLeft,
-  ChevronRight,
+  CircleDollarSign,
   Clock,
   CloudOff,
   Command as CommandIcon,
@@ -22,6 +21,7 @@ import {
   RefreshCw,
   Search,
   Stethoscope,
+  Tag,
   Trash2,
   UserRound,
   Users,
@@ -61,7 +61,6 @@ import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -76,6 +75,7 @@ import {
   DisplayMenu,
   FilterChips,
   FilterMenu,
+  SortHeader,
   GroupByMenu,
   GroupHeaderRow,
   SELECT_COL_WIDTH,
@@ -89,12 +89,13 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { TablePagination } from '@/components/data-table/pagination';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, apiBlob } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
-import { daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
+import { clockLabel, daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -102,7 +103,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 
-/** Column headers that explain themselves with an ⓘ (only the ones that don’t sort on click). */
+/** Column headers that explain themselves with an ⓘ, beside the sort button. */
 const COLUMN_HELP: Record<string, HelpEntry> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
@@ -355,6 +356,10 @@ const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
 };
 
 const FIELD_LABELS: Record<AppointmentFilterField, string> = {
+  tags: 'Tag',
+  startTime: 'Start time',
+  endTime: 'End time',
+  amount: 'Amount',
   client: 'Client',
   service: 'Service',
   staff: 'Staff',
@@ -394,91 +399,6 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
 }
 
 const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
-
-// ─── Footer pagination ───
-
-function Pagination(props: {
-  page: number;
-  pageSize: RangePrefs['pageSize'];
-  total: number;
-  summaryText?: string;
-  onPage: (page: number) => void;
-  onPageSize: (size: RangePrefs['pageSize']) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(props.total / props.pageSize));
-  const first = props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1;
-  const last = Math.min(props.page * props.pageSize, props.total);
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs">
-      <p className="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
-        <span className="font-medium text-foreground">
-          {first.toLocaleString()}–{last.toLocaleString()}
-        </span>{' '}
-        of {props.total.toLocaleString()} {props.total === 1 ? 'appointment' : 'appointments'}
-        {props.summaryText && <span className="ml-2 hidden sm:inline">· {props.summaryText}</span>}
-      </p>
-      <div className="flex items-center gap-2">
-        <Label htmlFor="appt-page-size" className="text-xs font-normal text-muted-foreground">
-          Rows per page:
-        </Label>
-        <Select value={String(props.pageSize)} onValueChange={(v) => props.onPageSize(Number(v) as RangePrefs['pageSize'])}>
-          <SelectTrigger id="appt-page-size" size="sm" className="h-7 w-18 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PAGE_SIZES.map((n) => (
-              <SelectItem key={n} value={String(n)}>
-                {n}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <Label htmlFor="appt-page" className="sr-only">
-          Page
-        </Label>
-        <Select value={String(props.page)} onValueChange={(v) => props.onPage(Number(v))}>
-          <SelectTrigger id="appt-page" size="sm" className="h-7 w-16 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Array.from({ length: pages }, (_, i) => (
-              <SelectItem key={i} value={String(i + 1)}>
-                {i + 1}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="text-muted-foreground">
-          of {pages} {pages === 1 ? 'page' : 'pages'}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => props.onPage(props.page - 1)}
-          disabled={props.page <= 1}
-          aria-label="Previous page"
-          title="Previous page (Alt+←)"
-        >
-          <ChevronLeft className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => props.onPage(props.page + 1)}
-          disabled={props.page >= pages}
-          aria-label="Next page"
-          title="Next page (Alt+→)"
-        >
-          <ChevronRight className="size-4" />
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 // ─── Page ───
 
@@ -566,14 +486,14 @@ export function AppointmentsPage() {
     () => [
       { key: 'client', label: 'Client', width: 210, locked: true, sortKey: 'client' },
       { key: 'date', label: 'Date', width: 148, sortKey: 'start' },
-      { key: 'start', label: 'Start', width: 92 },
-      { key: 'end', label: 'End', width: 100 },
+      { key: 'start', label: 'Start', width: 92, sortKey: 'startTime' },
+      { key: 'end', label: 'End', width: 100, sortKey: 'endTime' },
       { key: 'service', label: 'Service', width: 190, sortKey: 'service' },
       { key: 'staff', label: 'Staff', width: 156, sortKey: 'staff' },
-      ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136 }] : []),
-      ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112 }] : []),
-      { key: 'billable', label: 'Billable', width: 116 },
-      { key: 'tags', label: 'Tags', width: 168 },
+      ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
+      ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
+      { key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' },
+      { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
       ...(seesMoney ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
@@ -651,6 +571,9 @@ export function AppointmentsPage() {
       return list;
     };
 
+    const toTimeOptions = (buckets: { value: string | null; count: number }[] | undefined) =>
+      (buckets ?? []).map((b) => ({ value: b.value ?? '', label: b.value ? clockLabel(b.value) : 'Still running', count: b.count }));
+
     return [
       { key: 'client', label: 'Client', kind: 'enum', icon: UserRound, options: toOptions(facets.data?.client) },
       { key: 'service', label: 'Service', kind: 'enum', icon: Stethoscope, options: toOptions(facets.data?.service) },
@@ -667,10 +590,14 @@ export function AppointmentsPage() {
           { value: 'false', label: 'Non-billable' },
         ],
       },
-      { key: 'duration', label: 'Duration', kind: 'number', icon: Clock, unit: 'min', quickFilter: false },
-      { key: 'date', label: 'Date', kind: 'date', icon: Calendar, quickFilter: false },
+      { key: 'tags', label: 'Tags', kind: 'enum', icon: Tag, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toOptions(facets.data?.tags) },
+      { key: 'startTime', label: 'Start time', kind: 'enum', icon: Clock, ops: ['is', 'is_not'], options: toTimeOptions(facets.data?.startTime) },
+      { key: 'endTime', label: 'End time', kind: 'enum', icon: Clock, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toTimeOptions(facets.data?.endTime) },
+      { key: 'duration', label: 'Duration', kind: 'number', icon: Clock, unit: 'min' },
+      ...(seesMoney ? [{ key: 'amount' as const, label: 'Amount', kind: 'number' as const, icon: CircleDollarSign, unit: '$' }] : []),
+      { key: 'date', label: 'Date', kind: 'date', icon: Calendar },
     ];
-  }, [facets.data, locationsOn, roomsOn]);
+  }, [facets.data, locationsOn, roomsOn, seesMoney]);
 
   const effectiveGroupBy =
     (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) ? 'none' : prefs.groupBy;
@@ -1448,26 +1375,13 @@ export function AppointmentsPage() {
                             )}
                           >
                             {col.sortKey ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleSort(col.sortKey as AppointmentSortKey)}
-                                className={cn(
-                                  'inline-flex w-full items-center gap-1 rounded-sm py-1 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                  col.align === 'end' && 'justify-end',
-                                )}
-                              >
-                                <span className="truncate">{col.label}</span>
-                                {isSorted &&
-                                  (sort.dir === 'asc' ? (
-                                    <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                  ) : (
-                                    <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                  ))}
-                              </button>
-                            ) : COLUMN_HELP[col.key] ? (
-                              <HelpTarget help={COLUMN_HELP[col.key]!} reveal="hover" className="max-w-full">
-                                <span className="block truncate">{col.label}</span>
-                              </HelpTarget>
+                              <SortHeader
+                                label={col.label}
+                                dir={isSorted ? sort.dir : null}
+                                onToggle={() => toggleSort(col.sortKey as AppointmentSortKey)}
+                                help={COLUMN_HELP[col.key]}
+                                align={col.align}
+                              />
                             ) : (
                               <span className="block truncate">{col.label}</span>
                             )}
@@ -1547,7 +1461,8 @@ export function AppointmentsPage() {
                 </Table>
 
                 {summary && (
-                  <Pagination
+                  <TablePagination
+                    noun={['appointment', 'appointments']}
                     page={page}
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}

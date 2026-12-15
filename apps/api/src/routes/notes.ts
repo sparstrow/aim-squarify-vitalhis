@@ -11,8 +11,12 @@ import {
   noteInvalidateSchema,
   notesExportSchema,
   notesQuerySchema,
+  countFilterConditions,
+  filterFieldNames,
   type Note,
   type NoteEntityType,
+  type NoteFilterField,
+  type NoteSortKey,
   type NotesQueryResponse,
   type NotesResponse,
   type NoteStatus,
@@ -24,6 +28,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { forbidden, HttpError } from '../lib/errors.ts';
+import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateTimeCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
@@ -77,6 +82,24 @@ const ENTITY_JOINS = `
   LEFT JOIN services sv ON n.entity_type = 'service' AND sv.id = n.entity_id AND sv.workspace_id = ANY($1::text[])`;
 
 const ENTITY_NAME_SQL = 'coalesce(c.name, st.full_name, st.name, l.name, sv.name)';
+
+function noteFieldMap(timeZone: string): SqlFieldMap<NoteFilterField> {
+  return {
+    record: { kind: 'text', expr: ENTITY_NAME_SQL },
+    note: { kind: 'text', expr: 'n.body' },
+    date: { kind: 'date', expr: (bind) => `(n.created_at AT TIME ZONE ${bind(timeZone)})::date` },
+  };
+}
+
+/** Fixed SQL per column; the newest note wins a tie. */
+const SORT_SQL: Record<NoteSortKey, string> = {
+  record: `lower(${ENTITY_NAME_SQL})`,
+  type: 'n.entity_type',
+  note: 'lower(n.body)',
+  addedBy: 'lower(a.name)',
+  date: 'n.created_at',
+  status: 'n.status',
+};
 
 function toNote(r: NoteRow, actor: Actor): Note {
   return {
@@ -157,6 +180,7 @@ async function queryNoteRows(
   q: z.output<typeof notesQuerySchema>,
   selectedTypes: readonly NoteEntityType[],
   limit: number,
+  timeZone: string,
 ): Promise<NoteWithEntityRow[]> {
   if (!selectedTypes.length) return [];
   const params: unknown[] = [ws, selectedTypes];
@@ -174,6 +198,12 @@ async function queryNoteRows(
     const p = `$${params.length}`;
     where.push(`(n.body ILIKE ${p} ESCAPE '\\' OR ${ENTITY_NAME_SQL} ILIKE ${p} ESCAPE '\\' OR a.name ILIKE ${p} ESCAPE '\\')`);
   }
+  const compiled = compileFilterTree(q.filter, noteFieldMap(timeZone), params.length + 1);
+  if (compiled.sql) {
+    where.push(compiled.sql);
+    params.push(...compiled.params);
+  }
+  const order = q.sort ? `${SORT_SQL[q.sort.key]} ${q.sort.dir === 'asc' ? 'ASC' : 'DESC'}, ` : '';
   params.push(limit);
   const { rows } = await db.query<NoteWithEntityRow>(
     `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name
@@ -182,7 +212,7 @@ async function queryNoteRows(
        LEFT JOIN users inv ON inv.id = n.invalidated_by
        ${ENTITY_JOINS}
       WHERE ${where.join(' AND ')}
-      ORDER BY n.created_at DESC, n.id DESC
+      ORDER BY ${order}n.created_at DESC, n.id DESC
       LIMIT $${params.length}`,
     params,
   );
@@ -292,7 +322,7 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
     const selectedTypes = q.types?.length ? q.types.filter((t) => readableTypes.includes(t)) : readableTypes;
 
     const [noteRows, countsRes, authorsRes] = await Promise.all([
-      queryNoteRows(db, ws, q, selectedTypes, q.limit),
+      queryNoteRows(db, ws, q, selectedTypes, q.limit, config.timeZone),
       db.query<{ total: number; invalid: number }>(
         `SELECT count(*)::int AS total, count(*) FILTER (WHERE n.status = 'invalid')::int AS invalid
            FROM notes n
@@ -318,7 +348,8 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
       action: 'notes.listed',
       outcome: 'success',
       entityType: 'notes',
-      metadata: { count: notes.length },
+      // Column names only: filter values may be names or note text.
+      metadata: { count: notes.length, ...(countFilterConditions(q.filter) ? { filterFields: filterFieldNames(q.filter) } : {}) },
     });
 
     const body: NotesQueryResponse = {
@@ -339,7 +370,7 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
       const readableTypes = NOTE_ENTITY_TYPES.filter((t) => can(user.permissions, NOTE_READ_PERMISSION[t]));
       const selectedTypes = q.types?.length ? q.types.filter((t) => readableTypes.includes(t)) : readableTypes;
 
-      const rows = await queryNoteRows(db, ws, q, selectedTypes, EXPORT_MAX_ROWS + 1);
+      const rows = await queryNoteRows(db, ws, q, selectedTypes, EXPORT_MAX_ROWS + 1, config.timeZone);
       if (rows.length > EXPORT_MAX_ROWS) {
         throw new HttpError(
           400,
@@ -364,6 +395,7 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
           status: q.status,
           hasAuthorFilter: !!q.authorId,
           searched: !!q.search,
+          filterFields: filterFieldNames(q.filter),
         },
       });
 

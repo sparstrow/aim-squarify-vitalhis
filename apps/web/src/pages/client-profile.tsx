@@ -147,7 +147,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab c={c} canPlan={canPlan} onTab={onTab} />}
-        {tab === 'schedule' && <ScheduleCalendar clientId={c.id} />}
+        {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'goals' && (
           <Card className="flex max-w-2xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
             <AgreedScheduleBody clientId={c.id} />

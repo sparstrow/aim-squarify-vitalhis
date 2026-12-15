@@ -18,13 +18,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { roomsCapacity, type Location, type LocationsResponse, type LocationUsage, type Room, type RoomsExport, type Unit, type UsageCounts } from '@vitalhis/shared';
+import { countFilterConditions, emptyFilterTree, roomsCapacity, type FilterTree, type Location, type LocationsResponse, type LocationUsage, type Room, type RoomsExport, type Unit, type UsageCounts } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { evaluateFilterTree, FilterChips, FilterMenu, SortHeader, type EvalFieldMap, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { SectionTabs } from '@/components/section-tabs';
 import { HelpTarget } from '@/components/help/help-target';
@@ -636,6 +637,18 @@ function DayStrip({ usage, capacity }: { usage: LocationUsage; capacity: number 
   );
 }
 
+type RoomColumn = 'room' | 'unit' | 'clockifyRoom' | 'disciplines' | 'capacity' | 'thisWeek' | 'busiest';
+
+const ROOM_HEADERS: { key: RoomColumn; label: string; help?: HelpEntry; end?: boolean }[] = [
+  { key: 'room', label: 'Room' },
+  { key: 'unit', label: 'Unit' },
+  { key: 'clockifyRoom', label: 'Clockify Room no.', help: ADMIN_HELP.clockifyRoom },
+  { key: 'disciplines', label: 'For', help: ADMIN_HELP.roomDisciplines },
+  { key: 'capacity', label: 'Capacity', help: ADMIN_HELP.capacity, end: true },
+  { key: 'thisWeek', label: 'This week', end: true },
+  { key: 'busiest', label: 'Busiest', help: ADMIN_HELP.busiest, end: true },
+];
+
 function RoomsTable({
   rooms,
   location,
@@ -665,8 +678,10 @@ function RoomsTable({
 }) {
   const canExport = useCan('data.export');
   const [exportOpen, setExportOpen] = useState(false);
+  const [filterTree, setFilterTree] = useState<FilterTree<RoomColumn>>(emptyFilterTree<RoomColumn>());
+  const [sort, setSort] = useState<{ key: RoomColumn; dir: 'asc' | 'desc' }>();
   const exportScopes = useMemo<ExportScopeOption[]>(
-    () => [{ id: 'all', label: 'All rooms in this view', count: rooms.length }],
+    () => [{ id: 'all', label: 'Every room here, filtered or not', count: rooms.length }],
     [rooms.length],
   );
   const exportColumns = useMemo(
@@ -693,13 +708,48 @@ function RoomsTable({
       </EmptyState>
     );
   const discName = (id: string) => disciplines.find((d) => d.id === id)?.name;
+
+  // What each column holds, for sorting and filtering. A room for any discipline has an empty list.
+  const values: EvalFieldMap<Room, RoomColumn> = {
+    room: { kind: 'text', getValue: (r) => r.name },
+    unit: { kind: 'text', getValue: (r) => location.units.find((x) => x.id === r.unitId)?.name ?? null },
+    clockifyRoom: { kind: 'text', getValue: (r) => r.clockifyValue },
+    disciplines: { kind: 'list', getValue: (r) => r.disciplineIds.map((id) => discName(id) ?? 'Removed') },
+    capacity: { kind: 'number', getValue: (r) => r.capacity },
+    thisWeek: { kind: 'number', getValue: (r) => roomUsage(r.id)?.sessions ?? 0 },
+    busiest: { kind: 'number', getValue: (r) => roomUsage(r.id)?.peak ?? 0 },
+  };
+  const headers = ROOM_HEADERS.filter((h) => showUnit || h.key !== 'unit');
+  const choices = (names: (string | null)[], none: string) =>
+    [...new Set(names)].sort((a, b) => (a ?? '').localeCompare(b ?? '')).map((n) => ({ value: n ?? '', label: n ?? none }));
+  const fields: FilterFieldDef<RoomColumn>[] = headers.map((h) => {
+    const base = { key: h.key, label: h.label };
+    if (h.key === 'unit') return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices(rooms.map((r) => values.unit.getValue(r) as string | null), 'No unit') };
+    if (h.key === 'disciplines')
+      return { ...base, kind: 'enum', ops: ['is', 'is_not'], options: choices(rooms.flatMap((r) => (r.disciplineIds.length ? (values.disciplines.getValue(r) as string[]) : [null])), 'Any') };
+    return { ...base, kind: values[h.key].kind === 'number' ? 'number' : 'text' };
+  });
+  const sortValue = (r: Room, key: RoomColumn) => {
+    const v = values[key].getValue(r);
+    return Array.isArray(v) ? v.join(', ') : (v ?? '');
+  };
+  const shown = rooms.filter((r) => evaluateFilterTree(r, filterTree, values));
+  if (sort) {
+    const flip = sort.dir === 'asc' ? 1 : -1;
+    shown.sort((a, b) => flip * String(sortValue(a, sort.key)).localeCompare(String(sortValue(b, sort.key)), undefined, { numeric: true }));
+  }
+  const toggleSort = (key: RoomColumn) =>
+    setSort((cur) => (cur?.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : undefined));
+
   return (
     <>
       <Card className="gap-0 overflow-hidden py-0">
-        {canExport && (
-          <div className="flex items-center justify-between border-b px-4 py-2">
-            <span className="text-xs font-medium text-muted-foreground">Rooms</span>
-            <span className="inline-flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
+          <span className="text-xs font-medium text-muted-foreground">Rooms</span>
+          <FilterMenu fields={fields} value={filterTree} onChange={setFilterTree} />
+          <FilterChips fields={fields} value={filterTree} onChange={setFilterTree} />
+          {canExport && (
+            <span className="ml-auto inline-flex items-center gap-1">
               <Button
                 type="button"
                 variant="outline"
@@ -714,23 +764,28 @@ function RoomsTable({
                 {null}
               </HelpTarget>
             </span>
-          </div>
-        )}
+          )}
+        </div>
         <Table className="text-sm">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead>Room</TableHead>
-            {showUnit && <TableHead>Unit</TableHead>}
-            <TableHead><HelpTarget help={ADMIN_HELP.clockifyRoom}>Clockify Room no.</HelpTarget></TableHead>
-            <TableHead><HelpTarget help={ADMIN_HELP.roomDisciplines} label="For (disciplines)">For</HelpTarget></TableHead>
-            <TableHead className="text-right"><HelpTarget help={ADMIN_HELP.capacity}>Capacity</HelpTarget></TableHead>
-            <TableHead className="text-right">This week</TableHead>
-            <TableHead className="text-right"><HelpTarget help={ADMIN_HELP.busiest}>Busiest</HelpTarget></TableHead>
+            {headers.map((h) => (
+              <TableHead key={h.key} className={h.end ? 'text-right' : undefined} aria-sort={sort?.key === h.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                <SortHeader label={h.label} dir={sort?.key === h.key ? sort.dir : null} onToggle={() => toggleSort(h.key)} help={h.help} align={h.end ? 'end' : 'start'} />
+              </TableHead>
+            ))}
             {canEdit && <TableHead className="w-20"><span className="sr-only">Actions</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rooms.map((r) => {
+          {shown.length === 0 && countFilterConditions(filterTree) > 0 && (
+            <TableRow>
+              <TableCell colSpan={headers.length + (canEdit ? 1 : 0)} className="py-6 text-center text-muted-foreground">
+                No rooms match these filters.
+              </TableCell>
+            </TableRow>
+          )}
+          {shown.map((r) => {
             const u = roomUsage(r.id);
             const over = !!u && u.peak > r.capacity;
             return (

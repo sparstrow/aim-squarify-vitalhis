@@ -1,7 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Download, Loader2, ScrollText } from 'lucide-react';
-import { EXPORT_MAX_ROWS, type AuditEvent, type AuditExport, type AuditListResponse } from '@vitalhis/shared';
+import { Calendar, CheckCircle2, Download, FileText, Globe, Loader2, ScrollText, UserRound, X, Zap } from 'lucide-react';
+import {
+  AUDIT_ACTIONS,
+  countFilterConditions,
+  emptyFilterTree,
+  EXPORT_MAX_ROWS,
+  type AuditColumn,
+  type AuditEvent,
+  type AuditExport,
+  type AuditFilterTree,
+  type AuditQueryResponse,
+  type AuditSearch,
+} from '@vitalhis/shared';
+import { FilterChips, FilterMenu, SortHeader, type FilterFieldDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -24,6 +36,31 @@ const OUTCOME_STYLE: Record<AuditEvent['outcome'], string> = {
 };
 const OUTCOME_LABEL: Record<AuditEvent['outcome'], string> = { success: 'Success', failure: 'Failed', denied: 'Denied' };
 
+const FILTERS: FilterFieldDef<AuditColumn>[] = [
+  { key: 'when', label: 'When', kind: 'date', icon: Calendar },
+  { key: 'user', label: 'User', kind: 'text', icon: UserRound },
+  {
+    key: 'event',
+    label: 'Event',
+    kind: 'enum',
+    icon: Zap,
+    ops: ['is', 'is_not'],
+    options: AUDIT_ACTIONS.map((a) => ({ value: a, label: AUDIT_ACTION_LABELS[a] ?? a })).sort((x, y) => x.label.localeCompare(y.label)),
+  },
+  { key: 'result', label: 'Result', kind: 'enum', icon: CheckCircle2, ops: ['is', 'is_not'], options: Object.entries(OUTCOME_LABEL).map(([value, label]) => ({ value, label })) },
+  { key: 'record', label: 'Record', kind: 'text', icon: FileText },
+  { key: 'ipAddress', label: 'IP address', kind: 'text', icon: Globe },
+];
+
+const COLUMNS: { key: AuditColumn; label: string; className?: string }[] = [
+  { key: 'when', label: 'When', className: 'w-48' },
+  { key: 'user', label: 'User' },
+  { key: 'event', label: 'Event' },
+  { key: 'result', label: 'Result', className: 'w-28' },
+  { key: 'record', label: 'Record', className: 'hidden lg:table-cell' },
+  { key: 'ipAddress', label: 'IP address', className: 'hidden md:table-cell w-36' },
+];
+
 const AUDIT_EXPORT_COLUMNS = [
   { key: 'when', label: 'When' },
   { key: 'user', label: 'User' },
@@ -37,12 +74,22 @@ export function AuditLogPage() {
   const allowed = useCan('audit.read');
   const canExport = useCan('data.export');
   const [exportOpen, setExportOpen] = useState(false);
+  const [filterTree, setFilterTree] = useState<AuditFilterTree>(emptyFilterTree<AuditColumn>());
+  const [sort, setSort] = useState<AuditSearch['sort']>(undefined);
+  const hasFilter = countFilterConditions(filterTree) > 0;
+  const search: AuditSearch = { ...(hasFilter ? { filter: filterTree } : {}), ...(sort ? { sort } : {}) };
+
+  const toggleSort = (key: AuditColumn) => {
+    const first = key === 'when' ? 'desc' : 'asc';
+    setSort((cur) => (cur?.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : undefined));
+  };
+
   const query = useInfiniteQuery({
-    queryKey: ['audit-events'],
+    queryKey: ['audit-events', search],
     enabled: allowed,
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => api<AuditListResponse>(`/audit-events?limit=50${pageParam ? `&before=${pageParam}` : ''}`),
-    getNextPageParam: (last) => last.nextCursor,
+    initialPageParam: { page: 1 } as { page: number; upTo?: string },
+    queryFn: ({ pageParam }) => api<AuditQueryResponse>('/audit-events/query', { method: 'POST', body: { ...search, ...pageParam, limit: 50 } }),
+    getNextPageParam: (last, pages) => (last.hasMore && last.upTo ? { page: pages.length + 1, upTo: last.upTo } : undefined),
     refetchOnWindowFocus: false,
   });
 
@@ -51,9 +98,9 @@ export function AuditLogPage() {
   const exportScopes = useMemo<ExportScopeOption[]>(
     () => [
       { id: 'page', label: 'Events loaded on screen', count: events.length },
-      { id: 'all', label: 'Newest events, up to 10,000', count: query.hasNextPage ? EXPORT_MAX_ROWS : events.length, unknownCount: true },
+      { id: 'all', label: hasFilter ? 'Matching events, up to 10,000' : sort ? 'All events in this order, up to 10,000' : 'Newest events, up to 10,000', count: query.hasNextPage ? EXPORT_MAX_ROWS : events.length, unknownCount: true },
     ],
-    [events.length, query.hasNextPage],
+    [events.length, query.hasNextPage, hasFilter, sort],
   );
 
   if (!allowed) return <NoAccess />;
@@ -85,8 +132,24 @@ export function AuditLogPage() {
           ) : undefined
         }
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterMenu fields={FILTERS} value={filterTree} onChange={setFilterTree} />
+        <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} />
+      </div>
       {query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : !query.isPending && events.length === 0 && hasFilter ? (
+        <EmptyState
+          icon={<ScrollText />}
+          title="No events match these filters"
+          action={
+            <Button variant="outline" size="sm" onClick={() => setFilterTree(emptyFilterTree<AuditColumn>())}>
+              <X aria-hidden="true" /> Clear filters
+            </Button>
+          }
+        >
+          Try widening your filters.
+        </EmptyState>
       ) : !query.isPending && events.length === 0 ? (
         <EmptyState icon={<ScrollText />} title="No events yet">Events appear here as people use the app.</EmptyState>
       ) : (
@@ -95,12 +158,16 @@ export function AuditLogPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-48">When</TableHead>
-                <TableHead>User</TableHead>
-                <TableHead>Event</TableHead>
-                <TableHead className="w-24"><HelpTarget help={ADMIN_HELP.auditResult}>Result</HelpTarget></TableHead>
-                <TableHead className="hidden lg:table-cell"><HelpTarget help={ADMIN_HELP.auditRecord}>Record</HelpTarget></TableHead>
-                <TableHead className="hidden md:table-cell w-36">IP address</TableHead>
+                {COLUMNS.map((c) => (
+                  <TableHead key={c.key} className={c.className} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                    <SortHeader
+                      label={c.label}
+                      dir={sort?.key === c.key ? sort.dir : null}
+                      onToggle={() => toggleSort(c.key)}
+                      help={c.key === 'result' ? ADMIN_HELP.auditResult : c.key === 'record' ? ADMIN_HELP.auditRecord : undefined}
+                    />
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -136,7 +203,7 @@ export function AuditLogPage() {
             <div className="flex justify-center border-t p-3">
               <Button variant="outline" size="sm" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
                 {query.isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden="true" />}
-                Load older events
+                {sort ? 'Load more events' : 'Load older events'}
               </Button>
             </div>
           )}
@@ -156,7 +223,7 @@ export function AuditLogPage() {
           onExport={(scope) =>
             apiBlob(
               '/audit-events/export',
-              (scope === 'page' ? { scope: 'page', ids: events.map((e) => e.id) } : { scope: 'all' }) satisfies AuditExport,
+              (scope === 'page' ? { scope: 'page', ids: events.map((e) => e.id) } : { scope: 'all', query: search }) satisfies AuditExport,
             )
           }
         />

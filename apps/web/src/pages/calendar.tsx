@@ -10,6 +10,7 @@ import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
+import { ClientDaysLegend, type ClientDays } from '@/components/calendar/client-days';
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
@@ -148,7 +149,7 @@ export function SchedulePage() {
  * staff profile) it shows only that person's sessions, and the Day view is a single column.
  */
 /** The Schedule, or one staff member's (staff profile) or one client's sessions (client profile; filtered in the browser). */
-export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clientId?: string }) {
+export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffId?: string; clientId?: string; lastDay?: string | null }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
   const [date, setDate] = useState(() => startOfDay(new Date()));
@@ -205,6 +206,8 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
 
   const sessions = useMemo(() => scoped.filter((s) => matchesFilters(s, filters) && matchesSearch(s, search.trim())), [scoped, filters, search]);
   const byDay = useMemo(() => sessionsByDay(sessions), [sessions]);
+  // A client profile: "Left" after their last day, "Away" on their time off.
+  const client = useMemo<ClientDays | undefined>(() => (clientId ? { lastDay, away: (data?.clientAway ?? []).filter((a) => a.clientId === clientId) } : undefined), [data, clientId, lastDay]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
   const seconds = sessions.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
   const narrowed = !!search.trim() || activeFilterCount(filters) > 0;
@@ -228,6 +231,7 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
     highlight: isToday(d),
     day: d,
     staffId,
+    client,
   });
   const columns: TimeColumn[] =
     view !== 'day' ? weekDays(date).map(dayColumn) : single ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
@@ -249,8 +253,8 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
       </EmptyState>
     );
   else if (view === 'agenda' && sessions.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
-  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} />;
-  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} />;
+  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} />;
+  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} />;
   else
     body = (
       <TimeColumns
@@ -313,6 +317,7 @@ export function ScheduleCalendar({ staffId, clientId }: { staffId?: string; clie
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <DisciplineLegend disciplines={disciplines} />
               {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+              {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
             </div>
           </div>
         )}

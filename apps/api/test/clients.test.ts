@@ -368,11 +368,12 @@ describe('clients table toolkit: filter tree, tabs, grouping, sorting, facets, a
 
   it('returns tabCounts across the filtered set minus the active tab', async () => {
     const active = (await query({ tab: 'active' })).json();
-    expect(active.tabCounts).toEqual({ active: 2, archived: 1, all: 3 });
+    const counts = (active: number, archived: number) => ({ active, new: 0, on_hold: 0, discharged: 0, archived, all: active + archived });
+    expect(active.tabCounts).toEqual(counts(2, 1));
     expect(active.total).toBe(2);
 
     const archived = (await query({ tab: 'archived' })).json();
-    expect(archived.tabCounts).toEqual({ active: 2, archived: 1, all: 3 });
+    expect(archived.tabCounts).toEqual(counts(2, 1));
     expect(archived.total).toBe(1);
     expect(archived.clients.map((c: { name: string }) => c.name)).toEqual(['Old Client (OC)']);
 
@@ -384,9 +385,24 @@ describe('clients table toolkit: filter tree, tabs, grouping, sorting, facets, a
       })
     ).json();
     // Alpha Client (active) + Old Client (archived); Beta Renamed excluded
-    expect(filtered.tabCounts).toEqual({ active: 1, archived: 1, all: 2 });
+    expect(filtered.tabCounts).toEqual(counts(1, 1));
     expect(filtered.total).toBe(1);
     expect(filtered.clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+  });
+
+  it('sorts and filters the parent, status, price group and services columns', async () => {
+    const id = (await t.db.query<{ id: string }>(`SELECT id FROM clients WHERE name = 'Alpha Client (AC)'`)).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_contacts (client_id, relationship, name, email) VALUES ($1, 'mother', 'Zelda Parent', 'zelda@example.test')`, [id]);
+    const names = async (body: Record<string, unknown>) => (await query({ tab: 'all', ...body })).json().clients.map((c: { name: string }) => c.name) as string[];
+    const where = (field: string, values: string[], op = 'contains') => ({ filter: { match: 'all', items: [{ field, op, values }] } });
+    expect(await names(where('parentName', ['zeld']))).toEqual(['Alpha Client (AC)']);
+    expect(await names(where('parentEmail', ['ZELDA@'], 'contains'))).toEqual(['Alpha Client (AC)']);
+    expect(await names(where('parentName', ['zeld'], 'not_contains'))).not.toContain('Alpha Client (AC)');
+    expect(await names(where('parentName', [], 'is_not_empty'))).toEqual(['Alpha Client (AC)']);
+    for (const key of ['parentName', 'parentEmail']) expect((await names({ sort: { key, dir: 'asc' } }))[0]).toBe('Alpha Client (AC)');
+    const all = await names({});
+    for (const key of ['careStatus', 'priceGroup', 'services']) expect(await names({ sort: { key, dir: 'desc' } })).toHaveLength(all.length);
+    await t.db.query(`DELETE FROM client_contacts WHERE client_id = $1`, [id]);
   });
 
   it('filters by name, service (EXISTS + empty), priceGroup, rateMatch, priceCheck, dates, and nested groups', async () => {
@@ -614,6 +630,12 @@ describe('client care status', () => {
     ]);
 
     expect((await putStatus(alpha, 'discharged')).json().careStatus).toBe('discharged');
+    // Each status has its own tab, and leaves Active.
+    const stopped = (await query({ tab: 'discharged' })).json();
+    expect(stopped.clients.map((c: { name: string }) => c.name)).toEqual(['Alpha Client (AC)']);
+    expect(stopped.tabCounts).toMatchObject({ discharged: 1, on_hold: 0, all: all.total });
+    expect((await query({ tab: 'active' })).json().clients.map((c: { name: string }) => c.name)).not.toContain('Alpha Client (AC)');
+    expect((await query({ tab: 'on_hold' })).json().total).toBe(0);
     expect((await putStatus(alpha, 'active')).json().careStatus).toBe('active');
   });
 

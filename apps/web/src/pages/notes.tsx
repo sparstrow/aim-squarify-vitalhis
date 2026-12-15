@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Download, MapPin, NotebookPen, Search, Stethoscope, UserCog, UserRound, X, type LucideIcon } from 'lucide-react';
+import { Calendar, Download, FileText, MapPin, NotebookPen, Search, Stethoscope, UserCog, UserRound, X, type LucideIcon } from 'lucide-react';
 import {
   can,
+  countFilterConditions,
+  emptyFilterTree,
   NOTE_ENTITY_LABELS,
   NOTE_ENTITY_TYPES,
   NOTE_READ_PERMISSION,
   type NoteEntityType,
+  type NoteFilterField,
+  type NoteFilterTree,
+  type NoteSortKey,
   type NotesExport,
   type NotesQuery,
   type NotesQueryResponse,
@@ -22,7 +27,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { StatusTabs } from '@/components/data-table';
+import { FilterChips, FilterMenu, SortHeader, StatusTabs, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { NOTES_HELP } from '@/components/notes/help';
@@ -55,6 +60,21 @@ const initials = (name: string) =>
 
 const when = (iso: string) => `${formatDate(iso)} · ${formatTime(iso)}`;
 
+const NOTE_FILTERS: FilterFieldDef<NoteFilterField>[] = [
+  { key: 'record', label: 'Record', kind: 'text', icon: UserRound },
+  { key: 'note', label: 'Note', kind: 'text', icon: FileText },
+  { key: 'date', label: 'Date', kind: 'date', icon: Calendar },
+];
+
+const COLUMNS: { key: NoteSortKey; label: string; className: string }[] = [
+  { key: 'record', label: 'Record', className: 'w-48' },
+  { key: 'type', label: 'Type', className: 'w-28' },
+  { key: 'note', label: 'Note', className: 'min-w-72' },
+  { key: 'addedBy', label: 'Added by', className: 'w-44' },
+  { key: 'date', label: 'Date & time', className: 'w-48' },
+  { key: 'status', label: 'Status', className: 'w-28' },
+];
+
 const NOTE_EXPORT_COLUMNS = [
   { key: 'record', label: 'Record' },
   { key: 'type', label: 'Type' },
@@ -81,6 +101,15 @@ export function NotesPage() {
   const [selectedTypes, setSelectedTypes] = useState<NoteEntityType[]>([]);
   const [status, setStatus] = useState<StatusFilter>('all');
   const [authorId, setAuthorId] = useState<string>(ALL_AUTHORS);
+  const [filterTree, setFilterTree] = useState<NoteFilterTree>(emptyFilterTree<NoteFilterField>());
+  const [sort, setSort] = useState<NotesQuery['sort']>(undefined);
+  const hasColumnFilter = countFilterConditions(filterTree) > 0;
+
+  /** Dates start newest first, text A to Z; a third click goes back to newest notes first. */
+  const toggleSort = (key: NoteSortKey) => {
+    const first = key === 'date' ? 'desc' : 'asc';
+    setSort((cur) => (cur?.key !== key ? { key, dir: first } : cur.dir === first ? { key, dir: first === 'asc' ? 'desc' : 'asc' } : undefined));
+  };
 
   useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search), 200);
@@ -94,9 +123,11 @@ export function NotesPage() {
       status,
       ...(authorId !== ALL_AUTHORS ? { authorId } : {}),
       ...(trimmed ? { search: trimmed } : {}),
+      ...(hasColumnFilter ? { filter: filterTree } : {}),
+      ...(sort ? { sort } : {}),
       limit: 200,
     };
-  }, [selectedTypes, status, authorId, debouncedSearch]);
+  }, [selectedTypes, status, authorId, debouncedSearch, filterTree, hasColumnFilter, sort]);
 
   const query = useQuery({
     queryKey: ['notes-query', queryBody],
@@ -125,7 +156,7 @@ export function NotesPage() {
   if (!allowed) return <NoAccess />;
   if (query.isError && query.error instanceof ApiRequestError && query.error.status === 403) return <NoAccess />;
 
-  const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS;
+  const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS || hasColumnFilter;
 
   const clearFilters = () => {
     setSearch('');
@@ -133,6 +164,7 @@ export function NotesPage() {
     setSelectedTypes([]);
     setStatus('all');
     setAuthorId(ALL_AUTHORS);
+    setFilterTree(emptyFilterTree<NoteFilterField>());
   };
 
   const toggleType = (t: NoteEntityType) => {
@@ -165,7 +197,7 @@ export function NotesPage() {
       <PageHeader
         help={NOTES_HELP.notesPage}
         title="Notes"
-        description="Every note across the records you can read, newest first. Click a row to open its record."
+        description="Every note across the records you can read, newest first unless you sort a column. Click a row to open its record."
         actions={
           counts || canExport ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -268,6 +300,8 @@ export function NotesPage() {
             </HelpTarget>
           </div>
 
+          <FilterMenu fields={NOTE_FILTERS} value={filterTree} onChange={setFilterTree} />
+
           {hasFilters && (
             <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-muted-foreground" onClick={clearFilters}>
               <X className="size-3.5" aria-hidden="true" />
@@ -275,6 +309,8 @@ export function NotesPage() {
             </Button>
           )}
         </div>
+
+        <FilterChips fields={NOTE_FILTERS} value={filterTree} onChange={setFilterTree} />
 
         {availableTypes.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by record type">
@@ -338,14 +374,16 @@ export function NotesPage() {
           <Table containerClassName={cn('transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-48">Record</TableHead>
-                <TableHead className="w-28">Type</TableHead>
-                <TableHead className="min-w-72">Note</TableHead>
-                <TableHead className="w-44">Added by</TableHead>
-                <TableHead className="w-48">Date &amp; time</TableHead>
-                <TableHead className="w-24">
-                  <HelpTarget help={NOTES_HELP.statusColumn}>Status</HelpTarget>
-                </TableHead>
+                {COLUMNS.map((c) => (
+                  <TableHead key={c.key} className={c.className} aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                    <SortHeader
+                      label={c.label}
+                      dir={sort?.key === c.key ? sort.dir : null}
+                      onToggle={() => toggleSort(c.key)}
+                      help={c.key === 'status' ? NOTES_HELP.statusColumn : undefined}
+                    />
+                  </TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -432,7 +470,7 @@ export function NotesPage() {
           {data && (
             <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground tabular-nums">
               Showing {notes.length.toLocaleString()} {notes.length === 1 ? 'note' : 'notes'}
-              {notes.length >= 200 ? ' (newest 200).' : '.'}
+              {notes.length >= 200 ? (sort ? ' (the first 200 in this order).' : ' (newest 200).') : '.'}
             </p>
           )}
         </Card>
