@@ -3,16 +3,22 @@
 ## Overview
 Two settings on each client's profile (Overview, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
 
-**Together means one visit:** sessions at the same time or back to back, on the same day, at the same place.
+**Siblings are together when they have the same drop-off and pick-up** that day: the first session starts at the same time and the last one ends at the same time, at the same place. Any services can fill the time. So no child waits for the other, which the family would be billed for.
+
+The clinic can turn the sibling rule off on the [Settings](../settings/README.md) page (**Keep siblings together**, on by default).
+
+For a client's own therapies, **one visit** means sessions at the same time or back to back, on the same day, at the same place.
 
 | Setting | What it asks for |
 |---|---|
-| **Siblings** | Brothers and sisters come in the same visit. Linking on one profile shows on each of theirs. Up to 6 in a family. |
+| **Siblings** | Brothers and sisters have the same drop-off and pick-up. Linking on one profile shows on each of theirs. Up to 6 in a family. |
 | **Session days: Stack on the same day** | Each OT or speech session sits next to another of the client's sessions (a client with only one session is fine). |
 | **Session days: OT and speech one day, ABA another** | OT and speech are in one visit, with no ABA on that day. |
 
 The rules in detail (`packages/shared/src/grouping.ts`):
 - **Who is warned about a sibling:** the one who comes on fewer days (both, if equal). Jade three days a week and Liam two: Liam's sessions are checked, so Jade's extra day is fine. A sibling with no sessions in that week is ignored.
+- **Same place:** the same location (or none given), and not at home while the other is at the clinic.
+- **Back to back is not together:** one child 10–11 and the other 11–12 is flagged, and so is sharing only the pick-up or only the drop-off.
 - **OT, speech, ABA** come from the service's discipline, or its name. Other services are never OT or speech.
 - **Therapist assistant sessions** are ignored.
 
@@ -21,8 +27,8 @@ The rules in detail (`packages/shared/src/grouping.ts`):
 |---|---|
 | Standing sessions | A check on the session: **Sibling apart**, **Not stacked** or **Day split**. Compares standing sessions that run on the same dates. |
 | Week draft | The same warnings on draft sessions, counting the week's drafts and the Clockify sessions that aren't cancelled. |
-| Sick-day cover | "… comes in the same visit" on a session when a sibling is there at the same time or back to back. |
-| Recommend schedule | Tries times that fit these settings first, then any free time, so it still recommends a week when nothing fits. |
+| Sick-day cover | "… also comes that day" on a session when a sibling has a session that day, whether or not the sibling rule is on. |
+| Recommend schedule | Places each session inside the sibling's drop-off and pick-up, working in from either end or back to back, and where the session days setting asks; then any free time, so it still recommends a week when nothing fits. |
 
 Booking and editing a single session don't check these.
 
@@ -48,4 +54,5 @@ Migration `0055_client_grouping.sql`: `clients.session_days` (`stack`, `split` o
 - **Not built:** moving a session so the warning goes away, and checks on single bookings.
 - Proposals don't show these warnings; Recommend schedule only prefers times that fit.
 - Knowledge center: *Keep siblings and therapies together* (`client-grouping`).
+- The sibling switch is `clinic_settings.siblings_together` (migration `0056_siblings_together.sql`).
 - Tests: `apps/api/test/client-grouping.test.ts`.

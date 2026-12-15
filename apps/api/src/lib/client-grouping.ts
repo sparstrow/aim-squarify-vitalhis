@@ -1,10 +1,12 @@
-import { groupingIssues, isAssistantService, therapyKind, type GroupSession, type GroupingIssue, type SessionDays } from '@vitalhis/shared';
+import { groupingIssues, isAssistantService, sessionSetting, therapyKind, type GroupSession, type GroupingIssue, type SessionDays } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 
 /** A client's grouping settings, for the checks. Only clients with something set are loaded. */
 export interface Grouping {
   sessionDays: SessionDays | null;
   siblings: { id: string; name: string }[];
+  /** The clinic keeps siblings together (Settings page). Off: their times aren't checked. */
+  together: boolean;
 }
 
 export async function loadGrouping(q: DbClient, clientIds: readonly string[]): Promise<Map<string, Grouping>> {
@@ -12,12 +14,13 @@ export async function loadGrouping(q: DbClient, clientIds: readonly string[]): P
   const { rows } = await q.query<{ id: string } & Grouping>(
     `SELECT c.id, c.session_days AS "sessionDays",
             coalesce((SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY lower(s.name), s.id)
-                        FROM clients s WHERE s.sibling_group = c.sibling_group AND s.id <> c.id AND s.deleted_at IS NULL), '[]') AS siblings
+                        FROM clients s WHERE s.sibling_group = c.sibling_group AND s.id <> c.id AND s.deleted_at IS NULL), '[]') AS siblings,
+            coalesce((SELECT siblings_together FROM clinic_settings WHERE id), true) AS together
        FROM clients c
       WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL AND (c.session_days IS NOT NULL OR c.sibling_group IS NOT NULL)`,
     [clientIds],
   );
-  return new Map(rows.map((r) => [r.id, { sessionDays: r.sessionDays, siblings: r.siblings }]));
+  return new Map(rows.map((r) => [r.id, { sessionDays: r.sessionDays, siblings: r.siblings, together: r.together }]));
 }
 
 /** Every client whose sessions the checks need: those with settings, and their siblings. */
@@ -28,6 +31,7 @@ export const groupSession = (day: string, start: number, end: number, location: 
   start,
   end,
   location,
+  setting: sessionSetting(serviceName),
   kind: therapyKind(discipline, serviceName),
   assistant: isAssistantService(serviceName),
 });
@@ -39,7 +43,7 @@ export function groupingOf(grouping: ReadonlyMap<string, Grouping>, clientId: st
   return groupingIssues(
     me,
     { sessionDays: g.sessionDays, sessions: sessionsOf(clientId) },
-    g.siblings.map((s) => ({ name: s.name, sessions: sessionsOf(s.id) })),
+    g.together ? g.siblings.map((s) => ({ name: s.name, sessions: sessionsOf(s.id) })) : [],
   );
 }
 

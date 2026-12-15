@@ -38,8 +38,8 @@ export const COVER_HELP = {
     note: 'The session is still cancelled by you: cover changes nothing.',
   },
   siblings: {
-    title: 'Sibling in the same visit',
-    body: 'A linked brother or sister has a session at the same time or back to back that day. If you cancel or move this one, tell the family what happens to the other.',
+    title: 'Sibling also coming that day',
+    body: 'A linked brother or sister has a session that day too. If you cancel or move this one, check the family’s drop-off and pick-up still work, and tell them.',
   },
   dyads: {
     title: 'Dyad options',

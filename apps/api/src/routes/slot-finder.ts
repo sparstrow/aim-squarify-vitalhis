@@ -15,7 +15,7 @@ import { evaluateSlot, isoWeekday, toMin, type SlotClient } from '../lib/slot-fi
  * is checked with the booking rules (the shared `availabilityConflict`, setting, booking status,
  * clients to avoid) plus services offered, sessions already booked then and their weekly maximum.
  * Needs schedule.plan. When a client is chosen it reads that client's data, so the search is
- * audited (ids and counts only).
+ * audited (ids and counts only); that includes dyad offers, which name the other client.
  */
 
 export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
@@ -67,7 +67,13 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
       ]));
       if (!client) throw new HttpError(404, 'not_found', 'This client no longer exists. Pick another.');
     }
-    const { service, setting, candidates, busy } = await evaluateSlot(db, config, { dates, start: q.start, end: q.end, serviceId: q.serviceId, location: q.location, client });
+    const evaluated = await evaluateSlot(db, config, { dates, start: q.start, end: q.end, serviceId: q.serviceId, location: q.location, client });
+    const { service, setting, busy, pairs } = evaluated;
+    // Who could take them as a dyad: the other client's name goes only with the therapist booked then.
+    const candidates = evaluated.candidates.map((c) => {
+      const p = pairs.get(c.staffId);
+      return p ? { ...c, dyadWith: { clientName: p.clientName, start: p.start, end: p.end } } : c;
+    });
 
     let clientNotes: SlotFinderResult['client'] = null;
     if (client) {
@@ -99,7 +105,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
         outcome: 'success',
         entityType: 'client',
         entityId: client.id,
-        metadata: { days: dates.length, fits: candidates.filter((c) => c.group === 'fits').length, almost: candidates.filter((c) => c.group === 'almost').length },
+        metadata: { days: dates.length, fits: candidates.filter((c) => c.group === 'fits').length, almost: candidates.filter((c) => c.group === 'almost').length, dyads: pairs.size },
       });
     }
 

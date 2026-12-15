@@ -58,8 +58,8 @@ export const CLIENTS_HELP = {
   },
   siblings: {
     title: 'Siblings',
-    body: 'Brothers and sisters who should come together: at the same time or back to back, so the family makes one trip. The one who comes on fewer days should come when the other is there.',
-    note: 'Linking here links both profiles.',
+    body: 'Brothers and sisters who come together: the same drop-off and pick-up, with any services in between, so no child waits. The one who comes on fewer days should match the other’s times.',
+    note: 'Linking here links both profiles. The warnings can be turned off for the clinic on the Settings page.',
   },
   dyad: {
     title: 'Dyad',

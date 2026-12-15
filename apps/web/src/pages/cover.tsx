@@ -83,7 +83,7 @@ function FlagNotes({ s }: { s: CoverSession }) {
     <div className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400">
       {s.siblingsThen.length > 0 && (
         <p>
-          <HelpTarget help={COVER_HELP.siblings}>{`${s.siblingsThen.join(', ')} comes in the same visit`}</HelpTarget>
+          <HelpTarget help={COVER_HELP.siblings}>{`${s.siblingsThen.join(', ')} also comes that day`}</HelpTarget>
         </p>
       )}
       {s.notice && (

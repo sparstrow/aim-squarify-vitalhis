@@ -1,6 +1,7 @@
 import {
   clientAvailableAt,
   clientAwayAt,
+  fitsSiblingTrip,
   groupingIssues,
   isAssistantService,
   PROPOSAL_CHECK_WEEKS,
@@ -249,7 +250,7 @@ export async function recommend(
   // Siblings and therapy days: what a candidate time would be warned about, against what's placed so far.
   const grouping = (await loadGrouping(q, [client.id])).get(client.id);
   const siblings: { name: string; sessions: GroupSession[] }[] = [];
-  if (grouping?.siblings.length) {
+  if (grouping?.together && grouping.siblings.length) {
     const { rows } = await q.query<{ client_id: string; weekday: number; start: number; minutes: number; location: string | null; service: string }>(
       `SELECT ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS start, ss.minutes, ss.location, sv.name AS service
          FROM standing_sessions ss JOIN services sv ON sv.id = ss.service_id
@@ -307,10 +308,12 @@ export async function recommend(
     const used = new Set(placed.map((p) => p.staffId));
     const therapists = [...rank.keys()].sort((a, b) => Number(used.has(b)) - Number(used.has(a)) || rank.get(a)! - rank.get(b)!);
 
+    // How well a time suits their grouping: therapy days and siblings (2), therapy days only (1), neither (0).
     const suits = (slot: Slot) => {
       const me = asGroup(g.serviceId, slot.weekday, slot.s, slot.e, slot.location);
       const sessions = [...placed.map((p) => asGroup(p.serviceId, p.weekday, toMin(p.start), toMin(p.end), p.location)), me];
-      return !groupingIssues(me, { sessionDays: grouping?.sessionDays ?? null, sessions }, siblings).length;
+      if (groupingIssues(me, { sessionDays: grouping?.sessionDays ?? null, sessions }, []).length) return 0;
+      return siblings.every((s) => fitsSiblingTrip(me, sessions, s.sessions)) ? 2 : 1;
     };
 
     // For one therapist: the most sessions on separate days, at one start time if possible.
@@ -327,11 +330,11 @@ export async function recommend(
           for (const d of spread(days, need - chosen.length)) chosen.push(group.find((x) => x.weekday === d)!);
         }
       };
-      // Times that suit their siblings and therapy days first, then any.
-      const good = grouping ? mine.filter(suits) : mine;
-      pick(good);
-      if (good.length < mine.length) pick(mine);
-      return { slots: chosen, good: chosen.filter((c) => good.includes(c)).length };
+      // Times that suit their therapy days and siblings first, then therapy days, then any.
+      const scores = new Map(grouping ? mine.map((slot) => [slot, suits(slot)]) : []);
+      const score = (slot: Slot) => scores.get(slot) ?? 2;
+      for (const least of [2, 1, 0]) pick(mine.filter((slot) => score(slot) >= least));
+      return { slots: chosen, good: chosen.reduce((n, c) => n + score(c), 0) };
     };
 
     let remaining = lengths.length;
@@ -342,7 +345,7 @@ export async function recommend(
       for (const staffId of therapists) {
         const plan = planFor(staffId, remaining, takenDays);
         if (!best || plan.slots.length > best.slots.length || (plan.slots.length === best.slots.length && plan.good > best.good)) best = { staffId, ...plan };
-        if (plan.slots.length >= remaining && plan.good >= remaining) break;
+        if (plan.slots.length >= remaining && plan.good >= remaining * 2) break;
       }
       if (!best || !best.slots.length) break;
       for (const slot of best.slots) {

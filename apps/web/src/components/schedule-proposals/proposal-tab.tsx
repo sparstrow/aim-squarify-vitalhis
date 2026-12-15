@@ -585,7 +585,7 @@ function SessionDialog({
                       {almost.map((c) => (
                         <SelectItem key={c.staffId} value={c.staffId}>
                           {c.name}
-                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS) : ''}</span>
+                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : ''}</span>
                         </SelectItem>
                       ))}
                     </SelectGroup>

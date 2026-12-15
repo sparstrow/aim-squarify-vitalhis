@@ -98,6 +98,8 @@ export const slotCandidateSchema = z.object({
   weekHours: z.number(),
   minWeekHours: z.number().nullable(),
   maxWeekHours: z.number().nullable(),
+  /** Booked with one other client then, and both can be in a dyad: the scheduler's call. */
+  dyadWith: z.object({ clientName: z.string(), start: z.string(), end: z.string() }).optional(),
 });
 export type SlotCandidate = z.infer<typeof slotCandidateSchema>;
 

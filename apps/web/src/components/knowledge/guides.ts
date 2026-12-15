@@ -575,7 +575,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'slot-finder-form.png', caption: 'Every Tuesday for 4 weeks, 4:30–6:30 PM, in-home ABA, for one client.' },
       },
       {
-        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
+        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal. “Could be a dyad with …” means they’re booked with one client then, and both clients allow a dyad: it’s your call.',
         shot: { src: 'slot-finder-results.png', caption: 'One therapist fits all 4 weeks; one almost fits (works until 5 PM).' },
       },
       {
@@ -590,6 +590,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
+      { when: 'A therapist is booked then with one client, and that client and yours are both set to Yes for dyads', shows: '“Could be a dyad with …” and that client’s time, under Almost fits. Without a client picked, or if either isn’t Yes: “Already booked then”.' },
       { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
       { when: 'The client is away, outside when they can come, already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
@@ -628,7 +629,7 @@ export const GUIDES: Guide[] = [
       { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
-      { when: 'A brother or sister is there at the same time', shows: '“… comes in the same visit” under the session, so you can think about both before moving either.' },
+      { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s drop-off and pick-up before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Keep this therapist only the kept therapists. If none can, cancel the session and tell the family.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
@@ -657,6 +658,10 @@ export const GUIDES: Guide[] = [
         text: 'Book, draft or add standing sessions as usual. When a therapist has two clients at once and both are Yes, the session reads Dyad instead of double-booked.',
         shot: { src: 'dyad-standing.png', caption: 'The Friday session is a dyad. The amber line is a separate warning about the therapist’s last day.' },
       },
+      {
+        text: 'Looking for who can take a client, the Slot Finder (and a proposal’s therapist list) says when a booked therapist could take them as a dyad, and with whom. There’s no setting on the therapist: decide each time.',
+        shot: { src: 'dyad-slot-finder.png', caption: 'Booked with another client who can share: a dyad is possible.' },
+      },
       { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
     ],
     situations: [
@@ -665,6 +670,7 @@ export const GUIDES: Guide[] = [
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
+      { when: 'You look for who can take a client and a therapist is booked with a client who could share', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
     ],
   },
   {
@@ -699,7 +705,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Keep siblings and therapies together',
     summary:
-      'Link brothers and sisters so they come in the same visit, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Together means the same time or back to back. The app warns; it never moves or blocks a session.',
+      'Link brothers and sisters so they have the same drop-off and pick-up, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Siblings can have any services in between, so nobody waits. The app warns; it never moves or blocks a session.',
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
@@ -711,16 +717,22 @@ export const GUIDES: Guide[] = [
         shot: { src: 'grouping-standing.png', caption: 'His sister isn’t there on Thursdays.' },
       },
       {
-        text: 'On a sick day, Sick-day cover says when a brother or sister comes in the same visit.',
+        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off on the Settings page, under Keep siblings together.',
+        shot: { src: 'grouping-setting.png', caption: 'The sibling rule on the Settings page.' },
+      },
+      {
+        text: 'On a sick day, Sick-day cover says when a brother or sister also comes that day.',
         shot: { src: 'grouping-cover.png', caption: 'A sibling’s session on the Sick-day cover page.' },
       },
       { text: 'For a new client, Recommend schedule tries times that fit these settings first. Week drafts show the same warnings as standing sessions.' },
     ],
     situations: [
-      { when: 'A sibling who comes on fewer days (or as many) isn’t there with the other', shows: '“Not in the same visit as …” (Sibling apart). The one who comes more often is fine on their extra days.' },
+      { when: 'A sibling who comes on fewer days (or as many) has a different first start or last end that day', shows: '“Different drop-off or pick-up from …” (Sibling apart). The one who comes more often is fine on their extra days.' },
+      { when: 'One sibling is booked 10–11 and the other 11–12', shows: 'The same warning: back to back would leave a child waiting.' },
       { when: 'Stack is set and an OT or speech session stands alone', shows: '“Not next to another of their sessions” (Not stacked). A client with only one session that week is fine.' },
       { when: 'Split is set and OT or speech is on an ABA day', shows: '“On an ABA day: OT and speech go on another day” (Day split).' },
       { when: 'Split is set and OT and speech aren’t at the same time or back to back', shows: '“OT and speech aren’t in one visit” (Day split).' },
+      { when: 'Keep siblings together is off in Settings', shows: 'No sibling warnings. The links stay, and Sick-day cover still says when a sibling comes that day.' },
       { when: 'You book or edit one session', shows: 'Nothing: these are checked on standing sessions and week drafts.' },
     ],
   },

@@ -1,4 +1,4 @@
-import { CLIENT_EXCLUDED_TEXT, keepTherapistText, WORK_SETTING_LABELS, type SlotProblem } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, keepTherapistText, WORK_SETTING_LABELS, type SlotCandidate, type SlotProblem } from '@vitalhis/shared';
 import { formatHm } from '@/lib/locations';
 
 /** What stands in a therapist's way, in words. Used by the Slot Finder and sick-day cover. */
@@ -7,8 +7,11 @@ const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'n
 export const day = (iso: string) => shortDate.format(new Date(`${iso}T00:00:00`));
 export const hours = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} h`;
 
-/** One problem in words. `total` = days asked, to say which days when it isn't all of them. */
-export function problemText(p: SlotProblem, total: number): string {
+/**
+ * One problem in words. `total` = days asked, to say which days when it isn't all of them.
+ * `dyadWith`: who they're booked with, when this client could join as a dyad.
+ */
+export function problemText(p: SlotProblem, total: number, dyadWith?: SlotCandidate['dyadWith']): string {
   const which = p.dates.length && p.dates.length < total ? `: ${p.dates.map(day).join(', ')}` : '';
   switch (p.kind) {
     case 'no_service':
@@ -34,7 +37,7 @@ export function problemText(p: SlotProblem, total: number): string {
     case 'keep_therapist':
       return keepTherapistText(p.names ?? []);
     case 'booked':
-      return `Already booked then${which}`;
+      return dyadWith ? `Could be a dyad with ${dyadWith.clientName}, ${formatHm(dyadWith.start)}–${formatHm(dyadWith.end)}${which}` : `Already booked then${which}`;
     case 'over_max':
       return `Would be ${hours(p.weekHours ?? 0)}, max ${hours(p.max ?? 0)} a week${which}`;
     case 'on_hold':

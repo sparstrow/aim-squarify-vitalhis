@@ -37,7 +37,7 @@ States: skeletons while loading, error with retry, a start message before a ther
 A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Keep this therapist** lists only the kept therapists, under Can take it, Almost fits and dyads; when none can, the advice is to cancel and tell the family. Cover still changes nothing.
 
 ## Siblings
-When a sibling is in the building at the same time or back to back, the session says so ([siblings and session days](../client-grouping/README.md)), so the whole visit can be considered. That sibling is counted in `cover.viewed`.
+When a linked sibling has a session that day too, the session says so ([siblings and session days](../client-grouping/README.md)), so the family's drop-off and pick-up can be considered. That sibling is counted in `cover.viewed`.
 
 ## Data model
 No tables of its own: it reads what the Slot Finder reads, plus `draft_sessions`, `schedule_weeks`, `standing_sessions`, `client_time_off` and `client_preferred_assistants`.

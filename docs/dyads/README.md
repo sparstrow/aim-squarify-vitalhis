@@ -11,6 +11,7 @@ Two sessions on one therapist are a dyad when the clients are different, both Ye
 | Week drafts | a "Dyad" note | the same, on the draft session |
 | Booking and editing a session | a "Dyad" note instead of "Already has a session then" | the warning plus who said no |
 | Schedule proposals | "Dyad" on the session, not "Already booked then" | "Already booked then" |
+| Slot Finder and the proposal therapist list | "Could be a dyad with …" (the other client and their time), when the client searched for and the one booked are both Yes | "Already booked then" |
 | [Sick-day cover](../sick-day-cover/README.md) | suggested when nobody is free | never suggested |
 
 ## Data model
@@ -25,10 +26,11 @@ Two sessions on one therapist are a dyad when the clients are different, both Ye
 
 ## Access & audit
 - Changing it writes `client.updated` with `{ changed: ['dyad'] }` (not the value).
-- The checks say only "dyad" or who refused: they name no other client. Sick-day cover does name them (it needs `schedule.plan`) and counts them in its audit event.
+- The checks say only "dyad" or who refused: they name no other client. Sick-day cover, the Slot Finder and the proposal therapist list do name them (they need `schedule.plan`) and count them in their audit event.
 
 ## Notes
-- The Slot Finder and Recommend schedule don't offer dyads: a therapist booked then is still "Already booked".
+- There is no setting on a therapist for dyads: whether to do one is decided on the spot. The Slot Finder only says when it's possible, and the therapist stays under Almost fits.
+- Recommend schedule doesn't offer dyads: it only places sessions with a free therapist.
 - Room space already counted a dyad as one session (same therapist).
 - Knowledge center: *Set who can be in a dyad* (`dyads`).
 - Tests: `apps/api/test/dyad.test.ts`.

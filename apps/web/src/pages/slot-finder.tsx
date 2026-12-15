@@ -193,7 +193,7 @@ export function SlotFinderPage() {
             </span>
             {c.problems.map((p) => (
               <span key={p.kind} className={c.group === 'cant' ? '' : 'text-amber-700 dark:text-amber-400'}>
-                {problemText(p, total)}
+                {problemText(p, total, c.dyadWith)}
               </span>
             ))}
           </div>

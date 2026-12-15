@@ -229,8 +229,9 @@ const STANDING: Standing[] = [
   ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
   ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
   ['KB', 'ABA Direct - Clinic', 'Nina Costa', [2, 4], '13:00', 180, 'West Clinic', 'Room A'],
-  // Liam comes right after his sister Jade on Mondays; on Thursdays she isn't there.
-  ['LW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 4], '11:00', 60, 'Main Clinic', 'Gym'],
+  // On Mondays Liam has ABA while his sister Jade has OT: same drop-off and pick-up. On Thursdays she isn't there.
+  ['LW', 'ABA Direct - Clinic', 'Tess Nolan', [1], '10:00', 60, 'Main Clinic', 'Room 1'],
+  ['LW', 'Occupational Therapy - Clinic', 'Sam Okafor', [4], '11:00', 60, 'Main Clinic', 'Gym'],
   ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
   // Fridays Mason shares Leo with Hana: a dyad.
   ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],

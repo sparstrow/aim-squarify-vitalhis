@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  fitsSiblingTrip,
   groupingIssues,
   therapyKind,
   type AgreedSchedule,
@@ -138,11 +139,32 @@ describe('the grouping rules', () => {
     expect(kinds(ot, 'split', [ot, s('ot', '2', 540, 600), s('speech', '2', 600, 660)])).toEqual([]);
   });
 
-  it('expects the sibling on fewer days to come when the other is there', () => {
+  it('knows whether a time is on the way to the sibling’s drop-off and pick-up', () => {
+    const theirs = [s('aba', '1', 540, 720)];
+    const fits = (me: GroupSession, mine: GroupSession[] = []) => fitsSiblingTrip(me, [...mine, me], theirs);
+    expect(fits(s('aba', '1', 540, 660))).toBe(true);
+    expect(fits(s('ot', '1', 660, 720))).toBe(true);
+    expect(fits(s('ot', '1', 600, 660))).toBe(false);
+    expect(fits(s('ot', '1', 600, 660), [s('aba', '1', 540, 600)])).toBe(true);
+    expect(fits(s('aba', '1', 480, 600))).toBe(false);
+    expect(fits(s('aba', '2', 540, 660))).toBe(false);
+    expect(fitsSiblingTrip(s('aba', '2', 540, 660), [], [])).toBe(true);
+  });
+
+  it('expects the sibling on fewer days to have the other’s drop-off and pick-up', () => {
     const me = s('aba', '1', 540, 660);
-    const theirs = [s('aba', '1', 660, 720), s('aba', '2', 540, 660)];
+    // Any services, as long as the first start and the last end are the same.
+    const theirs = [s('ot', '1', 540, 600), s('speech', '1', 600, 660), s('aba', '2', 540, 660)];
     expect(kinds(me, null, [me], [theirs])).toEqual([]);
-    expect(kinds(me, null, [me], [[s('aba', '1', 780, 840)]])).toEqual(['sibling_apart']);
+    const ot = s('ot', '1', 600, 660);
+    expect(kinds(ot, null, [s('aba', '1', 540, 600), ot], [theirs])).toEqual([]);
+    // Back to back, or only one end the same, leaves a child waiting or a second trip.
+    expect(kinds(me, null, [me], [[s('aba', '1', 660, 720)]])).toEqual(['sibling_apart']);
+    expect(kinds(me, null, [me], [[s('aba', '1', 540, 720)]])).toEqual(['sibling_apart']);
+    expect(kinds(me, null, [me], [[s('aba', '1', 600, 660)]])).toEqual(['sibling_apart']);
+    // Not at another place, or at home when the other is at the clinic.
+    expect(kinds(me, null, [me], [[s('aba', '1', 540, 660, { location: 'Other' })]])).toEqual(['sibling_apart']);
+    expect(kinds({ ...me, setting: 'clinic' }, null, [], [[s('aba', '1', 540, 660, { setting: 'in_home' })]])).toEqual(['sibling_apart']);
     // The one with more days isn't warned about the other's quieter week; a sibling with none is ignored.
     expect(kinds(me, null, [me, s('aba', '2', 540, 660)], [[s('aba', '3', 540, 660)]])).toEqual([]);
     expect(kinds(me, null, [me], [[]])).toEqual([]);
@@ -202,7 +224,7 @@ describe('grouping warnings', () => {
     await standing('a', 'aba', 'Ann', 1, '09:00', 180);
     await standing('a', 'ot', 'Oli', 1, '12:00', 60);
     await standing('a', 'speech', 'Sue', 2, '09:00', 60);
-    await standing('b', 'aba', 'Bea', 1, '09:00', 120);
+    await standing('b', 'aba', 'Bea', 1, '09:00', 240);
     await standing('b', 'aba', 'Bea', 3, '09:00', 120);
     expect(await checks('a')).toEqual([
       ['1 09:00', []],
@@ -217,6 +239,14 @@ describe('grouping warnings', () => {
     await sessionDays('a', 'split');
     expect((await checks('a'))[1]).toEqual(['1 12:00', ['split:aba_same_day']]);
     await sessionDays('a', 'stack');
+  });
+
+  it('stops checking siblings when the clinic turns the rule off', async () => {
+    await t.db.query(`UPDATE clinic_settings SET siblings_together = false`);
+    expect((await checks('a'))[2]).toEqual(['2 09:00', ['not_stacked']]);
+    expect((await checks('b'))[1]).toEqual(['3 09:00', []]);
+    await t.db.query(`UPDATE clinic_settings SET siblings_together = true`);
+    expect((await checks('b'))[1]).toEqual(['3 09:00', ['apart:Client a']]);
   });
 
   it('shows on a week’s draft, with what’s already in Clockify', async () => {

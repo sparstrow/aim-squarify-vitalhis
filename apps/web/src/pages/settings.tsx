@@ -85,6 +85,24 @@ export function SettingsPage() {
             </div>
           )}
           {settings.data && (
+            <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
+              <div className="space-y-0.5">
+                <HelpTarget help={SETTINGS_HELP.siblingsTogether}>
+                  <Label htmlFor="setting-siblings-together">Keep siblings together</Label>
+                </HelpTarget>
+                <p className="text-sm text-muted-foreground">
+                  Linked brothers and sisters have the same drop-off and pick-up, with any services in between. Sessions that don’t are flagged.
+                </p>
+              </div>
+              <Switch
+                id="setting-siblings-together"
+                checked={settings.data.siblingsTogether}
+                disabled={save.isPending}
+                onCheckedChange={(siblingsTogether) => save.mutate({ siblingsTogether })}
+              />
+            </div>
+          )}
+          {settings.data && (
             <NumberSetting
               id="setting-notice-days"
               label="Notice days"
