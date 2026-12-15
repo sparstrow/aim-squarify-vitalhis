@@ -244,6 +244,10 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('dyad') }),
   /** The client keeps their therapist (a client flag), and this isn't them. */
   z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
+  /** Grouping (siblings, therapies on the same or separate days). */
+  z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
+  z.object({ kind: z.literal('not_stacked') }),
+  z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
   /** A therapist_clash where someone said no to a dyad. */
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
@@ -471,6 +475,10 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
   /** The draft moved a standing session of a family that wants notice. */
   z.object({ kind: z.literal('tell_family') }),
+  /** Grouping (siblings, therapies on the same or separate days). */
+  z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
+  z.object({ kind: z.literal('not_stacked') }),
+  z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 

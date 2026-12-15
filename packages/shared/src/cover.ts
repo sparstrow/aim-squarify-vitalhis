@@ -70,6 +70,8 @@ export const coverSessionSchema = z.object({
   notice: z.boolean(),
   /** The client keeps their therapist: the only others who may cover (maybe none). Null = no such limit. */
   keptOnly: z.array(z.string()).nullable(),
+  /** Siblings here in the same visit (at the same time or back to back). */
+  siblingsThen: z.array(z.string()),
   /** Can this client be in a dyad? Null = not set. */
   clientDyad: z.enum(DYAD_SETTINGS).nullable(),
   /** Only when nobody is free: ways a dyad would cover it. */

@@ -628,6 +628,7 @@ export const GUIDES: Guide[] = [
       { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
+      { when: 'A brother or sister is there at the same time', shows: '“… comes in the same visit” under the session, so you can think about both before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Keep this therapist only the kept therapists. If none can, cancel the session and tell the family.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
@@ -691,6 +692,36 @@ export const GUIDES: Guide[] = [
       { when: 'A week draft moves a client who needs notice off their standing session', shows: '“Moved from its standing session: tell the family first” on the draft session.' },
       { when: 'You book, draft or add a standing session with someone who isn’t kept', shows: '“Client keeps their therapist” and their names. You can still save.' },
       { when: 'None of the kept therapists offers the service, or it’s a therapist assistant session', shows: 'Nothing: the flag doesn’t apply.' },
+    ],
+  },
+  {
+    id: 'client-grouping',
+    area: 'Scheduling',
+    title: 'Keep siblings and therapies together',
+    summary:
+      'Link brothers and sisters so they come in the same visit, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Together means the same time or back to back. The app warns; it never moves or blocks a session.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister; it shows on both profiles.',
+        shot: { src: 'grouping-profile.png', caption: 'Session days and a linked brother on a client’s profile.' },
+      },
+      {
+        text: 'Open Standing sessions and pick To check. A session that breaks a setting says why when you open it.',
+        shot: { src: 'grouping-standing.png', caption: 'His sister isn’t there on Thursdays.' },
+      },
+      {
+        text: 'On a sick day, Sick-day cover says when a brother or sister comes in the same visit.',
+        shot: { src: 'grouping-cover.png', caption: 'A sibling’s session on the Sick-day cover page.' },
+      },
+      { text: 'For a new client, Recommend schedule tries times that fit these settings first. Week drafts show the same warnings as standing sessions.' },
+    ],
+    situations: [
+      { when: 'A sibling who comes on fewer days (or as many) isn’t there with the other', shows: '“Not in the same visit as …” (Sibling apart). The one who comes more often is fine on their extra days.' },
+      { when: 'Stack is set and an OT or speech session stands alone', shows: '“Not next to another of their sessions” (Not stacked). A client with only one session that week is fine.' },
+      { when: 'Split is set and OT or speech is on an ABA day', shows: '“On an ABA day: OT and speech go on another day” (Day split).' },
+      { when: 'Split is set and OT and speech aren’t at the same time or back to back', shows: '“OT and speech aren’t in one visit” (Day split).' },
+      { when: 'You book or edit one session', shows: 'Nothing: these are checked on standing sessions and week drafts.' },
     ],
   },
   {

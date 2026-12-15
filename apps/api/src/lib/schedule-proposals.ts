@@ -1,11 +1,13 @@
 import {
   clientAvailableAt,
   clientAwayAt,
+  groupingIssues,
   isAssistantService,
   PROPOSAL_CHECK_WEEKS,
   sessionSetting,
   type ClientAvailability,
   type ClientGoal,
+  type GroupSession,
   type ProposalGoal,
   type ProposalSession,
   type ProposalStatus,
@@ -20,6 +22,7 @@ import { GOAL_SELECT, addDaysIso, toGoal, type AgreedClient, type GoalRow } from
 import { loadClientTimeOff } from './client-time-off.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { evaluateSlot, toMin, type SlotEvaluation } from './slot-finder.ts';
+import { groupSession, loadGrouping } from './client-grouping.ts';
 
 /**
  * Schedule Proposals (scheduling plan step 11b): load a client's open proposal with every session
@@ -243,6 +246,21 @@ export async function recommend(
   const assistPlaced = new Set<RecommendedSession>();
   const notes: { serviceId: string; note: string }[] = [];
   const span = (s: Pick<RecommendedSession, 'weekday' | 'start' | 'end'>) => ({ weekday: s.weekday, s: toMin(s.start), e: toMin(s.end) });
+  // Siblings and therapy days: what a candidate time would be warned about, against what's placed so far.
+  const grouping = (await loadGrouping(q, [client.id])).get(client.id);
+  const siblings: { name: string; sessions: GroupSession[] }[] = [];
+  if (grouping?.siblings.length) {
+    const { rows } = await q.query<{ client_id: string; weekday: number; start: number; minutes: number; location: string | null; service: string }>(
+      `SELECT ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS start, ss.minutes, ss.location, sv.name AS service
+         FROM standing_sessions ss JOIN services sv ON sv.id = ss.service_id
+        WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL AND ss.starts_on <= $3::date AND (ss.ends_on IS NULL OR ss.ends_on >= $2::date)`,
+      [grouping.siblings.map((s) => s.id), weekOf, addDaysIso(weekOf, 6)],
+    );
+    for (const s of grouping.siblings)
+      siblings.push({ name: s.name, sessions: rows.filter((r) => r.client_id === s.id).map((r) => groupSession(String(r.weekday), r.start, r.start + r.minutes, r.location, r.service)) });
+  }
+  const names = new Map(goals.map((g) => [g.serviceId, g.serviceName]));
+  const asGroup = (serviceId: string, weekday: number, s: number, e: number, location: string | null) => groupSession(String(weekday), s, e, location, names.get(serviceId) ?? null);
   const cache = new Map<string, SlotEvaluation>();
 
   // Bigger goals first: they have fewer ways to fit.
@@ -289,30 +307,42 @@ export async function recommend(
     const used = new Set(placed.map((p) => p.staffId));
     const therapists = [...rank.keys()].sort((a, b) => Number(used.has(b)) - Number(used.has(a)) || rank.get(a)! - rank.get(b)!);
 
+    const suits = (slot: Slot) => {
+      const me = asGroup(g.serviceId, slot.weekday, slot.s, slot.e, slot.location);
+      const sessions = [...placed.map((p) => asGroup(p.serviceId, p.weekday, toMin(p.start), toMin(p.end), p.location)), me];
+      return !groupingIssues(me, { sessionDays: grouping?.sessionDays ?? null, sessions }, siblings).length;
+    };
+
     // For one therapist: the most sessions on separate days, at one start time if possible.
     const planFor = (staffId: string, need: number, takenDays: Set<number>) => {
       const mine = slots.filter((slot) => !takenDays.has(slot.weekday) && free(slot, staffId));
-      const byStart = new Map<number, Slot[]>();
-      for (const slot of mine) byStart.set(slot.s, [...(byStart.get(slot.s) ?? []), slot]);
       const chosen: Slot[] = [];
-      const starts = [...byStart.entries()].sort((a, b) => new Set(b[1].map((x) => x.weekday)).size - new Set(a[1].map((x) => x.weekday)).size || a[0] - b[0]);
-      for (const [, group] of starts) {
-        if (chosen.length >= need) break;
-        const days = [...new Set(group.map((x) => x.weekday))].filter((d) => !chosen.some((c) => c.weekday === d)).sort((a, b) => a - b);
-        for (const d of spread(days, need - chosen.length)) chosen.push(group.find((x) => x.weekday === d)!);
-      }
-      return chosen;
+      const pick = (from: Slot[]) => {
+        const byStart = new Map<number, Slot[]>();
+        for (const slot of from) byStart.set(slot.s, [...(byStart.get(slot.s) ?? []), slot]);
+        const starts = [...byStart.entries()].sort((a, b) => new Set(b[1].map((x) => x.weekday)).size - new Set(a[1].map((x) => x.weekday)).size || a[0] - b[0]);
+        for (const [, group] of starts) {
+          if (chosen.length >= need) break;
+          const days = [...new Set(group.map((x) => x.weekday))].filter((d) => !chosen.some((c) => c.weekday === d)).sort((a, b) => a - b);
+          for (const d of spread(days, need - chosen.length)) chosen.push(group.find((x) => x.weekday === d)!);
+        }
+      };
+      // Times that suit their siblings and therapy days first, then any.
+      const good = grouping ? mine.filter(suits) : mine;
+      pick(good);
+      if (good.length < mine.length) pick(mine);
+      return { slots: chosen, good: chosen.filter((c) => good.includes(c)).length };
     };
 
     let remaining = lengths.length;
     const takenDays = new Set<number>();
     const pickedForGoal: RecommendedSession[] = [];
     while (remaining > 0) {
-      let best: { staffId: string; slots: Slot[] } | null = null;
+      let best: { staffId: string; slots: Slot[]; good: number } | null = null;
       for (const staffId of therapists) {
         const plan = planFor(staffId, remaining, takenDays);
-        if (!best || plan.length > best.slots.length) best = { staffId, slots: plan };
-        if (plan.length >= remaining) break;
+        if (!best || plan.slots.length > best.slots.length || (plan.slots.length === best.slots.length && plan.good > best.good)) best = { staffId, ...plan };
+        if (plan.slots.length >= remaining && plan.good >= remaining) break;
       }
       if (!best || !best.slots.length) break;
       for (const slot of best.slots) {

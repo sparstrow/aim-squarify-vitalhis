@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -320,7 +320,105 @@ export function ClientFlagsSection({ c }: { c: ClientDetail }) {
           {!keptStaff.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
         </div>
       )}
+      <GroupingFields c={c} />
     </section>
+  );
+}
+
+/** Which therapies share a day, and siblings who should come together. Part of Flags. */
+function GroupingFields({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const { sessionDays, siblings } = c.grouping;
+  const options = useQuery({
+    queryKey: ['clients', 'sibling-options', c.id],
+    queryFn: () => api<SiblingOptions>(`/clients/${c.id}/sibling-options`),
+    enabled: canEdit,
+    staleTime: 5 * 60_000,
+  });
+  const save = useMutation({
+    mutationFn: ({ path, method, body }: { path: string; method: 'PUT' | 'POST' | 'DELETE'; body?: unknown }) => api<ClientDetail>(`/clients/${c.id}/${path}`, { method, body }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      // Siblings' own profiles change too.
+      for (const key of [['clients', 'detail'], ['clients', 'sibling-options'], ['cover'], ['draft-week'], ['standing-sessions'], ['agreed-schedule']])
+        void queryClient.invalidateQueries({ queryKey: key });
+      toast.success('Saved');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const value = sessionDays ?? 'unset';
+
+  return (
+    <>
+      <div className="space-y-1.5">
+        <Label htmlFor={`sd-${c.id}`} className="font-normal">
+          <HelpTarget help={CLIENTS_HELP.sessionDays} current={value}>
+            Session days
+          </HelpTarget>
+        </Label>
+        {canEdit ? (
+          <Select value={value} onValueChange={(v) => save.mutate({ path: 'session-days', method: 'PUT', body: { sessionDays: v === 'unset' ? null : v } })} disabled={save.isPending}>
+            <SelectTrigger id={`sd-${c.id}`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="unset">Not set</SelectItem>
+              {SESSION_DAYS.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {SESSION_DAYS_LABELS[d]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <p className="text-sm">{sessionDays ? SESSION_DAYS_LABELS[sessionDays] : <span className="text-muted-foreground">Not set</span>}</p>
+        )}
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor={`sb-${c.id}`} className="font-normal">
+          <HelpTarget help={CLIENTS_HELP.siblings}>Siblings</HelpTarget>
+        </Label>
+        {siblings.length > 0 ? (
+          <ul className="flex flex-wrap gap-2">
+            {siblings.map((s) => (
+              <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
+                {s.name}
+                {canEdit && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-6"
+                    aria-label={`Unlink ${s.name}`}
+                    disabled={save.isPending}
+                    onClick={() => save.mutate({ path: `siblings/${s.id}`, method: 'DELETE' })}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          !canEdit && <p className="text-sm text-muted-foreground">None linked</p>
+        )}
+        {canEdit &&
+          (options.isError ? (
+            <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
+          ) : !options.data ? (
+            <Skeleton className="h-9 w-full" />
+          ) : (
+            <Combobox
+              id={`sb-${c.id}`}
+              value=""
+              options={options.data.clients}
+              placeholder="Link a brother or sister"
+              onChange={(siblingId) => save.mutate({ path: 'siblings', method: 'POST', body: { siblingId } })}
+              disabled={save.isPending}
+            />
+          ))}
+      </div>
+    </>
   );
 }
 

@@ -78,9 +78,14 @@ function DyadOption({ d, session }: { d: CoverDyad; session: CoverSession }) {
 
 /** What the client's flags mean for covering this session. */
 function FlagNotes({ s }: { s: CoverSession }) {
-  if (!s.notice && s.keptOnly === null) return null;
+  if (!s.notice && s.keptOnly === null && !s.siblingsThen.length) return null;
   return (
     <div className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400">
+      {s.siblingsThen.length > 0 && (
+        <p>
+          <HelpTarget help={COVER_HELP.siblings}>{`${s.siblingsThen.join(', ')} comes in the same visit`}</HelpTarget>
+        </p>
+      )}
       {s.notice && (
         <p>
           <HelpTarget help={COVER_HELP.notice}>{NOTICE_TEXT}</HelpTarget>

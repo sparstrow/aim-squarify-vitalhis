@@ -27,7 +27,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText,
   isWarningNote,
-  NOTICE_TEXT,
+  NOTICE_TEXT, groupingText,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -97,6 +97,10 @@ export function warningText(w: StandingWarning): string {
       return 'Client has another standing session then';
     case 'dyad':
       return DYAD_TEXT;
+    case 'sibling_apart':
+    case 'not_stacked':
+    case 'split_days':
+      return groupingText(w);
     case 'dyad_refused':
       return dyadRefusedText(w.by);
     case 'no_hours':

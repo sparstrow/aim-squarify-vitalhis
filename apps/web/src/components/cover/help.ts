@@ -37,6 +37,10 @@ export const COVER_HELP = {
     body: 'A flag on this client. Only the therapists named on their profile may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
     note: 'The session is still cancelled by you: cover changes nothing.',
   },
+  siblings: {
+    title: 'Sibling in the same visit',
+    body: 'A linked brother or sister has a session at the same time or back to back that day. If you cancel or move this one, tell the family what happens to the other.',
+  },
   dyads: {
     title: 'Dyad options',
     body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, at the same place, and one session lasts the whole of the other.',

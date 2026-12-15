@@ -24,6 +24,7 @@ import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
+import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
@@ -198,6 +199,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   );
   const hadSession = new Set(seen.rows.map((r) => `${r.client_id}|${r.staff_id}`));
   const flags = await loadClientFlags(q, [], clientIds);
+  const grouped = await standingGrouping(q, rows, today);
   const away = byClient(await loadClientTimeOff(q, clientIds, today, null));
   const windows = byClient(await loadClientAvailability(q, clientIds));
   const flagged = await q.query<{ client_id: string; service_id: string }>(
@@ -263,6 +265,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         warnings.push({ kind: 'therapist_clash', count: r.therapist_others.length });
         if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
       }
+      warnings.push(...(grouped.get(r.id) ?? []));
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
       if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name)) {
         const covered = rows.some(

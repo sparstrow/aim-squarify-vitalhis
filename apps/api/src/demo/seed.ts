@@ -176,6 +176,8 @@ const CLIENTS: [string, 'new' | 'active' | 'on_hold' | 'discharged'][] = [
   ['Nora Patel (NP)', 'discharged'], ['Owen Clarke (OC)', 'on_hold'],
   // New client waiting for a schedule (step 11): goals and availability, no sessions yet.
   ['Maya Singh (MS)', 'new'],
+  // Jade's brother (client grouping).
+  ['Liam Wilson (LW)', 'active'],
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {
@@ -227,6 +229,8 @@ const STANDING: Standing[] = [
   ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
   ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
   ['KB', 'ABA Direct - Clinic', 'Nina Costa', [2, 4], '13:00', 180, 'West Clinic', 'Room A'],
+  // Liam comes right after his sister Jade on Mondays; on Thursdays she isn't there.
+  ['LW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 4], '11:00', 60, 'Main Clinic', 'Gym'],
   ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
   // Fridays Mason shares Leo with Hana: a dyad.
   ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
@@ -340,6 +344,10 @@ await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_
 // Flags: Ava's family hears before a change, and only Alex or Tess may see her.
 await q(`UPDATE clients SET notice_before_change = true, keep_therapist = true WHERE id = $1 RETURNING id`, [C('AT').id]);
 for (const who of ['Alex Rivera', 'Tess Nolan']) await q(`INSERT INTO client_kept_staff (client_id, staff_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [C('AT').id, staff[who]!.id, ownerId]);
+// Grouping: Jade and Liam are siblings; Jade's OT and speech belong on one day.
+await q(`UPDATE clients SET sibling_group = gen_random_uuid() WHERE id = $1 RETURNING id`, [C('JW').id]);
+await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients WHERE id = $2) WHERE id = $1 RETURNING id`, [C('LW').id, C('JW').id]);
+await q(`UPDATE clients SET session_days = 'split' WHERE id = $1 RETURNING id`, [C('JW').id]);
 for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
 for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
 await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last

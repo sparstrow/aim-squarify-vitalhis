@@ -35,7 +35,7 @@ export const CLIENTS_HELP = {
   },
   flags: {
     title: 'Flags',
-    body: 'Warnings for this client. Switch one on and the app reminds whoever is changing their sessions or looking for cover.',
+    body: 'Things to remember about this client’s schedule. Set one and the app warns whoever is changing their sessions or looking for cover. Nothing is blocked.',
     note: 'Kept in VitalHIS only. Nothing is changed in Clockify.',
   },
   noticeBeforeChange: {
@@ -46,6 +46,20 @@ export const CLIENTS_HELP = {
     title: 'Keep this therapist',
     body: 'Only the therapists picked here should see this client, for the services they offer. Sick-day cover suggests nobody else; booking someone else warns but can still be saved.',
     note: 'Preferred therapists only puts people first in the list. This rules others out.',
+  },
+  sessionDays: {
+    title: 'Session days',
+    body: 'How this client’s therapies should fall across the week. Standing sessions and week drafts warn when they don’t, and Recommend schedule tries fitting times first.',
+    options: [
+      { value: 'unset', label: 'Not set', desc: 'Nothing is checked.' },
+      { value: 'stack', label: 'Stack on the same day', desc: 'Each OT or speech session is next to another of their sessions.' },
+      { value: 'split', label: 'OT and speech one day, ABA another', desc: 'OT and speech are back to back, on a day without ABA.' },
+    ],
+  },
+  siblings: {
+    title: 'Siblings',
+    body: 'Brothers and sisters who should come together: at the same time or back to back, so the family makes one trip. The one who comes on fewer days should come when the other is there.',
+    note: 'Linking here links both profiles.',
   },
   dyad: {
     title: 'Dyad',

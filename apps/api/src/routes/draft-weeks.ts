@@ -62,6 +62,7 @@ interface SessionRow {
   client_name: string;
   service_id: string;
   service_name: string;
+  discipline: string | null;
   discipline_id: string | null;
   staff_id: string;
   staff_name: string;
@@ -142,7 +143,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
   const week = await findWeek(q, weekStart);
   if (!week) return { week, payload: { weekStart, week: null, sessions: [] } };
   const { rows } = await q.query<SessionRow>(
-    `SELECT d.id, d.standing_session_id, d.client_id, c.name AS client_name, d.service_id, sv.name AS service_name, sv.discipline_id,
+    `SELECT d.id, d.standing_session_id, d.client_id, c.name AS client_name, d.service_id, sv.name AS service_name, sv.discipline_id, dp.name AS discipline,
             d.staff_id, st.name AS staff_name, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
@@ -152,6 +153,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
        FROM draft_sessions d
        JOIN clients c ON c.id = d.client_id
        JOIN services sv ON sv.id = d.service_id
+       LEFT JOIN disciplines dp ON dp.id = sv.discipline_id AND dp.deleted_at IS NULL
        JOIN staff st ON st.id = d.staff_id
       WHERE d.week_id = $1 AND d.deleted_at IS NULL
       ORDER BY d.on_date, d.start_time, lower(c.name), d.id`,
@@ -161,6 +163,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
   const warnings = await checkDrafts(
     q,
     config.clockify.workspaceIds,
+    config.timeZone,
     rows.filter((r) => r.clockify_entry_id === null).map((r) => ({
       id: r.id,
       clientId: r.client_id,
@@ -172,6 +175,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
       lastDay: r.last_day,
       bookingStatus: r.booking_status,
       serviceName: r.service_name,
+      discipline: r.discipline,
       workSettings: r.work_settings,
       excluded: r.excluded,
       date: r.date,

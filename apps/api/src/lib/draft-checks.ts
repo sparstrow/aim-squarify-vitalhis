@@ -4,6 +4,8 @@ import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
+import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-grouping.ts';
+import { cancelledSql } from './slot-finder.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 
@@ -27,6 +29,7 @@ export interface DraftToCheck {
   bookingStatus: BookingStatus;
   /** The service's name (its setting is checked against workSettings). */
   serviceName: string;
+  discipline: string | null;
   workSettings: WorkSetting[];
   /** On the clients-to-avoid list: publishing refuses it. */
   excluded: boolean;
@@ -56,8 +59,38 @@ interface EntryRow {
   room: string | null;
 }
 
+/**
+ * Grouping issues per draft: each client's week is their drafts plus what's in Clockify for them and
+ * their siblings, not cancelled.
+ */
+async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[]) {
+  const out = new Map<string, DraftWarning[]>();
+  const grouping = await loadGrouping(q, [...new Set(drafts.map((d) => d.clientId))]);
+  if (!grouping.size) return out;
+  const first = drafts.map((d) => d.date).sort()[0]!;
+  const { rows: booked } = await q.query<{ client_id: string; day: string; start: number; minutes: number; location: string | null; task_name: string | null }>(
+    `SELECT c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day,
+            (extract(hour FROM e.start_at AT TIME ZONE $3) * 60 + extract(minute FROM e.start_at AT TIME ZONE $3))::int AS start,
+            (extract(epoch FROM e.end_at - e.start_at) / 60)::int AS minutes, NULLIF(e.location, '') AS location, e.task_name
+       FROM clockify_time_entries e
+       JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+      WHERE c.id = ANY($1::uuid[]) AND e.workspace_id = ANY($2::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
+        AND NOT ${cancelledSql('e')}
+        AND e.start_at >= date_trunc('week', $4::date)::timestamp AT TIME ZONE $3
+        AND e.start_at < (date_trunc('week', $4::date) + interval '7 days') AT TIME ZONE $3`,
+    [groupedIds(grouping), ws, timeZone, first],
+  );
+  const sessions = [
+    ...booked.map((b) => ({ id: null, client: b.client_id, session: groupSession(b.day, b.start, b.start + b.minutes, b.location, b.task_name) })),
+    ...drafts.map((d) => ({ id: d.id, client: d.clientId, session: groupSession(d.date, toMin(d.start), toMin(d.start) + d.minutes, d.location, d.serviceName, d.discipline) })),
+  ];
+  const of = (client: string) => sessions.filter((s) => s.client === client).map((s) => s.session);
+  for (const s of sessions) if (s.id) out.set(s.id, groupingOf(grouping, s.client, s.session, of));
+  return out;
+}
+
 /** Warnings per draft session id. `ws`: the configured workspaces. */
-export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: readonly DraftToCheck[]): Promise<Map<string, DraftWarning[]>> {
+export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[]): Promise<Map<string, DraftWarning[]>> {
   const out = new Map<string, DraftWarning[]>();
   if (!drafts.length) return out;
   const staffIds = [...new Set(drafts.map((d) => d.staffId))];
@@ -115,6 +148,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     [drafts.map((d) => d.id)],
   );
   const changed = new Set(moved.map((m) => m.id));
+  const grouped = await draftGrouping(q, ws, timeZone, drafts);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
@@ -156,6 +190,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName });
     if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
     if (flag?.notice && changed.has(d.id)) warnings.push({ kind: 'tell_family' });
+    warnings.push(...(grouped.get(d.id) ?? []));
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });

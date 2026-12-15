@@ -17,6 +17,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
+import { loadGrouping } from '../lib/client-grouping.ts';
 import { cancelledSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
@@ -200,6 +201,22 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
     }
 
     const flags = await loadClientFlags(db, [], found.map((s) => s.client_id));
+    const grouping = await loadGrouping(db, found.map((s) => s.client_id));
+    // The siblings' sessions that day, booked or drafted.
+    const { rows: kin } = await db.query<{ client_id: string; start: number; end: number; location: string | null }>(
+      `SELECT c.id AS client_id, (extract(epoch FROM (e.start_at AT TIME ZONE $3) - $2::date) / 60)::int AS start,
+              (extract(epoch FROM (e.end_at AT TIME ZONE $3) - $2::date) / 60)::int AS end, NULLIF(e.location, '') AS location
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+        WHERE c.id = ANY($1::uuid[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND NOT ${cancelledSql('e')}
+          AND (e.start_at AT TIME ZONE $3)::date = $2::date
+       UNION ALL
+       SELECT d.client_id, (extract(epoch FROM d.start_time) / 60)::int, (extract(epoch FROM d.start_time) / 60)::int + d.minutes, d.location
+         FROM draft_sessions d
+        WHERE d.client_id = ANY($1::uuid[]) AND d.on_date = $2::date AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL`,
+      [[...grouping.values()].flatMap((g) => g.siblings.map((s) => s.id)), date, config.timeZone],
+    );
+    const samePlace = (a: string | null, b: string | null) => !a || !b || a.trim().toLowerCase() === b.trim().toLowerCase();
     const sessions: CoverSession[] = [];
     // One at a time: the pool is shared with the other routes.
     for (const s of found) {
@@ -240,6 +257,12 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
         cantCount,
+        siblingsThen: (grouping.get(s.client_id)?.siblings ?? [])
+          .filter((sib) => kin.some((k) => k.client_id === sib.id && k.start <= endMin && startMin <= k.end && samePlace(k.location, s.location)))
+          .map((sib) => {
+            named.add(sib.id);
+            return sib.name;
+          }),
         clientDyad: s.dyad,
         notice: !!flags.of(s.client_id)?.notice,
         keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name })?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
