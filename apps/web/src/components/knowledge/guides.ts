@@ -599,6 +599,45 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'sick-day-cover',
+    area: 'Scheduling',
+    title: 'Cover a sick day',
+    summary:
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. It only looks: you make the change yourself.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: only people who work then and offer the service are suggested.' },
+    ],
+    steps: [
+      {
+        text: 'Open Sick-day cover in the sidebar and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
+        shot: { src: 'cover-pick.png', caption: 'Who’s out, and who else is off that day.' },
+      },
+      {
+        text: 'Read each session. Can take it lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see the client, those who want more hours, then the least booked.',
+        shot: { src: 'cover-can-take.png', caption: 'One person can take the 9 AM session: the family asks for her.' },
+      },
+      {
+        text: 'When nobody is free, open Almost fits to see the one thing in each person’s way, for example already booked then, or hours that end earlier. Ask them, or take the session yourself.',
+        shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon; three almost fit.' },
+      },
+      {
+        text: 'Make the change where you usually do: ask the person, then book the session for them in Appointments or the Calendar, and have the sick therapist’s one removed (needs Delete sessions). A Draft session is changed in the Staff or Client view before publishing.',
+        shot: { src: 'cover-draft.png', caption: 'A day in next week’s draft, with the therapist’s time off.' },
+      },
+      { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
+    ],
+    situations: [
+      { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
+      { when: 'The client is away then', shows: 'A Client away badge. It isn’t counted as needing cover.' },
+      { when: 'The therapist is only off for part of the day', shows: 'Sessions outside those hours are marked Outside their time off and aren’t counted.' },
+      { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
+      { when: 'Standing sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Standing sessions. Book or draft the day to see them here.' },
+      { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
+      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
     id: 'time-off-requests',
     area: 'Staff',
     title: 'Ask for and approve time off',

@@ -4,9 +4,7 @@ import { CalendarPlus, CalendarSearch, ChevronDown, ChevronRight, ClipboardPlus,
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
-  CLIENT_EXCLUDED_TEXT,
   SLOT_FINDER_MAX_WEEKS,
-  WORK_SETTING_LABELS,
   type DraftSessionCreate,
   type DraftWeek,
   type SlotCandidate,
@@ -14,7 +12,6 @@ import {
   type SlotFinderQuery,
   type SlotFinderResult,
   type SlotGroup,
-  type SlotProblem,
 } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +27,7 @@ import { draftWeekKey } from '@/components/schedule/draft-week';
 import { HelpTarget } from '@/components/help/help-target';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { SLOT_FINDER_HELP } from '@/components/slot-finder/help';
+import { day, hours, problemText } from '@/components/slot-finder/problem-text';
 import { api } from '@/lib/api';
 import { toInputDate } from '@/lib/date-ranges';
 import { formatHm, weekOf } from '@/lib/locations';
@@ -43,12 +41,9 @@ import { takeSlotFinderPrefill } from '@/lib/slot-finder';
 
 const ANY = '__any__';
 const REPEATS = [1, 4, 8, 12, SLOT_FINDER_MAX_WEEKS] as const;
-const shortDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const day = (iso: string) => shortDate.format(new Date(`${iso}T00:00:00`));
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const hours = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} h`;
 
 interface Form {
   date: string;
@@ -63,39 +58,6 @@ interface Form {
 function initialForm(): Form {
   const p = takeSlotFinderPrefill();
   return { date: p?.date ?? toInputDate(new Date()), weeks: 1, start: p?.start ?? '16:00', end: p?.end ?? '17:00', serviceId: '', location: ANY, clientId: p?.clientId ?? '' };
-}
-
-/** One problem in words. `total` = days asked, to say which days when it isn't all of them. */
-export function problemText(p: SlotProblem, total: number): string {
-  const which = p.dates.length && p.dates.length < total ? `: ${p.dates.map(day).join(', ')}` : '';
-  switch (p.kind) {
-    case 'no_service':
-      return 'Doesn’t offer this service';
-    case 'not_bookable':
-      return 'Not bookable';
-    case 'new_client':
-      return 'Not taking new clients';
-    case 'excluded':
-      return CLIENT_EXCLUDED_TEXT;
-    case 'wrong_setting':
-      return `Doesn’t work ${p.setting ? WORK_SETTING_LABELS[p.setting] : 'in this setting'}`;
-    case 'not_employed':
-      return p.when === 'before_start' ? `Starts ${day(p.date!)}` : `Last day ${day(p.date!)}`;
-    case 'time_off':
-      return `${p.status === 'pending' ? 'Asked for time off' : 'Away'}${which || (total > 1 ? '' : ' that day')}`;
-    case 'no_hours':
-      return `No hours set${which}`;
-    case 'outside_hours':
-      return p.hours?.length ? `Works ${p.hours.map((h) => `${formatHm(h.start)}–${formatHm(h.end)}`).join(', ')}${which}` : `Doesn’t work that day${which}`;
-    case 'wrong_location':
-      return `Works at ${p.locations?.join(', ') ?? 'another location'} then${which}`;
-    case 'booked':
-      return `Already booked then${which}`;
-    case 'over_max':
-      return `Would be ${hours(p.weekHours ?? 0)}, max ${hours(p.max ?? 0)} a week${which}`;
-    case 'on_hold':
-      return `On hold for a proposal${which}`;
-  }
 }
 
 export function SlotFinderPage() {

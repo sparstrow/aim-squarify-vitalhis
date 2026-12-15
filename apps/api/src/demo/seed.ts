@@ -141,6 +141,8 @@ const STAFF: StaffSeed[] = [
   { name: 'Grace Kim', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - In home'], settings: ['in_home'], hours: [10, 20], week: clinicDays('14:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 1 },
   { name: 'Omar Haddad', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - Online', 'ABA Direct - Clinic'], settings: ['online', 'clinic'], hours: [10, 20], week: clinicDays('15:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 5 },
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+  // Mornings only, so sick-day cover has one session with someone free and one without.
+  { name: 'Tess Nolan', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('08:30', '13:00', 'Main Clinic'), startedYearsAgo: 1 },
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
@@ -327,6 +329,9 @@ for (const monday of [lastMonday, thisMonday]) {
 }
 // A one-off assessment this week, and older sessions for a client who has since stopped.
 await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym');
+// Tess has covered for Ava before; the family asks for her first.
+await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
+await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Settles quickly with her', $3) RETURNING id`, [C('AT').id, staff['Tess Nolan']!.id, ownerId]);
 for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
 for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
 await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last
@@ -353,6 +358,8 @@ await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday,
 await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
 await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
 await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+// A sick call today, for "Also off" on sick-day cover.
+await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
   [C('FW').id, dayOf(nextMonday, 2), dayOf(nextMonday, 4), ownerId]);
 

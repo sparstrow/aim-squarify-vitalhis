@@ -1,0 +1,265 @@
+import { useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { CalendarCheck2, ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
+import type { CoverResult, CoverSession, CoverStaff, CoverTimeOff, SlotCandidate } from '@vitalhis/shared';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Combobox } from '@/components/appointment-panel';
+import { COVER_HELP } from '@/components/cover/help';
+import { HelpTarget } from '@/components/help/help-target';
+import { hours, problemText } from '@/components/slot-finder/problem-text';
+import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { api } from '@/lib/api';
+import { toInputDate } from '@/lib/date-ranges';
+import { formatHm } from '@/lib/locations';
+import { useCan } from '@/lib/session';
+
+/**
+ * Sick-day cover: pick who's out and the day, see each of their sessions and who could take it.
+ * Read-only.
+ */
+
+const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const asDate = (iso: string) => new Date(`${iso}T00:00:00`);
+const span = (s: { start: string; end: string }) => `${formatHm(s.start)}–${formatHm(s.end)}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const offText = (t: CoverTimeOff) => [t.hours.length ? t.hours.map(span).join(', ') : 'all day', ...(t.status === 'pending' ? ['not approved yet'] : [])].join(', ');
+
+function Candidate({ c, showProblems }: { c: SlotCandidate; showProblems?: boolean }) {
+  const wantsMore = c.minWeekHours !== null && c.weekHours < c.minWeekHours;
+  return (
+    <li className="space-y-1 px-4 py-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{c.name}</span>
+        {c.jobTitle && <span className="text-sm text-muted-foreground">{c.jobTitle}</span>}
+        {c.preferred && <Badge variant="secondary">Preferred</Badge>}
+        {c.seesClient && <Badge variant="secondary">Sees this client</Badge>}
+        {wantsMore && <Badge variant="secondary">Wants more hours</Badge>}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
+        <span>
+          {hours(c.weekHours)} this week
+          {c.minWeekHours !== null || c.maxWeekHours !== null ? ` (goal ${c.minWeekHours ?? 0}–${c.maxWeekHours ?? '∞'} h)` : ''}
+        </span>
+        {showProblems &&
+          c.problems.map((p) => (
+            <span key={p.kind} className="text-amber-700 dark:text-amber-400">
+              {problemText(p, 1)}
+            </span>
+          ))}
+      </div>
+    </li>
+  );
+}
+
+function SessionCard({ s }: { s: CoverSession }) {
+  const [showAlmost, setShowAlmost] = useState(false);
+  const fits = s.candidates.filter((c) => c.group === 'fits');
+  const almost = s.candidates.filter((c) => c.group === 'almost');
+  return (
+    <Card className="gap-0 py-0">
+      <CardHeader className="gap-1 border-b px-4 py-3 [.border-b]:pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle className="text-base">
+            <HelpTarget help={COVER_HELP.session}>
+              <span className="tabular-nums">{span(s)}</span> · {s.clientName}
+            </HelpTarget>
+          </CardTitle>
+          {s.source === 'draft' && (
+            <HelpTarget help={COVER_HELP.draft}>
+              <Badge variant="outline">Draft</Badge>
+            </HelpTarget>
+          )}
+          {s.clientAway && (
+            <HelpTarget help={COVER_HELP.clientAway}>
+              <Badge variant="outline">Client away</Badge>
+            </HelpTarget>
+          )}
+          {s.outsideTimeOff && (
+            <HelpTarget help={COVER_HELP.outsideTimeOff}>
+              <Badge variant="outline">Outside their time off</Badge>
+            </HelpTarget>
+          )}
+        </div>
+        <p className="text-sm text-muted-foreground">{[s.serviceName ?? 'No service', s.location].filter(Boolean).join(' · ')}</p>
+      </CardHeader>
+      <CardContent className="p-0">
+        {!s.serviceId ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">
+            This session’s service isn’t one of ours, so nobody can be checked. Set its service in Appointments.
+          </p>
+        ) : (
+          <>
+            <div className="px-4 pt-3 text-sm font-medium">
+              <HelpTarget help={COVER_HELP.canTake}>Can take it ({fits.length})</HelpTarget>
+            </div>
+            {fits.length ? (
+              <ul className="divide-y">
+                {fits.map((c) => (
+                  <Candidate key={c.staffId} c={c} />
+                ))}
+              </ul>
+            ) : (
+              <p className="px-4 pt-1 pb-3 text-sm">
+                Nobody is free. {almost.length ? 'See who almost fits, or take it yourself.' : 'Take it yourself, or ask the family about another time.'}
+              </p>
+            )}
+            {almost.length > 0 && (
+              <div className="border-t">
+                <div className="flex items-center gap-1 px-2 py-1.5">
+                  <Button variant="ghost" size="sm" onClick={() => setShowAlmost((v) => !v)} aria-expanded={showAlmost}>
+                    {showAlmost ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                    Almost fits ({almost.length})
+                  </Button>
+                  <HelpTarget help={COVER_HELP.almost}>
+                    <span className="sr-only">Almost fits</span>
+                  </HelpTarget>
+                </div>
+                {showAlmost && (
+                  <ul className="divide-y border-t">
+                    {almost.map((c) => (
+                      <Candidate key={c.staffId} c={c} showProblems />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {s.cantCount > 0 && (
+              <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+                {plural(s.cantCount, 'other')} can’t: they don’t offer the service, aren’t bookable, are on the avoid list, or have more than one thing in the way.
+              </p>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function CoverPage() {
+  const allowed = useCan('schedule.plan');
+  const ids = useId();
+  const [staffId, setStaffId] = useState('');
+  const [date, setDate] = useState(() => toInputDate(new Date()));
+
+  const staff = useQuery({ queryKey: ['cover', 'staff'], queryFn: () => api<CoverStaff>('/cover/staff'), enabled: allowed, staleTime: 5 * 60_000 });
+  const cover = useQuery({
+    queryKey: ['cover', 'day', staffId, date],
+    queryFn: () => api<CoverResult>('/cover', { method: 'POST', body: { staffId, date } }),
+    enabled: allowed && !!staffId && !!date,
+  });
+
+  if (!allowed) return <NoAccess />;
+
+  const result = cover.data;
+  const toCover = result?.sessions.filter((s) => !s.clientAway && !s.outsideTimeOff) ?? [];
+  const nobody = toCover.filter((s) => !s.candidates.some((c) => c.group === 'fits')).length;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Sick-day cover" description="Pick who’s out to see each of their sessions and who can take it." help={COVER_HELP.page} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={COVER_HELP.pick}>Who’s out</HelpTarget>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {staff.isError ? (
+            <ErrorState message={staff.error.message} onRetry={() => void staff.refetch()} />
+          ) : !staff.data ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Skeleton className="h-14" />
+              <Skeleton className="h-14" />
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+                <Combobox id={`${ids}-staff`} value={staffId} options={staff.data.staff} placeholder="Pick a therapist" onChange={setStaffId} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={`${ids}-date`}>Day</Label>
+                <Input id={`${ids}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {!staffId || !date ? (
+        <EmptyState icon={<UserRoundX />} title="Pick who’s out">
+          Choose a therapist and a day. The day starts as today.
+        </EmptyState>
+      ) : cover.isError ? (
+        <ErrorState message={cover.error.message} onRetry={() => void cover.refetch()} />
+      ) : !result ? (
+        <div className="space-y-3">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">
+              {longDate.format(asDate(result.date))}: {toCover.length ? `${plural(toCover.length, 'session')} to cover` : 'nothing to cover'}
+              {nobody > 0 && ` · ${nobody} with nobody free`}
+            </p>
+            {result.timeOff.length ? (
+              <p className="text-muted-foreground">
+                {result.staffName}’s time off: {result.timeOff.map(offText).join('; ')}.
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                No time off is recorded for {result.staffName} that day.{' '}
+                <Link to="/staff/$staffId" params={{ staffId: result.staffId }} search={{ tab: 'timeoff' }} className="underline underline-offset-4 hover:text-foreground">
+                  Record it
+                </Link>{' '}
+                so they aren’t suggested for other sessions.
+              </p>
+            )}
+            {result.alsoOff.length > 0 && (
+              <div className="text-muted-foreground">
+                <HelpTarget help={COVER_HELP.alsoOff}>Also off:</HelpTarget> {result.alsoOff.map((o) => `${o.name} (${offText(o)})`).join(', ')}
+              </div>
+            )}
+            {result.cancelled > 0 && <p className="text-muted-foreground">{plural(result.cancelled, 'cancelled session isn’t', 'cancelled sessions aren’t')} listed.</p>}
+            {result.standingNotBooked > 0 && (
+              <p className="text-muted-foreground">
+                {plural(result.standingNotBooked, 'standing session', 'standing sessions')} of theirs on {weekdayFmt.format(asDate(result.date))}s {result.standingNotBooked === 1 ? 'isn’t' : 'aren’t'} booked or drafted for this day.{' '}
+                <Link to="/standing-sessions" className="underline underline-offset-4 hover:text-foreground">
+                  Standing sessions
+                </Link>
+              </p>
+            )}
+          </div>
+
+          {result.sessions.length === 0 ? (
+            <EmptyState icon={<CalendarCheck2 />} title="No sessions that day">
+              {result.staffName} has no client sessions booked or drafted then.
+            </EmptyState>
+          ) : (
+            <>
+              {toCover.some((s) => s.candidates.length > 0) && (
+                <p className="text-right text-xs text-muted-foreground">
+                  <HelpTarget help={COVER_HELP.hours}>Hours this week</HelpTarget>
+                </p>
+              )}
+              {result.sessions.map((s) => (
+                <SessionCard key={s.id} s={s} />
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

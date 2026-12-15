@@ -1,0 +1,51 @@
+# Sick-day cover
+
+## Overview
+Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. It only looks: nothing is booked, moved or cancelled.
+
+**Above the sessions:**
+- How many sessions need cover, and how many have nobody free.
+- The therapist's own time off recorded for the day, or a note that none is, with a link to their Time off tab (recording it keeps them off other people's lists).
+- **Also off:** the others with time off that day, approved or asked for.
+- How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
+
+**The sessions listed:**
+- Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
+- Sessions for them in an unpublished week's draft, marked **Draft**.
+- Marked **Client away** when the client has time off then, and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover.
+
+**Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
+- **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
+- **Almost fits** (closed until opened): one kind of thing in the way, said in words.
+- Everyone else is only counted.
+
+"Free" on the day differs from the Slot Finder, which looks at weeks ahead:
+- A **cancelled** session doesn't keep its therapist busy.
+- A **standing session** doesn't either when its client is away then or that day's session was cancelled.
+- A session in an **unpublished draft** does.
+- A slot **held for a proposal** doesn't: the proposal hasn't started.
+
+States: skeletons while loading, error with retry, a start message before a therapist is picked, "No sessions that day", a message when the session's service isn't one of ours, and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, the lines that need it, each session, each list and each badge (`apps/web/src/components/cover/help.ts`).
+
+## Data model
+No tables of its own: it reads what the Slot Finder reads, plus `draft_sessions`, `schedule_weeks`, `standing_sessions`, `client_time_off` and `client_preferred_assistants`.
+
+Shared: `packages/shared/src/cover.ts`.
+
+## API
+| Route | Permission | Does |
+|---|---|---|
+| `GET /api/cover/staff` | `schedule.plan` | Active therapists (id, name) for the picker. No client data. |
+| `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its candidates. Read-only. `404` for an unknown therapist. |
+
+## Access & audit
+- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients }` (counts). No names, times or reasons.
+- The therapist and day travel in the request body, never the URL.
+- Time off is shown as who, which hours and whether it's approved: no kind or note.
+
+## Notes
+- **Not built:** moving the session to the person picked. Clockify can't change who a time entry belongs to, so it would mean creating a new entry and deleting the old one.
+- Each session is checked on its own: the same free person can be listed for two sessions at once.
+- Room space and travel aren't checked.
+- Knowledge center: *Cover a sick day* (`sick-day-cover`).
+- Tests: `apps/api/test/cover.test.ts`.

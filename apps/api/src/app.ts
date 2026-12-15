@@ -38,6 +38,7 @@ import { rolesRoutes } from './routes/roles.ts';
 import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
 import { slotFinderRoutes } from './routes/slot-finder.ts';
+import { coverRoutes } from './routes/cover.ts';
 import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
 import { notesRoutes } from './routes/notes.ts';
@@ -163,6 +164,7 @@ export async function buildApp({
   await app.register(clinicSettingsRoutes, { db });
   await app.register(exclusionRoutes, { config, db });
   await app.register(slotFinderRoutes, { config, db });
+  await app.register(coverRoutes, { config, db });
   await app.register(clientAvailabilityRoutes, { config, db });
   await app.register(scheduleProposalRoutes, { config, db });
   await app.register(notesRoutes, { config, db });

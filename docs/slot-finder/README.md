@@ -55,5 +55,6 @@ Shared: `packages/shared/src/slot-finder.ts` (`slotFinderQuerySchema`, `slotFind
 - Not checked yet: travel between sessions (step 7) and caseload (step 6), room space (no room is picked in the finder; the booking form and drafts check it), and the client's own availability (step 11a).
 - "Already booked" and the weekly hours count Clockify sessions only, not drafts.
 - The booking form's service lookup now accepts project ids with `-` and `_` (the demo clinic's made-up ids); before, booking in the demo couldn't load services.
+- [Sick-day cover](../sick-day-cover/README.md) runs the same checks with `cover: true`, which changes who counts as free on the day (see there). The Slot Finder itself is unchanged.
 - Knowledge center: *Find who can take a slot* (`slot-finder`).
 - Tests: `apps/api/test/slot-finder.test.ts`.

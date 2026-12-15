@@ -44,7 +44,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
-import { problemText } from '@/pages/slot-finder';
+import { problemText } from '@/components/slot-finder/problem-text';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { cn } from '@/lib/utils';

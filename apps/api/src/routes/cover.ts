@@ -1,0 +1,191 @@
+import type { FastifyInstance } from 'fastify';
+import { clientAwayAt, coverQuerySchema, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import type { Db } from '../db/pool.ts';
+import { auditContext, writeAudit } from '../audit/audit.ts';
+import { requirePermission } from '../auth/plugin.ts';
+import { HttpError } from '../lib/errors.ts';
+import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
+import { cancelledSql, evaluateSlot, isoWeekday, toMin } from '../lib/slot-finder.ts';
+import { timeOffHoursSql } from './staff-profile.ts';
+
+/**
+ * Sick-day cover: every client session a therapist has on one day, each with who else could take it,
+ * checked with the Slot Finder's rules in cover mode. Read-only: nothing is booked or moved.
+ * Needs schedule.plan. It reads clients' sessions, so each look is audited (ids and counts only).
+ */
+
+interface Found {
+  id: string;
+  source: 'booked' | 'draft';
+  start: string;
+  end: string;
+  client_id: string;
+  client_name: string;
+  project_id: string;
+  workspace_id: string;
+  service_id: string | null;
+  service_name: string | null;
+  location: string | null;
+  cancelled: boolean;
+}
+
+/** A session's service by its name, as written on it (spacing and case aside). */
+const serviceByName = (name: string, workspace: string) =>
+  `(SELECT sv.id FROM services sv
+     WHERE sv.workspace_id = ${workspace} AND sv.kind = 'client'
+       AND lower(regexp_replace(btrim(sv.name), '[[:space:]]+', ' ', 'g')) = lower(regexp_replace(btrim(${name}), '[[:space:]]+', ' ', 'g'))
+     ORDER BY sv.active DESC, sv.id LIMIT 1)`;
+
+export async function coverRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+  const ws = config.clockify.workspaceIds;
+  const tz = config.timeZone;
+  const plan = requirePermission(db, 'schedule.plan');
+
+  /** Who can be picked: active therapists (staff names only, no client data). */
+  app.get('/api/cover/staff', { preHandler: plan }, async (): Promise<CoverStaff> => {
+    const { rows: staff } = await db.query<{ id: string; name: string }>(
+      `SELECT id, name FROM staff WHERE active AND deleted_at IS NULL AND workspace_id = ANY($1::text[]) ORDER BY lower(name), id`,
+      [ws],
+    );
+    return { staff };
+  });
+
+  app.post('/api/cover', { preHandler: plan }, async (req): Promise<CoverResult> => {
+    const { staffId, date } = coverQuerySchema.parse(req.body);
+    const {
+      rows: [therapist],
+    } = await db.query<{ id: string; name: string; workspace_id: string; clockify_user_id: string }>(
+      `SELECT id, name, workspace_id, clockify_user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+      [staffId, ws],
+    );
+    if (!therapist) throw new HttpError(404, 'not_found', 'This therapist no longer exists. Pick another.');
+
+    // Their client sessions in Clockify that start on the day (clinic time). Late pick-up fees aren't sessions.
+    const { rows: booked } = await db.query<Found>(
+      `SELECT e.id, 'booked' AS source,
+              to_char(e.start_at AT TIME ZONE $4, 'HH24:MI') AS start,
+              CASE WHEN (e.end_at AT TIME ZONE $4)::date > $3::date THEN '24:00' ELSE to_char(e.end_at AT TIME ZONE $4, 'HH24:MI') END AS "end",
+              c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
+              ${serviceByName('e.task_name', 'e.workspace_id')} AS service_id, NULLIF(e.task_name, '') AS service_name,
+              e.location, ${cancelledSql('e')} AS cancelled
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+        WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.end_at > e.start_at
+          AND e.start_at >= ($3::date::timestamp AT TIME ZONE $4) AND e.start_at < (($3::date + 1)::timestamp AT TIME ZONE $4)
+          AND coalesce(e.task_name, '') !~* '^\\s*late pick[\\s-]?up'
+        ORDER BY e.start_at, e.id`,
+      [therapist.workspace_id, therapist.clockify_user_id, date, tz],
+    );
+    // And what a draft has for them that day, not yet published.
+    const { rows: drafts } = await db.query<Found>(
+      `SELECT d.id, 'draft' AS source, left(d.start_time::text, 5) AS start,
+              to_char(($2::date + d.start_time) + make_interval(mins => d.minutes), 'HH24:MI') AS "end",
+              c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
+              sv.id AS service_id, sv.name AS service_name, d.location, false AS cancelled
+         FROM draft_sessions d
+         JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
+         JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
+         JOIN services sv ON sv.id = d.service_id
+        WHERE d.staff_id = $1 AND d.on_date = $2::date AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL
+        ORDER BY d.start_time, d.id`,
+      [therapist.id, date],
+    );
+    // A draft of a session that's already in Clockify isn't a second one.
+    const found = [...booked.filter((s) => !s.cancelled), ...drafts.filter((d) => !booked.some((b) => b.client_id === d.client_id && b.start === d.start))].sort(
+      (a, b) => a.start.localeCompare(b.start) || a.client_name.localeCompare(b.client_name),
+    );
+    // A draft running to midnight comes out as 00:00.
+    for (const s of found) if (s.end === '00:00') s.end = '24:00';
+
+    const { rows: off } = await db.query<CoverTimeOff & { staffId: string; name: string }>(
+      `SELECT st.id AS "staffId", st.name, t.status, ${timeOffHoursSql('t')} AS hours
+         FROM staff_time_off t
+         JOIN staff st ON st.id = t.staff_id AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
+        WHERE t.deleted_at IS NULL AND t.status <> 'declined' AND t.starts_on <= $2::date AND t.ends_on >= $2::date
+          AND (st.active OR st.id = $3)
+        ORDER BY lower(st.name), st.id, t.starts_on`,
+      [ws, date, therapist.id],
+    );
+    const timeOff = off.filter((t) => t.staffId === therapist.id).map(({ status, hours }) => ({ status, hours }));
+    const offHours = timeOff.flatMap((t) => t.hours);
+    // Only when every entry that day is for part of it can a session fall outside.
+    const partDay = timeOff.length > 0 && timeOff.every((t) => t.hours.length > 0);
+
+    const away = byClient(await loadClientTimeOff(db, [...new Set(found.map((s) => s.client_id))], date, date));
+
+    const sessions: CoverSession[] = [];
+    // One at a time: the pool is shared with the other routes.
+    for (const s of found) {
+      const startMin = toMin(s.start);
+      const endMin = toMin(s.end);
+      let candidates: CoverSession['candidates'] = [];
+      let cantCount = 0;
+      if (s.service_id) {
+        const result = await evaluateSlot(db, config, {
+          dates: [date],
+          start: s.start,
+          end: s.end,
+          serviceId: s.service_id,
+          location: s.location,
+          client: { id: s.client_id, workspace_id: s.workspace_id, clockify_project_id: s.project_id },
+          cover: true,
+        });
+        const others = result.candidates.filter((c) => c.staffId !== therapist.id);
+        candidates = others.filter((c) => c.group !== 'cant');
+        cantCount = others.length - candidates.length;
+      }
+      sessions.push({
+        id: s.id,
+        source: s.source,
+        start: s.start,
+        end: s.end,
+        clientId: s.client_id,
+        clientName: s.client_name,
+        projectId: s.project_id,
+        serviceName: s.service_name,
+        serviceId: s.service_id,
+        location: s.location,
+        clientAway: !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin),
+        outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
+        candidates,
+        cantCount,
+      });
+    }
+
+    // Standing sessions that weekday with nothing booked, drafted or cancelled: not listed above, so say so.
+    const {
+      rows: [standing],
+    } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM standing_sessions r
+        WHERE r.deleted_at IS NULL AND r.staff_id = $1 AND r.weekday = $2 AND r.starts_on <= $3::date AND (r.ends_on IS NULL OR r.ends_on >= $3::date)
+          AND r.client_id <> ALL($4::uuid[])
+          -- A client away then isn't expected to be booked.
+          AND NOT EXISTS (
+            SELECT 1 FROM client_time_off o
+             WHERE o.client_id = r.client_id AND o.deleted_at IS NULL AND $3::date BETWEEN o.starts_on AND o.ends_on
+               AND (o.start_time IS NULL OR (o.start_time < r.start_time + make_interval(mins => r.minutes) AND o.end_time > r.start_time)))`,
+      [therapist.id, isoWeekday(date), date, [...booked, ...drafts].map((s) => s.client_id)],
+    );
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'cover.viewed',
+      outcome: 'success',
+      entityType: 'staff',
+      entityId: therapist.id,
+      metadata: { date, sessions: sessions.length, clients: new Set(sessions.map((s) => s.clientId)).size },
+    });
+
+    return {
+      date,
+      staffId: therapist.id,
+      staffName: therapist.name,
+      timeOff,
+      alsoOff: off.filter((t) => t.staffId !== therapist.id),
+      sessions,
+      cancelled: booked.filter((s) => s.cancelled).length,
+      standingNotBooked: standing!.n,
+    };
+  });
+}
