@@ -513,23 +513,24 @@ describe('clients export', () => {
   });
 
   it('scope "all" follows tab, search, filter, groupBy, sort and ignores paging', async () => {
-    // Active tab with page=2, pageSize=100 (query would return 0 rows on page 2) still returns ALL 3 active clients sorted by name desc
+    // All tab with page=2, pageSize=100 (query would return 0 rows on page 2) still returns every client, sorted by name desc
     const page2Query = await t.app.inject({
       method: 'POST',
       url: '/api/clients/query',
       headers: owner,
-      payload: { tab: 'active', page: 2, pageSize: 100, sort: { key: 'name', dir: 'desc' } },
+      payload: { tab: 'all', page: 2, pageSize: 100, sort: { key: 'name', dir: 'desc' } },
     });
     expect(page2Query.json().clients).toHaveLength(0);
 
-    const allActive = await exportClients({
+    const everyone = await exportClients({
       scope: 'all',
       columns: ['name'],
-      query: { tab: 'active', page: 2, pageSize: 100, sort: { key: 'name', dir: 'desc' } },
+      query: { tab: 'all', page: 2, pageSize: 100, sort: { key: 'name', dir: 'desc' } },
     });
-    expect(allActive.statusCode).toBe(200);
-    const wbActive = parseXlsx(allActive.rawPayload);
-    expect(wbActive.rows.slice(1).map((r) => r[0]?.value)).toEqual([
+    expect(everyone.statusCode).toBe(200);
+    const wbAll = parseXlsx(everyone.rawPayload);
+    expect(wbAll.rows.slice(1).map((r) => r[0]?.value)).toEqual([
+      'Old Archived (OA)',
       'Beta Client (BC)',
       'Alpha Client (AC)',
       '=SUM(A1:A2) Formula Client',
@@ -550,12 +551,12 @@ describe('clients export', () => {
       method: 'POST',
       url: '/api/clients/query',
       headers: owner,
-      payload: { tab: 'active', groupBy: 'careStatus', sort: { key: 'name', dir: 'desc' } },
+      payload: { tab: 'all', groupBy: 'careStatus', sort: { key: 'name', dir: 'desc' } },
     });
     const groupedExport = await exportClients({
       scope: 'all',
       columns: ['name', 'careStatus'],
-      query: { tab: 'active', groupBy: 'careStatus', sort: { key: 'name', dir: 'desc' }, page: 3, pageSize: 100 },
+      query: { tab: 'all', groupBy: 'careStatus', sort: { key: 'name', dir: 'desc' }, page: 3, pageSize: 100 },
     });
     expect(groupedExport.statusCode).toBe(200);
     expect(parseXlsx(groupedExport.rawPayload).rows.slice(1).map((r) => r[0]?.value)).toEqual(

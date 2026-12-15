@@ -14,13 +14,14 @@ import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 export const APPOINTMENT_TABS = ['all', 'billable', 'non_billable'] as const;
 export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
 
-export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'billable', 'duration', 'date'] as const;
+/** `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access. */
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
 export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
 
 export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'date', 'billable'] as const;
 export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
 
-export const APPOINTMENT_SORT_KEYS = ['start', 'client', 'service', 'staff', 'duration', 'amount'] as const;
+export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'duration', 'amount'] as const;
 export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
 
 export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
@@ -142,6 +143,9 @@ export const appointmentsFacetsResponseSchema = z.object({
   staff: z.array(facetBucketSchema),
   location: z.array(facetBucketSchema),
   room: z.array(facetBucketSchema),
+  tags: z.array(facetBucketSchema),
+  startTime: z.array(facetBucketSchema),
+  endTime: z.array(facetBucketSchema),
 });
 export type AppointmentsFacetsResponse = z.infer<typeof appointmentsFacetsResponseSchema>;
 

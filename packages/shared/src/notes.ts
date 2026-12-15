@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Permission } from './rbac.ts';
+import { filterTreeSchema, type FilterTree } from './table-filter.ts';
 
 /**
  * Record notes: an append-only thread on clients, staff, locations and services. Each note is
@@ -53,12 +54,22 @@ export const noteInvalidateSchema = z.object({
 });
 export type NoteInvalidate = z.infer<typeof noteInvalidateSchema>;
 
-/** The Notes page. A POST body, so search text never sits in a URL. */
+/** Columns of the Notes page the Filter menu covers (type, status and author have their own controls). */
+export const NOTE_FILTER_FIELDS = ['record', 'note', 'date'] as const;
+export type NoteFilterField = (typeof NOTE_FILTER_FIELDS)[number];
+export type NoteFilterTree = FilterTree<NoteFilterField>;
+export const NOTE_SORT_KEYS = ['record', 'type', 'note', 'addedBy', 'date', 'status'] as const;
+export type NoteSortKey = (typeof NOTE_SORT_KEYS)[number];
+
+/** The Notes page. A POST body, so search and filter text never sit in a URL. */
 export const notesQuerySchema = z.object({
   types: z.array(z.enum(NOTE_ENTITY_TYPES)).optional(),
   status: z.enum(['all', ...NOTE_STATUSES]).default('all'),
   authorId: z.string().uuid().nullable().optional(),
   search: z.string().trim().max(200).optional(),
+  filter: filterTreeSchema(NOTE_FILTER_FIELDS).optional(),
+  /** Newest first when not given. */
+  sort: z.object({ key: z.enum(NOTE_SORT_KEYS), dir: z.enum(['asc', 'desc']) }).optional(),
   limit: z.number().int().min(1).max(500).default(200),
 });
 export type NotesQuery = z.input<typeof notesQuerySchema>;

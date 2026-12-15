@@ -10,7 +10,7 @@ Days, or part of one day, a client is away ("we're away the week of Mar 15", "no
 - **What it does:**
   - **New drafts** (any source: standing sessions, last week, another draft) leave out sessions that fall in it. The "Draft started" message says how many: "1 left out: client away".
   - **Checks** warn, never refuse (a make-up can still be booked): "Client away then (Vacation)" on draft sessions (red outline, to-check count), on standing sessions (next date), in the booking list per session, and in the session edit form.
-  - **Client week view:** the away days show **Away** in the client's cells (whole days hatched; part days "Away 1:00 PM – end of day"). A client with time off that week stays listed with "Only clients with sessions" on.
+  - **Client view and the profile's Schedule tab** (day, week, month and agenda): the away days show **Away** in the client's cells or day headers (whole days hatched; part days "Away 1:00 PM – end of day"). A client with time off that week stays listed with "Only clients with sessions" on.
   - **Goals:** in a week with client time off, a goal that's short reads **Away** with a plane icon instead of "4 of 6 h" (the tooltip still gives what's booked).
 
 States: the section shows loading and error with the rest of the agreed schedule, an empty state ("No time off coming up"), and needs `schedule.plan` (no access otherwise).

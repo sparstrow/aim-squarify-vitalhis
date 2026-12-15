@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   countFilterConditions,
+  STANDING_WARNING_LABELS,
   emptyFilterTree,
   isSimpleFilterTree,
   minutesText,
@@ -62,6 +63,7 @@ import {
   DisplayMenu,
   FilterChips,
   FilterMenu,
+  SortHeader,
   GroupByMenu,
   GroupHeaderRow,
   SELECT_COL_WIDTH,
@@ -92,7 +94,7 @@ import {
 import { STANDING_HELP } from '@/components/standing-sessions-help';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, apiBlob } from '@/lib/api';
-import { formatHours } from '@/lib/format';
+import { clockLabel, formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -139,7 +141,9 @@ const FIELD_LABELS: Record<StandingFilterField, string> = {
   location: 'Location',
   room: 'Room',
   weekday: 'Day',
+  start: 'Start time',
   duration: 'Length',
+  checks: 'Check',
   startsOn: 'From',
   endsOn: 'Until',
 };
@@ -147,15 +151,15 @@ const FIELD_LABELS: Record<StandingFilterField, string> = {
 const COLUMNS: TableColumnDef[] = [
   { key: 'client', label: 'Client', width: 210, locked: true, sortKey: 'client' },
   { key: 'day', label: 'Day', width: 124, sortKey: 'day' },
-  { key: 'time', label: 'Time', width: 176 },
+  { key: 'time', label: 'Time', width: 176, sortKey: 'time' },
   { key: 'service', label: 'Service', width: 200, sortKey: 'service' },
   { key: 'staff', label: 'Therapist', width: 156, sortKey: 'staff' },
-  { key: 'location', label: 'Location', width: 136 },
-  { key: 'room', label: 'Room', width: 112 },
+  { key: 'location', label: 'Location', width: 136, sortKey: 'location' },
+  { key: 'room', label: 'Room', width: 112, sortKey: 'room' },
   { key: 'duration', label: 'Length', width: 96, sortKey: 'duration' },
   { key: 'startsOn', label: 'From', width: 128, sortKey: 'startsOn' },
   { key: 'endsOn', label: 'Until', width: 128, sortKey: 'endsOn' },
-  { key: 'checks', label: 'Checks', width: 280 },
+  { key: 'checks', label: 'Checks', width: 280, sortKey: 'checks' },
 ];
 
 /** Table column → export column(s): the time column is a start and an end in Excel. */
@@ -410,9 +414,18 @@ export function StandingSessionsPage() {
         options: WEEKDAYS.map((w) => ({ value: String(w), label: dayName(w), count: days.get(String(w)) ?? 0 })),
         ops: ['is', 'is_not'],
       },
-      { key: 'duration', label: 'Length', kind: 'number', icon: Clock, unit: 'min', quickFilter: false },
-      { key: 'startsOn', label: 'From', kind: 'date', icon: Calendar, quickFilter: false },
-      { key: 'endsOn', label: 'Until', kind: 'date', icon: Calendar, quickFilter: false },
+      { key: 'start', label: 'Start time', kind: 'enum', icon: Clock, ops: ['is', 'is_not'], options: (facets?.start ?? []).map((b) => ({ value: b.value ?? '', label: clockLabel(b.value ?? ''), count: b.count })) },
+      { key: 'duration', label: 'Length', kind: 'number', icon: Clock, unit: 'min' },
+      { key: 'startsOn', label: 'From', kind: 'date', icon: Calendar },
+      { key: 'endsOn', label: 'Until', kind: 'date', icon: Calendar },
+      {
+        key: 'checks',
+        label: 'Check',
+        kind: 'enum',
+        icon: AlertTriangle,
+        ops: ['is', 'is_not', 'is_empty', 'is_not_empty'],
+        options: (facets?.checks ?? []).map((b) => ({ value: b.value ?? '', label: b.value ? STANDING_WARNING_LABELS[b.value as keyof typeof STANDING_WARNING_LABELS] : 'Nothing to check', count: b.count })),
+      },
     ];
   }, [facets]);
 
@@ -897,23 +910,12 @@ export function StandingSessionsPage() {
                           className={cn('h-auto px-3 py-0 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase', st.className)}
                         >
                           {col.sortKey ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleSort(col.sortKey as StandingSortKey)}
-                              className="inline-flex w-full items-center gap-1 rounded-sm py-1 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                              <span className="truncate">{col.label}</span>
-                              {isSorted &&
-                                (sort.dir === 'asc' ? (
-                                  <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ) : (
-                                  <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ))}
-                            </button>
-                          ) : COLUMN_HELP[col.key] ? (
-                            <HelpTarget help={COLUMN_HELP[col.key]!} reveal="hover" className="max-w-full">
-                              <span className="block truncate">{col.label}</span>
-                            </HelpTarget>
+                            <SortHeader
+                              label={col.label}
+                              dir={isSorted ? sort.dir : null}
+                              onToggle={() => toggleSort(col.sortKey as StandingSortKey)}
+                              help={COLUMN_HELP[col.key]}
+                            />
                           ) : (
                             <span className="block truncate">{col.label}</span>
                           )}

@@ -46,3 +46,9 @@ export function formatRelative(iso: string): string {
   if (abs < 86_400) return rtf.format(Math.round(diffSec / 3600), 'hour');
   return rtf.format(Math.round(diffSec / 86_400), 'day');
 }
+
+/** A clock time "14:30" as "2:30 PM". */
+export const clockLabel = (hhmm: string) => {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};

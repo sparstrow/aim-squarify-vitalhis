@@ -17,10 +17,11 @@ export type StandingTab = (typeof STANDING_TABS)[number];
 export const STANDING_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'weekday'] as const;
 export type StandingGroupBy = (typeof STANDING_GROUP_BY)[number];
 
-export const STANDING_SORT_KEYS = ['client', 'day', 'service', 'staff', 'duration', 'startsOn', 'endsOn'] as const;
+export const STANDING_SORT_KEYS = ['client', 'day', 'time', 'service', 'staff', 'location', 'room', 'duration', 'startsOn', 'endsOn', 'checks'] as const;
 export type StandingSortKey = (typeof STANDING_SORT_KEYS)[number];
 
-export const STANDING_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'weekday', 'duration', 'startsOn', 'endsOn'] as const;
+/** `start` is the start time ("HH:MM"); `checks` is a warning kind, and empty means nothing to check. */
+export const STANDING_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'weekday', 'start', 'duration', 'startsOn', 'endsOn', 'checks'] as const;
 export type StandingFilterField = (typeof STANDING_FILTER_FIELDS)[number];
 export type StandingFilterTree = FilterTree<StandingFilterField>;
 
@@ -60,6 +61,8 @@ export const standingListResponseSchema = z.object({
     location: z.array(bucketSchema),
     room: z.array(bucketSchema),
     weekday: z.array(bucketSchema),
+    start: z.array(bucketSchema),
+    checks: z.array(bucketSchema),
   }),
 });
 export type StandingListResponse = z.infer<typeof standingListResponseSchema>;

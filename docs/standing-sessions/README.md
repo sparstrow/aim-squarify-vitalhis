@@ -11,6 +11,7 @@ record.
   alone doesn't count), *Ended* (no more dates) and *All*.
 - **Find:** search (client, service or therapist), Filter, Advanced filter, Group by, Display (columns,
   density, frozen columns), saved Views, sorting, keyboard shortcuts (`?`) and Export to Excel
+- **Every column** sorts from its header and is in the Filter menu, including start time and Checks.
   (see [table-toolkit](../table-toolkit/README.md) and [export](../export/README.md)).
 - **Change:** New standing session (pick the client, then the same form as on the client), a details
   pane with Edit and Remove, and ticked rows with *Edit sessions* (therapist, location and room, Until

@@ -22,6 +22,8 @@ import {
   UserRound,
   UsersRound,
   X,
+  Contact,
+  Mail,
 } from 'lucide-react';
 import {
   CARE_STATUS_LABELS,
@@ -72,6 +74,7 @@ import {
   DisplayMenu,
   FilterChips,
   FilterMenu,
+  SortHeader,
   GroupByMenu,
   GroupHeaderRow,
   SELECT_COL_WIDTH,
@@ -100,6 +103,9 @@ type PageSize = (typeof CLIENT_PAGE_SIZES)[number];
 
 const TAB_LABELS: Record<ClientTab, string> = {
   active: 'Active',
+  new: 'New',
+  on_hold: 'On hold',
+  discharged: 'Stopped service',
   archived: 'Archived',
   all: 'All',
 };
@@ -114,6 +120,8 @@ const GROUP_BY_LABELS: Record<ClientGroupBy, string> = {
 
 const FIELD_LABELS: Record<ClientFilterField, string> = {
   name: 'Client',
+  parentName: 'Parent name',
+  parentEmail: 'Parent email',
   careStatus: 'Status',
   service: 'Service',
   priceGroup: 'Price group',
@@ -131,16 +139,16 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
   none: 'No comparable rates',
 };
 
-/** ⓘ for column headers that aren't sort buttons. */
+/** ⓘ beside the sort button of the column headers that need explaining. */
 const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken };
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
-  { key: 'parentName', label: 'Parent name', width: 176 },
-  { key: 'parentEmail', label: 'Parent email', width: 232 },
-  { key: 'careStatus', label: 'Status', width: 120 },
-  { key: 'priceGroup', label: 'Price group', width: 184 },
-  { key: 'services', label: 'Services', width: 280 },
+  { key: 'parentName', label: 'Parent name', width: 176, sortKey: 'parentName' },
+  { key: 'parentEmail', label: 'Parent email', width: 232, sortKey: 'parentEmail' },
+  { key: 'careStatus', label: 'Status', width: 120, sortKey: 'careStatus' },
+  { key: 'priceGroup', label: 'Price group', width: 184, sortKey: 'priceGroup' },
+  { key: 'services', label: 'Services', width: 280, sortKey: 'services' },
   { key: 'lastSession', label: 'Last session', width: 156, sortKey: 'lastSession' },
   { key: 'nextSession', label: 'Next session', width: 156, sortKey: 'nextSession' },
 ];
@@ -387,7 +395,7 @@ export function ClientsPage() {
   const linkedGroup = linkedSearch.priceGroup;
   const linkedServices = linkedSearch.services;
 
-  const [tab, setTab] = useState<ClientTab>(linkedServices === 'review' ? 'all' : 'active');
+  const [tab, setTab] = useState<ClientTab>(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
   const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
   const filterTree = useMemo(() => (seesMoney ? rawFilterTree : withoutPricing(rawFilterTree)), [rawFilterTree, seesMoney]);
   const [sort, setSort] = useState<ClientSort | undefined>(undefined);
@@ -425,7 +433,7 @@ export function ClientsPage() {
     if (prevLinkedRef.current !== linkKey) {
       prevLinkedRef.current = linkKey;
       setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices));
-      setTab(linkedServices === 'review' ? 'all' : 'active');
+      setTab(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
       setActiveViewId(null);
     }
   }, [linkKey, linkedGroup, linkedServices]);
@@ -494,7 +502,9 @@ export function ClientsPage() {
       }));
 
     const fields = [
-      { key: 'name', label: 'Client', kind: 'text', icon: UserRound, quickFilter: false },
+      { key: 'name', label: 'Client', kind: 'text', icon: UserRound },
+      { key: 'parentName', label: 'Parent name', kind: 'text', icon: Contact },
+      { key: 'parentEmail', label: 'Parent email', kind: 'text', icon: Mail },
       {
         key: 'careStatus',
         label: 'Status',
@@ -551,8 +561,8 @@ export function ClientsPage() {
             { value: 'needs_review', label: 'Needs review' },
           ],
       },
-      { key: 'lastSession', label: 'Last session', kind: 'date', icon: History, quickFilter: false },
-      { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock, quickFilter: false },
+      { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
+      { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },
     ] satisfies FilterFieldDef<ClientFilterField>[];
     return seesMoney ? fields : fields.filter((f) => !PRICING_FIELDS.has(f.key));
   }, [facets.data, seesMoney]);
@@ -950,6 +960,9 @@ export function ClientsPage() {
               setActiveViewId(null);
             }}
           />
+          <HelpTarget help={CLIENTS_HELP.tabs} label="the tabs">
+            {null}
+          </HelpTarget>
 
           <div className="relative w-full sm:w-52">
             <Label htmlFor="clients-search" className="sr-only">
@@ -1213,26 +1226,15 @@ export function ClientsPage() {
                           )}
                         >
                           {col.sortKey ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleSort(col.sortKey as ClientSortKey)}
-                              className={cn(
-                                'inline-flex w-full items-center gap-1 rounded-sm py-1 uppercase transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                col.align === 'end' && 'justify-end',
-                              )}
-                            >
-                              <span className="truncate">{col.label}</span>
-                              {isSorted &&
-                                (sort.dir === 'asc' ? (
-                                  <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ) : (
-                                  <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden="true" />
-                                ))}
-                            </button>
+                            <SortHeader
+                              label={col.label}
+                              dir={isSorted ? sort.dir : null}
+                              onToggle={() => toggleSort(col.sortKey as ClientSortKey)}
+                              help={COLUMN_HELP[col.key]}
+                              align={col.align}
+                            />
                           ) : (
-                            <span className="block truncate">
-                              {COLUMN_HELP[col.key] ? <HelpTarget help={COLUMN_HELP[col.key]!}>{col.label}</HelpTarget> : col.label}
-                            </span>
+                            <span className="block truncate">{col.label}</span>
                           )}
                         </TableHead>
                       );

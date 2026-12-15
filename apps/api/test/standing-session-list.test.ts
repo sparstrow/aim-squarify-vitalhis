@@ -129,6 +129,19 @@ describe('standing sessions page', () => {
     ]);
   });
 
+  it('sorts and filters by time and by what needs checking', async () => {
+    const ids = async (body: Record<string, unknown>) => (await query({ tab: 'all', ...body })).rows.map((r) => r.id);
+    const where = (field: string, values: string[], op = 'is') => ({ filter: { match: 'all', items: [{ field, op, values }] } });
+    expect(await ids({ sort: { key: 'time', dir: 'desc' } })).toEqual([ended, tue, mon]);
+    expect(await ids(where('start', ['10:00']))).toEqual([tue]);
+    // Only the client to avoid is a warning on its own; the others have none but "no hours".
+    expect(await ids(where('checks', ['client_excluded']))).toContain(tue);
+    expect(await ids(where('checks', ['client_excluded'], 'is_not'))).not.toContain(tue);
+    expect((await ids({ sort: { key: 'checks', dir: 'asc' } }))[0]).toBe(tue);
+    for (const key of ['location', 'room']) expect(await ids({ sort: { key, dir: 'asc' } })).toHaveLength(3);
+    expect((await query({ tab: 'all' })).facets.start.map((b) => b.value)).toEqual(['09:00', '10:00', '11:00']);
+  });
+
   it('changes several at once, one refusal not stopping the rest', async () => {
     // Bob can't be booked with Client Two, so the ended one (with Ann) can't move to him; Monday's can.
     const res = (await post('bulk-update', { ids: [mon, ended], changes: { staffId: bob } })).json() as StandingBulkResult;

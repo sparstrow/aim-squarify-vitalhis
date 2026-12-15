@@ -122,9 +122,12 @@ export function filterFieldNames<F extends string>(tree: FilterTree<F> | undefin
   return [...names].sort() as F[];
 }
 
+/** What the Filter dropdown can make: a value list, a text match or a from–to range. */
+const QUICK_OPS: readonly FilterOp[] = ['is', 'contains', 'between'];
+
 /**
  * True when the tree represents the simple case editable by the Filter dropdown:
- * empty, OR top-level match='all' with flat `is` conditions (at most one per field).
+ * empty, OR top-level match='all' with flat `is` / `contains` / `between` conditions (at most one per field).
  */
 export function isSimpleFilterTree<F extends string>(tree: FilterTree<F> | undefined | null): boolean {
   if (!tree || tree.items.length === 0) return true;
@@ -132,32 +135,37 @@ export function isSimpleFilterTree<F extends string>(tree: FilterTree<F> | undef
   const seen = new Set<F>();
   for (const item of tree.items) {
     if (isFilterGroup(item)) return false;
-    if (item.op !== 'is') return false;
+    if (!QUICK_OPS.includes(item.op)) return false;
     if (seen.has(item.field)) return false;
     seen.add(item.field);
   }
   return true;
 }
 
-/** Extract field -> values map from a simple filter tree. */
+/** Extract field -> values map (the ticked values) from a simple filter tree. */
 export function extractQuickFilters<F extends string>(tree: FilterTree<F> | undefined | null): Partial<Record<F, string[]>> {
   if (!tree || !isSimpleFilterTree(tree)) return {};
   const map: Partial<Record<F, string[]>> = {};
   for (const item of tree.items) {
-    if (!isFilterGroup(item) && item.values.length > 0) {
+    if (!isFilterGroup(item) && item.op === 'is' && item.values.length > 0) {
       map[item.field] = item.values;
     }
   }
   return map;
 }
 
-/** Set or clear one field's values on a simple filter tree (preserves other simple conditions). */
-export function setQuickFilterValues<F extends string>(tree: FilterTree<F>, field: F, values: string[]): FilterTree<F> {
+/** Set or clear one field's condition on a simple filter tree (preserves other simple conditions). */
+export function setQuickFilterCondition<F extends string>(tree: FilterTree<F>, field: F, op: FilterOp, values: string[]): FilterTree<F> {
   const baseItems: FilterCondition<F>[] = isSimpleFilterTree(tree)
     ? (tree.items.filter((i): i is FilterCondition<F> => !isFilterGroup(i) && i.field !== field))
     : [];
   if (values.length > 0) {
-    baseItems.push({ field, op: 'is', values });
+    baseItems.push({ field, op, values });
   }
   return { match: 'all', items: baseItems };
+}
+
+/** Set or clear one field's ticked values on a simple filter tree. */
+export function setQuickFilterValues<F extends string>(tree: FilterTree<F>, field: F, values: string[]): FilterTree<F> {
+  return setQuickFilterCondition(tree, field, 'is', values);
 }

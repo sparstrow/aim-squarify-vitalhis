@@ -28,7 +28,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { findClient, loadStanding, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
-import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
+import { compileFilterTree, invalidFilter, type SqlCustomBuilder, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 import { deleteStandingSession, updateStandingSession } from './standing-sessions.ts';
 
@@ -41,17 +41,36 @@ import { deleteStandingSession, updateStandingSession } from './standing-session
  * needs that) and pages the result here.
  */
 
-const FIELD_MAP: SqlFieldMap<StandingFilterField> = {
+const COLUMN_FIELDS: SqlFieldMap<Exclude<StandingFilterField, 'checks'>> = {
   client: { kind: 'text', expr: 'c.name' },
   service: { kind: 'text', expr: 'sv.name' },
   staff: { kind: 'text', expr: 'st.name' },
   location: { kind: 'text', expr: 'ss.location' },
   room: { kind: 'text', expr: 'ss.room' },
   weekday: { kind: 'text', expr: 'ss.weekday::text' },
+  start: { kind: 'text', expr: "to_char(ss.start_time, 'HH24:MI')" },
   duration: { kind: 'number', expr: 'ss.minutes' },
   startsOn: { kind: 'date', expr: 'ss.starts_on' },
   endsOn: { kind: 'date', expr: 'ss.ends_on' },
 };
+
+/** Checks are worked out here, not stored, so their filter is a list of the ids that have them. */
+function checksFilter(all: Map<string, StandingListRow>): SqlCustomBuilder {
+  return (op, values, bind, field) => {
+    const rows = [...all.values()];
+    const flagged = () => rows.filter((s) => s.warnings.length > 0).map((s) => s.id);
+    if (op === 'is_empty') return `(NOT (ss.id = ANY(${bind(flagged())}::uuid[])))`;
+    if (op === 'is_not_empty') return `(ss.id = ANY(${bind(flagged())}::uuid[]))`;
+    if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
+    if (values.length === 0) return null;
+    const ids = rows.filter((s) => (s.warnings.length ? s.warnings.some((w) => values.includes(w.kind)) : values.includes(''))).map((s) => s.id);
+    const has = `ss.id = ANY(${bind(ids)}::uuid[])`;
+    return op === 'is' ? `(${has})` : `(NOT (${has}))`;
+  };
+}
+
+/** The warnings of a row in the order the Checks column sorts by: how many, then which. */
+const checksKey = (s: StandingListRow) => `${String(99 - s.warnings.length).padStart(2, '0')} ${s.warnings.map((w) => STANDING_WARNING_LABELS[w.kind]).sort().join(';')}`;
 
 const GROUP_SQL: Record<Exclude<StandingGroupBy, 'none'>, string> = {
   client: 'lower(c.name)',
@@ -64,10 +83,19 @@ const GROUP_SQL: Record<Exclude<StandingGroupBy, 'none'>, string> = {
 
 const DAY_ORDER = 'ss.weekday, ss.start_time, lower(c.name), ss.id';
 
+/** The Checks sort is done by `orderByChecks`: SQL can't see warnings. */
 function sortSql(sort: StandingSort | undefined): string {
   if (!sort) return DAY_ORDER;
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
+    case 'checks':
+      return DAY_ORDER;
+    case 'time':
+      return `ss.start_time ${dir}, ${DAY_ORDER}`;
+    case 'location':
+      return `lower(ss.location) ${dir} NULLS LAST, ${DAY_ORDER}`;
+    case 'room':
+      return `lower(ss.room) ${dir} NULLS LAST, ${DAY_ORDER}`;
     case 'day':
       return `ss.weekday ${dir}, ss.start_time ${dir}, lower(c.name), ss.id`;
     case 'client':
@@ -143,7 +171,7 @@ type Query = z.output<typeof standingQuerySchema>;
 /** The matches of a query (search and filter) in its order, before the tab. */
 async function match(q: DbClient, config: Config, query: Query, all: Map<string, StandingListRow>): Promise<StandingListRow[]> {
   const search = query.search ? likePattern(query.search) : null;
-  const compiled = compileFilterTree(query.filter, FIELD_MAP, 3);
+  const compiled = compileFilterTree(query.filter, { ...COLUMN_FIELDS, checks: { kind: 'custom', build: checksFilter(all) } }, 3);
   const order = [query.groupBy === 'none' ? null : GROUP_SQL[query.groupBy], sortSql(query.sort)].filter(Boolean).join(', ');
   const { rows } = await q.query<{ id: string }>(
     `SELECT ss.id FROM standing_sessions ss
@@ -157,7 +185,27 @@ async function match(q: DbClient, config: Config, query: Query, all: Map<string,
     [config.clockify.workspaceIds, search, ...compiled.params],
   );
   // A row added since `all` was loaded has no checks yet; it shows on the next load.
-  return rows.flatMap((r) => all.get(r.id) ?? []);
+  const found = rows.flatMap((r) => all.get(r.id) ?? []);
+  return query.sort?.key === 'checks' ? orderByChecks(found, query) : found;
+}
+
+/** Most warnings first when ascending; rows with none go last either way. Grouping still comes first. */
+function orderByChecks(rows: StandingListRow[], query: Query): StandingListRow[] {
+  const flip = query.sort!.dir === 'asc' ? 1 : -1;
+  const groupBy = query.groupBy;
+  const rank = new Map<string | null, number>();
+  if (groupBy !== 'none') for (const s of rows) {
+    const key = groupKey(groupBy, s)?.toLowerCase() ?? null;
+    if (!rank.has(key)) rank.set(key, rank.size);
+  }
+  const groupRank = (s: StandingListRow) => (groupBy === 'none' ? 0 : rank.get(groupKey(groupBy, s)?.toLowerCase() ?? null)!);
+  // The SQL order is the tie-break: sort() is stable.
+  return [...rows].sort(
+    (a, b) =>
+      groupRank(a) - groupRank(b) ||
+      Number(a.warnings.length === 0) - Number(b.warnings.length === 0) ||
+      flip * checksKey(a).localeCompare(checksKey(b)),
+  );
 }
 
 /** For the audit: what was asked for, never the search text or filter values (they may be names). */
@@ -234,6 +282,9 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
         location: buckets(inOpenTab.map((s) => s.location)),
         room: buckets(inOpenTab.map((s) => s.room)),
         weekday: buckets(inOpenTab.map((s) => String(s.weekday))),
+        start: buckets(inOpenTab.map((s) => s.start.slice(0, 5))).sort((a, b) => a.value!.localeCompare(b.value!)),
+        // One count per kind a session has; with none it counts under the empty value.
+        checks: buckets(inOpenTab.flatMap((s) => (s.warnings.length ? [...new Set(s.warnings.map((w) => w.kind))] : [null]))),
       },
     };
     return body;

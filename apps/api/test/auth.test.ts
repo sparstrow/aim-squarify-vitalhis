@@ -127,6 +127,25 @@ describe('audit log', () => {
     expect((await lastAudit('audit.viewed')).actor_email).toBe(OWNER.email);
   });
 
+  it('searches it by column, keeping pages steady as it grows, without recording the values', async () => {
+    const token = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
+    const search = (payload: Record<string, unknown>) =>
+      t.app.inject({ method: 'POST', url: '/api/audit-events/query', headers: { ...CSRF, ...cookieHeader(token) }, payload });
+    const filter = { match: 'all', items: [{ field: 'user', op: 'contains', values: [OWNER.email] }] };
+    const first = (await search({ filter, limit: 2 })).json();
+    expect(first.events.every((e: { actorEmail: string }) => e.actorEmail === OWNER.email)).toBe(true);
+    const second = (await search({ filter, limit: 2, page: 2, upTo: first.upTo })).json();
+    const ids = [...first.events, ...second.events].map((e: { id: string }) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const key of ['when', 'user', 'event', 'result', 'record', 'ipAddress']) {
+      expect((await search({ sort: { key, dir: 'asc' } })).statusCode).toBe(200);
+    }
+    const oldest = (await search({ sort: { key: 'when', dir: 'asc' }, limit: 1 })).json().events[0];
+    expect(BigInt(oldest.id)).toBeLessThan(BigInt(ids.at(-1)!));
+    const viewed = await lastAudit('audit.viewed');
+    expect(JSON.stringify(viewed.metadata)).not.toContain(OWNER.email);
+  });
+
   it('denies staff, and audits the denial', async () => {
     const token = sessionCookie(await login(STAFF.email, STAFF.password), t.config.cookie.name)!;
     const res = await t.app.inject({ method: 'GET', url: '/api/audit-events', headers: cookieHeader(token) });

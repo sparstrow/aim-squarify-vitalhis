@@ -6,7 +6,11 @@ import { filterTreeSchema } from './table-filter.ts';
  * takes are ours: picked here from the services catalogue (Clockify task names) and used for scheduling.
  */
 
-export const CLIENT_STATUSES = ['active', 'archived', 'all'] as const;
+/**
+ * The tabs of the Clients table. The first four are the status of clients not archived in Clockify
+ * ("discharged" reads Stopped service); archived clients are under Archived only, and All has everyone.
+ */
+export const CLIENT_STATUSES = ['active', 'new', 'on_hold', 'discharged', 'archived', 'all'] as const;
 export const CLIENT_TABS = CLIENT_STATUSES;
 export type ClientTab = (typeof CLIENT_TABS)[number];
 
@@ -25,6 +29,8 @@ export const CARE_STATUS_LABELS: Record<CareStatus, string> = {
 
 export const CLIENT_FILTER_FIELDS = [
   'name',
+  'parentName',
+  'parentEmail',
   'careStatus',
   'service',
   'priceGroup',
@@ -39,7 +45,7 @@ export type ClientFilterField = (typeof CLIENT_FILTER_FIELDS)[number];
 export const CLIENT_GROUP_BY = ['none', 'careStatus', 'priceGroup', 'rateMatch', 'archived'] as const;
 export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
 
-export const CLIENT_SORT_KEYS = ['name', 'lastSession', 'nextSession'] as const;
+export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'lastSession', 'nextSession'] as const;
 export type ClientSortKey = (typeof CLIENT_SORT_KEYS)[number];
 
 export const clientFilterTreeSchema = filterTreeSchema(CLIENT_FILTER_FIELDS);
@@ -147,6 +153,9 @@ export type ClientListRow = z.infer<typeof clientListRowSchema>;
 
 export const clientsTabCountsSchema = z.object({
   active: z.number().int(),
+  new: z.number().int(),
+  on_hold: z.number().int(),
+  discharged: z.number().int(),
   archived: z.number().int(),
   all: z.number().int(),
 });

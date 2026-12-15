@@ -22,7 +22,7 @@ An **Export** button on every table downloads it as an Excel (`.xlsx`) file: **C
 | Services | Selected rows, All rows in this view | Visible columns, including price group rates with billing access. |
 | Location rooms | The rooms on screen | The rooms table for the week on screen. |
 | Notes | Every note matching the filters (the screen stops at 200) | Record, type, note, author, date, status and, for invalid notes, who marked them and why. |
-| Audit log | Events loaded on screen, or the newest 10,000 | When, user, event, result, record, IP address. |
+| Audit log | Events loaded on screen, or all matching the filters in the chosen order, up to 10,000 | When, user, event, result, record, IP address. |
 | Roles & access | Everything saved (unsaved ticks are left out) | Two sheets: permissions, and create/read/update/delete. |
 
 The PHI warning is left out of the dialog for Services, Location rooms, Audit log and Roles & access, which name no clients.
@@ -44,7 +44,7 @@ The PHI warning is left out of the dialog for Services, Location rooms, Audit lo
 | POST | `/api/services/export` | `services.read` + `data.export` | `servicesExportSchema`: ids and columns; `rate:<priceGroupId>` needs `billing.read`. |
 | POST | `/api/locations/export` | `locations.read` + `data.export` | `roomsExportSchema`: location, unit or null, Monday of the week. |
 | POST | `/api/notes/export` | a notes read permission + `data.export` | `notesExportSchema`: the page's filters. Only record types the account can read. |
-| POST | `/api/audit-events/export` | `audit.read` + `data.export` | `auditExportSchema`: loaded event ids, or the newest 10,000. |
+| POST | `/api/audit-events/export` | `audit.read` + `data.export` | `auditExportSchema`: loaded event ids, or `scope: 'all'` with the page's optional `query`, up to 10,000. |
 | POST | `/api/roles/export` | `users.manage` + `data.export` | No body. |
 | POST | `/api/staff/export` | `staff.read` + `data.export` | Body (`staffExportSchema`): `{ scope, columns, ids }`. Since the Staff table is filtered in the browser, every scope sends `ids` in on-screen order. Returns `staff-YYYY-MM-DD.xlsx`. |
 

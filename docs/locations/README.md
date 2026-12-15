@@ -27,6 +27,7 @@ It has two tabs:
 - A bar per day: most sessions at once, with a dashed capacity line.
 - Unit cards with mini-maps. Click one to open that unit.
 - The rooms table:
+  - Every column sorts from its header and is in its **Filter** menu (done in the browser). Export always holds every room of the location or unit, filtered or not.
   - Room, Unit, Clockify Room no., For (disciplines) and Capacity.
   - Sessions this week.
   - Busiest moment: "peak / capacity", red with minutes over capacity when exceeded.

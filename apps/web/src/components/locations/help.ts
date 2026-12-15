@@ -120,7 +120,7 @@ export const ADMIN_HELP = {
   },
   auditExport: {
     title: 'Export audit log',
-    body: 'Downloads the audit log as an Excel (.xlsx) file. Export the events currently loaded on screen, or the newest events up to 10,000.',
+    body: 'Downloads the audit log as an Excel (.xlsx) file. Export the events currently loaded on screen, or every event matching your filters, up to 10,000, in the order shown.',
     note: 'Every download is recorded in the audit log against your account. Needs the “Export to Excel” permission.',
   },
 

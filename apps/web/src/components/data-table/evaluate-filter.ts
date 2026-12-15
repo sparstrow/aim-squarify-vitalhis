@@ -9,17 +9,19 @@ import { isFilterGroup, type FilterCondition, type FilterTree } from '@vitalhis/
  *   and matching for `is_not` / `not_contains`
  */
 
-export type EvalFieldKind = 'text' | 'boolean' | 'number' | 'date';
+/** `list` is a cell with several values (services, rooms' disciplines): "is" means it has any of them. */
+export type EvalFieldKind = 'text' | 'boolean' | 'number' | 'date' | 'list';
 
 export interface EvalFieldDef<Row> {
   kind: EvalFieldKind;
-  getValue: (row: Row) => string | number | boolean | null | undefined;
+  getValue: (row: Row) => string | number | boolean | readonly string[] | null | undefined;
 }
 
 export type EvalFieldMap<Row, F extends string = string> = Record<F, EvalFieldDef<Row>>;
 
 function isEmptyVal(val: unknown, kind: EvalFieldKind): boolean {
   if (val === null || val === undefined) return true;
+  if (kind === 'list') return (val as readonly string[]).length === 0;
   if (kind === 'text' || kind === 'date') return String(val) === '';
   if (kind === 'number') return val === '' || !Number.isFinite(Number(val));
   return false;
@@ -39,6 +41,22 @@ function evalCondition<Row, F extends string>(
   if (c.op === 'is_empty') return empty;
   if (c.op === 'is_not_empty') return !empty;
   if (c.values.length === 0) return null;
+
+  if (def.kind === 'list') {
+    const items = empty ? [] : (raw as readonly string[]).map((v) => v.toLowerCase());
+    const wanted = c.values.filter((v) => v !== '').map((v) => v.toLowerCase());
+    const orNone = c.values.includes('') && empty;
+    if (c.op === 'is' || c.op === 'is_not') {
+      const has = orNone || wanted.some((w) => items.includes(w));
+      return c.op === 'is' ? has : !has;
+    }
+    if (c.op === 'contains' || c.op === 'not_contains') {
+      if (wanted.length === 0) return null;
+      const has = wanted.some((w) => items.some((i) => i.includes(w)));
+      return c.op === 'contains' ? has : !has;
+    }
+    return false;
+  }
 
   if (def.kind === 'text') {
     const str = empty ? '' : String(raw).toLowerCase();
