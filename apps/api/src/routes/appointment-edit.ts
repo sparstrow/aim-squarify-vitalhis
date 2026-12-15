@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
+  ASSISTANT_SERVICE_NAME,
   appointmentBulkDeleteSchema,
   appointmentBulkUpdateSchema,
   appointmentCreateSchema,
@@ -10,6 +11,7 @@ import {
   type AppointmentBulkDeleteResult,
   type AppointmentBulkResult,
   type AppointmentDetail,
+  type AssistantOptions,
   type BookingStatus,
   type WorkSetting,
   type CreateOptions,
@@ -27,7 +29,9 @@ import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
-import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
+import { loadClinicSettings, workSettingsSql } from '../lib/clinic-settings.ts';
+import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 
 /**
@@ -152,7 +156,7 @@ export async function appointmentEditRoutes(
     return rows[0];
   }
 
-  const toDetail = (r: EntryRow): AppointmentDetail => {
+  const toDetail = (r: EntryRow, assistantMissing = false): AppointmentDetail => {
     const t = rawTags(r.raw);
     return {
       id: r.id,
@@ -173,6 +177,7 @@ export async function appointmentEditRoutes(
       taskId: r.clockify_task_id,
       tagIds: t.map((x) => x.id),
       locked: r.raw.isLocked === true,
+      ...(assistantMissing ? { assistantMissing: true } : {}),
     };
   };
 
@@ -181,6 +186,7 @@ export async function appointmentEditRoutes(
     const ownUserId = ownSessionsUserId(req);
     // Someone else's session reads as not found, so ids can't be probed.
     const row = await loadRow(id, ownUserId);
+    const missingAssistant = await missingAssistantIds(db, config.timeZone, [row.id]);
     await writeAudit(db, {
       ...auditContext(req),
       action: 'appointment.viewed',
@@ -189,7 +195,7 @@ export async function appointmentEditRoutes(
       entityId: id,
       ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
     });
-    const detail = toDetail(row);
+    const detail = toDetail(row, missingAssistant.has(row.id));
     return seesMoney(req) ? detail : { ...detail, amountCents: null };
   });
 
@@ -213,7 +219,17 @@ export async function appointmentEditRoutes(
   app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
-    const body: ServiceOptions = { services: await tasks(q.workspaceId, q.clientId) };
+    const list = await tasks(q.workspaceId, q.clientId);
+    const { clientId, byService } = await usualLocationsByService(db, q.workspaceId, q.clientId);
+    const services = list.map((s) => {
+      const usualLocation = byService.get(s.name.trim().toLowerCase());
+      return usualLocation ? { ...s, usualLocation } : s;
+    });
+    // Where the client has a service is client data: record when it was read.
+    if (clientId && services.some((s) => 'usualLocation' in s)) {
+      await writeAudit(db, { ...auditContext(req), action: 'client.service_locations_viewed', outcome: 'success', entityType: 'clients', entityId: clientId });
+    }
+    const body: ServiceOptions = { services };
     return body;
   });
 
@@ -462,7 +478,8 @@ export async function appointmentEditRoutes(
     try {
       const { status, row: saved } = await applyEdit(req, row, { ...u, location: u.location ?? null, room: u.room ?? null });
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
-      const detail = toDetail(saved);
+      const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
+      const detail = toDetail(saved, missingAssistant.has(saved.id));
       return seesMoney(req) ? detail : { ...detail, amountCents: null };
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
@@ -555,6 +572,96 @@ export async function appointmentEditRoutes(
       staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id, bookingStatus: r.booking_status, workSettings: r.work_settings })),
       workspaceIds: config.clockify.workspaceIds,
     };
+    return body;
+  });
+
+  /** Booking form: which services need a therapist assistant for this client, who can assist, and rates (with billing.read). */
+  app.get('/api/appointments/assistant-options', { preHandler: requirePermission(db, 'appointments.create') }, async (req) => {
+    const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/) }).parse(req.query);
+    if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
+
+    const [settings, providers, clientRes] = await Promise.all([
+      loadClinicSettings(db),
+      loadAssistantProviders(db, q.workspaceId),
+      db.query<{ id: string }>(
+        `SELECT id FROM clients WHERE workspace_id = $1 AND clockify_project_id = $2 AND deleted_at IS NULL`,
+        [q.workspaceId, q.clientId],
+      ),
+    ]);
+    const client = clientRes.rows[0] ?? null;
+
+    let serviceNames: string[] = [];
+    let assistants: AssistantOptions['assistants'] = providers.map((p) => ({ staffId: p.id, name: p.name, preferred: false }));
+    const rates: Record<string, number> = {};
+
+    if (client) {
+      const [flaggedRes, preferredRes, excludedRes] = await Promise.all([
+        db.query<{ id: string; name: string }>(
+          `SELECT sv.id, sv.name
+             FROM client_assistant_services cas
+             JOIN client_services cs ON cs.client_id = cas.client_id AND cs.service_id = cas.service_id AND cs.deleted_at IS NULL
+             JOIN services sv ON sv.id = cas.service_id
+            WHERE cas.client_id = $1 AND cas.deleted_at IS NULL AND sv.kind = 'client'
+              AND lower(btrim(sv.name)) <> lower($2)
+            ORDER BY lower(sv.name)`,
+          [client.id, ASSISTANT_SERVICE_NAME],
+        ),
+        db.query<{ id: string; name: string }>(
+          `SELECT st.id, st.name
+             FROM client_preferred_assistants p
+             JOIN staff st ON st.id = p.staff_id
+            WHERE p.client_id = $1 AND p.deleted_at IS NULL AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
+          [client.id, q.workspaceId],
+        ),
+        db.query<{ staff_id: string }>(
+          `SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`,
+          [client.id],
+        ),
+      ]);
+
+      serviceNames = flaggedRes.rows.map((r) => r.name);
+      const flaggedIds = flaggedRes.rows.map((r) => r.id);
+      const excludedIds = new Set(excludedRes.rows.map((r) => r.staff_id));
+      const preferredIds = new Set(preferredRes.rows.map((r) => r.id));
+
+      const byId = new Map<string, { id: string; name: string }>();
+      for (const p of providers) byId.set(p.id, p);
+      for (const p of preferredRes.rows) byId.set(p.id, p);
+
+      assistants = [...byId.values()]
+        .filter((s) => !excludedIds.has(s.id))
+        .map((s) => ({ staffId: s.id, name: s.name, preferred: preferredIds.has(s.id) }))
+        .sort(
+          (a, b) =>
+            Number(b.preferred) - Number(a.preferred) ||
+            a.name.toLowerCase().localeCompare(b.name.toLowerCase()) ||
+            a.name.localeCompare(b.name) ||
+            a.staffId.localeCompare(b.staffId),
+        );
+
+      if (seesMoney(req)) {
+        const { rows: rateRows } = await db.query<{ name: string; rate_cents: number }>(
+          `SELECT sv.name, cr.rate_cents
+             FROM client_rates cr
+             JOIN services sv ON sv.id = cr.service_id
+            WHERE cr.client_id = $1 AND cr.deleted_at IS NULL AND sv.kind = 'client'
+              AND (cr.service_id = ANY($2::uuid[]) OR lower(btrim(sv.name)) = lower($3))`,
+          [client.id, flaggedIds, ASSISTANT_SERVICE_NAME],
+        );
+        for (const r of rateRows) rates[r.name] = r.rate_cents;
+      }
+    }
+
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'client.assistant_viewed',
+      outcome: 'success',
+      entityType: 'clients',
+      entityId: client?.id ?? null,
+      metadata: { flagged: serviceNames.length, assistants: assistants.length, rates: Object.keys(rates).length },
+    });
+
+    const body: AssistantOptions = { serviceNames, assistants, rates, coverage: settings.assistantCoverage };
     return body;
   });
 

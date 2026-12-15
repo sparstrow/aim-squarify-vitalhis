@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ASSISTANT_COVERAGE } from './assistant.ts';
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -11,6 +12,8 @@ export const clinicSettingsSchema = z.object({
   noticeDays: z.number().int().min(0).max(90),
   /** Days a proposed schedule holds its slots for the therapists (Schedule Proposals). */
   proposalHoldDays: z.number().int().min(1).max(60),
+  /** How much of a session a therapist assistant attends (only the whole session for now). */
+  assistantCoverage: z.enum(ASSISTANT_COVERAGE),
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 

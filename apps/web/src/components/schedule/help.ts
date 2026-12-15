@@ -82,6 +82,20 @@ export const SCHEDULE_HELP = {
     body: 'Therapists the family would like, for example someone the child already knows. Recommend schedule tries them first. Someone on the client’s avoid list can’t be added.',
     note: 'The note is for the team only. Never clinical details.',
   },
+  serviceLocations: {
+    title: 'Different locations per service',
+    body: 'For a client who has some services at one clinic and some at another. Each service’s location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
+  },
+  therapistAssistant: {
+    title: 'Therapist assistant',
+    body: 'Switch on any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a Therapy Assistance session at the same time, and standing sessions or appointments without one show a warning.',
+    note: 'Warnings never block saving or booking.',
+  },
+  preferredAssistants: {
+    title: 'Preferred assistants',
+    body: 'Therapist assistants the team prefers for this client. Listed first and prefilled in the booking form. Only active staff who provide Therapy Assistance and aren’t on the client’s avoid list can be added.',
+    note: 'The note is for the team only. Never clinical details.',
+  },
   clientPartDay: {
     title: 'Part of the day',
     body: 'Only these hours are away, for example "no session after 3 PM". Only for a single day; leave it off for whole days.',

@@ -40,6 +40,16 @@ export const APPOINTMENTS_HELP = {
     title: 'Service',
     body: 'The kind of session, from the client’s services in Clockify. Required, because Clockify won’t accept a session without one.',
   },
+  therapistAssistant: {
+    title: 'Therapist assistant',
+    body: 'This client’s agreed schedule flags this service as needing a therapist assistant. Leave “Also book the assistant” ticked to book a separate Therapy Assistance session at the same time.',
+    note: 'Untick it to book only the therapist. The assistant’s session is booked and billed separately.',
+  },
+  assistantMissing: {
+    title: 'Needs a therapist assistant',
+    body: 'This client needs a therapist assistant for this service, and no Therapy Assistance session covers this session’s time.',
+    note: 'Warning only. Book a Therapy Assistance session for the same client covering the same time to clear it.',
+  },
   repeatDays: {
     title: 'Repeats weekly: days',
     body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',

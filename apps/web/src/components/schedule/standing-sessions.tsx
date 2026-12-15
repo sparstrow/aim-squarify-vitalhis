@@ -4,8 +4,13 @@ import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  ASSISTANT_SERVICE_NAME,
   CLIENT_AWAY_REASON_LABELS,
   GOAL_SESSION_LENGTHS,
+  NEEDS_ASSISTANT_TEXT,
+  isAssistantService,
+  isOtherLocation,
+  usualLocationText,
   WEEKDAYS,
   goalProgress,
   minutesText,
@@ -96,6 +101,10 @@ export function warningText(w: StandingWarning): string {
       return CLIENT_EXCLUDED_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
+    case 'other_location':
+      return usualLocationText(w.location);
+    case 'needs_assistant':
+      return `${NEEDS_ASSISTANT_TEXT}: add a standing ${ASSISTANT_SERVICE_NAME} session at the same time`;
     default:
       return conflictText(w as AvailabilityConflict);
   }
@@ -264,7 +273,13 @@ export function StandingForm({
   const [weekday, setWeekday] = useState(String(standing?.weekday ?? 1));
   const [start, setStart] = useState(standing?.start ?? '09:00');
   const [minutes, setMinutes] = useState(String(standing?.minutes ?? schedule.goals.find((g) => g.serviceId === serviceId)?.sessionMinutes ?? 60));
-  const [location, setLocation] = useState(standing?.location ?? '');
+  /** Where the client has a service (locations per service). */
+  const usualFor = (id: string) => {
+    const { enabled, services: set, options } = schedule.serviceLocations;
+    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name)) return null;
+    return options.find((o) => o.id === set.find((x) => x.serviceId === id)?.locationId) ?? null;
+  };
+  const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usualFor(serviceId)?.clockifyValue ?? ''));
   const [room, setRoom] = useState(standing?.room ?? '');
   const [startsOn, setStartsOn] = useState(standing?.startsOn ?? isoToday());
   const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
@@ -338,6 +353,11 @@ export function StandingForm({
             value={serviceId}
             onValueChange={(id) => {
               setServiceId(id);
+              const usual = usualFor(id);
+              if (usual && isOtherLocation(location, usual.clockifyValue)) {
+                setLocation(usual.clockifyValue);
+                setRoom('');
+              }
               // A new one takes the agreed session length of that service's current goal.
               const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(String(agreed));
@@ -437,6 +457,12 @@ export function StandingForm({
           }}
           onBlocked={ignoreBlocked}
         />
+        {usualFor(serviceId) && isOtherLocation(location, usualFor(serviceId)!.clockifyValue) && (
+          <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {usualLocationText(usualFor(serviceId)!.name)}
+          </p>
+        )}
         {first && (
           <p className="-mt-3 text-xs text-muted-foreground">
             Room space shown for the next one,{' '}

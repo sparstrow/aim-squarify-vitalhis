@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { clientAvailabilityInputSchema, clientPreferredStaffInputSchema } from '@vitalhis/shared';
+import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, isAssistantService } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -24,7 +24,14 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
   const audit = (
     req: FastifyRequest,
     tx: DbClient,
-    action: 'client.availability_updated' | 'client.preferred_staff_added' | 'client.preferred_staff_removed',
+    action:
+      | 'client.availability_updated'
+      | 'client.preferred_staff_added'
+      | 'client.preferred_staff_removed'
+      | 'client.assistant_services_updated'
+      | 'client.preferred_assistant_added'
+      | 'client.preferred_assistant_removed'
+      | 'client.service_locations_updated',
     clientId: string,
     metadata: Record<string, unknown>,
   ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
@@ -104,6 +111,141 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       const { rowCount } = await tx.query(`UPDATE client_preferred_staff SET deleted_at = now() WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [id, staffId]);
       if (!rowCount) throw new HttpError(404, 'not_found', 'This therapist is no longer preferred. Reload the page.');
       await audit(req, tx, 'client.preferred_staff_removed', id, { staffId });
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** Services (of the client's, never the assistant service) that need a therapist assistant. Soft-deletes unticked; keeps the rest intact. */
+  app.put('/api/clients/:id/assistant-services', { preHandler: plan }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientAssistantServicesInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      if (input.serviceIds.length) {
+        const { rows: taken } = await tx.query<{ id: string; name: string }>(
+          `SELECT sv.id, sv.name
+             FROM client_services cs
+             JOIN services sv ON sv.id = cs.service_id
+            WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND sv.kind = 'client' AND sv.id = ANY($2::uuid[])`,
+          [id, input.serviceIds],
+        );
+        if (taken.length !== input.serviceIds.length) {
+          throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
+        }
+        if (taken.some((s) => isAssistantService(s.name))) {
+          throw new HttpError(400, 'assistant_service', 'Therapy Assistance doesn’t need an assistant of its own.');
+        }
+      }
+      const cur = await tx.query<{ service_id: string }>(
+        `SELECT service_id FROM client_assistant_services WHERE client_id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      const had = new Set(cur.rows.map((r) => r.service_id));
+      const wanted = new Set(input.serviceIds);
+      const removed = [...had].filter((s) => !wanted.has(s));
+      const added = input.serviceIds.filter((s) => !had.has(s));
+      if (removed.length) {
+        await tx.query(
+          `UPDATE client_assistant_services SET deleted_at = now()
+            WHERE client_id = $1 AND deleted_at IS NULL AND service_id = ANY($2::uuid[])`,
+          [id, removed],
+        );
+      }
+      if (added.length) {
+        await tx.query(
+          `INSERT INTO client_assistant_services (client_id, service_id, created_by)
+           SELECT $1, s, $3 FROM unnest($2::uuid[]) AS s`,
+          [id, added, req.auth!.user.id],
+        );
+      }
+      if (added.length || removed.length) {
+        await audit(req, tx, 'client.assistant_services_updated', id, {
+          serviceIds: input.serviceIds,
+          added: added.length,
+          removed: removed.length,
+        });
+      }
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** Where the client has each service, when they differ (off: saved locations are kept but unused). */
+  app.put('/api/clients/:id/service-locations', { preHandler: plan }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientServiceLocationsInputSchema.parse(req.body);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rows: taken } = await tx.query<{ id: string; name: string; location_id: string | null }>(
+        `SELECT sv.id, sv.name, cs.location_id
+           FROM client_services cs
+           JOIN services sv ON sv.id = cs.service_id
+          WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND sv.kind = 'client'`,
+        [id],
+      );
+      const services = new Map(taken.map((s) => [s.id, s]));
+      for (const l of input.locations) {
+        const service = services.get(l.serviceId);
+        if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
+        if (isAssistantService(service.name)) {
+          throw new HttpError(400, 'assistant_service', 'The assistant goes where the session is, so Therapy Assistance has no location of its own.');
+        }
+      }
+      const wanted = [...new Set(input.locations.flatMap((l) => (l.locationId ? [l.locationId] : [])))];
+      if (wanted.length) {
+        const { rowCount } = await tx.query(`SELECT 1 FROM locations WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [wanted]);
+        if (rowCount !== wanted.length) throw new HttpError(404, 'not_found', 'This location no longer exists. Reload the page.');
+      }
+      const changed = input.locations.filter((l) => services.get(l.serviceId)!.location_id !== l.locationId);
+      for (const l of changed) {
+        await tx.query(`UPDATE client_services SET location_id = $3 WHERE client_id = $1 AND service_id = $2`, [id, l.serviceId, l.locationId]);
+      }
+      const flag = await tx.query(`UPDATE clients SET per_service_locations = $2 WHERE id = $1 AND per_service_locations <> $2`, [id, input.enabled]);
+      if (changed.length || flag.rowCount) {
+        await audit(req, tx, 'client.service_locations_updated', id, { enabled: input.enabled, serviceIds: changed.map((l) => l.serviceId) });
+      }
+      return loadSchedule(tx, config, client);
+    });
+  });
+
+  /** A therapist assistant the family prefers: active, in the client's workspace, not on their avoid list. */
+  app.post('/api/clients/:id/preferred-assistants', { preHandler: plan }, async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientPreferredStaffInputSchema.parse(req.body);
+    const result = await withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND workspace_id = $2 AND active AND deleted_at IS NULL`, [
+        input.staffId,
+        client.workspace_id,
+      ]);
+      if (!found) throw new HttpError(404, 'not_found', 'This staff member isn’t available. Pick another.');
+      if (await isExcluded(tx, input.staffId, id)) throw new HttpError(409, 'client_excluded', 'This staff member is on the client’s avoid list.');
+      const { rowCount: had } = await tx.query(`SELECT 1 FROM client_preferred_assistants WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [
+        id,
+        input.staffId,
+      ]);
+      if (had) throw new HttpError(409, 'already_preferred', 'This assistant is already preferred.');
+      await tx.query(`INSERT INTO client_preferred_assistants (client_id, staff_id, note, created_by) VALUES ($1, $2, $3, $4)`, [
+        id,
+        input.staffId,
+        input.note,
+        req.auth!.user.id,
+      ]);
+      await audit(req, tx, 'client.preferred_assistant_added', id, { staffId: input.staffId, note: input.note !== null });
+      return loadSchedule(tx, config, client);
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.delete('/api/clients/:id/preferred-assistants/:staffId', { preHandler: plan }, async (req) => {
+    const { id, staffId } = staffParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const client = await findClient(tx, config, id, true);
+      const { rowCount } = await tx.query(
+        `UPDATE client_preferred_assistants SET deleted_at = now() WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`,
+        [id, staffId],
+      );
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This assistant is no longer preferred. Reload the page.');
+      await audit(req, tx, 'client.preferred_assistant_removed', id, { staffId });
       return loadSchedule(tx, config, client);
     });
   });

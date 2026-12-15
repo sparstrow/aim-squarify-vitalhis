@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  ASSISTANT_COVERAGE,
+  ASSISTANT_COVERAGE_LABELS,
   NOTIFICATION_SETTINGS,
+  type AssistantCoverage,
   type ClinicSettings,
   type ClinicSettingsUpdate,
   type NotificationSettingKind,
@@ -10,6 +13,7 @@ import {
 } from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
@@ -105,6 +109,46 @@ export function SettingsPage() {
               disabled={save.isPending}
               onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
             />
+          )}
+        </CardContent>
+      </Card>
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={SETTINGS_HELP.therapistAssistant}>Therapist assistant</HelpTarget>
+          </CardTitle>
+          <CardDescription>How therapist assistants cover sessions for clients who need one.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isError ? (
+            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+          ) : !settings.data ? (
+            <Skeleton className="h-12 w-full" />
+          ) : (
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-0.5">
+                <HelpTarget help={SETTINGS_HELP.assistantCoverage} current={settings.data.assistantCoverage}>
+                  <Label htmlFor="setting-assistant-coverage">Therapist assistant attends</Label>
+                </HelpTarget>
+                <p className="text-sm text-muted-foreground">How much of the session the therapist assistant covers.</p>
+              </div>
+              <Select
+                value={settings.data.assistantCoverage}
+                disabled={save.isPending}
+                onValueChange={(v) => save.mutate({ assistantCoverage: v as AssistantCoverage })}
+              >
+                <SelectTrigger id="setting-assistant-coverage" className="w-40 shrink-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ASSISTANT_COVERAGE.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {ASSISTANT_COVERAGE_LABELS[c]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
         </CardContent>
       </Card>

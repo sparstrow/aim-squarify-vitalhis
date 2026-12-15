@@ -80,6 +80,7 @@ const SERVICES: [string, string | null, 'client' | 'internal', number][] = [
   ['Speech Therapy - Clinic', 'Speech', 'client', 16000],
   ['Occupational Therapy - Clinic', 'OT', 'client', 15000],
   ['Assessment - OT', 'OT', 'client', 18000],
+  ['Therapy Assistance', null, 'client', 4500],
   ['Admin Hours', null, 'internal', 0],
 ];
 const svc: Record<string, string> = {};
@@ -89,7 +90,7 @@ for (const [name, d, kind, cents] of SERVICES) {
   rate[name] = cents;
 }
 
-const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demo-pg-standard') RETURNING id`, [DEMO_WORKSPACE]);
+const standard = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Standard', 'template', 'demopgstandard') RETURNING id`, [DEMO_WORKSPACE]);
 await one(`INSERT INTO price_groups (workspace_id, name, kind) VALUES ($1, 'Custom rates', 'custom') RETURNING id`, [DEMO_WORKSPACE]);
 for (const [name, , kind, cents] of SERVICES)
   if (kind === 'client') await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD')`, [standard, svc[name], cents]);
@@ -131,19 +132,19 @@ interface StaffSeed {
 }
 const clinicDays = (from: string, to: string, l: string | null, days = [1, 2, 3, 4, 5]) => Object.fromEntries(days.map((d) => [d, [from, to, l] as [string, string, string | null]]));
 const STAFF: StaffSeed[] = [
-  { name: 'Alex Rivera', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'ABA Direct - In home'], settings: ['clinic', 'in_home'], hours: [25, 35], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+  { name: 'Alex Rivera', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'ABA Direct - In home', 'Therapy Assistance'], settings: ['clinic', 'in_home'], hours: [25, 35], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
   { name: 'Priya Shah', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic', [1, 2, 3, 4]), startedYearsAgo: 6 },
   { name: 'Jordan Lee', title: 'Speech-Language Pathologist', location: 'West Clinic', services: ['Speech Therapy - Clinic'], settings: ['clinic'], hours: [15, 25], week: clinicDays('09:00', '16:00', 'West Clinic'), startedYearsAgo: 2 },
   { name: 'Sam Okafor', title: 'Occupational Therapist', location: 'Main Clinic', services: ['Occupational Therapy - Clinic', 'Assessment - OT'], settings: ['clinic', 'school'], hours: [15, 25], week: clinicDays('10:00', '18:00', 'Main Clinic'), startedYearsAgo: 4 },
   { name: 'Nina Costa', title: 'Behaviour Therapist', location: 'West Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [20, 30], week: clinicDays('12:00', '18:00', 'West Clinic', [1, 2, 3, 4]), status: ['no_new_clients', 'Caseload full until March'], startedYearsAgo: 1 },
-  { name: 'Leo Martin', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('12:00', '17:00', 'Main Clinic'), lastDay: addDays(nextMonday, 11), startedYearsAgo: 2 },
+  { name: 'Leo Martin', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic', 'Therapy Assistance'], settings: ['clinic'], hours: [10, 20], week: clinicDays('12:00', '17:00', 'Main Clinic'), lastDay: addDays(nextMonday, 11), startedYearsAgo: 2 },
   { name: 'Grace Kim', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - In home'], settings: ['in_home'], hours: [10, 20], week: clinicDays('14:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 1 },
   { name: 'Omar Haddad', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - Online', 'ABA Direct - Clinic'], settings: ['online', 'clinic'], hours: [10, 20], week: clinicDays('15:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 5 },
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
-  const user = `demo-user-${i + 1}`;
+  const user = `demouser${i + 1}`;
   const id = await one(
     `INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, active, primary_location, job_title, clinic_start_on, career_start_year,
                         last_day, booking_status, status_note, min_week_hours, max_week_hours, work_settings)
@@ -176,7 +177,7 @@ const CLIENTS: [string, 'new' | 'active' | 'on_hold' | 'discharged'][] = [
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {
-  const project = `demo-project-${i + 1}`;
+  const project = `demoproject${i + 1}`;
   const id = await one(
     `INSERT INTO clients (workspace_id, clockify_project_id, name, price_group_id, rate_match, care_status) VALUES ($1, $2, $3, $4, 'template', $5) RETURNING id`,
     [DEMO_WORKSPACE, project, name, standard, care],
@@ -240,6 +241,23 @@ await addClientService('LC', 'Assessment - OT');
 await addClientService('NP', 'ABA Direct - Clinic');
 await addClientService('OC', 'Speech Therapy - Clinic');
 
+// Therapist assistant: Ben Carter needs an assistant for Speech Therapy (standing session has no
+// assistant yet, and this week's booked Speech session is missing its assistant).
+await addClientService('BC', 'Therapy Assistance');
+for (const s of ['ABA Direct - Clinic', 'Speech Therapy - Clinic', 'Therapy Assistance']) {
+  await q(`INSERT INTO client_rates (client_id, service_id, rate_cents, currency) VALUES ($1, $2, $3, 'CAD') RETURNING client_id AS id`, [C('BC').id, svc[s], rate[s]]);
+}
+await q(
+  `INSERT INTO client_assistant_services (client_id, service_id, created_by, created_at)
+   VALUES ($1, $2, $3, ($4::date)::timestamp AT TIME ZONE $5) RETURNING id`,
+  [C('BC').id, svc['Speech Therapy - Clinic'], ownerId, thisMonday, TZ],
+);
+await q(
+  `INSERT INTO client_preferred_assistants (client_id, staff_id, note, created_by)
+   VALUES ($1, $2, 'Knows Ben well from ABA', $3) RETURNING id`,
+  [C('BC').id, staff['Alex Rivera']!.id, ownerId],
+);
+
 // Weekly goals (the agreed schedule).
 const GOALS: [string, string, 'hours' | 'sessions', number, number | null][] = [
   ['AT', 'ABA Direct - Clinic', 'hours', 9, 180], ['AT', 'ABA Supervision', 'sessions', 1, 60],
@@ -270,7 +288,7 @@ async function entry(c: string | null, service: string, st: string, date: string
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
-  const clockifyId = `demo-entry-${String(entryNo).padStart(5, '0')}`;
+  const clockifyId = `demoentry${String(entryNo).padStart(5, '0')}`;
   const tags = opts.tags ?? [];
   const billable = opts.billable ?? service !== 'Admin Hours';
   const rows = await q<{ id: string; s: Date; e: Date }>(
@@ -278,9 +296,9 @@ async function entry(c: string | null, service: string, st: string, date: string
     [date, start, minutes, TZ],
   );
   const { s: startAt, e: endAt } = rows[0]!;
-  const projectId = cl?.project ?? 'demo-project-internal';
+  const projectId = cl?.project ?? 'demoprojectinternal';
   const projectName = cl?.name ?? 'Internal';
-  const taskId = `demo-task-${svc[service]}`;
+  const taskId = `demotask${svc[service]!.replaceAll('-', '')}`;
   const raw = {
     _id: clockifyId, userId: s.user, userName: st, projectId, projectName, taskId, taskName: service, billable, description: '',
     tags: tags.map((name) => ({ name })), timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },

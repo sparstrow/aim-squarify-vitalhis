@@ -1,24 +1,32 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
+  ASSISTANT_SERVICE_NAME,
+  CLIENT_EXCLUDED_TEXT,
+  NEEDS_ASSISTANT_TEXT,
+  OUTSIDE_AVAILABILITY_TEXT,
+  isAssistantService,
+  isOtherLocation,
+  usualLocationText,
+  serviceKey,
+  sessionSetting,
   type AppointmentCreate,
   type AppointmentCreateResult,
   type AppointmentFilterOptions,
-  CLIENT_EXCLUDED_TEXT,
-  OUTSIDE_AVAILABILITY_TEXT,
-  sessionSetting,
+  type AssistantOptions,
   type AvailabilityCheckMany,
-  type WorkSetting,
   type CreateOptions,
   type EditOptions,
   type ServiceOptions,
+  type WorkSetting,
 } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -34,7 +42,7 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
-import { formatDuration } from '@/lib/format';
+import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -130,6 +138,15 @@ export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'wee
 
 const key = (d: Date) => d.toISOString();
 
+interface BookingOutcome {
+  therapist: AppointmentCreateResult;
+  assistant?: {
+    requested: AppointmentCreate['sessions'];
+    result?: AppointmentCreateResult;
+    error?: string;
+  };
+}
+
 function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; onDone: () => void; onDirty: (dirty: boolean) => void }) {
   const queryClient = useQueryClient();
   const ids = useId();
@@ -141,8 +158,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   /** Location picked by hand; until then it follows the therapist's hours. */
   const [placeTouched, setPlaceTouched] = useState(false);
-  const [result, setResult] = useState<AppointmentCreateResult | null>(null);
-  const dirty = !result && JSON.stringify(form) !== JSON.stringify(initial);
+  /** Therapist assistant pairing: ticked by default when the service needs one. */
+  const [bookAssistant, setBookAssistant] = useState(true);
+  const [assistantStaffId, setAssistantStaffId] = useState('');
+  const [assistantTouched, setAssistantTouched] = useState(false);
+  const [bookingOutcome, setBookingOutcome] = useState<BookingOutcome | null>(null);
+  const dirty = !bookingOutcome && JSON.stringify(form) !== JSON.stringify(initial);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const options = useQuery({
@@ -166,6 +187,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  const assistantOptions = useQuery({
+    queryKey: ['appointment-assistant-options', workspaceId, form.clientId],
+    queryFn: () =>
+      api<AssistantOptions>(`/appointments/assistant-options?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}`),
+    enabled: !!workspaceId && !!form.clientId,
+    staleTime: 5 * 60_000,
+  });
   // From the Slot Finder: pick its service once the client's services are known.
   useEffect(() => {
     if (!defaults.serviceName || form.serviceId || !services.data) return;
@@ -186,6 +214,43 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const serviceName = services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null;
   const tagNames = (lists.data?.tags ?? []).filter((t) => form.tagIds.includes(t.id)).map((t) => t.name);
   const setting = sessionSetting(serviceName, tagNames);
+
+  // Therapist assistant: does this client need one for the chosen service?
+  const needsAssistant =
+    !!serviceName &&
+    !isAssistantService(serviceName) &&
+    (assistantOptions.data?.serviceNames ?? []).some((n) => serviceKey(n) === serviceKey(serviceName));
+  const assistantTask = services.data?.services.find((s) => isAssistantService(s.name)) ?? null;
+  const alsoBookAssistant = needsAssistant && !!assistantTask && bookAssistant;
+  const assistantChoices = useMemo(
+    () => (assistantOptions.data?.assistants ?? []).filter((a) => a.staffId !== form.staffId),
+    [assistantOptions.data, form.staffId],
+  );
+
+  // Never allow the chosen therapist as the assistant; prefill with the first preferred assistant.
+  useEffect(() => {
+    if (assistantStaffId && (assistantStaffId === form.staffId || (assistantOptions.data && !assistantChoices.some((a) => a.staffId === assistantStaffId)))) {
+      setAssistantStaffId('');
+      return;
+    }
+    if (!needsAssistant || !assistantOptions.data || assistantTouched || assistantStaffId) return;
+    const firstPreferred = assistantChoices.find((a) => a.preferred);
+    if (firstPreferred) setAssistantStaffId(firstPreferred.staffId);
+  }, [needsAssistant, assistantOptions.data, assistantChoices, assistantTouched, assistantStaffId, form.staffId]);
+
+  const rateFor = (name: string | null) => {
+    if (!name || !assistantOptions.data?.rates) return null;
+    const target = serviceKey(name);
+    for (const [k, v] of Object.entries(assistantOptions.data.rates)) {
+      if (serviceKey(k) === target) return v;
+    }
+    return null;
+  };
+  const serviceRateCents = needsAssistant ? rateFor(serviceName) : null;
+  const assistantRateCents = needsAssistant ? rateFor(assistantTask?.name ?? ASSISTANT_SERVICE_NAME) : null;
+  const serviceChargeCents = serviceRateCents !== null ? Math.round((serviceRateCents * form.durationMinutes) / 60) : null;
+  const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
+
   const check = useQuery({
     queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, sessions],
     queryFn: () =>
@@ -193,30 +258,54 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         method: 'POST',
         body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, sessions },
       }),
-    enabled: !!form.staffId && sessions.length > 0 && !result,
+    enabled: !!form.staffId && sessions.length > 0 && !bookingOutcome,
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+  });
+  const assistantCheck = useQuery({
+    queryKey: ['staff-availability', 'check-many', assistantStaffId, location, form.clientId, setting, sessions],
+    queryFn: () =>
+      api<AvailabilityCheckMany>('/staff-availability/check-many', {
+        method: 'POST',
+        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, sessions },
+      }),
+    enabled: alsoBookAssistant && !!assistantStaffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
   const checks = new Map(check.data && check.data.results.length === sessions.length ? sessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
+  const assistantChecks = new Map(
+    alsoBookAssistant && assistantStaffId && assistantCheck.data && assistantCheck.data.results.length === sessions.length
+      ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
+      : [],
+  );
   const warnings = [...checks.values()].filter((c) => c.conflict || c.booked || c.clientAway || c.outsideAvailability || c.onHold).length;
+  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || c.booked || c.onHold).length;
+  const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
-  const bookingNote = form.staffId && check.data && !result ? check.data.bookingNote : null;
-  const wrongSetting = form.staffId && check.data && !result ? check.data.wrongSetting : null;
+  const bookingNote = form.staffId && check.data && !bookingOutcome ? check.data.bookingNote : null;
+  const wrongSetting = form.staffId && check.data && !bookingOutcome ? check.data.wrongSetting : null;
   // Clients to avoid: the server refuses the booking, so it can't be sent.
-  const excluded = !!(form.staffId && form.clientId && check.data && !result && check.data.excluded);
+  const excluded = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.excluded);
+  const assistantBookingNote = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.bookingNote : null;
+  const assistantWrongSetting = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.wrongSetting : null;
+  const assistantExcluded = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.excluded);
+  const assistantMissingPick = alsoBookAssistant && !assistantStaffId;
   // Therapists who work in the service's setting first, then those with none set, then the rest.
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
   const staffOptions = [...(options.data?.staff ?? [])].sort((a, b) => fit(a) - fit(b));
 
-  // Location follows where their hours put them at the first session (else their primary location),
-  // until it's picked by hand.
+  // Where this client has the service (locations per service), else where their hours put the
+  // therapist at the first session (else their primary location), until it's picked by hand.
   const workLocation = check.data?.results[0]?.workLocation ?? null;
+  const usualLocation = services.data?.services.find((x) => x.id === form.serviceId)?.usualLocation ?? null;
   useEffect(() => {
-    if (placeTouched || result || !form.staffId || !check.data) return;
-    const next = workLocation ?? '';
+    if (placeTouched || bookingOutcome || (!usualLocation && (!form.staffId || !check.data))) return;
+    const next = usualLocation?.value ?? workLocation ?? '';
     if (next !== form.location) set({ location: next, room: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workLocation, placeTouched, form.staffId, check.data]);
+  }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
+  const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
   const body: AppointmentCreate | null =
     form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
@@ -233,33 +322,91 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       : null;
 
   const save = useMutation({
-    mutationFn: (b: AppointmentCreate) => api<AppointmentCreateResult>('/appointments', { method: 'POST', body: b }),
-    onSuccess: (r) => {
+    mutationFn: async (b: AppointmentCreate): Promise<BookingOutcome> => {
+      const therapistRes = await api<AppointmentCreateResult>('/appointments', { method: 'POST', body: b });
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-availability'] });
-      if (!r.skipped && !r.failed) {
-        toast.success(r.created === 1 ? 'Session booked in Clockify.' : `${r.created} sessions booked in Clockify.`);
+      if (!alsoBookAssistant || !assistantStaffId || !assistantTask) {
+        return { therapist: therapistRes };
+      }
+      // Only book the assistant for sessions where the therapist session was created or skipped as duplicate.
+      const qualifying = new Set(
+        therapistRes.results
+          .filter((r) => r.status === 'created' || (r.status === 'skipped' && r.code === 'duplicate'))
+          .map((r) => r.start),
+      );
+      const assistantSessions = b.sessions.filter((s) => qualifying.has(s.start));
+      if (!assistantSessions.length) {
+        return { therapist: therapistRes };
+      }
+      const assistantBody: AppointmentCreate = {
+        staffId: assistantStaffId,
+        projectId: b.projectId,
+        taskId: assistantTask.id,
+        billable: b.billable,
+        tagIds: b.tagIds,
+        location: b.location,
+        room: b.room,
+        sessions: assistantSessions,
+      };
+      try {
+        const assistantRes = await api<AppointmentCreateResult>('/appointments', { method: 'POST', body: assistantBody });
+        void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+        void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+        void queryClient.invalidateQueries({ queryKey: ['staff-availability'] });
+        return { therapist: therapistRes, assistant: { requested: assistantSessions, result: assistantRes } };
+      } catch (e) {
+        return {
+          therapist: therapistRes,
+          assistant: {
+            requested: assistantSessions,
+            error: e instanceof Error ? e.message : 'Assistant booking failed.',
+          },
+        };
+      }
+    },
+    onSuccess: (res) => {
+      const therapistClean = !res.therapist.skipped && !res.therapist.failed;
+      const assistantClean = !res.assistant || (!res.assistant.error && !!res.assistant.result && !res.assistant.result.skipped && !res.assistant.result.failed);
+      if (therapistClean && assistantClean) {
+        if (res.assistant) {
+          toast.success(
+            res.therapist.created === 1
+              ? 'Session and therapist assistant booked in Clockify.'
+              : `${res.therapist.created} sessions and therapist assistant booked in Clockify.`,
+          );
+        } else {
+          toast.success(res.therapist.created === 1 ? 'Session booked in Clockify.' : `${res.therapist.created} sessions booked in Clockify.`);
+        }
         onDone();
         return;
       }
-      setResult(r);
+      setBookingOutcome(res);
     },
   });
   const err = save.error instanceof ApiRequestError ? save.error : save.error ? { message: save.error.message } : null;
+  const result = bookingOutcome?.therapist ?? null;
   const outcome = new Map(result?.results.map((r) => [r.start, r]));
+  const assistantOutcome = new Map(bookingOutcome?.assistant?.result?.results.map((r) => [r.start, r]));
+  const assistantRequested = new Set(bookingOutcome?.assistant?.requested.map((s) => s.start));
+  const assistantError = bookingOutcome?.assistant?.error ?? null;
 
   if (options.isError) return <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />;
-  const locked = !!result || save.isPending;
+  const locked = !!bookingOutcome || save.isPending;
   const today = toInputDate(new Date());
   const tomorrow = toInputDate(addDays(new Date(), 1));
+  const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
+  // Don't book before we know whether this client needs an assistant.
+  const assistantLoading = !!form.clientId && assistantOptions.isLoading;
+  const canSubmit = !!body && !roomBlocked && !excluded && !assistantLoading && !assistantMissingPick && !assistantExcluded && !locked;
 
   return (
     <form
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (body && !roomBlocked && !locked) save.mutate(body);
+        if (body && canSubmit) save.mutate(body);
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -270,17 +417,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             <AlertDescription>{err.message}</AlertDescription>
           </Alert>
         )}
-        {result && (
-          <Alert variant={result.created ? 'default' : 'destructive'} role="status">
-            {result.created ? <CircleCheck aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
-            <AlertTitle>
-              Booked {result.created} of {result.results.length}
-            </AlertTitle>
-            <AlertDescription>
-              {[result.skipped && `${result.skipped} already booked, so skipped`, result.failed && `${result.failed} not booked`].filter(Boolean).join('; ')}. Each one is marked below.
-            </AlertDescription>
-          </Alert>
-        )}
+        {bookingOutcome && <BookingOutcomeAlert outcome={bookingOutcome} />}
 
         <fieldset disabled={locked} className="space-y-5">
           <div className="space-y-1.5">
@@ -302,7 +439,14 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 onChange={(staffId) => {
                   const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
                   // Clients and tags belong to a workspace: keep them only within the same one.
-                  set(ws === workspaceId ? { staffId } : { staffId, clientId: '', serviceId: null, tagIds: [] });
+                  if (ws !== workspaceId) {
+                    set({ staffId, clientId: '', serviceId: null, tagIds: [] });
+                    setAssistantStaffId('');
+                    setAssistantTouched(false);
+                    setBookAssistant(true);
+                  } else {
+                    set({ staffId });
+                  }
                 }}
               />
             )}
@@ -344,7 +488,14 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 value={form.clientId}
                 options={lists.data.clients}
                 placeholder="Pick a client"
-                onChange={(clientId) => set({ clientId, serviceId: clientId === form.clientId ? form.serviceId : null })}
+                onChange={(clientId) => {
+                  if (clientId !== form.clientId) {
+                    set({ clientId, serviceId: null });
+                    setAssistantStaffId('');
+                    setAssistantTouched(false);
+                    setBookAssistant(true);
+                  }
+                }}
               />
             )}
           </div>
@@ -374,6 +525,107 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               </Select>
             )}
           </div>
+
+          {form.clientId && assistantOptions.isError && (
+            <ErrorState message={assistantOptions.error.message} onRetry={() => void assistantOptions.refetch()} />
+          )}
+
+          {needsAssistant && (
+            <div className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-warning">
+                <UserPlus className="size-4 shrink-0" aria-hidden="true" />
+                <HelpTarget help={APPOINTMENTS_HELP.therapistAssistant}>{NEEDS_ASSISTANT_TEXT}</HelpTarget>
+              </div>
+
+              {!assistantTask && (
+                <p className="text-xs text-warning" role="status">
+                  Add “{ASSISTANT_SERVICE_NAME}” to this client’s project in Clockify to book the assistant here.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`${ids}-also-assistant`}
+                  checked={!!assistantTask && bookAssistant}
+                  disabled={!assistantTask || locked}
+                  onCheckedChange={(v) => setBookAssistant(!!v)}
+                />
+                <Label htmlFor={`${ids}-also-assistant`} className={cn('cursor-pointer font-normal', !assistantTask && 'cursor-not-allowed opacity-60')}>
+                  Also book the assistant
+                </Label>
+              </div>
+
+              {alsoBookAssistant && (
+                <div className="space-y-1.5">
+                  <Label htmlFor={`${ids}-assistant`}>
+                    Therapist assistant <span className="text-destructive">*</span>
+                  </Label>
+                  <Select
+                    value={assistantStaffId}
+                    onValueChange={(v) => {
+                      setAssistantStaffId(v);
+                      setAssistantTouched(true);
+                    }}
+                    disabled={locked || !assistantChoices.length}
+                  >
+                    <SelectTrigger id={`${ids}-assistant`} className="w-full bg-background">
+                      <SelectValue placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {assistantChoices.map((a) => (
+                        <SelectItem key={a.staffId} value={a.staffId}>
+                          {a.name}
+                          {a.preferred && <span className="text-muted-foreground"> · Preferred</span>}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {assistantBookingNote && (
+                    <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                      {assistantBookingNote === 'not_bookable'
+                        ? 'Not bookable: doesn’t take sessions'
+                        : 'Not taking new clients, and hasn’t had a session with this client'}
+                    </p>
+                  )}
+                  {assistantExcluded && (
+                    <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                      <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                      {CLIENT_EXCLUDED_TEXT}. Pick another assistant.
+                    </p>
+                  )}
+                  {assistantWrongSetting && (
+                    <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                      {wrongSettingText(assistantWrongSetting)}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(serviceChargeCents !== null || assistantChargeCents !== null) && (
+                <div className="rounded-md border bg-background/80 px-2.5 py-2 text-xs tabular-nums">
+                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                    Estimated charges per session ({formatDuration(form.durationMinutes * 60)})
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-muted-foreground">{serviceName}</span>
+                    <span>{serviceChargeCents !== null ? formatMoney(serviceChargeCents, null) : 'Not set'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-muted-foreground">{assistantTask?.name ?? ASSISTANT_SERVICE_NAME}</span>
+                    <span>{assistantChargeCents !== null ? formatMoney(assistantChargeCents, null) : 'Not set'}</span>
+                  </div>
+                  {serviceChargeCents !== null && assistantChargeCents !== null && (
+                    <div className="mt-1 flex items-center justify-between gap-2 border-t pt-1 font-medium">
+                      <span>Total</span>
+                      <span>{formatMoney(serviceChargeCents + assistantChargeCents, null)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
@@ -534,8 +786,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           </div>
         </fieldset>
 
-        {/* Every session it will book, with what we know about the therapist then; after saving, what happened to each. */}
-        {form.staffId && all.length > 0 && (form.repeat || result || checks.size > 0) && (
+        {/* Every session it will book, with what we know about the therapist (and assistant) then; after saving, what happened to each. */}
+        {(form.staffId || assistantChecks.size > 0) && all.length > 0 && (form.repeat || bookingOutcome || checks.size > 0 || assistantChecks.size > 0) && (
           <SessionList
             starts={all.slice(0, APPOINTMENT_CREATE_MAX)}
             durationMinutes={form.durationMinutes}
@@ -551,7 +803,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     })
             }
             checks={checks}
+            assistantChecks={assistantChecks}
             outcome={outcome}
+            assistantOutcome={assistantOutcome}
+            assistantRequested={assistantRequested}
+            assistantError={assistantError}
             tooMany={tooMany}
             showAll={form.repeat}
           />
@@ -574,6 +830,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             onBlocked={setRoomBlocked}
             suggestions={filterOptions}
           />
+          {otherLocation && (
+            <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+              <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+              {usualLocationText(otherLocation.name)}
+            </p>
+          )}
 
           <div className="space-y-1.5">
             <HelpTarget help={APPOINTMENTS_HELP.tags}>
@@ -604,7 +866,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       </div>
 
       <SheetFooter className="flex-row items-center gap-2 border-t">
-        {result ? (
+        {bookingOutcome ? (
           <Button type="button" className="ml-auto" onClick={onDone}>
             Done
           </Button>
@@ -619,25 +881,102 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     ? 'No sessions to book'
                     : excluded
                       ? 'Can’t be booked with this client'
-                    : warnings
-                      ? `${warnings} with a warning`
-                      : bookingNote || wrongSetting
-                        ? 'Check the therapist note'
-                      : sessions.length === 1
-                        ? 'Saved to Clockify'
-                        : `${sessions.length} sessions, saved to Clockify`}
+                      : assistantMissingPick
+                        ? assistantChoices.length
+                          ? 'Pick a therapist assistant'
+                          : 'No assistant available — untick to book without one'
+                        : assistantExcluded
+                          ? 'Assistant can’t be booked with this client'
+                          : totalWarnings
+                            ? `${totalWarnings} with a warning`
+                            : hasAnyNote
+                              ? otherLocation
+                                ? 'Check the location'
+                                : bookingNote || wrongSetting
+                                ? 'Check the therapist note'
+                                : 'Check the assistant note'
+                              : alsoBookAssistant
+                                ? sessions.length === 1
+                                  ? 'Therapist and assistant, saved to Clockify'
+                                  : `${sessions.length} sessions (+ assistant), saved to Clockify`
+                                : sessions.length === 1
+                                  ? 'Saved to Clockify'
+                                  : `${sessions.length} sessions, saved to Clockify`}
             </span>
             <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!body || !!roomBlocked || excluded || save.isPending}>
+            <Button type="submit" disabled={!canSubmit}>
               <Check aria-hidden="true" />
-              {save.isPending ? 'Booking…' : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${warnings || bookingNote || wrongSetting ? ' anyway' : ''}`}
+              {save.isPending
+                ? 'Booking…'
+                : `Book${sessions.length > 1 ? ` ${sessions.length} sessions` : ''}${totalWarnings || hasAnyNote ? ' anyway' : ''}`}
             </Button>
           </>
         )}
       </SheetFooter>
     </form>
+  );
+}
+
+function BookingOutcomeAlert({ outcome }: { outcome: BookingOutcome }) {
+  const t = outcome.therapist;
+  const a = outcome.assistant;
+  if (!a) {
+    return (
+      <Alert variant={t.created ? 'default' : 'destructive'} role="status">
+        {t.created ? <CircleCheck aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
+        <AlertTitle>
+          Booked {t.created} of {t.results.length}
+        </AlertTitle>
+        <AlertDescription>
+          {[t.skipped && `${t.skipped} already booked, so skipped`, t.failed && `${t.failed} not booked`].filter(Boolean).join('; ')}. Each one is marked below.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  const therapistBookedCount = t.created + t.skipped;
+  const assistantCreated = a.result?.created ?? 0;
+  const assistantFailed = a.error ? a.requested.length : (a.result?.failed ?? 0);
+  const assistantSkipped = a.result?.skipped ?? 0;
+  const assistantHasProblem = !!a.error || assistantFailed > 0;
+  const title =
+    assistantHasProblem && therapistBookedCount > 0
+      ? assistantCreated > 0
+        ? `Therapist booked; assistant partly booked (${assistantCreated} of ${a.requested.length})`
+        : 'Therapist booked; assistant not booked'
+      : `Therapist: ${t.created} of ${t.results.length} booked · Assistant: ${assistantCreated} of ${a.requested.length} booked`;
+  const therapistParts = [
+    t.created && `${t.created} booked`,
+    t.skipped && `${t.skipped} already booked`,
+    t.failed && `${t.failed} not booked`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const assistantParts = a.error
+    ? a.error
+    : [
+        assistantCreated && `${assistantCreated} booked`,
+        assistantSkipped && `${assistantSkipped} already booked`,
+        assistantFailed && `${assistantFailed} not booked`,
+      ]
+        .filter(Boolean)
+        .join(', ');
+  return (
+    <Alert variant={assistantHasProblem || t.failed ? 'destructive' : 'default'} role="status">
+      {assistantHasProblem || t.failed ? <AlertTriangle aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>
+        {therapistBookedCount > 0 && (
+          <span className="block">
+            The therapist’s {therapistBookedCount === 1 ? 'session is' : 'sessions are'} already booked in Clockify ({therapistParts}) and will not be sent again.
+          </span>
+        )}
+        <span className="block">
+          Assistant: {assistantParts}. Each session is marked below.
+        </span>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -647,14 +986,34 @@ function SessionList(p: {
   skipped: Set<string>;
   onToggle: ((d: Date) => void) | null;
   checks: Map<string, AvailabilityCheckMany['results'][number]>;
+  assistantChecks: Map<string, AvailabilityCheckMany['results'][number]>;
   outcome: Map<string, AppointmentCreateResult['results'][number]>;
+  assistantOutcome: Map<string, AppointmentCreateResult['results'][number]>;
+  assistantRequested: Set<string>;
+  assistantError: string | null;
   tooMany: boolean;
   /** false: one session, shown only for its warning. */
   showAll: boolean;
 }) {
+  const hasAssistantOutcome = p.assistantRequested.size > 0;
   const shown = (d: Date) => {
-    const c = p.checks.get(d.toISOString());
-    return p.outcome.has(d.toISOString()) || !!c?.conflict || !!c?.booked || !!c?.clientAway || !!c?.outsideAvailability || !!c?.onHold || c?.hoursSet === false;
+    const k = d.toISOString();
+    const c = p.checks.get(k);
+    const ac = p.assistantChecks.get(k);
+    return (
+      p.outcome.has(k) ||
+      p.assistantRequested.has(k) ||
+      !!c?.conflict ||
+      !!c?.booked ||
+      !!c?.clientAway ||
+      !!c?.outsideAvailability ||
+      !!c?.onHold ||
+      c?.hoursSet === false ||
+      !!ac?.conflict ||
+      !!ac?.booked ||
+      !!ac?.onHold ||
+      ac?.hoursSet === false
+    );
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
@@ -677,7 +1036,10 @@ function SessionList(p: {
           const k = key(d);
           const off = p.skipped.has(k);
           const c = p.checks.get(k);
+          const ac = p.assistantChecks.get(k);
           const r = p.outcome.get(k);
+          const ar = p.assistantOutcome.get(k);
+          const aWasRequested = p.assistantRequested.has(k);
           const end = new Date(d.getTime() + p.durationMinutes * 60_000);
           const note = r
             ? r.status === 'created'
@@ -698,16 +1060,35 @@ function SessionList(p: {
                       : null;
           // Not a warning: there's just nothing to check this day against.
           const noHours = !r && !note && c && !c.hoursSet;
+          const assistantNote = ar
+            ? ar.status === 'created'
+              ? null
+              : (ar.message ?? (ar.status === 'failed' ? 'Not booked' : 'Skipped'))
+            : aWasRequested && p.assistantError
+              ? `Not booked (${p.assistantError})`
+              : !r && ac?.conflict
+                ? conflictText(ac.conflict)
+                : !r && ac?.booked
+                  ? ac.booked === 1
+                    ? 'Already has a session then'
+                    : `Already has ${ac.booked} sessions then`
+                  : !r && ac?.onHold
+                    ? 'On hold for a proposal'
+                    : null;
+          const assistantNoHours = !r && !aWasRequested && !assistantNote && ac && !ac.hoursSet;
+          const assistantFailedRow = (aWasRequested && !!p.assistantError) || ar?.status === 'failed';
           return (
             <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', off && 'text-muted-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-                {r?.status === 'created' ? (
+                {r?.status === 'created' && !assistantFailedRow ? (
                   <CircleCheck className="size-4 text-success" />
+                ) : r?.status === 'created' && assistantFailedRow ? (
+                  <AlertTriangle className="size-4 text-warning" />
                 ) : r ? (
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
-                ) : c?.conflict ? (
+                ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : c?.booked || c?.clientAway || c?.outsideAvailability || c?.onHold ? (
+                ) : c?.booked || c?.clientAway || c?.outsideAvailability || c?.onHold || ac?.booked || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />
@@ -717,9 +1098,31 @@ function SessionList(p: {
                 <span className={cn('block tabular-nums', off && 'line-through')}>
                   {rowDate.format(d)} · {timeFmt.format(d)}–{timeFmt.format(end)}
                 </span>
-                {r?.status === 'created' && <span className="block text-xs text-success">Booked</span>}
-                {note && !off && <span className={cn('block text-xs', r?.status === 'skipped' ? 'text-muted-foreground' : !r && !c?.conflict ? 'text-warning' : 'text-destructive')}>{note}</span>}
+                {r?.status === 'created' && (
+                  <span className="block text-xs text-success">{hasAssistantOutcome ? 'Therapist: Booked' : 'Booked'}</span>
+                )}
+                {note && !off && (
+                  <span className={cn('block text-xs', r?.status === 'skipped' ? 'text-muted-foreground' : !r && !c?.conflict ? 'text-warning' : 'text-destructive')}>
+                    {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
+                  </span>
+                )}
                 {noHours && !off && <span className="block text-xs text-muted-foreground">No hours set for this day</span>}
+                {ar?.status === 'created' && <span className="block text-xs text-success">Assistant: Booked</span>}
+                {assistantNote && !off && (
+                  <span
+                    className={cn(
+                      'block text-xs',
+                      ar?.status === 'skipped'
+                        ? 'text-muted-foreground'
+                        : assistantFailedRow || (!r && ac?.conflict)
+                          ? 'text-destructive'
+                          : 'text-warning',
+                    )}
+                  >
+                    Assistant: {assistantNote}
+                  </span>
+                )}
+                {assistantNoHours && !off && <span className="block text-xs text-muted-foreground">Assistant: No hours set for this day</span>}
                 {off && <span className="block text-xs">Won’t be booked</span>}
               </span>
               {p.onToggle && (

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { clientAvailableAt, clientAwayAt, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { clientAvailableAt, clientAwayAt, isAssistantService, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -73,6 +73,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
       const windows = await loadClientAvailability(db, [client.id]);
+      const searchAssist = isAssistantService(service.name);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -82,7 +83,15 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
           return hit ? [{ date: d, reason: hit.reason }] : [];
         }),
         outside: dates.filter((d) => clientAvailableAt(windows, d, isoWeekday(d), startMin, endMin) === false),
-        booked: dates.filter((d) => busy.some((b) => b.d === d && b.workspace_id === client!.workspace_id && b.clockify_project_id === client!.clockify_project_id)),
+        booked: dates.filter((d) =>
+          busy.some(
+            (b) =>
+              b.d === d &&
+              b.workspace_id === client!.workspace_id &&
+              b.clockify_project_id === client!.clockify_project_id &&
+              isAssistantService(b.task_name) === searchAssist,
+          ),
+        ),
       };
       await writeAudit(db, {
         ...auditContext(req),

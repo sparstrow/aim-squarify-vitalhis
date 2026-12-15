@@ -93,6 +93,59 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'therapist-assistant',
+    area: 'Clients',
+    title: 'Book a client who needs a therapist assistant',
+    summary:
+      'Some clients need a therapist assistant with a service. You switch that on once for the client; booking then saves the therapist’s session and the assistant’s session from one form, each with its own charge.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open the client’s profile and edit the Agreed schedule. Under Therapist assistant, switch on each service that needs one. Add the preferred assistants: the first one is filled in for you when booking.',
+        shot: { src: 'assistant-client.png', caption: 'Therapist assistant on the agreed schedule: services switched on and a preferred assistant.' },
+      },
+      {
+        text: 'Book a session as usual. When you pick that client and service, Needs a therapist assistant appears with Also book the assistant ticked. Check the assistant and, if you have billing access, both charges, then click Book.',
+        shot: { src: 'assistant-booking.png', caption: 'The booking form with the assistant picked and both charges.' },
+      },
+      {
+        text: 'For weekly standing sessions, add one for the therapist and another for the assistant with the service Therapy Assistance, at the same day and time. Until both exist, the therapist’s row warns you.',
+        shot: { src: 'assistant-standing.png', caption: 'A standing session warning that no assistant session covers it.' },
+      },
+    ],
+    situations: [
+      { when: 'You untick Also book the assistant', shows: 'Only the therapist is booked. The session is marked No assistant on the Appointments table until an assistant session covers it.' },
+      { when: 'The client’s project in Clockify has no Therapy Assistance', shows: 'The form asks you to add it in Clockify; you can still book the therapist.' },
+      { when: 'The therapist is booked but the assistant isn’t', shows: 'The form lists which assistant sessions failed. The therapist sessions stay booked; book again with the same details to add just the assistant.' },
+      { when: 'You don’t have billing access', shows: 'The note and the assistant picker show, without charges.' },
+      { when: 'Nobody can be picked', shows: 'Add Therapy Assistance to a staff member’s services. Anyone on the client’s avoid list is left out.' },
+    ],
+  },
+  {
+    id: 'service-locations',
+    area: 'Clients',
+    title: 'Set a different location for each service',
+    summary:
+      'For a client who has some services at one clinic and some at another. Booking then fills in the right location for the service and warns you if you pick a different one.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open the client’s profile and the Agreed schedule. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
+        shot: { src: 'locations-client.png', caption: 'Each service with its own location.' },
+      },
+      {
+        text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',
+        shot: { src: 'locations-booking.png', caption: 'A different location picked, with the warning.' },
+      },
+    ],
+    situations: [
+      { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
+      { when: 'A standing session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
+      { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
+      { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
+    ],
+  },
+  {
     id: 'export-excel',
     area: 'Clients',
     title: 'Export a table to Excel',

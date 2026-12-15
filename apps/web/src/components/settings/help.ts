@@ -16,6 +16,17 @@ export const SETTINGS_HELP = {
     body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
     note: 'While off, settings already ticked are kept and come back when it’s switched on.',
   },
+  therapistAssistant: {
+    title: 'Therapist assistant',
+    body: 'Clinic-wide rule for how therapist assistants cover sessions when a client needs one alongside a service.',
+  },
+  assistantCoverage: {
+    title: 'Therapist assistant attends',
+    body: 'How much of a therapy session the therapist assistant covers. A Therapy Assistance session must cover that span for the warning to clear.',
+    options: [
+      { value: 'whole', label: 'Whole session', desc: 'The assistant attends from the start of the session to the end.' },
+    ],
+  },
   notifications: {
     title: 'Notifications',
     body: 'Which things the app tells owners and admins about, in the bell and on the Notifications page. Grouped by part of the app.',
