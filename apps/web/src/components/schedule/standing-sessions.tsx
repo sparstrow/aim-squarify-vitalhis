@@ -320,6 +320,7 @@ export function StandingForm({
     onSuccess: (next) => {
       onSaved(next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success(standing ? 'Standing session saved' : 'Standing session added');
       onDone();
     },

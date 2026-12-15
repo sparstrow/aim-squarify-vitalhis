@@ -17,6 +17,7 @@ export * from './access.ts';
 export * from './staff-profile.ts';
 export * from './locations.ts';
 export * from './schedule.ts';
+export * from './standing-sessions.ts';
 export * from './clinic-settings.ts';
 export * from './exclusions.ts';
 export * from './slot-finder.ts';

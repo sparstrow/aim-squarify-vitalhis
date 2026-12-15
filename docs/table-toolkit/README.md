@@ -12,7 +12,7 @@ Toolbar controls (left to right):
 ## Data model (`apps/api/migrations/0007_table_views.sql`)
 | Table | Purpose |
 |---|---|
-| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
+| `table_views` | Per-user saved views (`id`, `user_id → users`, `table_key` in `'appointments' \| 'clients' \| 'services' \| 'standing_sessions'`, `name` 1–60 chars, `is_default`, `config` JSONB, `created_at`, `updated_at`, `deleted_at`). A partial unique index (`table_views_one_default_idx`) enforces at most one default view per `(user_id, table_key)` where `deleted_at IS NULL`. **Treated as PHI** (filter values can contain client names), so saved views live in Postgres only and are soft-deleted. |
 
 ### Shared filter tree (`packages/shared/src/table-filter.ts`)
 - Operators: `is`, `is_not`, `contains`, `not_contains`, `is_empty`, `is_not_empty`, `gt`, `lt`, `between`.

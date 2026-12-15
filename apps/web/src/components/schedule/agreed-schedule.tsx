@@ -112,6 +112,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
     mutationFn: (row: StandingSession) => api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${row.id}`, { method: 'DELETE' }),
     onSuccess: (next) => {
       queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success('Standing session removed');
     },
     onError: (err) => toast.error(err.message),

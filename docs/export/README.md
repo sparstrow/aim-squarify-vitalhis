@@ -18,6 +18,7 @@ An **Export** button on every table downloads it as an Excel (`.xlsx`) file: **C
 | Table | Rows you can pick | What the file holds |
 |---|---|---|
 | Appointments | Selected rows, This page, All rows in this view | Visible columns in on-screen order. **Amount** only with billing access. |
+| Standing sessions | Selected rows, This page, All rows in this view | Visible columns: client, day, times, service, therapist, location, room, dates and checks. |
 | Services | Selected rows, All rows in this view | Visible columns, including price group rates with billing access. |
 | Location rooms | The rooms on screen | The rooms table for the week on screen. |
 | Notes | Every note matching the filters (the screen stops at 200) | Record, type, note, author, date, status and, for invalid notes, who marked them and why. |

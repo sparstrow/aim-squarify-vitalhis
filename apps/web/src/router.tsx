@@ -16,6 +16,7 @@ import { KnowledgePage } from '@/pages/knowledge';
 import { SlotFinderPage } from '@/pages/slot-finder';
 import { ScheduleProposalsPage } from '@/pages/schedule-proposals';
 import { AppointmentsPage } from '@/pages/appointments';
+import { StandingSessionsPage } from '@/pages/standing-sessions';
 import { ClientsPage } from '@/pages/clients';
 import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
@@ -70,6 +71,7 @@ const appRoute = createRoute({
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
 const auditLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/audit-log', component: AuditLogPage });
 const appointmentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/appointments', component: AppointmentsPage });
+const standingRoute = createRoute({ getParentRoute: () => appRoute, path: '/standing-sessions', component: StandingSessionsPage });
 const clientsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/clients',
@@ -141,7 +143,7 @@ const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

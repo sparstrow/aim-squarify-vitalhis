@@ -318,6 +318,46 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'standing-sessions',
+    area: 'Scheduling',
+    title: 'Work with standing sessions',
+    summary:
+      'See every client’s regular weekly sessions in one table, find the ones that need attention, and add, change, end or remove them, one at a time or several at once.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    steps: [
+      {
+        text: 'Open Standing sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
+        shot: { src: 'standing-list.png', caption: 'One therapist’s weekly sessions, filtered and grouped.' },
+      },
+      {
+        text: 'Open To check to work through what needs attention. The Checks column says why each row is there.',
+        shot: { src: 'standing-check.png', caption: 'Sessions with a warning.' },
+      },
+      {
+        text: 'Click a row to see all its details. Edit changes it, Remove is for one entered by mistake, and Open the client’s agreed schedule goes to the client.',
+        shot: { src: 'standing-pane.png', caption: 'A session that still needs a therapist assistant.' },
+      },
+      {
+        text: 'Click New standing session, pick the client, then the service, therapist, day, time and place, and click Add standing session. Nothing is booked in Clockify.',
+        shot: { src: 'standing-new.png', caption: 'A new weekly session for a client.' },
+      },
+      {
+        text: 'To change several at once, tick their rows, then click Edit sessions (or Remove).',
+        shot: { src: 'standing-bulk-bar.png', caption: 'Two rows ticked.' },
+      },
+      {
+        text: 'Switch on only what should change: therapist, location and room, or the Until date. Then click Update. To end sessions, set their Until date to the last day they happen.',
+        shot: { src: 'standing-bulk-edit.png', caption: 'Setting an end date on two sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
+      { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
+      { when: 'A client isn’t listed in New standing session', shows: 'They have no services taken. Add their services on the Clients page first.' },
+      { when: 'You want the same list again later', shows: 'Set the filters, grouping and columns, then save them under Views. Export downloads the list to Excel if you may export data.' },
+    ],
+  },
+  {
     id: 'accept-schedule',
     area: 'Scheduling',
     title: 'Accept a schedule',

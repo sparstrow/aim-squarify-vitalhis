@@ -6,8 +6,6 @@ import {
   ArrowUp,
   Calendar,
   CalendarX2,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   CloudOff,
   Command as CommandIcon,
@@ -61,7 +59,6 @@ import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -89,6 +86,7 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { TablePagination } from '@/components/data-table/pagination';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
@@ -394,91 +392,6 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
 }
 
 const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
-
-// ─── Footer pagination ───
-
-function Pagination(props: {
-  page: number;
-  pageSize: RangePrefs['pageSize'];
-  total: number;
-  summaryText?: string;
-  onPage: (page: number) => void;
-  onPageSize: (size: RangePrefs['pageSize']) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(props.total / props.pageSize));
-  const first = props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1;
-  const last = Math.min(props.page * props.pageSize, props.total);
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs">
-      <p className="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
-        <span className="font-medium text-foreground">
-          {first.toLocaleString()}–{last.toLocaleString()}
-        </span>{' '}
-        of {props.total.toLocaleString()} {props.total === 1 ? 'appointment' : 'appointments'}
-        {props.summaryText && <span className="ml-2 hidden sm:inline">· {props.summaryText}</span>}
-      </p>
-      <div className="flex items-center gap-2">
-        <Label htmlFor="appt-page-size" className="text-xs font-normal text-muted-foreground">
-          Rows per page:
-        </Label>
-        <Select value={String(props.pageSize)} onValueChange={(v) => props.onPageSize(Number(v) as RangePrefs['pageSize'])}>
-          <SelectTrigger id="appt-page-size" size="sm" className="h-7 w-18 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PAGE_SIZES.map((n) => (
-              <SelectItem key={n} value={String(n)}>
-                {n}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <Label htmlFor="appt-page" className="sr-only">
-          Page
-        </Label>
-        <Select value={String(props.page)} onValueChange={(v) => props.onPage(Number(v))}>
-          <SelectTrigger id="appt-page" size="sm" className="h-7 w-16 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Array.from({ length: pages }, (_, i) => (
-              <SelectItem key={i} value={String(i + 1)}>
-                {i + 1}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <span className="text-muted-foreground">
-          of {pages} {pages === 1 ? 'page' : 'pages'}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => props.onPage(props.page - 1)}
-          disabled={props.page <= 1}
-          aria-label="Previous page"
-          title="Previous page (Alt+←)"
-        >
-          <ChevronLeft className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7"
-          onClick={() => props.onPage(props.page + 1)}
-          disabled={props.page >= pages}
-          aria-label="Next page"
-          title="Next page (Alt+→)"
-        >
-          <ChevronRight className="size-4" />
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 // ─── Page ───
 
@@ -1547,7 +1460,8 @@ export function AppointmentsPage() {
                 </Table>
 
                 {summary && (
-                  <Pagination
+                  <TablePagination
+                    noun={['appointment', 'appointments']}
                     page={page}
                     pageSize={rangePrefs.pageSize}
                     total={summary.count}
