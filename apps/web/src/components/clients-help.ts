@@ -33,6 +33,20 @@ export const CLIENTS_HELP = {
     body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
+  flags: {
+    title: 'Flags',
+    body: 'Warnings for this client. Switch one on and the app reminds whoever is changing their sessions or looking for cover.',
+    note: 'Kept in VitalHIS only. Nothing is changed in Clockify.',
+  },
+  noticeBeforeChange: {
+    title: 'Give notice before a change',
+    body: 'The family wants to hear first. Moving a session, changing a standing session or looking for cover reminds you to tell them.',
+  },
+  keepTherapist: {
+    title: 'Keep this therapist',
+    body: 'Only the therapists picked here should see this client, for the services they offer. Sick-day cover suggests nobody else; booking someone else warns but can still be saved.',
+    note: 'Preferred therapists only puts people first in the list. This rules others out.',
+  },
   dyad: {
     title: 'Dyad',
     body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes make a dyad; anything else is shown as double-booked.',

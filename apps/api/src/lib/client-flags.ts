@@ -1,0 +1,63 @@
+import { isAssistantService } from '@vitalhis/shared';
+import type { DbClient } from '../db/pool.ts';
+
+/** A client's flags, for the checks. Only clients with a flag on are loaded. */
+
+export interface KeptTherapist {
+  id: string;
+  name: string;
+  services: { id: string; name: string }[];
+}
+export interface FlagSet {
+  notice: boolean;
+  /** Empty unless "keep this therapist" is on. */
+  kept: KeptTherapist[];
+}
+
+const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The kept therapists who could be expected for this service, or null when the flag doesn't apply:
+ * it's off, none of them offers the service, or it's an assistant session. With no service known,
+ * all of them.
+ */
+export function keptFor(flags: FlagSet | undefined, service: { id?: string | null; name?: string | null }): KeptTherapist[] | null {
+  if (!flags?.kept.length || isAssistantService(service.name)) return null;
+  const known = !!(service.id || service.name);
+  const offering = known
+    ? flags.kept.filter((k) => k.services.some((s) => s.id === service.id || (!!service.name && tidy(s.name) === tidy(service.name))))
+    : flags.kept;
+  return offering.length ? offering : null;
+}
+
+/** Their names when `staffId` isn't one of them (a warning), else null. */
+export function keptInstead(flags: FlagSet | undefined, staffId: string | null, service: { id?: string | null; name?: string | null }): string[] | null {
+  const kept = keptFor(flags, service);
+  return kept && !kept.some((k) => k.id === staffId) ? kept.map((k) => k.name) : null;
+}
+
+/** Flags by client id and by "workspace|Clockify project". */
+export async function loadClientFlags(q: DbClient, workspaces: readonly string[], clientIds: readonly string[], projectIds: readonly string[] = []) {
+  const { rows } = await q.query<{ id: string; workspace_id: string; clockify_project_id: string; notice: boolean; kept: KeptTherapist[] }>(
+    `SELECT c.id, c.workspace_id, c.clockify_project_id, c.notice_before_change AS notice,
+            coalesce((
+              SELECT json_agg(json_build_object('id', st.id, 'name', st.name, 'services', coalesce((
+                       SELECT json_agg(json_build_object('id', sv.id, 'name', sv.name))
+                         FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
+                        WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '[]'))
+                     ORDER BY lower(st.name), st.id)
+                FROM client_kept_staff k
+                JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL
+               WHERE k.client_id = c.id AND k.deleted_at IS NULL AND c.keep_therapist), '[]') AS kept
+       FROM clients c
+      WHERE c.deleted_at IS NULL AND (c.notice_before_change OR c.keep_therapist)
+        AND (c.id = ANY($1::uuid[]) OR (c.workspace_id = ANY($2::text[]) AND c.clockify_project_id = ANY($3::text[])))`,
+    [clientIds, workspaces, projectIds],
+  );
+  const byId = new Map(rows.map((r) => [r.id, { notice: r.notice, kept: r.kept }]));
+  const byProject = new Map(rows.map((r) => [`${r.workspace_id}|${r.clockify_project_id}`, { notice: r.notice, kept: r.kept }]));
+  return {
+    of: (clientId: string | null | undefined): FlagSet | undefined => (clientId ? byId.get(clientId) : undefined),
+    ofProject: (workspace: string, project: string | null | undefined): FlagSet | undefined => (project ? byProject.get(`${workspace}|${project}`) : undefined),
+  };
+}

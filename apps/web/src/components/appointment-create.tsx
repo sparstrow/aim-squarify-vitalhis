@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
   ASSISTANT_SERVICE_NAME,
-  CLIENT_EXCLUDED_TEXT,
+  CLIENT_EXCLUDED_TEXT, keepTherapistText,
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
@@ -257,11 +257,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
 
   const check = useQuery({
-    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, sessions],
+    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, serviceName, sessions],
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, sessions },
+        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, service: serviceName, sessions },
       }),
     enabled: !!form.staffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
@@ -272,7 +272,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, sessions },
+        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, service: assistantTask?.name ?? ASSISTANT_SERVICE_NAME, sessions },
       }),
     enabled: alsoBookAssistant && !!assistantStaffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
@@ -292,6 +292,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const wrongSetting = form.staffId && check.data && !bookingOutcome ? check.data.wrongSetting : null;
   // Clients to avoid: the server refuses the booking, so it can't be sent.
   const excluded = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.excluded);
+  const keep = form.staffId && form.clientId && check.data && !bookingOutcome ? check.data.keep : null;
   const assistantBookingNote = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.bookingNote : null;
   const assistantWrongSetting = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.wrongSetting : null;
   const assistantExcluded = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.excluded);
@@ -465,6 +466,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                 <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
+              </p>
+            )}
+            {keep && (
+              <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {keepTherapistText(keep)}
               </p>
             )}
             {wrongSetting && (

@@ -1,4 +1,4 @@
-import { CLIENT_EXCLUDED_TEXT, WORK_SETTING_LABELS, type SlotProblem } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, keepTherapistText, WORK_SETTING_LABELS, type SlotProblem } from '@vitalhis/shared';
 import { formatHm } from '@/lib/locations';
 
 /** What stands in a therapist's way, in words. Used by the Slot Finder and sick-day cover. */
@@ -31,6 +31,8 @@ export function problemText(p: SlotProblem, total: number): string {
       return p.hours?.length ? `Works ${p.hours.map((h) => `${formatHm(h.start)}–${formatHm(h.end)}`).join(', ')}${which}` : `Doesn’t work that day${which}`;
     case 'wrong_location':
       return `Works at ${p.locations?.join(', ') ?? 'another location'} then${which}`;
+    case 'keep_therapist':
+      return keepTherapistText(p.names ?? []);
     case 'booked':
       return `Already booked then${which}`;
     case 'over_max':

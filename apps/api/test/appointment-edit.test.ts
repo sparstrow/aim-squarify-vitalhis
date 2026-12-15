@@ -673,6 +673,7 @@ describe('booking new sessions', () => {
       bookingNote: null,
       wrongSetting: null,
       excluded: false,
+      keep: null,
       results: [
         { conflict: null, hoursSet: false, booked: 1, dyad: null, clientAway: false, outsideAvailability: false, onHold: false, workLocation: null },
         { conflict: null, hoursSet: false, booked: 0, dyad: null, clientAway: false, outsideAvailability: false, onHold: false, workLocation: null },

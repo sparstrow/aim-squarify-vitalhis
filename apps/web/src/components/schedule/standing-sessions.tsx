@@ -27,6 +27,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText,
   isWarningNote,
+  NOTICE_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -315,6 +316,8 @@ export function StandingForm({
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
   const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
   const ignoreBlocked = useCallback(() => {}, []);
+  const moving =
+    !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
 
   const save = useMutation({
     mutationFn: () =>
@@ -503,6 +506,12 @@ export function StandingForm({
         </div>
         {datesBad && <p className="text-xs text-destructive">{datesBad}</p>}
 
+        {moving && schedule.noticeBeforeChange && (
+          <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {NOTICE_TEXT}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other standing
           sessions.

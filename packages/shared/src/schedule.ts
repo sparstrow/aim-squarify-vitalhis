@@ -242,6 +242,8 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('no_hours') }),
   /** A note, not a problem: the therapist's other session then makes a dyad. */
   z.object({ kind: z.literal('dyad') }),
+  /** The client keeps their therapist (a client flag), and this isn't them. */
+  z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
   /** A therapist_clash where someone said no to a dyad. */
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
@@ -296,6 +298,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 
 /** GET /api/clients/:id/agreed-schedule. */
 export const agreedScheduleSchema = z.object({
+  /** Client flag: remind the user to tell the family before changing a session. */
+  noticeBeforeChange: z.boolean(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
   /** Where the client has each service, when they differ. */
@@ -464,6 +468,9 @@ export const draftWarningSchema = z.union([
   outsideAvailabilityWarningSchema,
   z.object({ kind: z.literal('dyad') }),
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
+  z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
+  /** The draft moved a standing session of a family that wants notice. */
+  z.object({ kind: z.literal('tell_family') }),
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 

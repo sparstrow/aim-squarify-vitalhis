@@ -4,6 +4,7 @@ import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
+import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 
 /**
@@ -104,6 +105,16 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     drafts.map((d) => d.clientId),
     entries.flatMap((e) => (e.clockify_project_id ? [e.clockify_project_id] : [])),
   );
+  const flags = await loadClientFlags(q, [], drafts.map((d) => d.clientId));
+  // Drafts that moved their standing session: the family may want to hear first.
+  const { rows: moved } = await q.query<{ id: string }>(
+    `SELECT d.id FROM draft_sessions d
+       JOIN standing_sessions s ON s.id = d.standing_session_id
+      WHERE d.id = ANY($1::uuid[])
+        AND (s.staff_id <> d.staff_id OR s.start_time <> d.start_time OR s.minutes <> d.minutes OR s.weekday <> extract(isodow FROM d.on_date))`,
+    [drafts.map((d) => d.id)],
+  );
+  const changed = new Set(moved.map((m) => m.id));
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
@@ -140,6 +151,11 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     }
 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
+
+    const flag = flags.of(d.clientId);
+    const keep = keptInstead(flag, d.staffId, { name: d.serviceName });
+    if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
+    if (flag?.notice && changed.has(d.id)) warnings.push({ kind: 'tell_family' });
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });

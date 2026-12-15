@@ -28,6 +28,15 @@ export const COVER_HELP = {
     title: 'Almost fits',
     body: 'One thing is in the way, said in words (for example already booked, or hours at another location). Worth a look when nobody can take it.',
   },
+  notice: {
+    title: 'Give notice before a change',
+    body: 'A flag on this client. The family wants to hear before their session is moved, cancelled or given to someone else.',
+  },
+  keep: {
+    title: 'Keep this therapist',
+    body: 'A flag on this client. Only the therapists named on their profile may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
+    note: 'The session is still cancelled by you: cover changes nothing.',
+  },
   dyads: {
     title: 'Dyad options',
     body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, at the same place, and one session lasts the whole of the other.',

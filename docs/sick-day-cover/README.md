@@ -33,6 +33,9 @@ At most three of each are listed. They are suggestions: check with the therapist
 
 States: skeletons while loading, error with retry, a start message before a therapist is picked, "No sessions that day", a message when the session's service isn't one of ours, and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, the lines that need it, each session, each list and each badge (`apps/web/src/components/cover/help.ts`).
 
+## Client flags
+A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Keep this therapist** lists only the kept therapists, under Can take it, Almost fits and dyads; when none can, the advice is to cancel and tell the family. Cover still changes nothing.
+
 ## Data model
 No tables of its own: it reads what the Slot Finder reads, plus `draft_sessions`, `schedule_weeks`, `standing_sessions`, `client_time_off` and `client_preferred_assistants`.
 

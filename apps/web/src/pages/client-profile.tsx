@@ -13,7 +13,7 @@ import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusBadge } from '@/components/care-status';
-import { CareStatusSection, DyadSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
+import { CareStatusSection, ClientFlagsSection, DyadSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
@@ -250,6 +250,11 @@ function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean;
         <Card>
           <CardContent>
             <DyadSection c={c} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ClientFlagsSection key={c.id} c={c} />
           </CardContent>
         </Card>
         <Card>

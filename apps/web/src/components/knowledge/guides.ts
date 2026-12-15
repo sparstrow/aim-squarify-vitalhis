@@ -628,6 +628,7 @@ export const GUIDES: Guide[] = [
       { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
+      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Keep this therapist only the kept therapists. If none can, cancel the session and tell the family.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
       { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
@@ -663,6 +664,33 @@ export const GUIDES: Guide[] = [
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
+    ],
+  },
+  {
+    id: 'client-flags',
+    area: 'Scheduling',
+    title: 'Flag a client who needs notice or keeps their therapist',
+    summary:
+      'Two switches on a client’s profile. Give notice before a change reminds you to tell the family. Keep this therapist rules everyone else out: sick-day cover suggests nobody else.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile. Under Flags, switch on Give notice before a change if the family wants to hear first.',
+      },
+      {
+        text: 'Switch on Keep this therapist, then pick the therapist, or each one of a small team. Nothing is flagged until someone is picked.',
+        shot: { src: 'flags-profile.png', caption: 'Both flags on, with the two therapists this client keeps.' },
+      },
+      {
+        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, cancel the session yourself.',
+        shot: { src: 'flags-cover.png', caption: 'A flagged client’s session on the Sick-day cover page.' },
+      },
+    ],
+    situations: [
+      { when: 'You move a session, or change a standing session’s day, time or therapist, for a client who needs notice', shows: '“Tell the family before changing this”.' },
+      { when: 'A week draft moves a client who needs notice off their standing session', shows: '“Moved from its standing session: tell the family first” on the draft session.' },
+      { when: 'You book, draft or add a standing session with someone who isn’t kept', shows: '“Client keeps their therapist” and their names. You can still save.' },
+      { when: 'None of the kept therapists offers the service, or it’s a therapist assistant session', shows: 'Nothing: the flag doesn’t apply.' },
     ],
   },
   {

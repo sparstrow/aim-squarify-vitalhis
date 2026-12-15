@@ -46,6 +46,8 @@ export const SLOT_PROBLEMS = [
   'over_max',
   /** Held for another client's proposed schedule (Schedule Proposals): a warning, not a block. */
   'on_hold',
+  /** The client keeps their therapist (a client flag), and this isn't them. */
+  'keep_therapist',
 ] as const;
 export type SlotProblemKind = (typeof SLOT_PROBLEMS)[number];
 
@@ -58,6 +60,8 @@ export const slotProblemSchema = z.object({
   dates: z.array(z.string()),
   /** outside_hours: their hours that day (first date). */
   hours: z.array(z.object({ start: z.string(), end: z.string() })).optional(),
+  /** keep_therapist: who the client keeps. */
+  names: z.array(z.string()).optional(),
   /** wrong_location: where their hours are. */
   locations: z.array(z.string()).optional(),
   /** wrong_setting. */

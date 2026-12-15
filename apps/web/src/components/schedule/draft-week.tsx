@@ -28,7 +28,7 @@ import {
   CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   DYAD_TEXT,
-  dyadRefusedText,
+  dyadRefusedText, keepTherapistText,
   isWarningNote,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -76,6 +76,10 @@ export function draftWarningText(w: DraftWarning): string {
       return 'No hours set to check against';
     case 'dyad':
       return DYAD_TEXT;
+    case 'keep_therapist':
+      return keepTherapistText(w.names);
+    case 'tell_family':
+      return 'Moved from its standing session: tell the family first';
     case 'dyad_refused':
       return dyadRefusedText(w.by);
     case 'not_bookable':

@@ -23,6 +23,7 @@ import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
@@ -196,6 +197,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     [staffIds, clientIds],
   );
   const hadSession = new Set(seen.rows.map((r) => `${r.client_id}|${r.staff_id}`));
+  const flags = await loadClientFlags(q, [], clientIds);
   const away = byClient(await loadClientTimeOff(q, clientIds, today, null));
   const windows = byClient(await loadClientAvailability(q, clientIds));
   const flagged = await q.query<{ client_id: string; service_id: string }>(
@@ -247,6 +249,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
+      const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name });
+      if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
       const side = (client: string, dyad: DyadSetting | null, service: string, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
         client, dyad, assistant: isAssistantService(service), start, end: start + minutes, location, from, to,
       });
@@ -351,7 +355,9 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     [client.id],
   );
   const assistantProviders = await loadAssistantProviders(q, client.workspace_id);
+  const flags = (await loadClientFlags(q, [], [client.id])).of(client.id);
   return {
+    noticeBeforeChange: flags?.notice ?? false,
     serviceLocations,
     assistant: {
       serviceIds: assistantServiceIds,

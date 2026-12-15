@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CalendarCheck2, ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
-import { dyadRefusal, dyadRefusedText, type CoverDyad, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff, type SlotCandidate } from '@vitalhis/shared';
+import { dyadRefusal, dyadRefusedText, NOTICE_TEXT, type CoverDyad, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff, type SlotCandidate } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -69,15 +69,39 @@ function DyadOption({ d, session }: { d: CoverDyad; session: CoverSession }) {
       ) : (
         <>
           <span className="font-medium">{d.helperName}</span> takes {d.movedClientName} ({span({ start: d.movedStart, end: d.movedEnd })}) together with {d.withClientName} ({withSpan}), so{' '}
-          <span className="font-medium">{d.staffName}</span> is free for {session.clientName}.
+          <span className="font-medium">{d.staffName}</span> is free for {session.clientName}.{d.movedNotice && ` Tell ${d.movedClientName}’s family first.`}
         </>
       )}
     </li>
   );
 }
 
+/** What the client's flags mean for covering this session. */
+function FlagNotes({ s }: { s: CoverSession }) {
+  if (!s.notice && s.keptOnly === null) return null;
+  return (
+    <div className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400">
+      {s.notice && (
+        <p>
+          <HelpTarget help={COVER_HELP.notice}>{NOTICE_TEXT}</HelpTarget>
+        </p>
+      )}
+      {s.keptOnly !== null && (
+        <p>
+          <HelpTarget help={COVER_HELP.keep}>{s.keptOnly.length ? `Keeps their therapist: only ${s.keptOnly.join(', ')} can cover` : 'Keeps their therapist: nobody else covers'}</HelpTarget>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What to say when nobody is free, and why a dyad isn't suggested if it isn't. */
 function nobodyText(s: CoverSession, almost: number) {
+  if (s.keptOnly !== null) {
+    if (s.dyads.length) return 'Nobody is free. A dyad with their therapist could cover it.';
+    if (almost) return 'Nobody is free. See who almost fits, or cancel it and tell the family.';
+    return 'Cancel this session and tell the family.';
+  }
   if (s.dyads.length) return 'Nobody is free. A dyad could cover it, or take it yourself.';
   const next = almost ? 'See who almost fits, or take it yourself.' : 'Take it yourself, or ask the family about another time.';
   const refused = dyadRefusal(s.clientDyad);
@@ -116,6 +140,7 @@ function SessionCard({ s }: { s: CoverSession }) {
           )}
         </div>
         <p className="text-sm text-muted-foreground">{[s.serviceName ?? 'No service', s.location].filter(Boolean).join(' · ')}</p>
+        <FlagNotes s={s} />
       </CardHeader>
       <CardContent className="p-0">
         {!s.serviceId ? (
@@ -170,7 +195,7 @@ function SessionCard({ s }: { s: CoverSession }) {
             )}
             {s.cantCount > 0 && (
               <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-                {plural(s.cantCount, 'other')} can’t: they don’t offer the service, aren’t bookable, are on the avoid list, or have more than one thing in the way.
+                {plural(s.cantCount, 'other')} can’t: they don’t offer the service, aren’t bookable, are on the avoid list,{s.keptOnly !== null && ' aren’t the therapist this client keeps,'} or have more than one thing in the way.
               </p>
             )}
           </>

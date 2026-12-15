@@ -521,6 +521,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           }
           // The form's client: moving the session to a client on the avoid list is refused.
           projectId={form.clientId || null}
+          service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
           onConflict={setUnavailable}
         />
 

@@ -337,6 +337,9 @@ await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00'
 // Tess has covered for Ava before; the family asks for her first.
 await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
 await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Settles quickly with her', $3) RETURNING id`, [C('AT').id, staff['Tess Nolan']!.id, ownerId]);
+// Flags: Ava's family hears before a change, and only Alex or Tess may see her.
+await q(`UPDATE clients SET notice_before_change = true, keep_therapist = true WHERE id = $1 RETURNING id`, [C('AT').id]);
+for (const who of ['Alex Rivera', 'Tess Nolan']) await q(`INSERT INTO client_kept_staff (client_id, staff_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [C('AT').id, staff[who]!.id, ownerId]);
 for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
 for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
 await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last

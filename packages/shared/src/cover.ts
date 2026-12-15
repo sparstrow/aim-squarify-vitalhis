@@ -35,6 +35,8 @@ export const coverDyadSchema = z.discriminatedUnion('kind', [
     helperId: z.uuid(),
     helperName: z.string(),
     movedClientName: z.string(),
+    /** The moved client's family wants to hear first. */
+    movedNotice: z.boolean(),
     movedStart: z.string(),
     movedEnd: z.string(),
     ...dyadWith,
@@ -64,6 +66,10 @@ export const coverSessionSchema = z.object({
   candidates: z.array(slotCandidateSchema),
   /** Others, ruled out. */
   cantCount: z.number().int(),
+  /** The client wants to hear before a change. */
+  notice: z.boolean(),
+  /** The client keeps their therapist: the only others who may cover (maybe none). Null = no such limit. */
+  keptOnly: z.array(z.string()).nullable(),
   /** Can this client be in a dyad? Null = not set. */
   clientDyad: z.enum(DYAD_SETTINGS).nullable(),
   /** Only when nobody is free: ways a dyad would cover it. */

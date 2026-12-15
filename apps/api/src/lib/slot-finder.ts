@@ -20,6 +20,7 @@ import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
@@ -175,6 +176,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ws, q.serviceId, client?.id ?? null, client?.clockify_project_id ?? null],
   );
   const ids = staff.map((s) => s.id);
+  const flags = client ? (await loadClientFlags(db, [], [client.id])).of(client.id) : undefined;
 
   // One query at a time (the pool is shared with the other routes).
   const schedules = await loadScheduleHours(db, ids);
@@ -309,6 +311,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     if (s.booking_status === 'not_bookable') add({ kind: 'not_bookable', dates: [] });
     if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
     if (s.excluded) add({ kind: 'excluded', dates: [] });
+    const keep = keptInstead(flags, s.id, service);
+    if (keep) add({ kind: 'keep_therapist', dates: [], names: keep });
     const wrong = settingMismatch(setting, s.work_settings);
     if (wrong) add({ kind: 'wrong_setting', dates: [], setting: wrong });
 

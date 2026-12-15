@@ -8,6 +8,9 @@ import {
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
   clientDyadUpdateSchema,
+  clientFlagsUpdateSchema,
+  type ClientFlags,
+  type KeptStaffOptions,
   clientLastDayUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
@@ -47,6 +50,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { isExcluded } from '../lib/exclusions.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
@@ -748,8 +752,16 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   }
 
   async function loadFullDetail(id: string): Promise<ClientDetail> {
-    const { rows } = await db.query<ClientRow & { clockify_project_id: string; dyad: DyadSetting | null }>(
-      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad FROM clients c${SESS_LATERAL}
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string; dyad: DyadSetting | null; flags: ClientFlags }>(
+      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad,
+              json_build_object(
+                'noticeBeforeChange', c.notice_before_change,
+                'keepTherapist', c.keep_therapist,
+                'keptStaff', coalesce((
+                  SELECT json_agg(json_build_object('id', st.id, 'name', st.name) ORDER BY lower(st.name), st.id)
+                    FROM client_kept_staff k JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL
+                   WHERE k.client_id = c.id AND k.deleted_at IS NULL), '[]')) AS flags
+         FROM clients c${SESS_LATERAL}
         WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
       [id, config.clockify.workspaceIds],
     );
@@ -782,6 +794,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     return {
       ...toClient(r),
       dyad: r.dyad,
+      flags: r.flags,
       sessionsLastYear: year.rows[0]!.n,
       rates: rates.rows.map((x) => ({
         serviceId: x.service_id,
@@ -931,6 +944,66 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityType: 'clients',
         entityId: id,
         metadata: { changed: ['dyad'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Therapists of the client's workspace who can be picked to keep (staff names only, no client data). */
+  app.get('/api/clients/:id/kept-staff-options', { preHandler: requirePermission(db, 'clients.edit') }, async (req): Promise<KeptStaffOptions> => {
+    const { id } = idParams.parse(req.params);
+    const { rows: staff } = await db.query<{ id: string; name: string }>(
+      `SELECT st.id, st.name FROM staff st
+        WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
+          AND st.workspace_id = (SELECT workspace_id FROM clients WHERE id = $2 AND deleted_at IS NULL)
+          AND EXISTS (SELECT 1 FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
+                       WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL AND sv.kind = 'client')
+        ORDER BY lower(st.name), st.id`,
+      [config.clockify.workspaceIds, id],
+    );
+    return { staff };
+  });
+
+  /** The client's flags, replaced as a whole. A therapist already kept may stay even if they've left. */
+  app.put('/api/clients/:id/flags', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientFlagsUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    const wanted = input.keepTherapist ? [...new Set(input.keptStaffIds)] : [];
+    const had = current.flags.keptStaff.map((s) => s.id);
+    const added = wanted.filter((s) => !had.includes(s));
+    const removed = had.filter((s) => !wanted.includes(s));
+    if (
+      !added.length &&
+      !removed.length &&
+      current.flags.noticeBeforeChange === input.noticeBeforeChange &&
+      current.flags.keepTherapist === input.keepTherapist
+    )
+      return current;
+
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      if (added.length) {
+        const { rowCount } = await tx.query(`SELECT 1 FROM staff WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND active AND deleted_at IS NULL`, [
+          added,
+          current.workspaceId,
+        ]);
+        if (rowCount !== added.length) throw new HttpError(400, 'bad_choice', 'Pick therapists from the list.');
+        for (const staffId of added)
+          if (await isExcluded(tx, staffId, id)) throw new HttpError(409, 'client_excluded', 'That therapist is on the client’s avoid list.');
+      }
+      await tx.query(`UPDATE clients SET notice_before_change = $2, keep_therapist = $3 WHERE id = $1`, [id, input.noticeBeforeChange, input.keepTherapist]);
+      if (removed.length)
+        await tx.query(`UPDATE client_kept_staff SET deleted_at = now() WHERE client_id = $1 AND staff_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [id, removed]);
+      if (added.length)
+        await tx.query(`INSERT INTO client_kept_staff (client_id, staff_id, created_by) SELECT $1, unnest($2::uuid[]), $3`, [id, added, req.auth!.user.id]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['flags'], kept: wanted.length },
       });
     });
     return loadDetail(id, seesMoney(req));

@@ -1,16 +1,17 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound, UsersRound } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DetailRow, TagPicker } from '@/components/appointment-panel';
+import { Switch } from '@/components/ui/switch';
+import { Combobox, DetailRow, TagPicker } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
@@ -215,6 +216,109 @@ export function DyadSection({ c }: { c: ClientDetail }) {
         </Select>
       ) : (
         <p className="text-sm">{c.dyad ? DYAD_LABELS[c.dyad] : <span className="text-muted-foreground">Not set</span>}</p>
+      )}
+    </section>
+  );
+}
+
+/** Flags: warnings set per client. Switching one on never blocks anything by itself. */
+export function ClientFlagsSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const { noticeBeforeChange, keepTherapist, keptStaff } = c.flags;
+  // Switched on but nobody picked yet: nothing is saved until there is a therapist to keep.
+  const [picking, setPicking] = useState(false);
+  const keepOn = keepTherapist || picking;
+  const options = useQuery({
+    queryKey: ['clients', 'kept-staff-options', c.id],
+    queryFn: () => api<KeptStaffOptions>(`/clients/${c.id}/kept-staff-options`),
+    enabled: canEdit && keepOn,
+    staleTime: 5 * 60_000,
+  });
+  const save = useMutation({
+    mutationFn: (body: ClientFlagsUpdate) => api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      for (const key of [['cover'], ['draft-week'], ['standing-sessions'], ['staff-availability'], ['agreed-schedule', c.id]]) void queryClient.invalidateQueries({ queryKey: key });
+      toast.success('Flags saved');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const ids = keptStaff.map((s) => s.id);
+  const put = (notice: boolean, keep: string[]) => save.mutate({ noticeBeforeChange: notice, keepTherapist: keep.length > 0, keptStaffIds: keep });
+
+  return (
+    <section className="space-y-3">
+      <h3 className="flex items-center gap-2 text-sm font-medium">
+        <Flag className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.flags}>Flags</HelpTarget>
+      </h3>
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={`fn-${c.id}`} className="font-normal">
+          <HelpTarget help={CLIENTS_HELP.noticeBeforeChange}>Give notice before a change</HelpTarget>
+        </Label>
+        <Switch id={`fn-${c.id}`} checked={noticeBeforeChange} onCheckedChange={(on) => put(on, ids)} disabled={!canEdit || save.isPending} />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={`fk-${c.id}`} className="font-normal">
+          <HelpTarget help={CLIENTS_HELP.keepTherapist}>Keep this therapist</HelpTarget>
+        </Label>
+        <Switch
+          id={`fk-${c.id}`}
+          checked={keepOn}
+          onCheckedChange={(on) => {
+            setPicking(on);
+            if (!on && keepTherapist) put(noticeBeforeChange, []);
+          }}
+          disabled={!canEdit || save.isPending}
+        />
+      </div>
+      {keepOn && (
+        <div className="space-y-2">
+          {keptStaff.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {keptStaff.map((s) => (
+                <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
+                  {s.name}
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-6"
+                      aria-label={`Stop keeping ${s.name}`}
+                      disabled={save.isPending}
+                      onClick={() => {
+                        setPicking(true);
+                        put(
+                          noticeBeforeChange,
+                          ids.filter((x) => x !== s.id),
+                        );
+                      }}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {canEdit &&
+            (options.isError ? (
+              <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
+            ) : !options.data ? (
+              <Skeleton className="h-9 w-full" />
+            ) : (
+              <Combobox
+                id={`fs-${c.id}`}
+                value=""
+                options={options.data.staff.filter((s) => !ids.includes(s.id))}
+                placeholder={keptStaff.length ? 'Add another therapist' : 'Pick the therapist to keep'}
+                onChange={(staffId) => put(noticeBeforeChange, [...ids, staffId])}
+                disabled={save.isPending}
+              />
+            ))}
+          {!keptStaff.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
+        </div>
       )}
     </section>
   );
@@ -475,6 +579,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
           <CareStatusSection c={c} />
 
           <DyadSection c={c} />
+
+          <ClientFlagsSection key={c.id} c={c} />
 
           <ClientContactsSection clientId={c.id} clientName={c.name} />
 

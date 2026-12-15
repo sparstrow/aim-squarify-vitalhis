@@ -98,6 +98,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   therapist_clash: 'Therapist double-booked',
   dyad: 'Dyad',
   dyad_refused: 'Dyad refused',
+  keep_therapist: 'Not the client’s therapist',
   client_clash: 'Client double-booked',
   no_hours: 'No hours set',
   needs_assistant: 'Needs a therapist assistant',

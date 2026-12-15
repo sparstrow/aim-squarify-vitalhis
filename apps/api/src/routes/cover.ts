@@ -16,6 +16,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
+import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { cancelledSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
@@ -179,8 +180,10 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         if (!helper) continue;
         const other = there.pairs.get(helper.staffId)!;
         named.add(moved.clientId).add(other.clientId);
+        const movedNotice = !!(await loadClientFlags(db, [], [moved.clientId])).of(moved.clientId)?.notice;
         free.push({
           kind: 'free',
+          movedNotice,
           staffId: c.staffId,
           staffName: c.name,
           helperId: helper.staffId,
@@ -196,6 +199,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       return [...join, ...free];
     }
 
+    const flags = await loadClientFlags(db, [], found.map((s) => s.client_id));
     const sessions: CoverSession[] = [];
     // One at a time: the pool is shared with the other routes.
     for (const s of found) {
@@ -216,7 +220,8 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           cover: true,
         });
         const others = result.candidates.filter((c) => c.staffId !== therapist.id);
-        candidates = others.filter((c) => c.group !== 'cant');
+        // "Keep this therapist": nobody else covers, so others aren't listed.
+        candidates = others.filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'));
         cantCount = others.length - candidates.length;
         if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, others, s);
       }
@@ -236,6 +241,8 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         candidates,
         cantCount,
         clientDyad: s.dyad,
+        notice: !!flags.of(s.client_id)?.notice,
+        keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name })?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
         dyads,
       });
     }

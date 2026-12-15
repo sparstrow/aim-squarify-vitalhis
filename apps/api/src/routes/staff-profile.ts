@@ -47,6 +47,7 @@ import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
 import { loadDyads } from '../lib/dyad.ts';
+import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
 
 /**
  * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
@@ -462,8 +463,10 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       task_name: string | null;
       tags: string[] | null;
       work_settings: WorkSetting[] | null;
+      start_at: Date;
+      end_at: Date | null;
     }>(
-      `SELECT st.id AS staff_id, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, ${workSettingsSql('st.work_settings')} AS work_settings,
+      `SELECT st.id AS staff_id, e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, e.tags, ${workSettingsSql('st.work_settings')} AS work_settings,
               to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day
          FROM clockify_time_entries e
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -488,7 +491,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
     const mine = { start: q.start, end: q.end, projectId, assistant: isAssistantService(rows[0].task_name), location: q.location ?? null };
     const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    const own = rows[0].clockify_project_id;
+    const flags = await loadClientFlags(db, [rows[0].workspace_id], [], [own, projectId].filter((p): p is string => !!p));
+    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: q.service ?? rows[0].task_name });
+    // The family whose session is being changed is the session's own, not one picked in the form.
+    // To the minute: the form drops the seconds a timer records.
+    const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
+    const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
+    const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
 
@@ -518,6 +529,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       ),
       booked,
       dyad: dyad!,
+      keep,
+      notice,
     };
     return body;
   });
@@ -591,8 +604,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       overlaps,
       q.sessions.map((s) => ({ ...s, assistant: false, location: q.location ?? null })),
     );
+    const flags = q.projectId ? await loadClientFlags(db, [staff.workspace_id], [], [q.projectId]) : null;
+    const keep = keptInstead(flags?.ofProject(staff.workspace_id, q.projectId), q.staffId, { name: q.service });
     const body: AvailabilityCheckMany = {
       bookingNote,
+      keep,
       wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
       excluded: !!q.projectId && (await isExcludedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
       results: spans.map((span, i) => ({
