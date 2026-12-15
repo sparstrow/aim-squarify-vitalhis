@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 
 /**
@@ -630,6 +631,9 @@ export const availabilityCheckQuerySchema = z
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
 
+/** 'ok': the overlap makes a dyad. Otherwise who said no to one, if anyone. */
+const dyadCheckSchema = z.union([z.literal('ok'), z.array(z.enum(DYAD_REFUSALS)).min(1)]).nullable();
+
 export const availabilityCheckSchema = z.object({
   /** Our staff record for the session, or null when Clockify's user isn't one of ours. */
   staffId: z.string().uuid().nullable(),
@@ -651,6 +655,8 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
+  /** Those sessions as a dyad with this client: null when nothing overlaps. */
+  dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
   /** The new time is outside when the client can come (their availability is set and doesn't cover it). */
@@ -691,6 +697,8 @@ export const availabilityCheckManySchema = z.object({
       hoursSet: z.boolean(),
       /** Sessions they already have that overlap this time (count only). */
       booked: z.number().int(),
+      /** Those sessions as a dyad with this client: null when nothing overlaps. */
+      dyad: dyadCheckSchema,
       /** The client (projectId sent) has time off then. */
       clientAway: z.boolean(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */

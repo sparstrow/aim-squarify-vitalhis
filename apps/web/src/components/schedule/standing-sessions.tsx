@@ -24,6 +24,9 @@ import {
   type StandingWarning,
   CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
+  DYAD_TEXT,
+  dyadRefusedText,
+  isWarningNote,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -91,6 +94,10 @@ export function warningText(w: StandingWarning): string {
       return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
     case 'client_clash':
       return 'Client has another standing session then';
+    case 'dyad':
+      return DYAD_TEXT;
+    case 'dyad_refused':
+      return dyadRefusedText(w.by);
     case 'no_hours':
       return 'No hours set to check against';
     case 'client_away':
@@ -189,8 +196,8 @@ function StandingCard({
   today: string;
 }) {
   const place = [s.location, s.room].filter(Boolean).join(' · ');
-  const notes = s.warnings.filter((w) => w.kind === 'no_hours');
-  const problems = s.warnings.filter((w) => w.kind !== 'no_hours');
+  const notes = s.warnings.filter(isWarningNote);
+  const problems = s.warnings.filter((w) => !isWarningNote(w));
   const dates = s.endsOn ? `${shortDate(s.startsOn)} – ${shortDate(s.endsOn)}` : s.startsOn > today ? `From ${shortDate(s.startsOn)}` : null;
   return (
     <li className={cn('rounded-lg border p-3', problems.length && 'border-amber-500/50')}>
@@ -521,7 +528,7 @@ export function StandingForm({
 
 /** Count of standing sessions with warnings, for a badge. */
 export function StandingWarningsBadge({ standing }: { standing: readonly StandingSession[] }) {
-  const n = standing.filter((s) => s.warnings.some((w) => w.kind !== 'no_hours')).length;
+  const n = standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
   if (!n) return null;
   return (
     <HelpTarget help={SCHEDULE_HELP.toCheck} label={`${n} to check`}>

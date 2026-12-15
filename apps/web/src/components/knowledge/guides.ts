@@ -618,8 +618,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'cover-can-take.png', caption: 'One person can take the 9 AM session: the family asks for her.' },
       },
       {
-        text: 'When nobody is free, open Almost fits to see the one thing in each person’s way, for example already booked then, or hours that end earlier. Ask them, or take the session yourself.',
-        shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon; three almost fit.' },
+        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Open Almost fits to see the one thing in each person’s way, or take the session yourself.',
+        shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon: one dyad would cover it, and three almost fit.' },
       },
       {
         text: 'Make the change where you usually do: ask the person, then book the session for them in Appointments or the Calendar, and have the sick therapist’s one removed (needs Delete sessions). A Draft session is changed in the Staff or Client view before publishing.',
@@ -629,12 +629,40 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
+      { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
+      { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
       { when: 'The client is away then', shows: 'A Client away badge. It isn’t counted as needing cover.' },
       { when: 'The therapist is only off for part of the day', shows: 'Sessions outside those hours are marked Outside their time off and aren’t counted.' },
       { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
       { when: 'Standing sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Standing sessions. Book or draft the day to see them here.' },
       { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
       { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'dyads',
+    area: 'Scheduling',
+    title: 'Set who can be in a dyad',
+    summary:
+      'A dyad is one therapist with two clients at the same time. Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile. Under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no). Leave it Not set if nobody has said: that never counts as Yes.',
+        shot: { src: 'dyad-profile.png', caption: 'The dyad setting on a client’s profile.' },
+      },
+      {
+        text: 'Book, draft or add standing sessions as usual. When a therapist has two clients at once and both are Yes, the session reads Dyad instead of double-booked.',
+        shot: { src: 'dyad-standing.png', caption: 'The Friday session is a dyad. The amber line is a separate warning about the therapist’s last day.' },
+      },
+      { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
+    ],
+    situations: [
+      { when: 'Both clients are Yes, at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
+      { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
+      { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
+      { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
+      { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
     ],
   },
   {

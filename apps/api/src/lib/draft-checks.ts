@@ -1,8 +1,9 @@
-import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, isAssistantService, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry } from '@vitalhis/shared';
+import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { loadDyads } from './dyad.ts';
 import { loadClientAvailability } from './client-availability.ts';
 
 /**
@@ -97,8 +98,31 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
+  const dyads = await loadDyads(
+    q,
+    ws,
+    drafts.map((d) => d.clientId),
+    entries.flatMap((e) => (e.clockify_project_id ? [e.clockify_project_id] : [])),
+  );
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
+  // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
+  const draftSide = (d: DraftToCheck): DyadSide => ({
+    client: `${d.workspaceId}|${d.projectId}`,
+    dyad: dyads.of(d.clientId),
+    assistant: isAssistantService(d.serviceName),
+    start: d.startAt.getTime(),
+    end: d.endAt.getTime(),
+    location: d.location,
+  });
+  const entrySide = (x: EntryRow): DyadSide => ({
+    client: x.clockify_project_id ? `${x.workspace_id}|${x.clockify_project_id}` : null,
+    dyad: dyads.ofProject(x.workspace_id, x.clockify_project_id),
+    assistant: isAssistantService(x.task_name),
+    start: x.start_at.getTime(),
+    end: entryEnd(x),
+    location: x.location,
+  });
 
   for (const d of drafts) {
     const warnings: DraftWarning[] = [];
@@ -132,9 +156,14 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], drafts: re
     // Double-booking: the therapist (any other session), the client (with someone else).
     const others = drafts.filter((o) => o.id !== d.id && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
     const live = entries.filter((x) => x.start_at.getTime() < e && entryEnd(x) > s);
-    const staffDrafts = others.filter((o) => o.staffId === d.staffId).length;
-    const staffClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId).length : 0;
-    if (staffDrafts || staffClockify) warnings.push({ kind: 'staff_booked', drafts: staffDrafts, clockify: staffClockify });
+    const mineDrafts = others.filter((o) => o.staffId === d.staffId);
+    const mineClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId) : [];
+    const pair = pairing(draftSide(d), [...mineDrafts.map(draftSide), ...mineClockify.map(entrySide)]);
+    if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
+    else if (pair) {
+      warnings.push({ kind: 'staff_booked', drafts: mineDrafts.length, clockify: mineClockify.length });
+      if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
+    }
     const dAssist = isAssistantService(d.serviceName);
     const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName) === dAssist).length;
     const clientClockify = live.filter(

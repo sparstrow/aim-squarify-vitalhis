@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CalendarCheck2, ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
-import type { CoverResult, CoverSession, CoverStaff, CoverTimeOff, SlotCandidate } from '@vitalhis/shared';
+import { dyadRefusal, dyadRefusedText, type CoverDyad, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff, type SlotCandidate } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,6 +58,34 @@ function Candidate({ c, showProblems }: { c: SlotCandidate; showProblems?: boole
   );
 }
 
+function DyadOption({ d, session }: { d: CoverDyad; session: CoverSession }) {
+  const withSpan = span({ start: d.withStart, end: d.withEnd });
+  return (
+    <li className="px-4 py-2.5 text-sm">
+      {d.kind === 'join' ? (
+        <>
+          <span className="font-medium">{d.staffName}</span> takes {session.clientName} together with {d.withClientName} ({withSpan}).
+        </>
+      ) : (
+        <>
+          <span className="font-medium">{d.helperName}</span> takes {d.movedClientName} ({span({ start: d.movedStart, end: d.movedEnd })}) together with {d.withClientName} ({withSpan}), so{' '}
+          <span className="font-medium">{d.staffName}</span> is free for {session.clientName}.
+        </>
+      )}
+    </li>
+  );
+}
+
+/** What to say when nobody is free, and why a dyad isn't suggested if it isn't. */
+function nobodyText(s: CoverSession, almost: number) {
+  if (s.dyads.length) return 'Nobody is free. A dyad could cover it, or take it yourself.';
+  const next = almost ? 'See who almost fits, or take it yourself.' : 'Take it yourself, or ask the family about another time.';
+  const refused = dyadRefusal(s.clientDyad);
+  if (refused) return `Nobody is free. ${next} ${dyadRefusedText([refused])}.`;
+  if (!s.clientDyad) return `Nobody is free. ${next} Joining another session isn’t suggested: dyad isn’t set for this client.`;
+  return `Nobody is free. ${next}`;
+}
+
 function SessionCard({ s }: { s: CoverSession }) {
   const [showAlmost, setShowAlmost] = useState(false);
   const fits = s.candidates.filter((c) => c.group === 'fits');
@@ -106,9 +134,19 @@ function SessionCard({ s }: { s: CoverSession }) {
                 ))}
               </ul>
             ) : (
-              <p className="px-4 pt-1 pb-3 text-sm">
-                Nobody is free. {almost.length ? 'See who almost fits, or take it yourself.' : 'Take it yourself, or ask the family about another time.'}
-              </p>
+              <p className="px-4 pt-1 pb-3 text-sm">{s.clientAway ? 'Nobody is free.' : nobodyText(s, almost.length)}</p>
+            )}
+            {s.dyads.length > 0 && (
+              <div className="border-t">
+                <div className="px-4 pt-3 text-sm font-medium">
+                  <HelpTarget help={COVER_HELP.dyads}>Dyad options ({s.dyads.length})</HelpTarget>
+                </div>
+                <ul className="divide-y">
+                  {s.dyads.map((d) => (
+                    <DyadOption key={`${d.kind}-${d.staffId}`} d={d} session={s} />
+                  ))}
+                </ul>
+              </div>
             )}
             {almost.length > 0 && (
               <div className="border-t">

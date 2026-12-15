@@ -2,6 +2,9 @@ import {
   availabilityConflict,
   clientAwayAt,
   isAssistantService,
+  pairing,
+  type DyadSetting,
+  type DyadSide,
   sessionSetting,
   settingMismatch,
   slotGroup,
@@ -87,7 +90,55 @@ export interface SlotEvaluation {
   candidates: SlotCandidate[];
   /** Sessions already booked at the slot on each day (any client). */
   busy: { workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; task_name: string | null; d: string }[];
+  /**
+   * Therapists who are booked at the slot, where on every such day it's one other client the slot's
+   * client could share them with (a dyad). `lasts`: that client's session covers the whole slot.
+   */
+  pairs: Map<string, DyadPartner>;
+  /** Each therapist's client sessions overlapping the slot on the first date (null client = other work). */
+  bookings: Map<string, Booking[]>;
 }
+
+export interface DyadPartner {
+  clientId: string;
+  clientName: string;
+  start: string;
+  end: string;
+  lasts: boolean;
+}
+
+export interface Booking {
+  /** Null when it isn't a client's session (admin time and the like). */
+  clientId: string | null;
+  clientName: string | null;
+  workspaceId: string;
+  projectId: string | null;
+  dyad: DyadSetting | null;
+  serviceName: string | null;
+  location: string | null;
+  /** Minutes from midnight. */
+  from: number;
+  to: number;
+}
+
+interface BookedRow {
+  client_id: string | null;
+  client_name: string | null;
+  dyad: DyadSetting | null;
+  location: string | null;
+  from_min: number;
+  to_min: number;
+}
+
+const booking = (
+  r: Pick<BookedRow, 'client_id' | 'client_name' | 'dyad' | 'location'>,
+  workspaceId: string,
+  projectId: string | null,
+  serviceName: string | null,
+  from: number,
+  to: number,
+): Booking => ({ clientId: r.client_id, clientName: r.client_name, dyad: r.dyad, location: r.location, workspaceId, projectId, serviceName, from, to });
+const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation> {
   const ws = config.clockify.workspaceIds;
@@ -136,13 +187,19 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ids, dates[0], dates[dates.length - 1]],
   );
   // Sessions already booked at the slot on each day (any client, any task).
-  const { rows: busy } = await db.query<{ workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; task_name: string | null; d: string }>(
-    `SELECT e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, to_char(s.d, 'YYYY-MM-DD') AS d
+  const { rows: busy } = await db.query<
+    { workspace_id: string; clockify_user_id: string; clockify_project_id: string | null; task_name: string | null; d: string } & BookedRow
+  >(
+    `SELECT e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, to_char(s.d, 'YYYY-MM-DD') AS d,
+            c.id AS client_id, c.name AS client_name, c.dyad, NULLIF(e.location, '') AS location,
+            (extract(epoch FROM (e.start_at AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS from_min,
+            (extract(epoch FROM (coalesce(e.end_at, e.start_at) AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS to_min
        FROM unnest($2::date[]) AS s(d)
        JOIN clockify_time_entries e
          ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
         AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) AND coalesce(e.end_at, e.start_at) > ((s.d + $3::time) AT TIME ZONE $5)
-        ${cover ? `AND NOT ${cancelledSql('e')}` : ''}`,
+        ${cover ? `AND NOT ${cancelledSql('e')}` : ''}
+       LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL`,
     [ws, dates, q.start, q.end, tz],
   );
   // Booked hours per therapist per week (Monday-start, clinic time).
@@ -158,24 +215,33 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   );
   const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
   // Other clients' standing sessions: weekly commitments, even in weeks not drafted or synced yet.
-  const { rows: standing } = await db.query<{ staff_id: string; client_id: string; weekday: number; from_min: number; minutes: number; starts_on: string; ends_on: string | null }>(
-    `SELECT staff_id, client_id, weekday, (extract(epoch FROM start_time) / 60)::int AS from_min, minutes,
-            to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
-       FROM standing_sessions
-      WHERE deleted_at IS NULL AND staff_id = ANY($1::uuid[]) AND weekday = ANY($2::int[])
-        AND extract(epoch FROM start_time) / 60 < $4 AND extract(epoch FROM start_time) / 60 + minutes > $3
-        AND ($5::uuid IS NULL OR client_id <> $5::uuid)`,
+  const { rows: standing } = await db.query<
+    { staff_id: string; weekday: number; minutes: number; starts_on: string; ends_on: string | null } & Omit<BookedRow, 'to_min' | 'client_id'> & { client_id: string; workspace_id: string; project_id: string; service_name: string }
+  >(
+    `SELECT ss.staff_id, ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS from_min, ss.minutes,
+            to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
+            c.name AS client_name, c.dyad, c.workspace_id, c.clockify_project_id AS project_id, ss.location, sv.name AS service_name
+       FROM standing_sessions ss
+       JOIN clients c ON c.id = ss.client_id
+       JOIN services sv ON sv.id = ss.service_id
+      WHERE ss.deleted_at IS NULL AND ss.staff_id = ANY($1::uuid[]) AND ss.weekday = ANY($2::int[])
+        AND extract(epoch FROM ss.start_time) / 60 < $4 AND extract(epoch FROM ss.start_time) / 60 + ss.minutes > $3
+        AND ($5::uuid IS NULL OR ss.client_id <> $5::uuid)`,
     [ids, [...new Set(dates.map(isoWeekday))], toMin(q.start), q.end === '24:00' ? 1440 : toMin(q.end), client?.id ?? null],
   );
   // For cover: what's drafted on the day, and standing sessions that won't happen then.
-  let drafted: { staff_id: string; d: string }[] = [];
+  let drafted: ({ staff_id: string; d: string; client_id: string; workspace_id: string; project_id: string; service_name: string } & BookedRow)[] = [];
   let clientAway = new Map<string, Awaited<ReturnType<typeof loadClientTimeOff>>>();
   let cancelled: { staff_id: string; client_id: string; d: string }[] = [];
   if (cover) {
-    ({ rows: drafted } = await db.query<{ staff_id: string; d: string }>(
-      `SELECT d.staff_id, to_char(d.on_date, 'YYYY-MM-DD') AS d
+    ({ rows: drafted } = await db.query<(typeof drafted)[number]>(
+      `SELECT d.staff_id, to_char(d.on_date, 'YYYY-MM-DD') AS d, d.client_id, c.name AS client_name, c.dyad, c.workspace_id,
+              c.clockify_project_id AS project_id, sv.name AS service_name, d.location,
+              (extract(epoch FROM d.start_time) / 60)::int AS from_min, (extract(epoch FROM d.start_time) / 60)::int + d.minutes AS to_min
          FROM draft_sessions d
          JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
+         JOIN clients c ON c.id = d.client_id
+         JOIN services sv ON sv.id = d.service_id
         WHERE d.deleted_at IS NULL AND d.clockify_entry_id IS NULL AND d.staff_id = ANY($1::uuid[]) AND d.on_date = ANY($2::date[])
           AND extract(epoch FROM d.start_time) / 60 < $4 AND extract(epoch FROM d.start_time) / 60 + d.minutes > $3`,
       [ids, dates, startMin, endMin],
@@ -205,6 +271,29 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         AND NOT $7::boolean`,
     [ids, [...new Set(dates.map(isoWeekday))], q.start, q.end === '24:00' ? '23:59:59' : q.end, clinicToday(tz), client?.id ?? null, cover],
   );
+
+  // Whether this slot's client can be in a dyad at all.
+  const myDyad = client
+    ? ((await db.query<{ dyad: DyadSetting | null }>(`SELECT dyad FROM clients WHERE id = $1`, [client.id])).rows[0]?.dyad ?? null)
+    : null;
+  const mySide: DyadSide = { client: client?.id ?? null, dyad: myDyad, assistant: isAssistantService(service.name), start: startMin, end: endMin, location: q.location };
+  const bookedOn = (s: StaffRow, date: string): Booking[] => {
+    const all: Booking[] = [
+      ...busy
+        .filter((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id)
+        .map((b) => booking(b, b.workspace_id, b.clockify_project_id, b.task_name, b.from_min, b.to_min)),
+      ...drafted.filter((r) => r.staff_id === s.id && r.d === date).map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.from_min, r.to_min)),
+      ...standing
+        .filter((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
+        .map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.from_min, r.from_min + r.minutes)),
+    ];
+    // The same session can be booked, drafted and standing: once is enough.
+    return all.filter((b, i) => !b.clientId || all.findIndex((o) => o.clientId === b.clientId && o.from === b.from && o.to === b.to) === i);
+  };
+  const pairs = new Map<string, DyadPartner>();
+  // Booked on some day with no dyad possible then.
+  const noPair = new Set<string>();
+  const bookings = new Map<string, Booking[]>();
 
   const candidates: SlotCandidate[] = staff.map((s) => {
     const mine = schedules.filter((h) => h.staffId === s.id);
@@ -238,13 +327,21 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         ok = false;
         add({ kind: 'no_hours', dates: [] }, date);
       }
-      if (
-        busy.some((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id) ||
-        drafted.some((r) => r.staff_id === s.id && r.d === date) ||
-        standing.some((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
-      ) {
+      const there = bookedOn(s, date);
+      if (date === dates[0]) bookings.set(s.id, there);
+      if (there.length) {
         ok = false;
         add({ kind: 'booked', dates: [] }, date);
+        const sides = there.map((b) => ({ client: b.clientId, dyad: b.dyad, assistant: isAssistantService(b.serviceName), start: b.from, end: b.to, location: b.location }));
+        // One partner only: a third client is never a dyad.
+        if (there[0]!.clientId && there.every((b) => b.clientId === there[0]!.clientId) && sides.every((o) => pairing(mySide, [o])?.kind === 'dyad')) {
+          const lasting = there.find((b) => b.from <= startMin && b.to >= endMin);
+          const b = lasting ?? there[0]!;
+          const had = pairs.get(s.id);
+          pairs.set(s.id, { clientId: b.clientId!, clientName: b.clientName!, start: clock(b.from), end: clock(b.to), lasts: !!lasting && had?.lasts !== false });
+        } else {
+          noPair.add(s.id);
+        }
       }
       const booked = weekHours.get(`${s.workspace_id}|${s.clockify_user_id}|${weekOf(date)}`) ?? 0;
       if (s.max_week_hours !== null && booked + slotHours > s.max_week_hours) {
@@ -291,5 +388,6 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       load(a) - load(b) ||
       a.name.localeCompare(b.name),
   );
-  return { service, setting, candidates, busy };
+  for (const id of noPair) pairs.delete(id);
+  return { service, setting, candidates, busy, pairs, bookings };
 }

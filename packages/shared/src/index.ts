@@ -22,6 +22,7 @@ export * from './clinic-settings.ts';
 export * from './exclusions.ts';
 export * from './slot-finder.ts';
 export * from './cover.ts';
+export * from './dyad.ts';
 export * from './schedule-proposals.ts';
 export * from './notes.ts';
 export * from './export.ts';

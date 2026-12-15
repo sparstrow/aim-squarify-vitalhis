@@ -17,6 +17,9 @@ import {
   settingMismatch,
   type WorkSetting,
   timeOffInputSchema,
+  isAssistantService,
+  pairing,
+  type DyadRefusal,
   type BookingStatus,
   type LastDayEffects,
   type AvailabilityCheck,
@@ -43,6 +46,7 @@ import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
+import { loadDyads } from '../lib/dyad.ts';
 
 /**
  * Staff profile (/staff/:id): single staff member, weekly availability, and time off.
@@ -257,6 +261,43 @@ export async function loadScheduleHours(db: DbClient, staffIds: readonly string[
   return rows.map((r) => ({ staffId: r.staff_id, startsOn: r.starts_on, endsOn: r.ends_on, blocks: r.blocks }));
 }
 
+/** One of the therapist's sessions overlapping a time being booked. */
+interface OverlapRow {
+  start_at: Date;
+  end_at: Date | null;
+  clockify_project_id: string | null;
+  task_name: string | null;
+  location: string | null;
+}
+
+/** For each time: what the overlapping sessions make of a dyad with this client. */
+async function dyadAtSpans(
+  q: Db,
+  workspace: string,
+  projectId: string | null,
+  overlaps: OverlapRow[][],
+  times: { start: string; end: string; assistant: boolean; location: string | null }[],
+): Promise<('ok' | DyadRefusal[] | null)[]> {
+  if (!overlaps.some((o) => o.length)) return times.map(() => null);
+  const dyads = await loadDyads(q, [workspace], [], [...overlaps.flat().flatMap((r) => (r.clockify_project_id ? [r.clockify_project_id] : [])), ...(projectId ? [projectId] : [])]);
+  return times.map((t, i) => {
+    const pair = pairing(
+      { client: projectId, dyad: dyads.ofProject(workspace, projectId), assistant: t.assistant, start: Date.parse(t.start), end: Date.parse(t.end), location: t.location },
+      overlaps[i]!.map((r) => ({
+        client: r.clockify_project_id,
+        dyad: dyads.ofProject(workspace, r.clockify_project_id),
+        assistant: isAssistantService(r.task_name),
+        start: r.start_at.getTime(),
+        end: (r.end_at ?? r.start_at).getTime(),
+        location: r.location,
+      })),
+    );
+    if (!pair) return null;
+    if (pair.kind === 'dyad') return 'ok';
+    return pair.refused.length ? pair.refused : null;
+  });
+}
+
 export async function staffProfileRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
 
@@ -432,20 +473,22 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
     const staffId = rows[0].staff_id;
     // Their other sessions at the new time (this one left out).
-    const { rows: overlap } = await db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM clockify_time_entries
+    const { rows: overlap } = await db.query<OverlapRow>(
+      `SELECT start_at, end_at, clockify_project_id, task_name, location FROM clockify_time_entries
         WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL
           AND start_at < $5 AND coalesce(end_at, start_at) > $4`,
       [rows[0].workspace_id, rows[0].clockify_user_id, q.appointmentId, q.start, q.end],
     );
-    const booked = rows[0].clockify_user_id ? overlap[0]!.n : 0;
+    const booked = rows[0].clockify_user_id ? overlap.length : 0;
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
     // The form's client when it sent one (it may have changed the client), else the session's own.
     const projectId = q.projectId !== undefined ? q.projectId : rows[0].clockify_project_id;
     const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    const mine = { start: q.start, end: q.end, projectId, assistant: isAssistantService(rows[0].task_name), location: q.location ?? null };
+    const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
 
@@ -474,6 +517,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
       ),
       booked,
+      dyad: dyad!,
     };
     return body;
   });
@@ -514,13 +558,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
           WHERE t.staff_id = $1 AND t.deleted_at IS NULL AND t.status <> 'declined' AND t.starts_on <= $3::date AND t.ends_on >= $2::date`,
         [q.staffId, dates[0], dates[dates.length - 1]],
       ),
-      db.query<{ booked: number }>(
-        `SELECT count(e.id)::int AS booked
+      db.query<OverlapRow & { i: number }>(
+        `SELECT s.i::int AS i, e.start_at, e.end_at, e.clockify_project_id, e.task_name, e.location
            FROM unnest($3::timestamptz[], $4::timestamptz[]) WITH ORDINALITY AS s(st, en, i)
-           LEFT JOIN clockify_time_entries e
+           JOIN clockify_time_entries e
              ON e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL
-            AND e.start_at < s.en AND coalesce(e.end_at, e.start_at) > s.st
-          GROUP BY s.i ORDER BY s.i`,
+            AND e.start_at < s.en AND coalesce(e.end_at, e.start_at) > s.st`,
         [staff.workspace_id, staff.clockify_user_id, q.sessions.map((s) => s.start), q.sessions.map((s) => s.end)],
       ),
     ]);
@@ -540,6 +583,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
+    const overlaps = q.sessions.map((_, i) => booked.rows.filter((r) => r.i === i + 1));
+    const dyad = await dyadAtSpans(
+      db,
+      staff.workspace_id,
+      q.projectId ?? null,
+      overlaps,
+      q.sessions.map((s) => ({ ...s, assistant: false, location: q.location ?? null })),
+    );
     const body: AvailabilityCheckMany = {
       bookingNote,
       wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
@@ -547,7 +598,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       results: spans.map((span, i) => ({
         conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
-        booked: booked.rows[i]?.booked ?? 0,
+        booked: overlaps[i]!.length,
+        dyad: dyad[i]!,
         clientAway: away[i] ?? false,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,

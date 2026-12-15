@@ -7,6 +7,7 @@ import {
   EXPORT_MAX_ROWS,
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
+  clientDyadUpdateSchema,
   clientLastDayUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
@@ -20,6 +21,7 @@ import {
   type ClientBulkResult,
   type ClientExportColumn,
   type CareStatus,
+  type DyadSetting,
   type ClientDetail,
   type ClientFacetOption,
   type ClientFilterField,
@@ -746,8 +748,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   }
 
   async function loadFullDetail(id: string): Promise<ClientDetail> {
-    const { rows } = await db.query<ClientRow & { clockify_project_id: string }>(
-      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c${SESS_LATERAL}
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string; dyad: DyadSetting | null }>(
+      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad FROM clients c${SESS_LATERAL}
         WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
       [id, config.clockify.workspaceIds],
     );
@@ -779,6 +781,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     ]);
     return {
       ...toClient(r),
+      dyad: r.dyad,
       sessionsLastYear: year.rows[0]!.n,
       rates: rates.rows.map((x) => ({
         serviceId: x.service_id,
@@ -908,6 +911,26 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityType: 'clients',
         entityId: id,
         metadata: { changed: ['careStatus'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Can this client share a therapist with another at the same time, and if not, who said no. */
+  app.put('/api/clients/:id/dyad', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { dyad } = clientDyadUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.dyad === dyad) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET dyad = $2 WHERE id = $1`, [id, dyad]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['dyad'] },
       });
     });
     return loadDetail(id, seesMoney(req));

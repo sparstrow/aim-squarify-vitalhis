@@ -28,6 +28,11 @@ export const COVER_HELP = {
     title: 'Almost fits',
     body: 'One thing is in the way, said in words (for example already booked, or hours at another location). Worth a look when nobody can take it.',
   },
+  dyads: {
+    title: 'Dyad options',
+    body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, at the same place, and one session lasts the whole of the other.',
+    note: 'Suggestions only. Check with the therapists and families, then change the sessions yourself.',
+  },
   hours: {
     title: 'Hours this week',
     body: 'Hours already in Clockify that week, with their weekly minimum and maximum when set. Wants more hours means they’re under their minimum.',

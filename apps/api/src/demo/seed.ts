@@ -187,6 +187,9 @@ for (const [i, [name, care]] of CLIENTS.entries()) {
   client[name.slice(-3, -1)] = { id, project, name };
 }
 const C = (initials: string) => client[initials]!;
+// Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
+for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
+  await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);
 
 // Parents (made up, example addresses). Some clients have two, one has no email, some have none yet.
 const PARENTS: [client: string, name: string, relationship: string, email: string | null][] = [
@@ -224,7 +227,9 @@ const STANDING: Standing[] = [
   ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
   ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
   ['KB', 'ABA Direct - Clinic', 'Nina Costa', [2, 4], '13:00', 180, 'West Clinic', 'Room A'],
-  ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:30', 120, 'Main Clinic', 'Room 1'],
+  ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
+  // Fridays Mason shares Leo with Hana: a dyad.
+  ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
 ];
 const clientServices = new Set<string>();
 const addClientService = async (c: string, s: string) => {

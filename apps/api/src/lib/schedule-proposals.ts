@@ -121,6 +121,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     // One query batch at a time (the pool is shared).
     const ev = await evaluateSlot(q, config, { dates: checkDates(date), start: r.start, end: r.end, serviceId: r.service_id, location: r.location, client });
     const mine = r.staff_id ? ev.candidates.find((c) => c.staffId === r.staff_id) : undefined;
+    const dyad = !!r.staff_id && ev.pairs.has(r.staff_id);
     sessions.push({
       id: r.id,
       weekday: r.weekday,
@@ -132,13 +133,14 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       staffName: r.staff_name,
       setting: r.setting,
       location: r.location,
-      problems: mine?.problems ?? [],
+      problems: mine?.problems.filter((x) => !(dyad && x.kind === 'booked')) ?? [],
       outsideAvailability: clientAvailableAt(windows, date, r.weekday, spans[i]!.s, spans[i]!.e) === false,
       clientAway: checkDates(date).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
       clash: {
         staff: !!r.staff_id && rows.some((o, j) => j !== i && o.staff_id === r.staff_id && overlaps(spans[i]!, spans[j]!)),
         client: rows.some((o, j) => j !== i && isAssistantService(o.service_name) === isAssistantService(r.service_name) && overlaps(spans[i]!, spans[j]!)),
       },
+      dyad,
       otherFits: ev.candidates.filter((c) => c.group === 'fits' && c.staffId !== r.staff_id).length,
       cantDo: r.cant_do,
     });

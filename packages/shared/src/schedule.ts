@@ -3,6 +3,7 @@ import { agreedAssistantSchema } from './assistant.ts';
 import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
+import { DYAD_REFUSALS } from './dyad.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
@@ -219,6 +220,9 @@ export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setti
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
 
+/** Warnings that are only worth knowing: they don't count as something to check. */
+export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
+
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
  * The availability kinds are those of the booking checks; then:
@@ -236,6 +240,10 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('no_hours') }),
+  /** A note, not a problem: the therapist's other session then makes a dyad. */
+  z.object({ kind: z.literal('dyad') }),
+  /** A therapist_clash where someone said no to a dyad. */
+  z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
   z.object({ kind: z.literal('needs_assistant') }),
   /** Not where the client usually has this service (locations per service); `location` is its name. */
@@ -454,11 +462,13 @@ export const draftWarningSchema = z.union([
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
   outsideAvailabilityWarningSchema,
+  z.object({ kind: z.literal('dyad') }),
+  z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
-export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => w.kind !== 'no_hours');
+export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
 
 export const draftSessionSchema = z.object({
   id: z.string().uuid(),

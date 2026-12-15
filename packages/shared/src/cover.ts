@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { DYAD_SETTINGS } from './dyad.ts';
 import { slotCandidateSchema } from './slot-finder.ts';
 
 /**
  * Sick-day cover: every session a therapist has on one day, each with who else could take it.
- * Candidates are checked with the Slot Finder's rules. Read-only: nothing is booked or moved.
+ * Candidates are checked with the Slot Finder's rules; when nobody is free, dyads are suggested.
+ * Read-only: nothing is booked or moved.
  */
 
 export const coverQuerySchema = z.object({ staffId: z.uuid(), date: z.iso.date() }).strict();
@@ -18,6 +20,27 @@ export const coverTimeOffSchema = z.object({
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
 });
 export type CoverTimeOff = z.infer<typeof coverTimeOffSchema>;
+
+/** The session a suggested dyad is built around. */
+const dyadWith = { withClientName: z.string(), withStart: z.string(), withEnd: z.string() };
+
+export const coverDyadSchema = z.discriminatedUnion('kind', [
+  /** `staffName` takes this session alongside the one they already have. */
+  z.object({ kind: z.literal('join'), staffId: z.uuid(), staffName: z.string(), ...dyadWith }),
+  /** `helperName` takes `movedClientName` alongside their own, so `staffName` is free for this session. */
+  z.object({
+    kind: z.literal('free'),
+    staffId: z.uuid(),
+    staffName: z.string(),
+    helperId: z.uuid(),
+    helperName: z.string(),
+    movedClientName: z.string(),
+    movedStart: z.string(),
+    movedEnd: z.string(),
+    ...dyadWith,
+  }),
+]);
+export type CoverDyad = z.infer<typeof coverDyadSchema>;
 
 export const coverSessionSchema = z.object({
   id: z.uuid(),
@@ -41,6 +64,10 @@ export const coverSessionSchema = z.object({
   candidates: z.array(slotCandidateSchema),
   /** Others, ruled out. */
   cantCount: z.number().int(),
+  /** Can this client be in a dyad? Null = not set. */
+  clientDyad: z.enum(DYAD_SETTINGS).nullable(),
+  /** Only when nobody is free: ways a dyad would cover it. */
+  dyads: z.array(coverDyadSchema),
 });
 export type CoverSession = z.infer<typeof coverSessionSchema>;
 

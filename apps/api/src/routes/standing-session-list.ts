@@ -20,6 +20,7 @@ import {
   type StandingOptions,
   type StandingSort,
   type StandingTab,
+  isWarningNote,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -122,7 +123,7 @@ const startMinutes = (s: StandingListRow) => Number(s.start.slice(0, 2)) * 60 + 
 /** No more dates to come. */
 const isEnded = (s: StandingListRow) => s.checkedOn === null;
 /** "No hours set" is a note, not something to check. */
-const needsCheck = (s: StandingListRow) => !isEnded(s) && s.warnings.some((w) => w.kind !== 'no_hours');
+const needsCheck = (s: StandingListRow) => !isEnded(s) && s.warnings.some((w) => !isWarningNote(w));
 const inTab = (s: StandingListRow, tab: StandingTab) =>
   tab === 'all' || (tab === 'ended' ? isEnded(s) : tab === 'to_check' ? needsCheck(s) : !isEnded(s));
 

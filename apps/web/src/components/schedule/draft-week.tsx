@@ -27,6 +27,9 @@ import {
   type DraftPublishResult,
   CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
+  DYAD_TEXT,
+  dyadRefusedText,
+  isWarningNote,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +74,10 @@ export function draftWarningText(w: DraftWarning): string {
   switch (w.kind) {
     case 'no_hours':
       return 'No hours set to check against';
+    case 'dyad':
+      return DYAD_TEXT;
+    case 'dyad_refused':
+      return dyadRefusedText(w.by);
     case 'not_bookable':
       return 'Not taking sessions';
     case 'new_client':
@@ -98,10 +105,10 @@ export function draftWarningText(w: DraftWarning): string {
   }
 }
 
-/** The warnings that need a look (not the no-hours note), as text. */
+/** The warnings that need a look (not the notes), as text. */
 export const draftIssues = (d: DraftSession) => [
   ...(d.publishError ? [`Not published: ${publishErrorText(d.publishError)}`] : []),
-  ...d.warnings.filter((w) => w.kind !== 'no_hours').map(draftWarningText),
+  ...d.warnings.filter((w) => !isWarningNote(w)).map(draftWarningText),
 ];
 
 /** The draft sessions still to show as drafts: published ones are real sessions in Clockify now. */
@@ -690,7 +697,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </HelpTarget>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
               {s.warnings.map((w) => (
-                <li key={w.kind} className={w.kind === 'no_hours' ? 'text-muted-foreground' : undefined}>
+                <li key={w.kind} className={isWarningNote(w) ? 'text-muted-foreground' : undefined}>
                   {draftWarningText(w)}
                 </li>
               ))}

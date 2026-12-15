@@ -1,18 +1,28 @@
 import type { FastifyInstance } from 'fastify';
-import { clientAwayAt, coverQuerySchema, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff } from '@vitalhis/shared';
+import {
+  clientAwayAt,
+  coverQuerySchema,
+  type CoverDyad,
+  type CoverResult,
+  type CoverSession,
+  type CoverStaff,
+  type CoverTimeOff,
+  type DyadSetting,
+  type SlotCandidate,
+} from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
-import { cancelledSql, evaluateSlot, isoWeekday, toMin } from '../lib/slot-finder.ts';
+import { cancelledSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
 /**
  * Sick-day cover: every client session a therapist has on one day, each with who else could take it,
- * checked with the Slot Finder's rules in cover mode. Read-only: nothing is booked or moved.
- * Needs schedule.plan. It reads clients' sessions, so each look is audited (ids and counts only).
+ * checked with the Slot Finder's rules in cover mode. When nobody is free it suggests dyads.
+ * Read-only: nothing is booked or moved. Needs schedule.plan. It reads clients' sessions, so each look is audited (ids and counts only).
  */
 
 interface Found {
@@ -28,7 +38,15 @@ interface Found {
   service_name: string | null;
   location: string | null;
   cancelled: boolean;
+  dyad: DyadSetting | null;
 }
+
+/** Ways to suggest of each kind, so a busy day stays readable. */
+const MAX_DYADS = 3;
+
+/** Booked then, and nothing else in the way but hours they'd already be working. */
+const onlyBooked = (c: SlotCandidate) => c.problems.some((p) => p.kind === 'booked') && c.problems.every((p) => p.kind === 'booked' || p.kind === 'over_max');
+const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 /** A session's service by its name, as written on it (spacing and case aside). */
 const serviceByName = (name: string, workspace: string) =>
@@ -68,7 +86,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
               CASE WHEN (e.end_at AT TIME ZONE $4)::date > $3::date THEN '24:00' ELSE to_char(e.end_at AT TIME ZONE $4, 'HH24:MI') END AS "end",
               c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
               ${serviceByName('e.task_name', 'e.workspace_id')} AS service_id, NULLIF(e.task_name, '') AS service_name,
-              e.location, ${cancelledSql('e')} AS cancelled
+              e.location, ${cancelledSql('e')} AS cancelled, c.dyad
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.end_at > e.start_at
@@ -82,7 +100,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       `SELECT d.id, 'draft' AS source, left(d.start_time::text, 5) AS start,
               to_char(($2::date + d.start_time) + make_interval(mins => d.minutes), 'HH24:MI') AS "end",
               c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
-              sv.id AS service_id, sv.name AS service_name, d.location, false AS cancelled
+              sv.id AS service_id, sv.name AS service_name, d.location, false AS cancelled, c.dyad
          FROM draft_sessions d
          JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
          JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
@@ -114,6 +132,70 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
 
     const away = byClient(await loadClientTimeOff(db, [...new Set(found.map((s) => s.client_id))], date, date));
 
+    // For moving another client into a dyad: their session's service is found by its name.
+    const { rows: services } = await db.query<{ id: string; name: string; workspace_id: string }>(
+      `SELECT id, name, workspace_id FROM services WHERE kind = 'client' AND workspace_id = ANY($1::text[]) ORDER BY active DESC, id`,
+      [ws],
+    );
+    const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+    const serviceId = (name: string | null, workspace: string) =>
+      services.find((s) => s.workspace_id === workspace && name && tidy(s.name) === tidy(name))?.id ?? null;
+    // Other clients named in a suggestion (they count in the audit).
+    const named = new Set<string>();
+
+    /** Ways a dyad would cover a session nobody is free for. */
+    async function dyadsFor(result: SlotEvaluation, others: SlotCandidate[], session: Found): Promise<CoverDyad[]> {
+      const join: CoverDyad[] = [];
+      const free: CoverDyad[] = [];
+      const seen = new Map<string, SlotEvaluation>();
+      for (const c of others.filter(onlyBooked)) {
+        // They take this client alongside the one they have.
+        const pair = result.pairs.get(c.staffId);
+        if (pair?.lasts && join.length < MAX_DYADS) {
+          named.add(pair.clientId);
+          join.push({ kind: 'join', staffId: c.staffId, staffName: c.name, withClientName: pair.clientName, withStart: pair.start, withEnd: pair.end });
+        }
+        // Or their one session moves into someone else's, which frees them.
+        const mine = result.bookings.get(c.staffId) ?? [];
+        const moved = mine[0];
+        if (free.length >= MAX_DYADS || mine.length !== 1 || !moved?.clientId || moved.clientId === session.client_id) continue;
+        const theirService = serviceId(moved.serviceName, moved.workspaceId);
+        if (moved.dyad !== 'yes' || !theirService || !moved.projectId || moved.from < 0 || moved.to > 1440) continue;
+        const key = [moved.clientId, moved.from, moved.to, theirService, moved.location].join('|');
+        let there = seen.get(key);
+        if (!there) {
+          there = await evaluateSlot(db, config, {
+            dates: [date],
+            start: clock(moved.from),
+            end: clock(moved.to),
+            serviceId: theirService,
+            location: moved.location,
+            client: { id: moved.clientId, workspace_id: moved.workspaceId, clockify_project_id: moved.projectId },
+            cover: true,
+          });
+          seen.set(key, there);
+        }
+        const helper = there.candidates.find((h) => h.staffId !== c.staffId && h.staffId !== therapist!.id && onlyBooked(h) && there!.pairs.get(h.staffId)?.lasts);
+        if (!helper) continue;
+        const other = there.pairs.get(helper.staffId)!;
+        named.add(moved.clientId).add(other.clientId);
+        free.push({
+          kind: 'free',
+          staffId: c.staffId,
+          staffName: c.name,
+          helperId: helper.staffId,
+          helperName: helper.name,
+          movedClientName: moved.clientName!,
+          movedStart: clock(moved.from),
+          movedEnd: clock(moved.to),
+          withClientName: other.clientName,
+          withStart: other.start,
+          withEnd: other.end,
+        });
+      }
+      return [...join, ...free];
+    }
+
     const sessions: CoverSession[] = [];
     // One at a time: the pool is shared with the other routes.
     for (const s of found) {
@@ -121,6 +203,8 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       const endMin = toMin(s.end);
       let candidates: CoverSession['candidates'] = [];
       let cantCount = 0;
+      let dyads: CoverDyad[] = [];
+      const clientAway = !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin);
       if (s.service_id) {
         const result = await evaluateSlot(db, config, {
           dates: [date],
@@ -134,6 +218,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         const others = result.candidates.filter((c) => c.staffId !== therapist.id);
         candidates = others.filter((c) => c.group !== 'cant');
         cantCount = others.length - candidates.length;
+        if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, others, s);
       }
       sessions.push({
         id: s.id,
@@ -146,10 +231,12 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         serviceName: s.service_name,
         serviceId: s.service_id,
         location: s.location,
-        clientAway: !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin),
+        clientAway,
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
         cantCount,
+        clientDyad: s.dyad,
+        dyads,
       });
     }
 
@@ -174,7 +261,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       outcome: 'success',
       entityType: 'staff',
       entityId: therapist.id,
-      metadata: { date, sessions: sessions.length, clients: new Set(sessions.map((s) => s.clientId)).size },
+      metadata: { date, sessions: sessions.length, clients: new Set([...sessions.map((s) => s.clientId), ...named]).size },
     });
 
     return {

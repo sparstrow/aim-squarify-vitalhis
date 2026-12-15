@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DYAD_SETTINGS } from './dyad.ts';
 import { filterTreeSchema } from './table-filter.ts';
 
 /**
@@ -225,6 +226,8 @@ export const clientRateSchema = z.object({
 export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
+  /** Can share a therapist with another client (see dyad.ts). Null = not set. */
+  dyad: z.enum(DYAD_SETTINGS).nullable(),
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),
   recentSessions: z.array(clientSessionSchema),

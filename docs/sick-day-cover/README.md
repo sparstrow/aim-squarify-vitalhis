@@ -19,6 +19,12 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - **Almost fits** (closed until opened): one kind of thing in the way, said in words.
 - Everyone else is only counted.
 
+**Dyad options** show only when nobody can take it (and the client isn't away), using the [dyad rules](../dyads/README.md). A therapist whose only obstacle is that they're booked then may:
+- **take this client together with theirs** (both Yes, and theirs lasts the whole session); or
+- **be freed**, when their one session then can move to another therapist who takes that client together with their own (both of those Yes; this client needn't be). The helper must offer the moved service, not be on that client's avoid list and otherwise fit.
+
+At most three of each are listed. They are suggestions: check with the therapists and families first.
+
 "Free" on the day differs from the Slot Finder, which looks at weeks ahead:
 - A **cancelled** session doesn't keep its therapist busy.
 - A **standing session** doesn't either when its client is away then or that day's session was cancelled.
@@ -39,7 +45,7 @@ Shared: `packages/shared/src/cover.ts`.
 | `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its candidates. Read-only. `404` for an unknown therapist. |
 
 ## Access & audit
-- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients }` (counts). No names, times or reasons.
+- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.
 - The therapist and day travel in the request body, never the URL.
 - Time off is shown as who, which hours and whether it's approved: no kind or note.
 
@@ -47,5 +53,6 @@ Shared: `packages/shared/src/cover.ts`.
 - **Not built:** moving the session to the person picked. Clockify can't change who a time entry belongs to, so it would mean creating a new entry and deleting the old one.
 - Each session is checked on its own: the same free person can be listed for two sessions at once.
 - Room space and travel aren't checked.
+- A dyad suggestion looks one move deep: it doesn't chain further swaps.
 - Knowledge center: *Cover a sick day* (`sick-day-cover`).
-- Tests: `apps/api/test/cover.test.ts`.
+- Tests: `apps/api/test/cover.test.ts`; dyad suggestions in `dyad.test.ts`.

@@ -33,6 +33,17 @@ export const CLIENTS_HELP = {
     body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
+  dyad: {
+    title: 'Dyad',
+    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes make a dyad; anything else is shown as double-booked.',
+    note: 'Sick-day cover only suggests a dyad for clients set to Yes. Kept in VitalHIS only.',
+    options: [
+      { value: 'unset', label: 'Not set', desc: 'Nobody has said yet, so no dyads are suggested.' },
+      { value: 'yes', label: 'Yes', desc: 'Can share a therapist.' },
+      { value: 'no_parents', label: 'No, the parents said no', desc: 'Pairing them warns.' },
+      { value: 'no_clinician', label: 'No, a clinician said no', desc: 'Pairing them warns.' },
+    ],
+  },
   lastDay: {
     title: 'Last day',
     body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',

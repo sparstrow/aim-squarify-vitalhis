@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, History, Layers, Loader2, Stethoscope, UserRound, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -173,6 +173,49 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
       )}
       <p className="text-xs text-muted-foreground">New, active, on hold, or stopped service. Kept in VitalHIS only.</p>
       <LastDayField key={`${c.id}-${c.lastDay ?? ''}`} c={c} canEdit={canEdit} />
+    </section>
+  );
+}
+
+/** Whether this client can share a therapist with another at the same time, and if not, who said no. */
+export function DyadSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (dyad: DyadSetting | null) => api<ClientDetail>(`/clients/${c.id}/dyad`, { method: 'PUT', body: { dyad } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      toast.success(next.dyad === 'yes' ? 'Can be in a dyad' : next.dyad ? 'Marked as no dyad' : 'Dyad cleared');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+  const value = c.dyad ?? 'unset';
+
+  return (
+    <section className="space-y-2">
+      <Label htmlFor={`dy-${c.id}`} className="flex items-center gap-2">
+        <UsersRound className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.dyad} current={value}>
+          Can be in a dyad
+        </HelpTarget>
+      </Label>
+      {canEdit ? (
+        <Select value={value} onValueChange={(v) => save.mutate(v === 'unset' ? null : (v as DyadSetting))} disabled={save.isPending}>
+          <SelectTrigger id={`dy-${c.id}`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="unset">Not set</SelectItem>
+            {DYAD_SETTINGS.map((d) => (
+              <SelectItem key={d} value={d}>
+                {DYAD_LABELS[d]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <p className="text-sm">{c.dyad ? DYAD_LABELS[c.dyad] : <span className="text-muted-foreground">Not set</span>}</p>
+      )}
     </section>
   );
 }
@@ -430,6 +473,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
           </Button>
 
           <CareStatusSection c={c} />
+
+          <DyadSection c={c} />
 
           <ClientContactsSection clientId={c.id} clientName={c.name} />
 

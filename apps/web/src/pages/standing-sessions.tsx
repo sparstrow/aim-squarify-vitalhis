@@ -48,6 +48,7 @@ import {
   type ExportScope,
   type TableView,
   type TableViewConfig,
+  isWarningNote,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -192,7 +193,7 @@ function NotSet({ value }: { value: string | null }) {
 }
 
 function Checks({ row }: { row: StandingListRow }) {
-  const problems = row.warnings.filter((w) => w.kind !== 'no_hours');
+  const problems = row.warnings.filter((w) => !isWarningNote(w));
   if (!problems.length) {
     if (!row.checkedOn) return <span className="text-muted-foreground">Ended</span>;
     const note = row.warnings[0];

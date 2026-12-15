@@ -29,6 +29,7 @@ import {
   type ProposalSession,
   type ScheduleProposal,
   type SlotFinderResult,
+  DYAD_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -353,6 +354,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                     </span>
                     <span className="block truncate">{s.serviceName}</span>
                     <span className={cn('block truncate', s.staffName ? 'text-muted-foreground' : 'text-destructive')}>{s.staffName ?? 'No therapist'}</span>
+                    {s.dyad && <span className="block truncate text-muted-foreground">Dyad</span>}
                     {bad.length > 0 ? (
                       <span className="mt-0.5 flex items-center gap-1 text-destructive">
                         <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
@@ -476,6 +478,7 @@ function SessionDialog({
             <DialogTitle>{session ? 'Change a session' : 'Add a session'}</DialogTitle>
             <DialogDescription>A weekly session in this proposal. It’s re-checked when you save.</DialogDescription>
           </DialogHeader>
+          {session?.dyad && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{DYAD_TEXT}</p>}
           {issues.length > 0 && (
             <ul className="space-y-0.5 rounded-md border border-destructive/40 px-3 py-2 text-sm" role="status">
               {issues.map((t) => (
@@ -1053,6 +1056,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
                           {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)} · {s.serviceName} · {s.staffName ?? 'No therapist'}
                         </span>
                         {issues.length > 0 && <span className="block text-xs text-destructive">{issues.join(' · ')}</span>}
+                        {s.dyad && <span className="block text-xs text-muted-foreground">{DYAD_TEXT}</span>}
                       </span>
                     </li>
                   );

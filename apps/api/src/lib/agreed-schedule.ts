@@ -13,6 +13,9 @@ import {
   type ClientGoal,
   type StandingSession,
   type StandingWarning,
+  pairing,
+  type DyadSetting,
+  type DyadSide,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
@@ -126,7 +129,9 @@ interface StandingRow {
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
   excluded: boolean;
-  therapist_clash: number;
+  dyad: DyadSetting | null;
+  /** The therapist's other standing sessions at the same weekday and time. */
+  therapist_others: { client: string; dyad: DyadSetting | null; service: string; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
   client_clash: number;
 }
 
@@ -147,12 +152,19 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
             st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
-            (SELECT count(*)::int FROM standing_sessions o
+            (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
+            (SELECT coalesce(json_agg(json_build_object(
+                      'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name,
+                      'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
+                      'from', to_char(o.starts_on, 'YYYY-MM-DD'), 'to', to_char(o.ends_on, 'YYYY-MM-DD'))), '[]')
+               FROM standing_sessions o
+               JOIN clients oc ON oc.id = o.client_id
+               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.staff_id = ss.staff_id AND o.weekday = ss.weekday
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
-                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_clash,
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_others,
             (SELECT count(*)::int FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
@@ -235,7 +247,18 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
-      if (r.therapist_clash) warnings.push({ kind: 'therapist_clash', count: r.therapist_clash });
+      const side = (client: string, dyad: DyadSetting | null, service: string, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
+        client, dyad, assistant: isAssistantService(service), start, end: start + minutes, location, from, to,
+      });
+      const pair = pairing(
+        side(r.client_id, r.dyad, r.service_name, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
+        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.start, o.minutes, o.location, o.from, o.to)),
+      );
+      if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
+      else if (pair) {
+        warnings.push({ kind: 'therapist_clash', count: r.therapist_others.length });
+        if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
+      }
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
       if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name)) {
         const covered = rows.some(
