@@ -12,7 +12,7 @@ export function SectionTabs<T extends string>({
   label,
   idPrefix,
 }: {
-  tabs: { id: T; label: string; count?: number }[];
+  tabs: { id: T; label: string; count?: number; /** The count is something to look at (amber), not just a total. */ attention?: boolean }[];
   active: T;
   onChange: (t: T) => void;
   label: string;
@@ -51,7 +51,9 @@ export function SectionTabs<T extends string>({
             )}
           >
             {t.label}
-            {t.count !== undefined && <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">{t.count}</span>}
+            {t.count !== undefined && (
+              <span title={t.attention ? `${t.count} to check` : undefined} className={cn('rounded-full px-1.5 text-[11px] tabular-nums', t.attention ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' : 'bg-muted text-muted-foreground')}>{t.count}</span>
+            )}
           </button>
         );
       })}

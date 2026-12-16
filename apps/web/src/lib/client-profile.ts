@@ -12,13 +12,17 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export const CLIENT_PROFILE_TABS = ['overview', 'schedule', 'goals', 'proposal', 'services', 'billing'] as const;
+export const CLIENT_PROFILE_TABS = ['overview', 'schedule', 'plan', 'services'] as const;
 export type ClientProfileTab = (typeof CLIENT_PROFILE_TABS)[number];
+/** The two parts of the Plan tab. */
+export const PLAN_SECTIONS = ['agreed', 'proposal'] as const;
+export type PlanSection = (typeof PLAN_SECTIONS)[number];
 
 export function useOpenClientProfile() {
   const navigate = useNavigate();
   return useCallback(
-    (clientId: string, tab?: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab && tab !== 'overview' ? { tab } : {}, state: { clientId } }),
+    (clientId: string, tab?: ClientProfileTab, section?: PlanSection) =>
+      void navigate({ to: '/clients/profile', search: tab && tab !== 'overview' ? { tab, ...(section ? { section } : {}) } : {}, state: { clientId } }),
     [navigate],
   );
 }

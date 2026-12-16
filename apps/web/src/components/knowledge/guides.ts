@@ -7,6 +7,38 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'client-profile',
+    area: 'Clients',
+    title: 'Find your way around a client’s profile',
+    summary:
+      'A client’s profile has a short header and four tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the settings and the people, Schedule the calendar, Plan the weekly goals and the proposal, and Services and billing what they take and what they pay.',
+    who: 'Anyone who can read clients (some tabs need more access)',
+    steps: [
+      {
+        text: 'Open Clients and double-click a client, or click a row and choose View profile. The header shows the last and next session. Chips under the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card. The services follow, three at a time.',
+        shot: { src: 'profile-header.png', caption: 'The header and the four tabs.' },
+      },
+      {
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it, the left column has Status, Last day and the Flags card. The right has parents, notes, the avoid list and recent sessions.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then settings on the left and people on the right.' },
+      },
+      {
+        text: 'Plan is for planning: switch between Agreed schedule (weekly goals and standing sessions) and Proposal (the schedule offered to a new family). The amber number on the tab is how many standing sessions need checking.',
+        shot: { src: 'profile-plan.png', caption: 'Plan, with the two steps at the top.' },
+      },
+      {
+        text: 'Services and billing shows the services taken and, if you have billing access, the price group beside them. Schedule is the client’s calendar by day, week, month or agenda.',
+        shot: { src: 'profile-services.png', caption: 'Services on the left, price group on the right.' },
+      },
+    ],
+    situations: [
+      { when: 'You can’t plan schedules', shows: 'No Plan tab.' },
+      { when: 'You don’t have billing access', shows: 'The tab is called Services, with no price group.' },
+      { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
+      { when: 'On a phone or a narrow window', shows: 'The people (parents, notes) come before the settings, and the tab bar stays at the top as you scroll.' },
+    ],
+  },
+  {
     id: 'client-contacts',
     area: 'Clients',
     title: 'See and add parents’ emails, and find a client from one',
@@ -101,7 +133,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and edit the Agreed schedule. Under Therapist assistant, switch on each service that needs one. Add the preferred assistants: the first one is filled in for you when booking.',
+        text: 'Open the client’s profile, go to the Plan tab and edit the Agreed schedule. Under Therapist assistant, switch on each service that needs one. Add the preferred assistants: the first one is filled in for you when booking.',
         shot: { src: 'assistant-client.png', caption: 'Therapist assistant on the agreed schedule: services switched on and a preferred assistant.' },
       },
       {
@@ -130,7 +162,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and the Agreed schedule. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
+        text: 'Open the client’s profile, go to the Plan tab and open the Agreed schedule. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
         shot: { src: 'locations-client.png', caption: 'Each service with its own location.' },
       },
       {
@@ -410,7 +442,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open the client’s Proposal tab while the schedule is proposed and click Accept.',
+        text: 'Open the client’s Plan tab, pick Proposal while the schedule is proposed, and click Accept.',
         shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
       },
       {
@@ -426,7 +458,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session no longer fits on the start date', shows: 'It’s listed in red with the reason. Accepting asks first; fix the standing session afterwards, or record changes instead.' },
       { when: 'The start date is in the past', shows: '“Pick a date from today on”, and Accept is greyed out.' },
       { when: 'A therapist is now on the client’s avoid list', shows: 'Accepting is refused with that reason. Make a new version with someone else.' },
-      { when: 'The schedule is accepted', shows: 'The client leaves Needs a schedule and is listed as Accepted. The Proposal tab offers Start a new proposal.' },
+      { when: 'The schedule is accepted', shows: 'The client leaves Needs a schedule and is listed as Accepted. The Proposal part of the Plan tab offers Start a new proposal.' },
     ],
   },
   {
@@ -441,7 +473,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open their Proposal tab.',
+        text: 'Open Schedule Proposals in the sidebar. It lists new clients who need a schedule and every proposal by status. Click a client to open the Proposal on their Plan tab.',
         shot: { src: 'proposals-list.png', caption: 'One client needs a schedule, one proposal is being drafted.' },
       },
       {
@@ -468,10 +500,10 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'A session has no therapist', shows: 'Mark as proposed is greyed out and says how many sessions still need one.' },
       { when: 'A hold has two days or less left', shows: '“Hold ends soon” on the Schedule Proposals page. Follow up with the family, or the times are freed for others when it ends.' },
-      { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
+      { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal on the Plan tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Proposal tab isn’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Plan tab isn’t shown.' },
     ],
   },
   {
@@ -483,12 +515,12 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules)',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
-      { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
+      { text: 'Set the client’s weekly goals on the Plan tab (Agreed schedule): they say how many hours of each service to place.' },
     ],
     steps: [
       {
-        text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
-        shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
+        text: 'Set the client’s weekly goals and when they can come on the Plan tab’s Agreed schedule first (see Set when a client can come). Then pick Proposal and click Start a proposal.',
+        shot: { src: 'proposal-start.png', caption: 'The Proposal part of the Plan tab before a proposal is started.' },
       },
       {
         text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
@@ -507,12 +539,12 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Agreed schedule tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
+      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Plan tab (Agreed schedule) first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
       { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
       { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
       { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Proposal tab isn’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Plan tab isn’t shown.' },
     ],
   },
   {
@@ -524,7 +556,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules)',
     steps: [
       {
-        text: 'Open the client’s profile and go to Agreed schedule. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
+        text: 'Open the client’s profile and go to the Plan tab, under Agreed schedule. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -543,7 +575,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, find Time off on the same Agreed schedule tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, find Time off in the same Agreed schedule and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],
@@ -552,7 +584,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
       { when: 'The therapist you want isn’t in the Preferred list picker', shows: 'They’re already preferred, on the avoid list, not taking sessions, or don’t offer any service this client takes.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule tab isn’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Plan tab isn’t shown.' },
     ],
   },
   {

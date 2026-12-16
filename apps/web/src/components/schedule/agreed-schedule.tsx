@@ -471,7 +471,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 }
 
 /** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
-export function AgreedScheduleSection({ client, onEdit }: { client: { id: string; name: string }; /** Instead of the side sheet (e.g. the profile's Agreed schedule tab). */ onEdit?: () => void }) {
+export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? client.id : null);
   const agreed = useAgreedSchedule();
@@ -495,7 +495,7 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => (onEdit ? onEdit() : agreed.open(client))} disabled={!query.data}>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => agreed.open(client)} disabled={!query.data}>
           {current.length || standingNow > 0 || assistantServices.length > 0 || places.length > 0 ? 'Edit' : 'Add goal'}
         </Button>
       </div>

@@ -540,8 +540,11 @@ export function StandingForm({
 }
 
 /** Count of standing sessions with warnings, for a badge. */
+/** How many standing sessions have something to check (notes don't count). */
+export const standingToCheck = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
+
 export function StandingWarningsBadge({ standing }: { standing: readonly StandingSession[] }) {
-  const n = standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
+  const n = standingToCheck(standing);
   if (!n) return null;
   return (
     <HelpTarget help={SCHEDULE_HELP.toCheck} label={`${n} to check`}>

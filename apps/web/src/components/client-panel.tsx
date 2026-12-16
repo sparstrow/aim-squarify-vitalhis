@@ -265,6 +265,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
         <Flag className="size-4 text-primary" aria-hidden="true" />
         <HelpTarget help={CLIENTS_HELP.flags}>Flags</HelpTarget>
       </h3>
+      <SubHeading>Family and therapist</SubHeading>
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={`fn-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.noticeBeforeChange}>Give notice before a change</HelpTarget>
@@ -301,6 +302,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
           {!kept.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
         </div>
       )}
+      <SubHeading>Grouping</SubHeading>
       <div className="space-y-1.5">
         <Label htmlFor={`dy-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.dyad} current={dyad ?? 'unset'}>
@@ -391,6 +393,11 @@ function FlagsForm({ c }: { c: ClientDetail }) {
       )}
     </section>
   );
+}
+
+/** A small label that groups fields on the Flags card. */
+function SubHeading({ children }: { children: string }) {
+  return <p className="pt-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase first-of-type:pt-0">{children}</p>;
 }
 
 function NameChips({ names, canEdit, busy, label, onRemove }: { names: Named[]; canEdit: boolean; busy: boolean; label: (name: string) => string; onRemove: (id: string) => void }) {
