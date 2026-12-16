@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, History, Link2, Lock, UserX, Users, UsersRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, UserX, Users, UsersRound } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,7 @@ import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
-import { CareStatusBadge } from '@/components/care-status';
-import { CareStatusSection, ClientFlagsSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery } from '@/components/client-panel';
+import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery } from '@/components/client-panel';
 import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { standingToCheck } from '@/components/schedule/standing-sessions';
@@ -226,71 +225,80 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
   const more = c.services.length - SERVICE_CHIPS;
   return (
     <Card className="@container gap-0 overflow-hidden py-0">
-      <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-4 px-5 py-4">
-        <BackLink />
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary" aria-hidden="true">
-          {initials(c.name)}
-        </span>
-        <div className="min-w-0 flex-1 basis-44">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
-            <CareStatusBadge status={c.careStatus} />
-            {c.archived && (
-              <HelpTarget help={CLIENTS_HELP.archived}>
-                <Badge variant="outline">Archived in Clockify</Badge>
-              </HelpTarget>
-            )}
+      {/* Who they are, and what to know about them. */}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <BackLink />
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary @max-md:hidden" aria-hidden="true">
+            {initials(c.name)}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
+              <CareStatusMenu c={c} />
+              {c.archived && (
+                <HelpTarget help={CLIENTS_HELP.archived}>
+                  <Badge variant="outline">Archived in Clockify</Badge>
+                </HelpTarget>
+              )}
+            </div>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
+            </p>
           </div>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
-          </p>
         </div>
-        <div className="flex w-full divide-x rounded-lg border bg-muted/20 @3xl:w-auto">
-          <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
-            <SessionDate iso={c.lastSessionAt} empty="None yet" />
-          </Fact>
-          <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
-            <SessionDate iso={c.nextSessionAt} empty="None booked" />
-          </Fact>
+        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
+          {c.flags.noticeBeforeChange && (
+            <Chip icon={<Bell aria-hidden="true" />} onClick={onFlags} title="Tell the family before changing their sessions">
+              Notice first
+            </Chip>
+          )}
+          {kept.length > 0 && (
+            <Chip icon={<Lock aria-hidden="true" />} onClick={onFlags} title={`Keeps their therapist: ${c.flags.keptStaff.map((s) => `${s.name} (${s.services.join(', ')})`).join('; ')}`}>
+              {kept.length === 1 ? `Keeps ${kept[0]}` : `Keeps ${kept.length} therapists`}
+            </Chip>
+          )}
+          {c.dyad && (
+            <Chip icon={<UsersRound aria-hidden="true" />} onClick={onFlags} title={DYAD_LABELS[c.dyad]}>
+              {c.dyad === 'yes' ? 'Dyad: yes' : 'Dyad: no'}
+            </Chip>
+          )}
+          {siblings > 0 && (
+            <Chip icon={<Link2 aria-hidden="true" />} onClick={onFlags} title={c.grouping.siblings.map((s) => s.name).join(', ')}>
+              {siblings === 1 ? '1 sibling' : `${siblings} siblings`}
+            </Chip>
+          )}
+          {c.services.slice(0, SERVICE_CHIPS).map((s) => (
+            <Chip key={s.id} title={s.name}>
+              {s.name}
+            </Chip>
+          ))}
+          {more > 0 && <Chip title={c.services.slice(SERVICE_CHIPS).map((s) => s.name).join(', ')}>{`+${more}`}</Chip>}
+          {!hasFlags && !c.services.length && <span className="text-xs text-muted-foreground">No flags or services yet</span>}
         </div>
-      </CardContent>
-      <div className="flex flex-wrap items-center gap-1.5 border-t bg-muted/20 px-5 py-2.5">
-        {c.flags.noticeBeforeChange && (
-          <Chip icon={<Bell aria-hidden="true" />} onClick={onFlags} title="Tell the family before changing their sessions">
-            Notice first
-          </Chip>
-        )}
-        {kept.length > 0 && (
-          <Chip icon={<Lock aria-hidden="true" />} onClick={onFlags} title={`Keeps their therapist: ${c.flags.keptStaff.map((s) => `${s.name} (${s.services.join(', ')})`).join('; ')}`}>
-            {kept.length === 1 ? `Keeps ${kept[0]}` : `Keeps ${kept.length} therapists`}
-          </Chip>
-        )}
-        {c.dyad && (
-          <Chip icon={<UsersRound aria-hidden="true" />} onClick={onFlags} title={DYAD_LABELS[c.dyad]}>
-            {c.dyad === 'yes' ? 'Dyad: yes' : 'Dyad: no'}
-          </Chip>
-        )}
-        {siblings > 0 && (
-          <Chip icon={<Link2 aria-hidden="true" />} onClick={onFlags} title={c.grouping.siblings.map((s) => s.name).join(', ')}>
-            {siblings === 1 ? '1 sibling' : `${siblings} siblings`}
-          </Chip>
-        )}
-        {hasFlags && c.services.length > 0 && <span className="mx-1.5 h-4 w-px bg-border" aria-hidden="true" />}
-        {c.services.slice(0, SERVICE_CHIPS).map((s) => (
-          <Chip key={s.id} title={s.name}>
-            {s.name}
-          </Chip>
-        ))}
-        {more > 0 && <Chip title={c.services.slice(SERVICE_CHIPS).map((s) => s.name).join(', ')}>{`+${more}`}</Chip>}
-        {!hasFlags && !c.services.length && <span className="text-xs text-muted-foreground">No flags or services yet</span>}
+      </div>
+      {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-3 @5xl:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.1fr)]">
+        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-3 @5xl:col-span-1">
+          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
+        </div>
+        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 @lg:col-span-1">
+          <LastDayValue c={c} />
+        </Fact>
+        <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
+          <SessionDate iso={c.lastSessionAt} empty="None yet" />
+        </Fact>
+        <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
+          <SessionDate iso={c.nextSessionAt} empty="None booked" />
+        </Fact>
       </div>
     </Card>
   );
 }
 
-function Fact({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
+function Fact({ icon, label, help, className, children }: { icon: ReactNode; label: string; help?: HelpEntry; className?: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-1 items-start gap-2.5 px-4 py-2.5 @3xl:flex-none">
+    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3', className)}>
       <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
         {icon}
       </span>
@@ -327,39 +335,24 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
 }
 
 function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
-  // Left: status and notes. Right: the people and what happened. On a narrow screen the people come first.
   return (
     <div className="space-y-4">
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          <Card>
-            <CardContent>
-              <CareStatusSection c={c} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
-            </CardContent>
-          </Card>
-        </div>
-        <div className="space-y-4 max-lg:order-first">
-          <Card>
-            <CardContent>
-              <ClientContactsSection clientId={c.id} clientName={c.name} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="space-y-3">
-              <RecentSessions c={c} />
-              <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
-                <CalendarDays aria-hidden="true" />
-                Open schedule
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+        <Card>
+          <CardContent>
+            <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="space-y-3">
+            <RecentSessions c={c} />
+            <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
+              <CalendarDays aria-hidden="true" />
+              Open schedule
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

@@ -11,16 +11,16 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes and recent sessions, Schedule the calendar, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
-        text: 'Open Clients and double-click a client, or click a row and choose View profile. The header shows the last and next session. Chips below it show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
-        shot: { src: 'profile-header.png', caption: 'The header and the tabs.' },
+        text: 'Open Clients and double-click a client, or click a row and choose View profile. The card at the top has their status (click it to change it), parents and contacts, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
+        shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it, the left column has Status, Last day and Notes. The right has parents and recent sessions.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, then status and notes on the left and people on the right.' },
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are Notes on the left and recent sessions on the right.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then notes and recent sessions.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
@@ -39,7 +39,7 @@ export const GUIDES: Guide[] = [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
-      { when: 'On a phone or a narrow window', shows: 'The people (parents, recent sessions) come first, and the tab bar stays at the top as you scroll.' },
+      { when: 'On a phone or a narrow window', shows: 'Everything stacks in one column, and the tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -54,7 +54,7 @@ export const GUIDES: Guide[] = [
         text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
       },
       {
-        text: 'To add a parent, click the client. In the pane (or on their profile’s Overview), find Parents and contacts and click Add.',
+        text: 'To add a parent, click the client. In the pane (or in the card at the top of their profile), find Parents and contacts and click Add.',
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
@@ -326,7 +326,7 @@ export const GUIDES: Guide[] = [
     who: 'Admins and owners (anyone who can edit clients)',
     steps: [
       {
-        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save.',
+        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click the pencil beside Last day in the top card.',
         shot: { src: 'client-last-day-field.png', caption: 'The Last day field under Status.' },
       },
       {

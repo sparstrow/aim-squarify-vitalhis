@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CalendarDays, CircleDot, Flag, History, Layers, Loader2, UserRound, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, ChevronDown, CircleDot, Flag, History, Layers, Loader2, Pencil, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -128,11 +130,9 @@ export function PriceGroupSection({ c }: { c: ClientDetail }) {
   );
 }
 
-/** Active, on hold, or discharged. Set here only; Clockify isn't changed. */
-export function CareStatusSection({ c }: { c: ClientDetail }) {
-  const canEdit = useCan('clients.edit');
+function useSetCareStatus(c: ClientDetail) {
   const queryClient = useQueryClient();
-  const save = useMutation({
+  return useMutation({
     mutationFn: (careStatus: CareStatus) => api<ClientDetail>(`/clients/${c.id}/care-status`, { method: 'PUT', body: { careStatus } }),
     onSuccess: (next) => {
       queryClient.setQueryData(['clients', 'detail', c.id], next);
@@ -141,6 +141,12 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
     },
     onError: (err) => toast.error(err.message),
   });
+}
+
+/** Active, on hold, or discharged. Set here only; Clockify isn't changed. */
+export function CareStatusSection({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const save = useSetCareStatus(c);
 
   return (
     <section className="space-y-2">
@@ -370,12 +376,9 @@ function NameChips({ names, canEdit, busy, label, onRemove }: { names: Named[]; 
   );
 }
 
-/** The client's last day of service. The day after it, the app sets them to stopped service. */
-function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
+function useSetLastDay(c: ClientDetail, onDone?: () => void) {
   const queryClient = useQueryClient();
-  const [value, setValue] = useState(c.lastDay ?? '');
-  const today = format(new Date(), 'yyyy-MM-dd');
-  const save = useMutation({
+  return useMutation({
     mutationFn: (lastDay: string | null) => api<ClientDetail>(`/clients/${c.id}/last-day`, { method: 'PUT', body: { lastDay } }),
     onSuccess: (next) => {
       queryClient.setQueryData(['clients', 'detail', c.id], next);
@@ -388,9 +391,17 @@ function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
             ? `Last day saved. Status set to ${CARE_STATUS_LABELS[next.careStatus]}`
             : 'Last day saved',
       );
+      onDone?.();
     },
     onError: (err) => toast.error(err.message),
   });
+}
+
+/** The client's last day of service. The day after it, the app sets them to stopped service. */
+function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
+  const [value, setValue] = useState(c.lastDay ?? '');
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const save = useSetLastDay(c);
   const dirty = value !== (c.lastDay ?? '');
   const past = dirty && !!value && value < today && c.careStatus !== 'discharged';
 
@@ -428,6 +439,106 @@ function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
           : 'The day after it, the status changes to Stopped service and owners and admins are notified.'}
       </p>
     </div>
+  );
+}
+
+/** The status as a badge that opens the choices (the profile's header); just the badge without clients.edit. */
+export function CareStatusMenu({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const save = useSetCareStatus(c);
+  return (
+    <span className="flex items-center gap-1">
+      {canEdit ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={save.isPending}
+              aria-label={`Status: ${CARE_STATUS_LABELS[c.careStatus]}. Change it`}
+              className="flex items-center gap-0.5 rounded-full text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <CareStatusBadge status={c.careStatus} />
+              {save.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup value={c.careStatus} onValueChange={(v) => v !== c.careStatus && save.mutate(v as CareStatus)}>
+              {CARE_STATUSES.map((s) => (
+                <DropdownMenuRadioItem key={s} value={s}>
+                  {CARE_STATUS_LABELS[s]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <CareStatusBadge status={c.careStatus} />
+      )}
+      <HelpTarget help={CLIENTS_HELP.status} current={c.careStatus} label="Status">
+        {null}
+      </HelpTarget>
+    </span>
+  );
+}
+
+/** The last day, with a pencil that opens a pop-up to set or clear it (the profile's header). */
+export function LastDayValue({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="flex items-center gap-1">
+      {c.lastDay ? formatDate(`${c.lastDay}T12:00:00`) : <span className="text-muted-foreground">None set</span>}
+      {canEdit && (
+        <Button variant="ghost" size="icon" className="size-6 text-muted-foreground" aria-label={c.lastDay ? 'Change the last day' : 'Set a last day'} onClick={() => setOpen(true)}>
+          <Pencil className="size-3" aria-hidden="true" />
+        </Button>
+      )}
+      {open && <LastDayDialog c={c} onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+function LastDayDialog({ c, onClose }: { c: ClientDetail; onClose: () => void }) {
+  const [value, setValue] = useState(c.lastDay ?? '');
+  const save = useSetLastDay(c, onClose);
+  const dirty = value !== (c.lastDay ?? '');
+  const past = dirty && !!value && value < format(new Date(), 'yyyy-MM-dd') && c.careStatus !== 'discharged';
+  return (
+    <Dialog open onOpenChange={(o) => !o && !save.isPending && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dirty) save.mutate(value || null);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Last day</DialogTitle>
+            <DialogDescription>The day after it, the status changes to Stopped service and owners and admins are notified.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor={`ldd-${c.id}`}>Last day of therapy</Label>
+            <Input id={`ldd-${c.id}`} type="date" value={value} onChange={(e) => setValue(e.target.value)} />
+            {past && <p className="text-xs text-amber-700 dark:text-warning">That day has passed: saving changes the status to Stopped service now.</p>}
+          </div>
+          <DialogFooter>
+            {!!c.lastDay && (
+              <Button type="button" variant="ghost" className="sm:mr-auto" disabled={save.isPending} onClick={() => save.mutate(null)}>
+                Clear
+              </Button>
+            )}
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!dirty || save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
