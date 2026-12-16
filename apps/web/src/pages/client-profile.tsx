@@ -30,7 +30,8 @@ import { useTabTitle } from '@/lib/tab-title';
 /**
  * Client profile (/clients/profile): a compact header (who they are, last and next session, and chips
  * for the flags that are on), then tabs: Overview, Schedule (their sessions by day, week, month or
- * agenda), Agreed schedule, Time off, Preferences, Proposal and Services and billing. Opened from the Clients
+ * agenda), Agreed schedule (with the services table on top), Time off, Preferences, Proposal and
+ * Billing. Someone who can't plan schedules gets the services on a tab of their own. Opened from the Clients
  * page (double-click a row, or "View profile" in its pane). The client id is in history state, never
  * the URL; the tab is a search param.
  */
@@ -149,7 +150,9 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       : []),
     { id: 'preferences', label: 'Preferences' },
     ...(canPlan ? [{ id: 'proposal' as const, label: 'Proposal' }] : []),
-    { id: 'services', label: seesMoney ? 'Services and billing' : 'Services', count: c.services.length },
+    // With schedule.plan the services are on top of the Agreed schedule.
+    ...(canPlan ? [] : [{ id: 'services' as const, label: 'Services', count: c.services.length }]),
+    ...(seesMoney ? [{ id: 'billing' as const, label: 'Billing' }] : []),
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
@@ -165,9 +168,9 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
-        {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" />}
+        {tab === 'agreed' && <AgreedTab c={c} />}
         {tab === 'timeoff' && <AgreedScheduleBody clientId={c.id} part="timeoff" />}
         {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
@@ -175,7 +178,14 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
             <ProposalTab clientId={c.id} />
           </Card>
         )}
-        {tab === 'services' && <ServicesTab c={c} seesMoney={seesMoney} />}
+        {tab === 'services' && <ServicesTab c={c} />}
+        {tab === 'billing' && (
+          <Card className="max-w-xl">
+            <CardContent>
+              <PriceGroupSection c={c} />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </>
   );
@@ -290,7 +300,7 @@ function Fact({ icon, label, help, children }: { icon: ReactNode; label: string;
 // ─── Tabs ───
 
 /** What needs a look on this client, each item taking you to where it's fixed. Nothing shows when all is well. */
-function AttentionStrip({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; onTab: (t: ClientProfileTab) => void }) {
+function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
   const review = c.services.filter((s) => s.needsReview).length;
   if (!toCheck && !review) return null;
   const link = 'font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none';
@@ -303,7 +313,7 @@ function AttentionStrip({ c, toCheck, onTab }: { c: ClientDetail; toCheck: numbe
         </button>
       )}
       {review > 0 && (
-        <button type="button" className={link} onClick={() => onTab('services')}>
+        <button type="button" className={link} onClick={() => onTab(canPlan ? 'agreed' : 'services')}>
           {review} {review === 1 ? 'service needs' : 'services need'} review
         </button>
       )}
@@ -311,11 +321,11 @@ function AttentionStrip({ c, toCheck, onTab }: { c: ClientDetail; toCheck: numbe
   );
 }
 
-function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; onTab: (t: ClientProfileTab) => void }) {
+function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
   // Left: status and notes. Right: the people and what happened. On a narrow screen the people come first.
   return (
     <div className="space-y-4">
-      <AttentionStrip c={c} toCheck={toCheck} onTab={onTab} />
+      <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
           <Card>
@@ -364,34 +374,35 @@ function PreferencesTab({ c }: { c: ClientDetail }) {
   );
 }
 
-/** The services table (with locations and assistants), and with billing access the price group under it. */
-function ServicesTab({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }) {
+/** The services table in a card, with its Reset and Save. The draft lives here, so it outlasts the card being hidden. */
+function useServicesCard(c: ClientDetail) {
   const editor = useClientServicesEditor(c.id, c);
   return (
-    <div className="max-w-4xl space-y-4">
-      <Card>
-        <CardContent className="space-y-4">
-          {editor.body}
-          {editor.canEdit && (
-            <div className="flex justify-end gap-2 border-t pt-3">
-              <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
-                Reset
-              </Button>
-              <Button onClick={editor.save} disabled={!editor.canSave || editor.saving}>
-                {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
-                Save services
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-      {seesMoney && (
-        <Card className="max-w-xl">
-          <CardContent>
-            <PriceGroupSection c={c} />
-          </CardContent>
-        </Card>
-      )}
-    </div>
+    <Card>
+      <CardContent className="space-y-4">
+        {editor.body}
+        {editor.canEdit && (
+          <div className="flex justify-end gap-2 border-t pt-3">
+            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
+              Reset
+            </Button>
+            <Button onClick={editor.save} disabled={!editor.canSave || editor.saving}>
+              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Save services
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
+}
+
+/** What they take, then how much of it each week and when. */
+function AgreedTab({ c }: { c: ClientDetail }) {
+  return <AgreedScheduleBody clientId={c.id} part="plan" top={useServicesCard(c)} />;
+}
+
+/** The services on their own, for someone who can't plan schedules. */
+function ServicesTab({ c }: { c: ClientDetail }) {
+  return <div className="max-w-4xl">{useServicesCard(c)}</div>;
 }

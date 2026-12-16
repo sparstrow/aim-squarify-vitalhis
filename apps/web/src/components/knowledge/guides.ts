@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule, Time off and Proposal for planning, Preferences for the flags and who to prefer or avoid, and Services and billing for what they take and pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule (with their services), Time off and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -23,7 +23,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The strip, then status and notes on the left and people on the right.' },
       },
       {
-        text: 'Agreed schedule has the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
+        text: 'Agreed schedule starts with the services table: a row per service with its location, its therapists (with Only them), and whether it needs a therapist assistant. Below it are the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
@@ -31,13 +31,13 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
       },
       {
-        text: 'Services and billing has one table with a row per service: its location, its therapists (with Only them), and whether it needs a therapist assistant. The price group is under it if you have billing access. Schedule is the client’s calendar by day, week, month or agenda.',
-        shot: { src: 'profile-services.png', caption: 'One row per service, with its location and assistant.' },
+        text: 'Billing shows the price group, if you have billing access. Schedule is the client’s calendar by day, week, month or agenda.',
+        shot: { src: 'profile-billing.png', caption: 'The Billing tab.' },
       },
     ],
     situations: [
-      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Time off or Proposal tabs.' },
-      { when: 'You don’t have billing access', shows: 'The last tab is called Services, with no price group.' },
+      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Time off or Proposal tabs. The services are on a Services tab instead.' },
+      { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
       { when: 'On a phone or a narrow window', shows: 'The people (parents, recent sessions) come first, and the tab bar stays at the top as you scroll.' },
     ],
@@ -137,7 +137,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and go to Services and billing. In the Assistant column, switch on each service that needs one, then click Save services. Preferred assistants appear under the table: add them, and the first one is filled in for you when booking.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. In the services table’s Assistant column, switch on each service that needs one, then click Save services. Preferred assistants appear under the table: add them, and the first one is filled in for you when booking.',
         shot: { src: 'assistant-client.png', caption: 'The Assistant column on the services table, with a preferred assistant.' },
       },
       {
@@ -166,7 +166,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and go to Services and billing. Under the services table, switch on Different locations per service. A Location column appears and each service needs one: pick a location, or No fixed location for in-home and online. Click Save services.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under the services table, switch on Different locations per service. A Location column appears and each service needs one: pick a location, or No fixed location for in-home and online. Click Save services.',
         shot: { src: 'locations-client.png', caption: 'The services table with a location for each service.' },
       },
       {
@@ -572,7 +572,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
       },
       {
-        text: 'On the client’s Services and billing tab, find the service in the Therapists column and add a therapist, and if useful click their name to add a short note for the team. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save services.',
+        text: 'On the same tab, in the services table at the top, find the service’s Therapists column and add a therapist, and if useful click their name to add a short note for the team. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save services.',
         shot: { src: 'client-availability-preferred.png', caption: 'The Therapists column of the services table.' },
       },
       {
@@ -725,7 +725,7 @@ export const GUIDES: Guide[] = [
         text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
       },
       {
-        text: 'Go to Services and billing. In the Therapists column, add the therapists for each service (only those who offer it are listed). Switch on Only them for a service when nobody else should cover it. Click Save services.',
+        text: 'Go to the Agreed schedule tab. In the services table’s Therapists column, add the therapists for each service (only those who offer it are listed). Switch on Only them for a service when nobody else should cover it. Click Save services.',
         shot: { src: 'flags-profile.png', caption: 'Therapists per service, with Only them switched on for one.' },
       },
       {

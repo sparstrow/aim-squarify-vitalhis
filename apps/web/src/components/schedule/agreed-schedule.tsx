@@ -94,11 +94,12 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
  * columns of cards (the profile's Agreed schedule and Time off tabs): `plan` is the goals, when they
- * can come and the standing sessions; `timeoff` is the days the family is away.
+ * can come and the standing sessions; `timeoff` is the days the family is away. `top` is a card shown
+ * above the goals (the profile's services table), hidden while a form has the page.
  */
 export type AgreedPart = 'plan' | 'timeoff';
 
-export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: string; defaultFrom?: string; part?: AgreedPart }) {
+export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? clientId : null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -181,7 +182,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
       {current.length === 0 ? (
         <EmptyState icon={<CalendarCheck />} title="No goals yet">
           {noServices
-            ? 'This client has no services taken yet. Add them in the client’s details on the Clients page first.'
+            ? 'This client has no services yet. Add and save them in the Services table first (top of the Agreed schedule tab on their profile).'
             : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
         </EmptyState>
       ) : (
@@ -253,7 +254,8 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
     }
     const columns = [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]];
     return (
-      <div className="space-y-3">
+      <div className="space-y-4">
+        {top}
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
             <div key={i} className="space-y-4">

@@ -6,7 +6,7 @@ A client has one switch under **Flags** on their profile (the **Preferences** ta
 | Setting | Where | When it's on |
 |---|---|---|
 | **Give notice before a change** | Flags card | A reminder to tell the family when a session's time or client is edited, a standing session's day, time or therapist is edited, a week draft moves them off their standing session, or cover is being looked for. |
-| **Only them** (keep this therapist) | A row of the **Services** table (Services and billing tab) | The therapists listed for that service are the only ones who should see the client for it. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. It applies to that service only. |
+| **Only them** (keep this therapist) | A row of the **Services** table (top of the Agreed schedule tab) | The therapists listed for that service are the only ones who should see the client for it. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. It applies to that service only. |
 
 The therapists on a row are the client's **preferred therapists** for that service (they come first in the Slot Finder and Recommend schedule); **Only them** turns "preferred" into "kept". Only therapists who offer the service can be listed, never someone on the client's avoid list, and never the Therapy Assistance service. See [schedule-proposals](../schedule-proposals/README.md) for how preferred therapists are used.
 
