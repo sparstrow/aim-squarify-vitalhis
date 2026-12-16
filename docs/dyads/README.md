@@ -1,7 +1,7 @@
 # Dyads
 
 ## Overview
-A **dyad** is one therapist with two clients at the same time. Each client's profile (Overview, and the client side pane) has **Can be in a dyad**, on the Flags card: Yes, No (the parents said no), No (a clinician said no), or Not set. Not set never counts as Yes. Like the other flags it is saved with **Save** (Cancel undoes it).
+A **dyad** is one therapist with two clients at the same time. Each client's profile (the **Preferences** tab, and the client side pane) has **Can be in a dyad**, on the Flags card: Yes, No (the parents said no), No (a clinician said no), or Not set. Not set never counts as Yes. Like the other flags it is saved with **Save** (Cancel undoes it).
 
 Two sessions on one therapist are a dyad when the clients are different, both Yes, both therapist (or both therapist assistant) sessions, at the same location (or one has none), one lasts the whole of the other, and there are never three at once. Everything else is a double-booking; if a different client pairing involves someone marked No, the warning also says who refused. Warnings only: nothing is blocked.
 

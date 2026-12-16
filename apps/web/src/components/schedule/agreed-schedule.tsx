@@ -95,7 +95,7 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
  * columns of cards (the profile's Agreed schedule, Time off and Preferences tabs): `plan` is the goals, when they
- * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is preferred therapists and the therapist assistant.
+ * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is preferred therapists and the therapist assistant, in one column.
  */
 export type AgreedPart = 'plan' | 'timeoff' | 'preferences';
 
@@ -254,7 +254,16 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
         <div className="max-w-2xl">{card(timeOff, 'time-off')}</div>
       );
     }
-    const columns = part === 'plan' ? [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]] : [[card(preferred, 'preferred')], [card(assistant, 'assistant')]];
+    // Preferences is one column: the profile puts it beside its other cards.
+    if (part === 'preferences') {
+      return (
+        <div className="space-y-4">
+          {card(preferred, 'preferred')}
+          {card(assistant, 'assistant')}
+        </div>
+      );
+    }
+    const columns = [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]];
     return (
       <div className="space-y-3">
         <div className="grid items-start gap-4 lg:grid-cols-2">

@@ -145,16 +145,16 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       ? [
           { id: 'agreed' as const, label: 'Agreed schedule', count: toCheck || undefined, attention: true },
           { id: 'timeoff' as const, label: 'Time off' },
-          { id: 'preferences' as const, label: 'Preferences' },
-          { id: 'proposal' as const, label: 'Proposal' },
         ]
       : []),
+    { id: 'preferences', label: 'Preferences' },
+    ...(canPlan ? [{ id: 'proposal' as const, label: 'Proposal' }] : []),
     { id: 'services', label: seesMoney ? 'Services and billing' : 'Services', count: c.services.length },
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
   const toFlags = () => {
-    onTab('overview');
+    onTab('preferences');
     setTimeout(() => document.getElementById(FLAGS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   };
 
@@ -169,7 +169,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" />}
         {tab === 'timeoff' && <AgreedScheduleBody clientId={c.id} part="timeoff" />}
-        {tab === 'preferences' && <AgreedScheduleBody clientId={c.id} part="preferences" />}
+        {tab === 'preferences' && <PreferencesTab c={c} canPlan={canPlan} />}
         {tab === 'proposal' && (
           <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
             <ProposalTab clientId={c.id} />
@@ -312,8 +312,7 @@ function AttentionStrip({ c, toCheck, onTab }: { c: ClientDetail; toCheck: numbe
 }
 
 function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; onTab: (t: ClientProfileTab) => void }) {
-  // Left: how we schedule them (status and last day, flags). Right: the people and what happened.
-  // On a narrow screen the people come first.
+  // Left: status and notes. Right: the people and what happened. On a narrow screen the people come first.
   return (
     <div className="space-y-4">
       <AttentionStrip c={c} toCheck={toCheck} onTab={onTab} />
@@ -324,9 +323,9 @@ function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; 
               <CareStatusSection c={c} />
             </CardContent>
           </Card>
-          <Card id={FLAGS_ID} className="scroll-mt-16">
+          <Card>
             <CardContent>
-              <ClientFlagsSection key={c.id} c={c} />
+              <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
             </CardContent>
           </Card>
         </div>
@@ -337,12 +336,6 @@ function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; 
             </CardContent>
           </Card>
           <Card>
-            <CardContent>
-              <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
-            </CardContent>
-          </Card>
-          <AvoidListCard side="client" id={c.id} name={c.name} />
-          <Card>
             <CardContent className="space-y-3">
               <RecentSessions c={c} />
               <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
@@ -352,6 +345,23 @@ function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; 
             </CardContent>
           </Card>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** How the clinic schedules them: the flags on the left; preferred therapists, the assistant and who to avoid on the right. */
+function PreferencesTab({ c, canPlan }: { c: ClientDetail; canPlan: boolean }) {
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <Card id={FLAGS_ID} className="scroll-mt-16">
+        <CardContent>
+          <ClientFlagsSection key={c.id} c={c} />
+        </CardContent>
+      </Card>
+      <div className="space-y-4">
+        {canPlan && <AgreedScheduleBody clientId={c.id} part="preferences" />}
+        <AvoidListCard side="client" id={c.id} name={c.name} />
       </div>
     </div>
   );

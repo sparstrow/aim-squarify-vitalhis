@@ -1,7 +1,7 @@
 # Client flags
 
 ## Overview
-Two switches on each client's profile (Overview, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
+Two switches on each client's profile (the **Preferences** tab, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
 
 **Nothing is saved until you click Save.** The whole Flags card (the two switches, the kept therapists, Can be in a dyad, Session days and Siblings) is a draft: **Cancel** puts back what was saved, and "Not saved yet" shows while there are changes. Switching a flag off and saving removes its therapists. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
 

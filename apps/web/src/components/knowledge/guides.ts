@@ -11,23 +11,23 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the settings and the people, Schedule the calendar, then Agreed schedule, Time off, Preferences and Proposal for planning, and Services and billing for what they take and pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule, Time off and Proposal for planning, Preferences for the flags and who to prefer or avoid, and Services and billing for what they take and pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
-        text: 'Open Clients and double-click a client, or click a row and choose View profile. The header shows the last and next session. Chips below it show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card. The services follow, three at a time.',
+        text: 'Open Clients and double-click a client, or click a row and choose View profile. The header shows the last and next session. Chips below it show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
         shot: { src: 'profile-header.png', caption: 'The header and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it, the left column has Status, Last day and the Flags card. The right has parents, notes, the avoid list and recent sessions.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, then settings on the left and people on the right.' },
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it, the left column has Status, Last day and Notes. The right has parents and recent sessions.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then status and notes on the left and people on the right.' },
       },
       {
         text: 'Agreed schedule has the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
-        text: 'Time off is where you enter the days the family is away. Preferences holds preferred therapists and the therapist assistant. Proposal is the schedule offered to a new family.',
+        text: 'Time off is where you enter the days the family is away. Preferences holds the Flags card, preferred therapists, the therapist assistant and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab.' },
       },
       {
@@ -39,7 +39,7 @@ export const GUIDES: Guide[] = [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Time off, Preferences or Proposal tabs.' },
       { when: 'You don’t have billing access', shows: 'The last tab is called Services, with no price group.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
-      { when: 'On a phone or a narrow window', shows: 'The people (parents, notes) come before the settings, and the tab bar stays at the top as you scroll.' },
+      { when: 'On a phone or a narrow window', shows: 'The people (parents, recent sessions) come first, and the tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -688,7 +688,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
+        text: 'Open the client’s profile and go to the Preferences tab. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
         shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card, waiting for Save.' },
       },
       {
@@ -719,7 +719,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. Under Flags, switch on Give notice before a change if the family wants to hear first. Nothing is saved yet: the card says “Not saved yet”.',
+        text: 'Open the client’s profile and go to the Preferences tab. Under Flags, switch on Give notice before a change if the family wants to hear first. Nothing is saved yet: the card says “Not saved yet”.',
       },
       {
         text: 'Switch on Keep this therapist, then pick the therapist, or each one of a small team. Nothing is flagged until someone is picked. Click Save to keep the changes, or Cancel to put back what was there. Switching a flag off and saving removes its therapists.',
@@ -746,7 +746,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister. Click Save (or Cancel to undo); once saved, the link shows on both profiles.',
+        text: 'Open the client’s profile and go to the Preferences tab. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister. Click Save (or Cancel to undo); once saved, the link shows on both profiles.',
         shot: { src: 'grouping-profile.png', caption: 'A brother or sister picked on the Flags card, waiting for Save.' },
       },
       {

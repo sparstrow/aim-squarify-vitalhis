@@ -1,7 +1,7 @@
 # Siblings and session days
 
 ## Overview
-Two settings on each client's profile (Overview, and the client side pane), under **Flags**, which are saved together with **Save** (Cancel undoes the changes). They warn; nothing is blocked and nothing is changed in Clockify.
+Two settings on each client's profile (the **Preferences** tab, and the client side pane), under **Flags**, which are saved together with **Save** (Cancel undoes the changes). They warn; nothing is blocked and nothing is changed in Clockify.
 
 **Siblings are together when they have the same pick-up** that day: the last session ends at the same time, at the same place. Any services can fill the time before it, and they can arrive at different times (one 1–5 PM and the other 4–5 PM is fine). So no child waits for the other at the end, which the family would be billed for.
 

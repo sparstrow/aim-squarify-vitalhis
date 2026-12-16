@@ -29,7 +29,7 @@ export function SectionTabs<T extends string>({
     refs.current[t.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className="-mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b" onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label={label} className="-mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onKeyDown={onKeyDown}>
       {tabs.map((t) => {
         const on = t.id === active;
         return (
