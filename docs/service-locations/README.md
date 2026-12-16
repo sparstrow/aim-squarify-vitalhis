@@ -1,7 +1,7 @@
 # Locations per service
 
 ## Overview
-Some clients take services at different clinics, for example ABA at one and OT at the other. In the **Services taken** card (the profile's **Services and billing** tab, and the client details pane), **Different locations per service** (off by default) gives each service its own location. Switched on, every service needs one: a location, or **No fixed location** for in-home and online. **Save services** stays off until each has an answer, and saves the services first, then the locations.
+Some clients take services at different clinics, for example ABA at one and OT at the other. In the **Services** table (the profile's **Services and billing** tab, and the client details pane), the **Different locations per service** switch (off by default, under the table) adds a **Location** column. Switched on, every service needs one: a location, or **No fixed location** for in-home and online. **Save services** stays off until each has an answer, and saves the services first, then the locations.
 
 - **Booking:** picking the service fills in its location, over where the therapist's hours put them. Choosing another one shows a warning; nothing is blocked.
 - **Standing sessions:** a new one fills in the location; one somewhere else is marked to check.

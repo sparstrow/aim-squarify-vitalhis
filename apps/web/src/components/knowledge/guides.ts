@@ -27,12 +27,12 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
-        text: 'Time off is where you enter the days the family is away. Preferences holds the Flags card, preferred therapists, the therapist assistant and the therapists to avoid. Proposal is the schedule offered to a new family.',
+        text: 'Time off is where you enter the days the family is away. Preferences holds the Flags card, preferred therapists and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab.' },
       },
       {
-        text: 'Services and billing shows the services taken, with the different-locations switch under them, and, if you have billing access, the price group beside them. Schedule is the client’s calendar by day, week, month or agenda.',
-        shot: { src: 'profile-services.png', caption: 'Services on the left, price group on the right.' },
+        text: 'Services and billing has one table with a row per service: its location, and whether it needs a therapist assistant. The price group is under it if you have billing access. Schedule is the client’s calendar by day, week, month or agenda.',
+        shot: { src: 'profile-services.png', caption: 'One row per service, with its location and assistant.' },
       },
     ],
     situations: [
@@ -137,8 +137,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile, go to the Preferences tab. Under Therapist assistant, switch on each service that needs one. Add the preferred assistants: the first one is filled in for you when booking.',
-        shot: { src: 'assistant-client.png', caption: 'Therapist assistant on the agreed schedule: services switched on and a preferred assistant.' },
+        text: 'Open the client’s profile and go to Services and billing. In the Assistant column, switch on each service that needs one, then click Save services. Preferred assistants appear under the table: add them, and the first one is filled in for you when booking.',
+        shot: { src: 'assistant-client.png', caption: 'The Assistant column on the services table, with a preferred assistant.' },
       },
       {
         text: 'Book a session as usual. When you pick that client and service, Needs a therapist assistant appears with Also book the assistant ticked. Check the assistant and, if you have billing access, both charges, then click Book.',
@@ -166,8 +166,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and go to Services and billing. In the Services taken card, switch on Different locations per service. Each service then needs a location: pick one, or No fixed location for in-home and online. Click Save services.',
-        shot: { src: 'locations-client.png', caption: 'Each service with its own location, in the Services taken card.' },
+        text: 'Open the client’s profile and go to Services and billing. Under the services table, switch on Different locations per service. A Location column appears and each service needs one: pick a location, or No fixed location for in-home and online. Click Save services.',
+        shot: { src: 'locations-client.png', caption: 'The services table with a location for each service.' },
       },
       {
         text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',

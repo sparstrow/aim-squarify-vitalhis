@@ -11,17 +11,19 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { Combobox, DetailRow, TagPicker } from '@/components/appointment-panel';
+import { Combobox, DetailRow } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
-import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
+import { ServiceBadge, ServiceLegend, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { AgreedScheduleSection, agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { useOpenClientProfile } from '@/lib/client-profile';
@@ -495,10 +497,11 @@ export function SessionDate({ iso, empty }: { iso: string | null; empty: string 
 export const clientDetailQuery = (id: string) => ({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
 
 /**
- * The services a client takes, editable with clients.edit, and with schedule.plan the "different
- * locations per service" switch in the same card: switched on, each service needs a location. `body` is
- * the card's content; `save` / `reset` / `dirty` / `canSave` drive the caller's buttons. Nothing is
- * saved until `save`: the services first, then the locations.
+ * The services a client takes, as a table with a row per service. With clients.edit services can be
+ * added and removed; with schedule.plan each row also has its location (the "different locations per
+ * service" switch turns that column on, and then every row needs one) and whether it needs a therapist
+ * assistant. Nothing is saved until `save`: the services first, then the locations, then the assistant
+ * switches. `body` is the card's content; `save` / `reset` / `dirty` / `canSave` drive the buttons.
  */
 export function useClientServicesEditor(id: string, c: ClientDetail | undefined) {
   const canEdit = useCan('clients.edit');
@@ -508,6 +511,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
   const locId = useId();
   const services = useQuery({ ...servicesQuery, enabled: canEdit });
   const agreed = useAgreedScheduleQuery(canEdit && canPlan ? id : null);
+  const schedule = agreed.data;
 
   const saved = useMemo(() => c?.services.map((s) => s.id) ?? [], [c]);
   const [picked, setPicked] = useState<string[]>([]);
@@ -515,16 +519,19 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
   const servicesDirty = !!c && !sameSet(picked, saved);
 
   // Locations per service: the draft, starting from what the agreed schedule says.
-  const placed = agreed.data?.serviceLocations;
+  const placed = schedule?.serviceLocations;
   const savedLocOn = placed?.enabled ?? false;
   const savedLocs = useMemo(() => Object.fromEntries((placed?.services ?? []).map((s) => [s.serviceId, s.locationId])) as Record<string, string | null>, [placed]);
+  const savedAssist = useMemo(() => schedule?.assistant.serviceIds ?? [], [schedule]);
   const [locOn, setLocOn] = useState(false);
   // Only what was picked in this draft; undefined = not answered yet, null = "no fixed location".
   const [locs, setLocs] = useState<Record<string, string | null>>({});
+  const [assistOn, setAssistOn] = useState<string[]>([]);
   useEffect(() => {
     setLocOn(savedLocOn);
     setLocs({});
   }, [savedLocOn, savedLocs]);
+  useEffect(() => setAssistOn(savedAssist), [savedAssist]);
   const locationOf = (serviceId: string): string | null | undefined => {
     if (serviceId in locs) return locs[serviceId];
     if (savedLocs[serviceId]) return savedLocs[serviceId];
@@ -539,36 +546,40 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
     return all.filter((s) => (s.active && s.kind === 'client') || saved.includes(s.id)).map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (no longer offered)` }));
   }, [services.data, c, saved]);
 
-  // The assistant goes where the session is, so its service has no location of its own.
-  const rows = options.filter((o) => picked.includes(o.id) && !isAssistantService(o.name));
-  const missing = locOn ? rows.filter((r) => locationOf(r.id) === undefined) : [];
-  const locDirty = !!placed && (locOn !== savedLocOn || (locOn && rows.some((r) => (locationOf(r.id) ?? null) !== (savedLocs[r.id] ?? null))));
-  const dirty = servicesDirty || locDirty;
+  // The rows, in the picker's order. The assistant goes where the session is, so its own service has
+  // no location and never "needs an assistant".
+  const rows = options.filter((o) => picked.includes(o.id)).map((o) => ({ ...o, plain: isAssistantService(o.name) }));
+  const placeable = rows.filter((r) => !r.plain);
+  const missing = locOn ? placeable.filter((r) => locationOf(r.id) === undefined) : [];
+  const locDirty = !!placed && (locOn !== savedLocOn || (locOn && placeable.some((r) => (locationOf(r.id) ?? null) !== (savedLocs[r.id] ?? null))));
+  const assistNow = assistOn.filter((sid) => placeable.some((r) => r.id === sid));
+  const assistDirty = !!schedule && !sameSet(assistNow, savedAssist.filter((sid) => placeable.some((r) => r.id === sid)));
+  const dirty = servicesDirty || locDirty || assistDirty;
   const noPlaces = locOn && !!placed && placed.options.length === 0;
   const canSave = dirty && missing.length === 0 && !noPlaces;
 
   const save = useMutation({
     mutationFn: async () => {
       let next: ClientDetail | null = null;
-      let schedule: AgreedSchedule | null = null;
+      let latest: AgreedSchedule | null = null;
       if (servicesDirty) next = await api<ClientDetail>(`/clients/${id}/services`, { method: 'PUT', body: { serviceIds: picked } });
       if (locDirty) {
-        schedule = await api<AgreedSchedule>(`/clients/${id}/service-locations`, {
+        latest = await api<AgreedSchedule>(`/clients/${id}/service-locations`, {
           method: 'PUT',
-          body: { enabled: locOn, locations: locOn ? rows.map((r) => ({ serviceId: r.id, locationId: locationOf(r.id) ?? null })) : [] },
+          body: { enabled: locOn, locations: locOn ? placeable.map((r) => ({ serviceId: r.id, locationId: locationOf(r.id) ?? null })) : [] },
         });
       }
-      return { next, schedule };
+      if (assistDirty) latest = await api<AgreedSchedule>(`/clients/${id}/assistant-services`, { method: 'PUT', body: { serviceIds: assistNow } });
+      return { next, latest };
     },
-    onSuccess: ({ next, schedule }) => {
+    onSuccess: ({ next, latest }) => {
       if (next) queryClient.setQueryData(['clients', 'detail', id], next);
-      if (schedule) {
-        queryClient.setQueryData(agreedScheduleKey(id), schedule);
-        void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
-      }
+      if (latest) queryClient.setQueryData(agreedScheduleKey(id), latest);
+      if (locDirty) void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
+      if (assistDirty) for (const key of [['draft-week'], ['appointments'], ['appointment-assistant-options']]) void queryClient.invalidateQueries({ queryKey: key });
       // Refresh the list, not this detail (a refetch would log another view).
       void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
-      toast.success(servicesDirty && locDirty ? 'Services and locations saved' : locDirty ? 'Locations saved' : 'Services saved');
+      toast.success('Services saved');
     },
     onError: (err) => {
       // Part of it may have gone through: show what is saved.
@@ -590,99 +601,176 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
   });
   const linked = (sid: string) => c?.services.find((s) => s.id === sid);
 
+  // Columns: service | location (when switched on) | assistant | remove.
+  const showPlan = canEdit && canPlan && !!schedule;
+  const cols = !showPlan ? '1fr 2rem' : locOn ? 'minmax(0,1.5fr) minmax(0,1.3fr) 5rem 2rem' : 'minmax(0,1fr) 5rem 2rem';
+  const assistCount = assistNow.length;
+  const busy = save.isPending;
+  const unpicked = options.filter((o) => !picked.includes(o.id));
+
   const body = c ? (
-    <section className="space-y-2">
-      <Label htmlFor={fieldId} className="flex items-center gap-2">
-        <Stethoscope className="size-4 text-primary" aria-hidden="true" />
-        <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services taken</HelpTarget>
-      </Label>
-      {canEdit ? (
-        services.isError ? (
-          <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
-        ) : (
-          <TagPicker
-            id={fieldId}
-            value={picked}
-            options={options}
-            onChange={setPicked}
-            tagDecor={(sid) => {
-              const l = linked(sid);
-              return l
-                ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
-                : undefined;
-            }}
-            placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
-            searchPlaceholder="Search services…"
-            unknownLabel="Unknown service"
-            disabled={services.isPending || save.isPending}
-          />
-        )
-      ) : c.services.length ? (
-        <div className="flex flex-wrap gap-1">
-          {c.services.map((s) => (
-            <ServiceBadge key={s.id} service={s} className="max-w-full" />
+    <section className="@container space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label htmlFor={fieldId} className="flex items-center gap-2">
+          <Stethoscope className="size-4 text-primary" aria-hidden="true" />
+          <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services</HelpTarget>
+        </Label>
+        {canEdit &&
+          (services.isError ? (
+            <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
+          ) : (
+            <div className="w-full @md:w-56">
+              <Combobox
+                id={fieldId}
+                value=""
+                options={unpicked}
+                placeholder={services.isPending ? 'Loading services…' : 'Add a service'}
+                onChange={(sid) => setPicked([...picked, sid])}
+                disabled={services.isPending || busy || unpicked.length === 0}
+              />
+            </div>
           ))}
-        </div>
+      </div>
+
+      {!canEdit ? (
+        c.services.length ? (
+          <div className="flex flex-wrap gap-1">
+            {c.services.map((s) => (
+              <ServiceBadge key={s.id} service={s} className="max-w-full" />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">None picked yet.</p>
+        )
+      ) : rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No services yet. Add the therapy services this client takes.</p>
       ) : (
-        <p className="text-sm text-muted-foreground">None picked yet.</p>
+        <div className="overflow-hidden rounded-md border">
+          <div className="hidden items-center gap-3 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @md:grid" style={{ gridTemplateColumns: cols }}>
+            <span>Service</span>
+            {showPlan && locOn && <span>Location</span>}
+            {showPlan && (
+              <span>
+                <HelpTarget help={SCHEDULE_HELP.therapistAssistant}>Assistant</HelpTarget>
+              </span>
+            )}
+            <span />
+          </div>
+          <ul className="divide-y">
+            {rows.map((r) => {
+              const l = linked(r.id);
+              const loc = locationOf(r.id);
+              return (
+                <li
+                  key={r.id}
+                  className={cn('relative grid items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm @md:[grid-template-columns:var(--cols)]', l?.needsReview && 'bg-warning/10')}
+                  style={{ '--cols': cols } as React.CSSProperties}
+                >
+                  <div className="min-w-0">
+                    <span className="flex items-center gap-1.5 font-medium" title={l ? serviceHint(l) : undefined}>
+                      {l && <ServiceStateIcon service={l} />}
+                      <span className="truncate">{r.name}</span>
+                    </span>
+                    {l?.needsReview && (
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-amber-800 dark:text-warning">
+                        <HelpTarget help={CLIENTS_HELP.serviceReview}>Needs review</HelpTarget>
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={review.isPending} onClick={() => review.mutate({ serviceId: r.id, action: 'keep' })}>
+                          Keep
+                        </Button>
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={review.isPending} onClick={() => review.mutate({ serviceId: r.id, action: 'remove' })}>
+                          Remove
+                        </Button>
+                      </span>
+                    )}
+                  </div>
+                  {showPlan && locOn && (
+                    <div className="min-w-0 @md:order-none">
+                      {r.plain ? (
+                        <span className="text-xs text-muted-foreground">Goes where the session is</span>
+                      ) : (
+                        <>
+                          <Label htmlFor={`${locId}-${r.id}`} className="mb-1 block text-xs font-normal text-muted-foreground @md:sr-only">
+                            Location
+                          </Label>
+                          <Select
+                            value={loc === undefined ? '' : (loc ?? NO_LOCATION)}
+                            disabled={busy}
+                            onValueChange={(v) => setLocs({ ...locs, [r.id]: v === NO_LOCATION ? null : v })}
+                          >
+                            <SelectTrigger id={`${locId}-${r.id}`} className="w-full" aria-invalid={loc === undefined}>
+                              <SelectValue placeholder="Pick a location" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={NO_LOCATION}>No fixed location</SelectItem>
+                              <SelectSeparator />
+                              {placed?.options.map((o) => (
+                                <SelectItem key={o.id} value={o.id}>
+                                  {o.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {showPlan && (
+                    <div className="flex items-center gap-2">
+                      {r.plain ? null : (
+                        <>
+                          <Switch
+                            id={`${locId}-a-${r.id}`}
+                            checked={assistOn.includes(r.id)}
+                            disabled={busy}
+                            aria-label={`${r.name} needs a therapist assistant`}
+                            onCheckedChange={(on) => setAssistOn(on ? [...new Set([...assistOn, r.id])] : assistOn.filter((x) => x !== r.id))}
+                          />
+                          <Label htmlFor={`${locId}-a-${r.id}`} className="text-xs font-normal text-muted-foreground @md:sr-only">
+                            Needs an assistant
+                          </Label>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 justify-self-end text-muted-foreground hover:text-destructive @max-md:absolute @max-md:top-2 @max-md:right-2"
+                    aria-label={`Remove ${r.name}`}
+                    disabled={busy}
+                    onClick={() => setPicked(picked.filter((x) => x !== r.id))}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
-      <ServiceReviewList
-        services={c.services}
-        canEdit={canEdit}
-        pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
-        onReview={(serviceId, action) => review.mutate({ serviceId, action })}
-      />
+
+      {showPlan && placed && (
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor={`${locId}-on`} className="flex items-center gap-2 font-normal">
+            <MapPin className="size-4 text-primary" aria-hidden="true" />
+            <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Different locations per service</HelpTarget>
+          </Label>
+          <Switch id={`${locId}-on`} checked={locOn} onCheckedChange={setLocOn} disabled={busy} />
+        </div>
+      )}
+      {showPlan && locOn && noPlaces && <p className="text-sm text-muted-foreground">No locations yet. Add them on the Locations page, or switch this off.</p>}
+      {showPlan && missing.length > 0 && !noPlaces && (
+        <p className="text-xs text-destructive">Pick a location for {missing.length === 1 ? 'the service' : 'each service'} above to save (No fixed location for in-home or online), or switch this off.</p>
+      )}
+
+      {showPlan && schedule && (assistCount > 0 || schedule.assistant.preferred.length > 0) && (
+        <div className="border-t pt-3">
+          <PreferredAssistants clientId={id} schedule={schedule} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(id), next)} />
+        </div>
+      )}
+
       <ServiceLegend />
       <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
-      {canEdit && canPlan && placed && (
-        <div className="space-y-3 border-t pt-3">
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor={`${locId}-on`} className="flex items-center gap-2">
-              <MapPin className="size-4 text-primary" aria-hidden="true" />
-              <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Different locations per service</HelpTarget>
-            </Label>
-            <Switch id={`${locId}-on`} checked={locOn} onCheckedChange={setLocOn} disabled={save.isPending} />
-          </div>
-          {!locOn ? (
-            <p className="text-xs text-muted-foreground">Off: the location follows the therapist’s hours when booking.</p>
-          ) : !rows.length ? (
-            <p className="text-sm text-muted-foreground">Pick the services above first: each one gets a location.</p>
-          ) : noPlaces ? (
-            <p className="text-sm text-muted-foreground">No locations yet. Add them on the Locations page, or switch this off.</p>
-          ) : (
-            <>
-              <ul className="divide-y rounded-md border">
-                {rows.map((r) => (
-                  <li key={r.id} className="space-y-1.5 px-3 py-2.5">
-                    <Label htmlFor={`${locId}-${r.id}`} className="font-normal">
-                      {r.name}
-                    </Label>
-                    <Select
-                      value={locationOf(r.id) === undefined ? '' : (locationOf(r.id) ?? NO_LOCATION)}
-                      disabled={save.isPending}
-                      onValueChange={(v) => setLocs({ ...locs, [r.id]: v === NO_LOCATION ? null : v })}
-                    >
-                      <SelectTrigger id={`${locId}-${r.id}`} className="w-full" aria-invalid={locationOf(r.id) === undefined}>
-                        <SelectValue placeholder="Pick a location" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_LOCATION}>No fixed location</SelectItem>
-                        <SelectSeparator />
-                        {placed.options.map((o) => (
-                          <SelectItem key={o.id} value={o.id}>
-                            {o.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </li>
-                ))}
-              </ul>
-              {missing.length > 0 && <p className="text-xs text-destructive">Pick a location for {missing.length === 1 ? 'the service' : 'each service'} above to save (No fixed location for in-home or online), or switch this off.</p>}
-            </>
-          )}
-        </div>
-      )}
     </section>
   ) : null;
 
@@ -691,12 +779,13 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
     body,
     dirty,
     canSave,
-    saving: save.isPending,
+    saving: busy,
     save: () => save.mutate(),
     reset: () => {
       setPicked(saved);
       setLocOn(savedLocOn);
       setLocs({});
+      setAssistOn(savedAssist);
     },
   };
 }

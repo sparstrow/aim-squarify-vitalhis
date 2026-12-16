@@ -3,7 +3,7 @@
 ## Overview
 Some clients need a therapist assistant alongside certain services. The assistant is booked as **their own session** of the Clockify service **Therapy Assistance**: same client, same time, billed as a separate charge.
 
-- **Which services:** on the client's agreed schedule, **Therapist assistant** has one switch per service the client takes, and a list of preferred assistants.
+- **Which services:** on the client's **Services and billing** tab (and the client details pane), the services table has an **Assistant** column with one switch per service, saved with **Save services**. Once any is on, **Preferred assistants** (add with an optional team note, remove) appear under the table; those are saved at once.
 - **Who can assist:** active staff who have Therapy Assistance on their services, or had a session of it in the last 180 days. Preferred assistants come first. Anyone on the client's avoid list is left out.
 - **Booking:** picking the client and a switched-on service shows **Needs a therapist assistant**. **Also book the assistant** (ticked) saves two sessions from one form. With billing access, both charges and the total are shown. Unticked, only the therapist is booked.
 - **If the assistant booking fails:** the therapist sessions stay booked, the form says which assistant sessions are missing and never sends the therapist ones again. Booking the same session again skips the therapist (already booked) and books the assistant.

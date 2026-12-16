@@ -18,7 +18,6 @@ import {
 } from '@vitalhis/shared';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
-import { TherapistAssistantSection } from '@/components/schedule/therapist-assistant';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -95,7 +94,7 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
  * columns of cards (the profile's Agreed schedule, Time off and Preferences tabs): `plan` is the goals, when they
- * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is preferred therapists and the therapist assistant, in one column.
+ * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is the preferred therapists, in one column.
  */
 export type AgreedPart = 'plan' | 'timeoff' | 'preferences';
 
@@ -239,7 +238,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
   );
   const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const preferred = <PreferredStaffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
-  const assistant = <TherapistAssistantSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const timeOff = <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const note = <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>;
 
@@ -259,7 +257,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
       return (
         <div className="space-y-4">
           {card(preferred, 'preferred')}
-          {card(assistant, 'assistant')}
         </div>
       );
     }
@@ -285,7 +282,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
         {standing}
         {availability}
         {preferred}
-        {assistant}
         {timeOff}
         {note}
       </div>

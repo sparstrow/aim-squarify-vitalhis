@@ -367,16 +367,16 @@ function PreferencesTab({ c, canPlan }: { c: ClientDetail; canPlan: boolean }) {
   );
 }
 
-/** Services taken, and with billing access the price group and rates beside them. */
+/** The services table (with locations and assistants), and with billing access the price group under it. */
 function ServicesTab({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }) {
   const editor = useClientServicesEditor(c.id, c);
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="max-w-4xl space-y-4">
       <Card>
         <CardContent className="space-y-4">
           {editor.body}
           {editor.canEdit && (
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 border-t pt-3">
               <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
                 Reset
               </Button>
@@ -389,7 +389,7 @@ function ServicesTab({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }) 
         </CardContent>
       </Card>
       {seesMoney && (
-        <Card>
+        <Card className="max-w-xl">
           <CardContent>
             <PriceGroupSection c={c} />
           </CardContent>
