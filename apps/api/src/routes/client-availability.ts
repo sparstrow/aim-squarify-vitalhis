@@ -35,11 +35,24 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     metadata: Record<string, unknown>,
   ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
 
+  /** The same day, times, place and dates can't be listed twice (`except` = the one being changed). */
+  const refuseRepeat = async (tx: DbClient, clientId: string, w: z.output<typeof clientAvailabilityInputSchema>, except: string | null) => {
+    const { rowCount } = await tx.query(
+      `SELECT 1 FROM client_availability
+        WHERE client_id = $1 AND deleted_at IS NULL AND id IS DISTINCT FROM $2::uuid
+          AND weekday = $3 AND start_time = $4 AND end_time = $5 AND setting IS NOT DISTINCT FROM $6
+          AND lower(location) IS NOT DISTINCT FROM lower($7) AND starts_on IS NOT DISTINCT FROM $8::date AND ends_on IS NOT DISTINCT FROM $9::date`,
+      [clientId, except, w.weekday, w.start, w.end, w.setting, w.location, w.startsOn, w.endsOn],
+    );
+    if (rowCount) throw new HttpError(409, 'already_listed', 'This time is already on the list.');
+  };
+
   app.post('/api/clients/:id/availability', { preHandler: plan }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const w = clientAvailabilityInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
+      await refuseRepeat(tx, id, w, null);
       const { rows } = await tx.query<{ id: string }>(
         `INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, starts_on, ends_on, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
@@ -56,6 +69,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     const w = clientAvailabilityInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
+      await refuseRepeat(tx, id, w, windowId);
       const { rowCount } = await tx.query(
         `UPDATE client_availability
             SET weekday = $3, start_time = $4, end_time = $5, setting = $6, location = $7, starts_on = $8, ends_on = $9, updated_by = $10

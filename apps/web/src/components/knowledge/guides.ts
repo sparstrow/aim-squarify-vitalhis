@@ -585,6 +585,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'You add a time that’s already there', shows: '“This time is already on the list.” A different place or different dates is fine.' },
       { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },

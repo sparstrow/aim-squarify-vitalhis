@@ -89,6 +89,21 @@ describe('when the client can come', () => {
     ]);
   });
 
+  it('refuses the same time twice, but not one that differs', async () => {
+    const same = { weekday: 1, start: '09:00', end: '12:00', setting: 'clinic', location: 'main clinic' };
+    const url = `/api/clients/${client}/availability`;
+    const twice = await req('POST', url, h.scheduler!, same);
+    expect(twice.statusCode).toBe(409);
+    expect(twice.json().error.code).toBe('already_listed');
+    // Saving one unchanged is fine; changing another into it isn't.
+    expect((await req('PUT', `${url}/${mon}`, h.scheduler!, { ...same, location: 'Main Clinic' })).statusCode).toBe(200);
+    const res = await req('POST', url, h.scheduler!, { ...same, startsOn: '2027-06-01' });
+    expect(res.statusCode).toBe(201);
+    const dated = (res.json() as AgreedSchedule).availability.find((x) => x.startsOn === '2027-06-01')!.id;
+    expect((await req('PUT', `${url}/${dated}`, h.scheduler!, same)).statusCode).toBe(409);
+    expect((await req('DELETE', `${url}/${dated}`, h.scheduler!)).statusCode).toBe(200);
+  });
+
   it('warns on standing and draft sessions outside it', async () => {
     let s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
     expect(s.standing.every((x) => !x.warnings.some((w) => w.kind === 'outside_availability'))).toBe(true);
