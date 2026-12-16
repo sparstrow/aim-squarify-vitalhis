@@ -1,9 +1,8 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Heart, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarClock, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  PREFERRED_NOTE_MAX,
   WORK_SETTINGS,
   WORK_SETTING_LABELS,
   clientAvailabilityInputSchema,
@@ -23,8 +22,8 @@ import { formatHm, locationsQuery } from '@/lib/locations';
 import { useCan } from '@/lib/session';
 
 /**
- * Scheduling plan step 11a, on the agreed schedule: when the client can come (weekly windows) and
- * the therapists the family prefers. Needs `schedule.plan`.
+ * Scheduling plan step 11a, on the agreed schedule: when the client can come (weekly windows). The
+ * therapists the family prefers are set per service on the services table. Needs `schedule.plan`.
  */
 
 export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -276,126 +275,5 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function PreferredStaffSection({ clientId, schedule, onSaved }: { clientId: string; schedule: AgreedSchedule; onSaved: (next: AgreedSchedule) => void }) {
-  const headingId = useId();
-  const ids = useId();
-  const refresh = useRefresh(onSaved);
-  const [adding, setAdding] = useState(false);
-  const [staffId, setStaffId] = useState('');
-  const [note, setNote] = useState('');
-  const name = (id: string) => schedule.staff.find((s) => s.id === id)?.name ?? 'Former staff';
-  const choices = schedule.staff.filter((s) => s.offersClientService && !schedule.preferred.some((p) => p.staffId === s.id) && !schedule.excludedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable');
-
-  const add = useMutation({
-    mutationFn: () => api<AgreedSchedule>(`/clients/${clientId}/preferred-staff`, { method: 'POST', body: { staffId, note: note.trim() || null } }),
-    onSuccess: (next) => {
-      refresh(next);
-      toast.success('Preferred therapist added');
-      setAdding(false);
-      setStaffId('');
-      setNote('');
-    },
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => api<AgreedSchedule>(`/clients/${clientId}/preferred-staff/${id}`, { method: 'DELETE' }),
-    onSuccess: (next) => {
-      refresh(next);
-      toast.success('Preferred therapist removed');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-
-  return (
-    <section className="space-y-3" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
-          <Heart className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Preferred therapists</HelpTarget>
-        </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setAdding(true)} disabled={!choices.length}>
-          <Plus aria-hidden="true" />
-          Add
-        </Button>
-      </div>
-      {schedule.preferred.length === 0 ? (
-        <p className="text-sm text-muted-foreground">None. Add someone the family asked for, or the child already knows.</p>
-      ) : (
-        <ul className="space-y-2">
-          {schedule.preferred.map((p) => (
-            <li key={p.staffId} className="flex items-start justify-between gap-3 rounded-md border px-3 py-2">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-sm font-medium">{name(p.staffId)}</p>
-                {p.note && <p className="text-xs text-muted-foreground">{p.note}</p>}
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 text-muted-foreground"
-                aria-label={`Remove ${name(p.staffId)} from preferred`}
-                disabled={remove.isPending && remove.variables === p.staffId}
-                onClick={() => remove.mutate(p.staffId)}
-              >
-                {remove.isPending && remove.variables === p.staffId ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && (
-        <Dialog open onOpenChange={(o) => !o && !add.isPending && setAdding(false)}>
-          <DialogContent className="sm:max-w-md">
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (staffId) add.mutate();
-              }}
-            >
-              <DialogHeader>
-                <DialogTitle>Add a preferred therapist</DialogTitle>
-                <DialogDescription>Recommend schedule tries them first.</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-2">
-                <Label htmlFor={`${ids}-staff`}>Therapist</Label>
-                <Select value={staffId} onValueChange={setStaffId}>
-                  <SelectTrigger id={`${ids}-staff`} className="w-full">
-                    <SelectValue placeholder="Pick a therapist" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {choices.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${ids}-note`}>Note (optional)</Label>
-                <Input id={`${ids}-note`} value={note} maxLength={PREFERRED_NOTE_MAX} placeholder="e.g. Family asked for her" onChange={(e) => setNote(e.target.value)} />
-                <p className="text-xs text-muted-foreground">For the team. Never clinical details.</p>
-              </div>
-              {add.error && (
-                <p className="text-sm text-destructive" role="alert">
-                  {add.error.message}
-                </p>
-              )}
-              <DialogFooter>
-                <Button type="button" variant="outline" disabled={add.isPending} onClick={() => setAdding(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={!staffId || add.isPending}>
-                  {add.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                  Add
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      )}
-    </section>
   );
 }

@@ -1,32 +1,32 @@
 # Client flags
 
 ## Overview
-Two switches on each client's profile (the **Preferences** tab, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
+A client has one switch under **Flags** on their profile (the **Preferences** tab, and the client side pane), and keeps a therapist **per service** on the services table. They warn; nothing is blocked and nothing is changed in Clockify.
 
-**Nothing is saved until you click Save.** The whole Flags card (the two switches, the kept therapists, Can be in a dyad, Session days and Siblings) is a draft: **Cancel** puts back what was saved, and "Not saved yet" shows while there are changes. Switching a flag off and saving removes its therapists. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
+| Setting | Where | When it's on |
+|---|---|---|
+| **Give notice before a change** | Flags card | A reminder to tell the family when a session's time or client is edited, a standing session's day, time or therapist is edited, a week draft moves them off their standing session, or cover is being looked for. |
+| **Only them** (keep this therapist) | A row of the **Services** table (Services and billing tab) | The therapists listed for that service are the only ones who should see the client for it. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. It applies to that service only. |
 
-| Flag | When it's on |
-|---|---|
-| **Give notice before a change** | A reminder to tell the family when a session's time or client is edited, a standing session's day, time or therapist is edited, a week draft moves them off their standing session, or cover is being looked for. |
-| **Keep this therapist** | You pick the therapist, or small team. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. |
+The therapists on a row are the client's **preferred therapists** for that service (they come first in the Slot Finder and Recommend schedule); **Only them** turns "preferred" into "kept". Only therapists who offer the service can be listed, never someone on the client's avoid list, and never the Therapy Assistance service. See [schedule-proposals](../schedule-proposals/README.md) for how preferred therapists are used.
 
-"Keep this therapist" applies only to services that a picked therapist offers, so keeping an ABA therapist says nothing about speech sessions. Therapist assistant sessions are never affected. It is separate from **Preferred therapists**, which only orders lists.
+**Nothing is saved until you click Save.** The Flags card (the notice switch, Can be in a dyad, Session days and Siblings) is a draft with **Cancel** and "Not saved yet". The services table is saved with **Save services**. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
 
 A new flag is a new switch plus the rule that reads it (code and a migration); flags aren't defined from a settings screen.
 
 ## Data model
-Migration `0054_client_flags.sql`: `clients.notice_before_change`, `clients.keep_therapist` (booleans, off) and `client_kept_staff` (client, therapist; soft delete). Ours only. The rules are `apps/api/src/lib/client-flags.ts`.
+`clients.notice_before_change` (boolean, off). Migration `0057_client_service_staff.sql` adds `client_service_staff` (client, service, therapist, `keep`, optional `note` ≤ 200; one live row per client, service and therapist; soft delete) and copies the old lists into it: each preferred or kept therapist is put on every service the client takes that they offer, with `keep` set from the old "keep this therapist". The old `client_preferred_staff`, `client_kept_staff` and `clients.keep_therapist` are no longer read and are left for a later cleanup. Ours only. The rules are `apps/api/src/lib/client-flags.ts` (`keptFor` returns who is kept for a service).
 
 ## API
 | Route | Permission | Does |
 |---|---|---|
-| `PUT /api/clients/:id/flags` | `clients.edit` | `{ noticeBeforeChange, keepTherapist, keptStaffIds }`, replacing both. Keep needs at least one therapist; new ones must be active, in the client's workspace and not on the avoid list. |
-| `GET /api/clients/:id/kept-staff-options` | `clients.edit` | Therapists of the client's workspace who offer a client service (names only). |
+| `PUT /api/clients/:id/flags` | `clients.edit` | `{ noticeBeforeChange }`. |
+| `PUT /api/clients/:id/service-staff` | `schedule.plan` | `{ rows: [{ serviceId, staffId, keep, note }] }`, replacing the client's whole set. Services must be ones the client takes (never Therapy Assistance); therapists active in the client's workspace and offering that service; a new one can't be on the avoid list (409 `client_excluded`). |
 
-`GET /api/clients/:id` includes `flags`. The booking checks return `keep` (the kept names when the therapist isn't one), and `check` also returns `notice`. Agreed schedules include `noticeBeforeChange`; standing sessions and drafts get a `keep_therapist` warning, drafts also `tell_family`; cover sessions include `notice` and `keptOnly`; the Slot Finder has a `keep_therapist` problem.
+`GET /api/clients/:id` includes `flags` (`keepTherapist` and `keptStaff` with their services are derived). Agreed schedules include `noticeBeforeChange`, `serviceStaff` and, per therapist, the `serviceIds` they offer. The booking checks return `keep` (the kept names when the therapist isn't one), and `check` also returns `notice`. Standing sessions and drafts get a `keep_therapist` warning, drafts also `tell_family`; cover sessions include `notice` and `keptOnly`; the Slot Finder has a `keep_therapist` problem.
 
 ## Access & audit
-- Changing flags writes `client.updated` with `{ changed: ['flags'], kept: <count> }`: no names, not the values.
+- Changing the notice flag writes `client.updated` with `{ changed: ['flags'] }`. Changing the therapists writes `client.service_staff_updated` with `{ added, removed, changed, kept }` counts: no names, no notes.
 - The warnings appear on screens that already need their own permission and are already audited.
 
 ## Notes

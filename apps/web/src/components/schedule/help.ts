@@ -78,8 +78,8 @@ export const SCHEDULE_HELP = {
     body: 'Optional. Leave both empty for every week; set them for a window that only holds for a while, like a school term.',
   },
   preferredStaff: {
-    title: 'Preferred therapists',
-    body: 'Therapists the family would like, for example someone the child already knows. Recommend schedule tries them first. Someone on the client’s avoid list can’t be added.',
+    title: 'Therapists for this service',
+    body: 'The therapists the family would like for this service, for example someone the child already knows. They come first in the Slot Finder and Recommend schedule. Only therapists who offer the service are listed, and not anyone on the client’s avoid list. Click a name to add a note for the team.',
     note: 'The note is for the team only. Never clinical details.',
   },
   serviceLocations: {

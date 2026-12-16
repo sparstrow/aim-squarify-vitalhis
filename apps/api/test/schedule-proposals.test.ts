@@ -51,7 +51,7 @@ beforeAll(async () => {
   await staff('Ann', 'OT - Clinic', [1, 3, 5]); // can take all three OT sessions
   await staff('Bob', 'OT - Clinic', [1, 3]); // preferred, but only two days
   await staff('Cara', 'Speech - Clinic', [3]);
-  await t.db.query(`INSERT INTO client_preferred_staff (client_id, staff_id) VALUES ($1, $2)`, [client, id.Bob]);
+  await t.db.query(`INSERT INTO client_service_staff (client_id, service_id, staff_id) VALUES ($1, $2, $3)`, [client, svc['OT - Clinic'], id.Bob]);
 });
 afterAll(async () => t?.close());
 

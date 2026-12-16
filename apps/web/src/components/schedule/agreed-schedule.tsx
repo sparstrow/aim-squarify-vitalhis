@@ -17,7 +17,7 @@ import {
   type StandingSession,
 } from '@vitalhis/shared';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
-import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
+import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,10 +93,10 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
- * columns of cards (the profile's Agreed schedule, Time off and Preferences tabs): `plan` is the goals, when they
- * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is the preferred therapists, in one column.
+ * columns of cards (the profile's Agreed schedule and Time off tabs): `plan` is the goals, when they
+ * can come and the standing sessions; `timeoff` is the days the family is away.
  */
-export type AgreedPart = 'plan' | 'timeoff' | 'preferences';
+export type AgreedPart = 'plan' | 'timeoff';
 
 export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: string; defaultFrom?: string; part?: AgreedPart }) {
   const canPlan = useCan('schedule.plan');
@@ -237,7 +237,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
     </section>
   );
   const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
-  const preferred = <PreferredStaffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const timeOff = <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const note = <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>;
 
@@ -250,14 +249,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
     if (part === 'timeoff') {
       return (
         <div className="max-w-2xl">{card(timeOff, 'time-off')}</div>
-      );
-    }
-    // Preferences is one column: the profile puts it beside its other cards.
-    if (part === 'preferences') {
-      return (
-        <div className="space-y-4">
-          {card(preferred, 'preferred')}
-        </div>
       );
     }
     const columns = [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]];
@@ -281,7 +272,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
         {goals}
         {standing}
         {availability}
-        {preferred}
         {timeOff}
         {note}
       </div>

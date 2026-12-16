@@ -6,11 +6,12 @@ import type { DbClient } from '../db/pool.ts';
 export interface KeptTherapist {
   id: string;
   name: string;
+  /** The services they are kept for (set per service on the client's services table). */
   services: { id: string; name: string }[];
 }
 export interface FlagSet {
   notice: boolean;
-  /** Empty unless "keep this therapist" is on. */
+  /** Empty unless some service has a therapist who must be kept. */
   kept: KeptTherapist[];
 }
 
@@ -41,16 +42,17 @@ export async function loadClientFlags(q: DbClient, workspaces: readonly string[]
   const { rows } = await q.query<{ id: string; workspace_id: string; clockify_project_id: string; notice: boolean; kept: KeptTherapist[] }>(
     `SELECT c.id, c.workspace_id, c.clockify_project_id, c.notice_before_change AS notice,
             coalesce((
-              SELECT json_agg(json_build_object('id', st.id, 'name', st.name, 'services', coalesce((
-                       SELECT json_agg(json_build_object('id', sv.id, 'name', sv.name))
-                         FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
-                        WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '[]'))
-                     ORDER BY lower(st.name), st.id)
-                FROM client_kept_staff k
-                JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL
-               WHERE k.client_id = c.id AND k.deleted_at IS NULL AND c.keep_therapist), '[]') AS kept
+              SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'services', t.services) ORDER BY lower(t.name), t.id)
+                FROM (
+                  SELECT st.id, st.name, json_agg(json_build_object('id', sv.id, 'name', sv.name) ORDER BY lower(sv.name)) AS services
+                    FROM client_service_staff k
+                    JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL
+                    JOIN services sv ON sv.id = k.service_id
+                   WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep
+                   GROUP BY st.id, st.name) t), '[]') AS kept
        FROM clients c
-      WHERE c.deleted_at IS NULL AND (c.notice_before_change OR c.keep_therapist)
+      WHERE c.deleted_at IS NULL
+        AND (c.notice_before_change OR EXISTS (SELECT 1 FROM client_service_staff k WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep))
         AND (c.id = ANY($1::uuid[]) OR (c.workspace_id = ANY($2::text[]) AND c.clockify_project_id = ANY($3::text[])))`,
     [clientIds, workspaces, projectIds],
   );

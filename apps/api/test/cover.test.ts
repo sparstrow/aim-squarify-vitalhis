@@ -75,7 +75,7 @@ beforeAll(async () => {
   await staff('Ann'); // free, and already sees One
   await entry('Ann', 'one', '11:00', '12:00');
   await staff('Bea'); // One's preferred therapist
-  await t.db.query(`INSERT INTO client_preferred_staff (client_id, staff_id) VALUES ($1, $2)`, [client.one, id.Bea]);
+  await t.db.query(`INSERT INTO client_service_staff (client_id, service_id, staff_id) VALUES ($1, $2, $3)`, [client.one, aba, id.Bea]);
   await staff('Cal'); // already booked at 9
   await entry('Cal', 'other', '09:00', '10:00');
   await staff('Dan'); // their 9:00 was cancelled, so they're free

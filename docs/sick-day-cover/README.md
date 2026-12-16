@@ -34,7 +34,7 @@ At most three of each are listed. They are suggestions: check with the therapist
 States: skeletons while loading, error with retry, a start message before a therapist is picked, "No sessions that day", a message when the session's service isn't one of ours, and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, the lines that need it, each session, each list and each badge (`apps/web/src/components/cover/help.ts`).
 
 ## Client flags
-A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Keep this therapist** lists only the kept therapists, under Can take it, Almost fits and dyads; when none can, the advice is to cancel and tell the family. Cover still changes nothing.
+A session for a flagged client says so ([client flags](../client-flags/README.md)). **Give notice before a change** shows a reminder. **Only them** (set per service on the client's services table) lists only the therapists kept for that service, under Can take it, Almost fits and dyads; when none can, the advice is to cancel and tell the family. Cover still changes nothing.
 
 ## Siblings
 When a linked sibling has a session that day too, the session says so ([siblings and session days](../client-grouping/README.md)), so the family's pick-up can be considered. That sibling is counted in `cover.viewed`.

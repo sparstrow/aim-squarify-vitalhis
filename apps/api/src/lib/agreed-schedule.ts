@@ -336,20 +336,21 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     name: string;
     booking_status: BookingStatus;
     work_settings: WorkSetting[];
-    offers_client_service: boolean;
+    service_ids: string[];
   }>(
     `SELECT st.id, st.name, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
-            EXISTS (SELECT 1 FROM staff_services ss JOIN client_services cs ON cs.service_id = ss.service_id AND cs.client_id = $2 AND cs.deleted_at IS NULL
-                     WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL) AS offers_client_service
+            coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN client_services cs ON cs.service_id = ss.service_id AND cs.client_id = $2 AND cs.deleted_at IS NULL
+                       WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS service_ids
        FROM staff st WHERE st.workspace_id = $1 AND st.deleted_at IS NULL AND st.active ORDER BY lower(st.name)`,
     [client.workspace_id, client.id],
   );
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);
   const availability = await loadClientAvailability(q, [client.id]);
-  const preferred = await q.query<{ staffId: string; note: string | null }>(
-    `SELECT p.staff_id AS "staffId", p.note FROM client_preferred_staff p JOIN staff st ON st.id = p.staff_id
-      WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(st.name)`,
+  const serviceStaff = await q.query<{ serviceId: string; staffId: string; keep: boolean; note: string | null }>(
+    `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", p.keep, p.note
+       FROM client_service_staff p JOIN staff st ON st.id = p.staff_id JOIN services sv ON sv.id = p.service_id
+      WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(sv.name), lower(st.name)`,
     [client.id],
   );
   const preferredAssistants = await q.query<{ staffId: string; note: string | null }>(
@@ -377,11 +378,11 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       name: s.name,
       bookingStatus: s.booking_status,
       workSettings: s.work_settings,
-      offersClientService: s.offers_client_service,
+      serviceIds: s.service_ids,
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),
     availability: availability.map(({ clientId: _c, ...w }) => w),
-    preferred: preferred.rows,
+    serviceStaff: serviceStaff.rows,
   };
 }

@@ -192,6 +192,41 @@ export const clientPreferredStaffInputSchema = z.object({
 export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInputSchema>;
 
 /**
+ * A client's therapists for one service. `keep` off = preferred (they come first in lists); on = the
+ * client keeps this therapist for the service, so nobody else should cover it (a warning, never a block).
+ */
+export const clientServiceStaffSchema = z.object({
+  serviceId: z.string().uuid(),
+  staffId: z.string().uuid(),
+  keep: z.boolean(),
+  note: z.string().nullable(),
+});
+export type ClientServiceStaff = z.infer<typeof clientServiceStaffSchema>;
+export const CLIENT_SERVICE_STAFF_MAX = 100;
+/** PUT /api/clients/:id/service-staff (schedule.plan): the whole set of rows, replacing what is saved. */
+export const clientServiceStaffInputSchema = z
+  .object({
+    rows: z
+      .array(
+        z.object({
+          serviceId: z.string().uuid(),
+          staffId: z.string().uuid(),
+          keep: z.boolean(),
+          note: z
+            .string()
+            .trim()
+            .max(PREFERRED_NOTE_MAX)
+            .nullish()
+            .transform((v) => (v ? v : null)),
+        }),
+      )
+      .max(CLIENT_SERVICE_STAFF_MAX)
+      .refine((rows) => new Set(rows.map((r) => `${r.serviceId}|${r.staffId}`)).size === rows.length, 'Each therapist once for a service.'),
+  })
+  .strict();
+export type ClientServiceStaffInput = z.input<typeof clientServiceStaffInputSchema>;
+
+/**
  * Is a clinic-local span inside the client's availability? null when no window is in effect that day
  * (none set, or all outside their dates): nothing to check. Otherwise true when one window of that
  * weekday covers the whole span.
@@ -325,8 +360,8 @@ export const agreedScheduleSchema = z.object({
       bookingStatus: z.enum(BOOKING_STATUSES),
       /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
       workSettings: z.array(z.enum(WORK_SETTINGS)),
-      /** Offers at least one service this client takes (the preferred-therapist picker lists only these). */
-      offersClientService: z.boolean(),
+      /** The client's services they offer (the services table lists them only for those services). */
+      serviceIds: z.array(z.string().uuid()),
     }),
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
@@ -335,8 +370,8 @@ export const agreedScheduleSchema = z.object({
   excludedStaffIds: z.array(z.string().uuid()),
   /** When the client can come (step 11a), by weekday then start. */
   availability: z.array(clientAvailabilitySchema),
-  /** Therapists the family prefers (step 11a). */
-  preferred: z.array(clientPreferredStaffSchema),
+  /** Preferred and kept therapists, per service. */
+  serviceStaff: z.array(clientServiceStaffSchema),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 

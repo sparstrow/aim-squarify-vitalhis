@@ -168,8 +168,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
                WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
                  AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
             ($3::uuid IS NOT NULL AND EXISTS (
-              SELECT 1 FROM ${cover && isAssistantService(service.name) ? 'client_preferred_assistants' : 'client_preferred_staff'} p
-               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL)) AS preferred
+              SELECT 1 FROM ${cover && isAssistantService(service.name) ? 'client_preferred_assistants p' : 'client_service_staff p'}
+               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name) ? '' : ' AND p.service_id = $2'})) AS preferred
        FROM staff st
       WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
       ORDER BY lower(st.name)`,

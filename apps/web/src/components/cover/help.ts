@@ -33,8 +33,8 @@ export const COVER_HELP = {
     body: 'A flag on this client. The family wants to hear before their session is moved, cancelled or given to someone else.',
   },
   keep: {
-    title: 'Keep this therapist',
-    body: 'A flag on this client. Only the therapists named on their profile may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
+    title: 'Only them',
+    body: 'Set on this client’s service. Only the therapists listed for it may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
     note: 'The session is still cancelled by you: cover changes nothing.',
   },
   siblings: {

@@ -289,7 +289,7 @@ await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, svc['Speech Therapy - Clinic'], lastMonday, ownerId]);
 for (const [wd, from, to] of [[1, '15:00', '19:00'], [2, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
   await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
-await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Family met him at the intake', $3) RETURNING id`, [C('MS').id, staff['Leo Martin']!.id, ownerId]);
+await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, note, created_by) VALUES ($1, $2, $3, 'Family met him at the intake', $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], staff['Leo Martin']!.id, ownerId]);
 // Another new client, waiting for a schedule (Schedule Proposals: Needs a schedule).
 await addClientService('LC', 'Occupational Therapy - Clinic');
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 2, 60, $3, $4, $4) RETURNING id`, [C('LC').id, svc['Occupational Therapy - Clinic'], lastMonday, ownerId]);
@@ -341,10 +341,13 @@ for (const monday of [lastMonday, thisMonday]) {
 await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym');
 // Tess has covered for Ava before; the family asks for her first.
 await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
-await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Settles quickly with her', $3) RETURNING id`, [C('AT').id, staff['Tess Nolan']!.id, ownerId]);
-// Flags: Ava's family hears before a change, and only Alex or Tess may see her.
-await q(`UPDATE clients SET notice_before_change = true, keep_therapist = true WHERE id = $1 RETURNING id`, [C('AT').id]);
-for (const who of ['Alex Rivera', 'Tess Nolan']) await q(`INSERT INTO client_kept_staff (client_id, staff_id, created_by) VALUES ($1, $2, $3) RETURNING id`, [C('AT').id, staff[who]!.id, ownerId]);
+// Flags: Ava's family hears before a change, and only Alex or Tess may see her for ABA.
+await q(`UPDATE clients SET notice_before_change = true WHERE id = $1 RETURNING id`, [C('AT').id]);
+for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickly with her']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, true, $4, $5) RETURNING id`, [C('AT').id, svc['ABA Direct - Clinic'], staff[who]!.id, note, ownerId]);
+// Jade has a different therapist for each service: Sam is kept for OT, and Jordan is preferred for speech.
+for (const [service, who, keep, note] of [['Occupational Therapy - Clinic', 'Sam Okafor', true, null], ['Speech Therapy - Clinic', 'Jordan Lee', false, 'Settles well with her']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [C('JW').id, svc[service], staff[who]!.id, keep, note, ownerId]);
 // Grouping: Jade and Liam are siblings; Jade's OT and speech belong on one day.
 await q(`UPDATE clients SET sibling_group = gen_random_uuid() WHERE id = $1 RETURNING id`, [C('JW').id]);
 await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients WHERE id = $2) WHERE id = $1 RETURNING id`, [C('LW').id, C('JW').id]);

@@ -43,9 +43,9 @@ export const CLIENTS_HELP = {
     body: 'The family wants to hear first. Moving a session, changing a standing session or looking for cover reminds you to tell them.',
   },
   keepTherapist: {
-    title: 'Keep this therapist',
-    body: 'Only the therapists picked here should see this client, for the services they offer. Sick-day cover suggests nobody else; booking someone else warns but can still be saved.',
-    note: 'Preferred therapists only puts people first in the list. This rules others out.',
+    title: 'Only them',
+    body: 'Switch on to say only the therapists listed on this row should see this client for this service. Sick-day cover suggests nobody else, and booking someone else warns but can still be saved. Off, the listed therapists are only put first.',
+    note: 'It applies to this service only; the client’s other services are not affected.',
   },
   sessionDays: {
     title: 'Session days',

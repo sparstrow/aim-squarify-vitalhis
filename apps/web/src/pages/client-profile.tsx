@@ -169,7 +169,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" />}
         {tab === 'timeoff' && <AgreedScheduleBody clientId={c.id} part="timeoff" />}
-        {tab === 'preferences' && <PreferencesTab c={c} canPlan={canPlan} />}
+        {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
           <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
             <ProposalTab clientId={c.id} />
@@ -246,7 +246,7 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
           </Chip>
         )}
         {kept.length > 0 && (
-          <Chip icon={<Lock aria-hidden="true" />} onClick={onFlags} title={`Keeps their therapist: ${kept.join(', ')}`}>
+          <Chip icon={<Lock aria-hidden="true" />} onClick={onFlags} title={`Keeps their therapist: ${c.flags.keptStaff.map((s) => `${s.name} (${s.services.join(', ')})`).join('; ')}`}>
             {kept.length === 1 ? `Keeps ${kept[0]}` : `Keeps ${kept.length} therapists`}
           </Chip>
         )}
@@ -350,8 +350,8 @@ function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; 
   );
 }
 
-/** How the clinic schedules them: the flags on the left; preferred therapists, the assistant and who to avoid on the right. */
-function PreferencesTab({ c, canPlan }: { c: ClientDetail; canPlan: boolean }) {
+/** How the clinic schedules them: the flags on the left, and who to avoid on the right. */
+function PreferencesTab({ c }: { c: ClientDetail }) {
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <Card id={FLAGS_ID} className="scroll-mt-16">
@@ -359,10 +359,7 @@ function PreferencesTab({ c, canPlan }: { c: ClientDetail; canPlan: boolean }) {
           <ClientFlagsSection key={c.id} c={c} />
         </CardContent>
       </Card>
-      <div className="space-y-4">
-        {canPlan && <AgreedScheduleBody clientId={c.id} part="preferences" />}
-        <AvoidListCard side="client" id={c.id} name={c.name} />
-      </div>
+      <AvoidListCard side="client" id={c.id} name={c.name} />
     </div>
   );
 }

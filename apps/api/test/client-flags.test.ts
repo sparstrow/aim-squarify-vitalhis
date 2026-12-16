@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AgreedSchedule, AvailabilityCheck, AvailabilityCheckMany, ClientDetail, CoverResult, DraftWeek, KeptStaffOptions, SlotFinderResult } from '@vitalhis/shared';
+import type { AgreedSchedule, AvailabilityCheck, AvailabilityCheckMany, ClientDetail, CoverResult, DraftWeek, SlotFinderResult } from '@vitalhis/shared';
 import { keptFor, keptInstead, type FlagSet } from '../src/lib/client-flags.ts';
 import { createUser } from '../src/users/create.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
@@ -19,11 +20,18 @@ const h: Record<string, Record<string, string>> = {};
 const id: Record<string, string> = {};
 const client: Record<string, string> = {};
 let aba: string;
+let speech: string;
 
 const putFlags = (headers: Record<string, string>, name: string, body: unknown) =>
   t.app.inject({ method: 'PUT', url: `/api/clients/${client[name]}/flags`, headers, payload: body as object });
-const flags = async (name: string, keep: string[] = [], notice = false) =>
-  expect((await putFlags(h.scheduler!, name, { noticeBeforeChange: notice, keepTherapist: keep.length > 0, keptStaffIds: keep.map((s) => id[s]) })).statusCode).toBe(200);
+const putStaff = (headers: Record<string, string>, name: string, rows: unknown[]) =>
+  t.app.inject({ method: 'PUT', url: `/api/clients/${client[name]}/service-staff`, headers, payload: { rows } });
+/** Notice on or off, and the therapists kept for ABA (the rows replace what's there). */
+const flags = async (name: string, keep: string[] = [], notice = false) => {
+  expect((await putFlags(h.scheduler!, name, { noticeBeforeChange: notice })).statusCode).toBe(200);
+  const rows = keep.map((s) => ({ serviceId: aba, staffId: id[s], keep: true, note: null }));
+  expect((await putStaff(h.scheduler!, name, rows)).statusCode).toBe(200);
+};
 const cover = async () => (await t.app.inject({ method: 'POST', url: '/api/cover', headers: h.scheduler!, payload: { staffId: id.Sam, date: TUE } })).json() as CoverResult;
 
 async function staff(name: string) {
@@ -31,7 +39,7 @@ async function staff(name: string) {
     await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, `u-${name}`, name])
   ).rows[0]!.id;
   id[name] = sid;
-  await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [sid, aba]);
+  await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2), ($1, $3)`, [sid, aba, speech]);
   const sch = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [sid])).rows[0]!.id;
   await t.db.query(
     `INSERT INTO staff_availability (staff_id, schedule_id, weekday, start_time, end_time) SELECT $1, $2, d, '08:00', '19:00' FROM generate_series(1, 5) d`,
@@ -58,8 +66,11 @@ beforeAll(async () => {
   }
   await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
   aba = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
-  for (const c of ['a', 'b', 'e'])
+  speech = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'Speech Therapy - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
+  for (const c of ['a', 'b', 'e']) {
     client[c] = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3) RETURNING id`, [WS, `p-${c}`, `Client ${c}`])).rows[0]!.id;
+    for (const s of [aba, speech]) await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [client[c], s]);
+  }
   for (const s of ['Sam', 'Leo', 'Tess', 'Kim']) await staff(s);
 });
 afterAll(async () => t?.close());
@@ -67,7 +78,7 @@ afterAll(async () => t?.close());
 describe('who a client keeps', () => {
   const set: FlagSet = { notice: false, kept: [{ id: '1', name: 'Leo', services: [{ id: 's-aba', name: 'ABA Direct - Clinic' }] }] };
 
-  it('applies only to services their therapists offer, and never to assistants', () => {
+  it('applies only to the services they are kept for, and never to assistants', () => {
     expect(keptInstead(set, '2', { id: 's-aba' })).toEqual(['Leo']);
     expect(keptInstead(set, '2', { name: 'aba direct -  clinic' })).toEqual(['Leo']);
     expect(keptInstead(set, '1', { id: 's-aba' })).toBeNull();
@@ -80,35 +91,53 @@ describe('who a client keeps', () => {
 });
 
 describe('setting the flags', () => {
-  const on = { noticeBeforeChange: true, keepTherapist: false, keptStaffIds: [] };
+  const on = { noticeBeforeChange: true };
 
-  it('needs client editing', async () => {
+  it('needs client editing, and takes only the notice flag', async () => {
     expect((await putFlags(CSRF, 'a', on)).statusCode).toBe(401);
     expect((await putFlags(h.staff!, 'a', on)).statusCode).toBe(403);
-    const options = await t.app.inject({ method: 'GET', url: `/api/clients/${client.a}/kept-staff-options`, headers: h.staff! });
-    expect(options.statusCode).toBe(403);
+    // Keeping a therapist is per service now: the old fields are refused.
+    expect((await putFlags(h.scheduler!, 'a', { ...on, keepTherapist: true, keptStaffIds: [] })).statusCode).toBe(400);
+    expect((await t.app.inject({ method: 'GET', url: `/api/clients/${client.a}/kept-staff-options`, headers: h.scheduler! })).statusCode).toBe(404);
   });
 
-  it('offers the therapists to pick', async () => {
-    const res = (await t.app.inject({ method: 'GET', url: `/api/clients/${client.a}/kept-staff-options`, headers: h.scheduler! })).json() as KeptStaffOptions;
-    expect(res.staff.map((s) => s.name)).toEqual(['Kim', 'Leo', 'Sam', 'Tess']);
-  });
-
-  it('needs someone to keep, who isn’t on the avoid list', async () => {
-    expect((await putFlags(h.scheduler!, 'a', { ...on, keepTherapist: true })).statusCode).toBe(400);
-    await t.db.query(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason) VALUES ($1, $2, 'other')`, [id.Kim, client.a]);
-    expect((await putFlags(h.scheduler!, 'a', { ...on, keepTherapist: true, keptStaffIds: [id.Kim] })).statusCode).toBe(409);
-    await t.db.query(`DELETE FROM staff_client_exclusions WHERE client_id = $1`, [client.a]);
-    expect((await putFlags(h.scheduler!, 'a', { ...on, keepTherapist: true, keptStaffIds: [client.b] })).statusCode).toBe(400);
-  });
-
-  it('saves, removes, and audits without names', async () => {
-    const saved = (await putFlags(h.scheduler!, 'a', { noticeBeforeChange: true, keepTherapist: true, keptStaffIds: [id.Leo, id.Tess] })).json() as ClientDetail;
-    expect(saved.flags).toEqual({ noticeBeforeChange: true, keepTherapist: true, keptStaff: [{ id: id.Leo, name: 'Leo' }, { id: id.Tess, name: 'Tess' }] });
-    const off = (await putFlags(h.scheduler!, 'a', { noticeBeforeChange: false, keepTherapist: false, keptStaffIds: [id.Leo] })).json() as ClientDetail;
-    expect(off.flags).toEqual({ noticeBeforeChange: false, keepTherapist: false, keptStaff: [] });
+  it('saves and audits without names', async () => {
+    const saved = (await putFlags(h.scheduler!, 'a', on)).json() as ClientDetail;
+    expect(saved.flags).toEqual({ noticeBeforeChange: true, keepTherapist: false, keptStaff: [] });
+    const off = (await putFlags(h.scheduler!, 'a', { noticeBeforeChange: false })).json() as ClientDetail;
+    expect(off.flags.noticeBeforeChange).toBe(false);
     const { rows } = await t.db.query<{ metadata: Record<string, unknown> }>(`SELECT metadata FROM audit_log WHERE action = 'client.updated' ORDER BY id DESC LIMIT 1`);
-    expect(rows[0]!.metadata).toEqual({ changed: ['flags'], kept: 0 });
+    expect(rows[0]!.metadata).toEqual({ changed: ['flags'] });
+  });
+});
+
+describe('keeping a therapist for a service', () => {
+  const row = (staff: string, service = aba, keep = true) => ({ serviceId: service, staffId: id[staff], keep, note: null });
+
+  it('is saved per service, and shows on the profile', async () => {
+    expect((await putStaff(h.staff!, 'a', [row('Leo')])).statusCode).toBe(403);
+    // Leo kept for ABA, Tess only preferred for Speech.
+    const res = await putStaff(h.scheduler!, 'a', [row('Leo'), row('Tess', speech, false)]);
+    expect(res.statusCode).toBe(200);
+    const detail = (await t.app.inject({ method: 'GET', url: `/api/clients/${client.a}`, headers: h.scheduler! })).json() as ClientDetail;
+    expect(detail.flags).toMatchObject({ keepTherapist: true, keptStaff: [{ id: id.Leo, name: 'Leo', services: ['ABA Direct - Clinic'] }] });
+    await putStaff(h.scheduler!, 'a', []);
+  });
+
+  it('rules others out for that service only', async () => {
+    await putStaff(h.scheduler!, 'a', [row('Leo')]);
+    const many = async (who: string, service: string) =>
+      (
+        await t.app.inject({
+          method: 'POST',
+          url: '/api/staff-availability/check-many',
+          headers: h.scheduler!,
+          payload: { staffId: id[who], projectId: 'p-a', service, sessions: [{ start: iso('09:00'), end: iso('10:00') }] },
+        })
+      ).json() as AvailabilityCheckMany;
+    expect((await many('Kim', 'ABA Direct - Clinic')).keep).toEqual(['Leo']);
+    expect((await many('Kim', 'Speech Therapy - Clinic')).keep).toBeNull();
+    await putStaff(h.scheduler!, 'a', []);
   });
 });
 
@@ -235,5 +264,30 @@ describe('warnings', () => {
       (await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: h.scheduler!, payload: { appointmentId, start: iso(start), end: iso(end) } })).json() as AvailabilityCheck;
     expect(await check('09:00', '10:00')).toMatchObject({ keep: ['Leo'], notice: false });
     expect(await check('11:00', '12:00')).toMatchObject({ notice: true });
+  });
+});
+
+describe('migration 0057, from the old lists', () => {
+  it('puts each preferred and kept therapist on the services they offer', async () => {
+    await t.db.query(`DELETE FROM client_service_staff WHERE client_id = $1`, [client.e]);
+    // The old model: Tess preferred (with a note), Leo kept, "keep this therapist" on.
+    await t.db.query(`INSERT INTO client_preferred_staff (client_id, staff_id, note) VALUES ($1, $2, 'Settles well')`, [client.e, id.Tess]);
+    await t.db.query(`INSERT INTO client_kept_staff (client_id, staff_id) VALUES ($1, $2)`, [client.e, id.Leo]);
+    await t.db.query(`UPDATE clients SET keep_therapist = true WHERE id = $1`, [client.e]);
+    // A service Leo doesn't offer, which the client takes: nothing is copied for it.
+    const other = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'OT - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [client.e, other]);
+
+    const sql = readFileSync(new URL('../migrations/0057_client_service_staff.sql', import.meta.url), 'utf8');
+    await t.db.query(sql.slice(sql.indexOf('-- Preferred therapists')));
+
+    const { rows } = await t.db.query<{ service_id: string; staff_id: string; keep: boolean; note: string | null }>(
+      `SELECT service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL ORDER BY keep, staff_id, service_id`,
+      [client.e],
+    );
+    const by = (who: string) => rows.filter((r) => r.staff_id === id[who]).map((r) => [r.service_id === aba ? 'aba' : r.service_id === speech ? 'speech' : 'other', r.keep, r.note]);
+    expect(by('Tess').sort()).toEqual([['aba', false, 'Settles well'], ['speech', false, 'Settles well']]);
+    expect(by('Leo').sort()).toEqual([['aba', true, null], ['speech', true, null]]);
+    await t.db.query(`DELETE FROM client_service_staff WHERE client_id = $1`, [client.e]);
   });
 });

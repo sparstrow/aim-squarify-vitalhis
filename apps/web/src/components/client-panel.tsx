@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CalendarDays, CircleDot, Flag, History, Layers, Loader2, MapPin, Stethoscope, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type AgreedSchedule, type ServicesResponse, isAssistantService, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type AgreedSchedule, type ClientServiceStaff, type ServicesResponse, isAssistantService, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +19,7 @@ import { AgreedScheduleSection, agreedScheduleKey, useAgreedScheduleQuery } from
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
+import { ServiceTherapists } from '@/components/service-therapists';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -185,13 +186,13 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
 type Named = { id: string; name: string };
 
 /**
- * Flags: warnings set per client. Nothing changes until Save: the switches, the therapist and
- * sibling lists and Session days are a draft, and Cancel puts back what was saved. Switching one on
- * never blocks anything by itself.
+ * Flags: warnings set per client. Nothing changes until Save: the notice switch, Session days, the dyad
+ * setting and the sibling list are a draft, and Cancel puts back what was saved. Switching one on never
+ * blocks anything by itself. (Keeping a therapist is per service, on the services table.)
  */
 export function ClientFlagsSection({ c }: { c: ClientDetail }) {
   // A new key whenever the saved flags change, so the draft always starts from what's saved.
-  const saved = JSON.stringify([c.flags.noticeBeforeChange, c.flags.keptStaff.map((s) => s.id), c.grouping.sessionDays, c.grouping.siblings.map((s) => s.id), c.dyad]);
+  const saved = JSON.stringify([c.flags.noticeBeforeChange, c.grouping.sessionDays, c.grouping.siblings.map((s) => s.id), c.dyad]);
   return <FlagsForm key={`${c.id}-${saved}`} c={c} />;
 }
 
@@ -199,28 +200,17 @@ function FlagsForm({ c }: { c: ClientDetail }) {
   const canEdit = useCan('clients.edit');
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState(c.flags.noticeBeforeChange);
-  // Switched on but nobody picked yet: nothing is saved until there is a therapist to keep.
-  const [keepOn, setKeepOn] = useState(c.flags.keepTherapist);
-  const [kept, setKept] = useState<Named[]>(c.flags.keptStaff);
   const [days, setDays] = useState<SessionDays | null>(c.grouping.sessionDays);
   const [dyad, setDyad] = useState<DyadSetting | null>(c.dyad);
   const [siblings, setSiblings] = useState<Named[]>(c.grouping.siblings);
 
-  const keptIds = keepOn ? kept.map((s) => s.id) : [];
-  const savedKept = c.flags.keptStaff.map((s) => s.id);
-  const flagsChanged = notice !== c.flags.noticeBeforeChange || !sameSet(keptIds, savedKept);
+  const flagsChanged = notice !== c.flags.noticeBeforeChange;
   const daysChanged = days !== c.grouping.sessionDays;
   const dyadChanged = dyad !== c.dyad;
   const savedSiblings = c.grouping.siblings.map((s) => s.id);
   const siblingsChanged = !sameSet(siblings.map((s) => s.id), savedSiblings);
   const dirty = flagsChanged || daysChanged || dyadChanged || siblingsChanged;
 
-  const staffOptions = useQuery({
-    queryKey: ['clients', 'kept-staff-options', c.id],
-    queryFn: () => api<KeptStaffOptions>(`/clients/${c.id}/kept-staff-options`),
-    enabled: canEdit && keepOn,
-    staleTime: 5 * 60_000,
-  });
   const siblingOptions = useQuery({
     queryKey: ['clients', 'sibling-options', c.id],
     queryFn: () => api<SiblingOptions>(`/clients/${c.id}/sibling-options`),
@@ -232,7 +222,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
     mutationFn: async () => {
       let next = c;
       if (flagsChanged)
-        next = await api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body: { noticeBeforeChange: notice, keepTherapist: keptIds.length > 0, keptStaffIds: keptIds } satisfies ClientFlagsUpdate });
+        next = await api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body: { noticeBeforeChange: notice } satisfies ClientFlagsUpdate });
       if (daysChanged) next = await api<ClientDetail>(`/clients/${c.id}/session-days`, { method: 'PUT', body: { sessionDays: days } });
       if (dyadChanged) next = await api<ClientDetail>(`/clients/${c.id}/dyad`, { method: 'PUT', body: { dyad } });
       for (const id of savedSiblings.filter((x) => !siblings.some((s) => s.id === x))) next = await api<ClientDetail>(`/clients/${c.id}/siblings/${id}`, { method: 'DELETE' });
@@ -254,8 +244,6 @@ function FlagsForm({ c }: { c: ClientDetail }) {
   });
   const reset = () => {
     setNotice(c.flags.noticeBeforeChange);
-    setKeepOn(c.flags.keepTherapist);
-    setKept(c.flags.keptStaff);
     setDays(c.grouping.sessionDays);
     setDyad(c.dyad);
     setSiblings(c.grouping.siblings);
@@ -269,43 +257,13 @@ function FlagsForm({ c }: { c: ClientDetail }) {
         <Flag className="size-4 text-primary" aria-hidden="true" />
         <HelpTarget help={CLIENTS_HELP.flags}>Flags</HelpTarget>
       </h3>
-      <SubHeading>Family and therapist</SubHeading>
+      <SubHeading>Family</SubHeading>
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={`fn-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.noticeBeforeChange}>Give notice before a change</HelpTarget>
         </Label>
         <Switch id={`fn-${c.id}`} checked={notice} onCheckedChange={setNotice} disabled={!canEdit || busy} />
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor={`fk-${c.id}`} className="font-normal">
-          <HelpTarget help={CLIENTS_HELP.keepTherapist}>Keep this therapist</HelpTarget>
-        </Label>
-        <Switch id={`fk-${c.id}`} checked={keepOn} onCheckedChange={setKeepOn} disabled={!canEdit || busy} />
-      </div>
-      {keepOn && (
-        <div className="space-y-2">
-          {kept.length > 0 && <NameChips names={kept} canEdit={canEdit} busy={busy} label={(n) => `Stop keeping ${n}`} onRemove={(id) => setKept(kept.filter((s) => s.id !== id))} />}
-          {canEdit &&
-            (staffOptions.isError ? (
-              <ErrorState message={staffOptions.error.message} onRetry={() => void staffOptions.refetch()} />
-            ) : !staffOptions.data ? (
-              <Skeleton className="h-9 w-full" />
-            ) : (
-              <Combobox
-                id={`fs-${c.id}`}
-                value=""
-                options={staffOptions.data.staff.filter((s) => !kept.some((k) => k.id === s.id))}
-                placeholder={kept.length ? 'Add another therapist' : 'Pick the therapist to keep'}
-                onChange={(staffId) => {
-                  const picked = staffOptions.data.staff.find((s) => s.id === staffId);
-                  if (picked) setKept([...kept, picked]);
-                }}
-                disabled={busy}
-              />
-            ))}
-          {!kept.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
-        </div>
-      )}
       <SubHeading>Grouping</SubHeading>
       <div className="space-y-1.5">
         <Label htmlFor={`dy-${c.id}`} className="font-normal">
@@ -499,9 +457,9 @@ export const clientDetailQuery = (id: string) => ({ queryKey: ['clients', 'detai
 /**
  * The services a client takes, as a table with a row per service. With clients.edit services can be
  * added and removed; with schedule.plan each row also has its location (the "different locations per
- * service" switch turns that column on, and then every row needs one) and whether it needs a therapist
- * assistant. Nothing is saved until `save`: the services first, then the locations, then the assistant
- * switches. `body` is the card's content; `save` / `reset` / `dirty` / `canSave` drive the buttons.
+ * service" switch turns that column on, and then every row needs one), the therapists preferred for it
+ * ("Only them" = nobody else should cover it) and whether it needs a therapist assistant. Nothing is
+ * saved until `save`: the services first, then the locations, the assistant switches and the therapists. `body` is the card's content; `save` / `reset` / `dirty` / `canSave` drive the buttons.
  */
 export function useClientServicesEditor(id: string, c: ClientDetail | undefined) {
   const canEdit = useCan('clients.edit');
@@ -527,6 +485,9 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
   // Only what was picked in this draft; undefined = not answered yet, null = "no fixed location".
   const [locs, setLocs] = useState<Record<string, string | null>>({});
   const [assistOn, setAssistOn] = useState<string[]>([]);
+  const savedStaff = useMemo(() => schedule?.serviceStaff ?? [], [schedule]);
+  const [staffRows, setStaffRows] = useState<ClientServiceStaff[]>([]);
+  useEffect(() => setStaffRows(savedStaff), [savedStaff]);
   useEffect(() => {
     setLocOn(savedLocOn);
     setLocs({});
@@ -554,7 +515,11 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
   const locDirty = !!placed && (locOn !== savedLocOn || (locOn && placeable.some((r) => (locationOf(r.id) ?? null) !== (savedLocs[r.id] ?? null))));
   const assistNow = assistOn.filter((sid) => placeable.some((r) => r.id === sid));
   const assistDirty = !!schedule && !sameSet(assistNow, savedAssist.filter((sid) => placeable.some((r) => r.id === sid)));
-  const dirty = servicesDirty || locDirty || assistDirty;
+  const onPlaceable = (r: ClientServiceStaff) => placeable.some((p) => p.id === r.serviceId);
+  const staffNow = staffRows.filter(onPlaceable);
+  const staffKey = (r: ClientServiceStaff) => `${r.serviceId}|${r.staffId}|${r.keep}|${r.note ?? ''}`;
+  const staffDirty = !!schedule && !sameSet(staffNow.map(staffKey), savedStaff.filter(onPlaceable).map(staffKey));
+  const dirty = servicesDirty || locDirty || assistDirty || staffDirty;
   const noPlaces = locOn && !!placed && placed.options.length === 0;
   const canSave = dirty && missing.length === 0 && !noPlaces;
 
@@ -570,6 +535,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
         });
       }
       if (assistDirty) latest = await api<AgreedSchedule>(`/clients/${id}/assistant-services`, { method: 'PUT', body: { serviceIds: assistNow } });
+      if (staffDirty) latest = await api<AgreedSchedule>(`/clients/${id}/service-staff`, { method: 'PUT', body: { rows: staffNow } });
       return { next, latest };
     },
     onSuccess: ({ next, latest }) => {
@@ -577,6 +543,11 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
       if (latest) queryClient.setQueryData(agreedScheduleKey(id), latest);
       if (locDirty) void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
       if (assistDirty) for (const key of [['draft-week'], ['appointments'], ['appointment-assistant-options']]) void queryClient.invalidateQueries({ queryKey: key });
+      if (staffDirty) {
+        // The header chips and every warning that reads who is kept.
+        void queryClient.invalidateQueries({ queryKey: ['clients', 'detail', id] });
+        for (const key of [['cover'], ['draft-week'], ['standing-sessions'], ['agreed-schedule', id]]) void queryClient.invalidateQueries({ queryKey: key });
+      }
       // Refresh the list, not this detail (a refetch would log another view).
       void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
       toast.success('Services saved');
@@ -603,7 +574,14 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
 
   // Columns: service | location (when switched on) | assistant | remove.
   const showPlan = canEdit && canPlan && !!schedule;
-  const cols = !showPlan ? '1fr 2rem' : locOn ? 'minmax(0,1.5fr) minmax(0,1.3fr) 5rem 2rem' : 'minmax(0,1fr) 5rem 2rem';
+  const cols = !showPlan ? '1fr 2rem' : locOn ? 'minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1.3fr) 5rem 5rem 2rem' : 'minmax(0,1.6fr) minmax(0,1.5fr) 5rem 5rem 2rem';
+  const nameOf = (staffId: string) => schedule?.staff.find((s) => s.id === staffId)?.name ?? 'Former staff';
+  const staffFor = (serviceId: string) => staffRows.filter((r) => r.serviceId === serviceId);
+  const keepOnFor = (serviceId: string) => staffFor(serviceId).some((r) => r.keep);
+  const addable = (serviceId: string) =>
+    (schedule?.staff ?? []).filter(
+      (s) => s.serviceIds.includes(serviceId) && !staffFor(serviceId).some((r) => r.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
+    );
   const assistCount = assistNow.length;
   const busy = save.isPending;
   const unpicked = options.filter((o) => !picked.includes(o.id));
@@ -646,9 +624,19 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
         <p className="text-sm text-muted-foreground">No services yet. Add the therapy services this client takes.</p>
       ) : (
         <div className="overflow-hidden rounded-md border">
-          <div className="hidden items-center gap-3 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @md:grid" style={{ gridTemplateColumns: cols }}>
+          <div className="hidden items-center gap-3 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground @2xl:grid" style={{ gridTemplateColumns: cols }}>
             <span>Service</span>
             {showPlan && locOn && <span>Location</span>}
+            {showPlan && (
+              <span>
+                <HelpTarget help={SCHEDULE_HELP.preferredStaff}>Therapists</HelpTarget>
+              </span>
+            )}
+            {showPlan && (
+              <span>
+                <HelpTarget help={CLIENTS_HELP.keepTherapist}>Only them</HelpTarget>
+              </span>
+            )}
             {showPlan && (
               <span>
                 <HelpTarget help={SCHEDULE_HELP.therapistAssistant}>Assistant</HelpTarget>
@@ -663,7 +651,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
               return (
                 <li
                   key={r.id}
-                  className={cn('relative grid items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm @md:[grid-template-columns:var(--cols)]', l?.needsReview && 'bg-warning/10')}
+                  className={cn('relative grid items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm @2xl:[grid-template-columns:var(--cols)]', l?.needsReview && 'bg-warning/10')}
                   style={{ '--cols': cols } as React.CSSProperties}
                 >
                   <div className="min-w-0">
@@ -684,12 +672,12 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
                     )}
                   </div>
                   {showPlan && locOn && (
-                    <div className="min-w-0 @md:order-none">
+                    <div className="min-w-0 @2xl:order-none">
                       {r.plain ? (
                         <span className="text-xs text-muted-foreground">Goes where the session is</span>
                       ) : (
                         <>
-                          <Label htmlFor={`${locId}-${r.id}`} className="mb-1 block text-xs font-normal text-muted-foreground @md:sr-only">
+                          <Label htmlFor={`${locId}-${r.id}`} className="mb-1 block text-xs font-normal text-muted-foreground @2xl:sr-only">
                             Location
                           </Label>
                           <Select
@@ -715,6 +703,43 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
                     </div>
                   )}
                   {showPlan && (
+                    <div className="min-w-0">
+                      {r.plain ? null : (
+                        <>
+                          <span className="mb-1 block text-xs text-muted-foreground @2xl:sr-only">Therapists</span>
+                          <ServiceTherapists
+                            id={`${locId}-t-${r.id}`}
+                            service={r.name}
+                            therapists={staffFor(r.id).map((s) => ({ staffId: s.staffId, name: nameOf(s.staffId), note: s.note }))}
+                            options={addable(r.id).map((s) => ({ id: s.id, name: s.name }))}
+                            disabled={busy}
+                            onAdd={(staffId) => setStaffRows([...staffRows, { serviceId: r.id, staffId, keep: keepOnFor(r.id), note: null }])}
+                            onRemove={(staffId) => setStaffRows(staffRows.filter((s) => !(s.serviceId === r.id && s.staffId === staffId)))}
+                            onNote={(staffId, note) => setStaffRows(staffRows.map((s) => (s.serviceId === r.id && s.staffId === staffId ? { ...s, note } : s)))}
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {showPlan && (
+                    <div className="flex items-center gap-2">
+                      {r.plain ? null : (
+                        <>
+                          <Switch
+                            id={`${locId}-k-${r.id}`}
+                            checked={keepOnFor(r.id)}
+                            disabled={busy || staffFor(r.id).length === 0}
+                            aria-label={`Only the therapists listed for ${r.name}`}
+                            onCheckedChange={(on) => setStaffRows(staffRows.map((s) => (s.serviceId === r.id ? { ...s, keep: on } : s)))}
+                          />
+                          <Label htmlFor={`${locId}-k-${r.id}`} className="text-xs font-normal text-muted-foreground @2xl:sr-only">
+                            Only them (nobody else covers)
+                          </Label>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {showPlan && (
                     <div className="flex items-center gap-2">
                       {r.plain ? null : (
                         <>
@@ -725,7 +750,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
                             aria-label={`${r.name} needs a therapist assistant`}
                             onCheckedChange={(on) => setAssistOn(on ? [...new Set([...assistOn, r.id])] : assistOn.filter((x) => x !== r.id))}
                           />
-                          <Label htmlFor={`${locId}-a-${r.id}`} className="text-xs font-normal text-muted-foreground @md:sr-only">
+                          <Label htmlFor={`${locId}-a-${r.id}`} className="text-xs font-normal text-muted-foreground @2xl:sr-only">
                             Needs an assistant
                           </Label>
                         </>
@@ -735,7 +760,7 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-7 justify-self-end text-muted-foreground hover:text-destructive @max-md:absolute @max-md:top-2 @max-md:right-2"
+                    className="size-7 justify-self-end text-muted-foreground hover:text-destructive @max-2xl:absolute @max-2xl:top-2 @max-2xl:right-2"
                     aria-label={`Remove ${r.name}`}
                     disabled={busy}
                     onClick={() => setPicked(picked.filter((x) => x !== r.id))}
