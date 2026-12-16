@@ -94,10 +94,10 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
- * columns of cards (the profile's Agreed schedule and Preferences tabs): `plan` is the goals, when they
- * can come and the standing sessions; `preferences` is time off, preferred therapists and the therapist assistant.
+ * columns of cards (the profile's Agreed schedule, Time off and Preferences tabs): `plan` is the goals, when they
+ * can come and the standing sessions; `timeoff` is the days the family is away; `preferences` is preferred therapists and the therapist assistant.
  */
-export type AgreedPart = 'plan' | 'preferences';
+export type AgreedPart = 'plan' | 'timeoff' | 'preferences';
 
 export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: string; defaultFrom?: string; part?: AgreedPart }) {
   const canPlan = useCan('schedule.plan');
@@ -249,10 +249,12 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
         <CardContent>{node}</CardContent>
       </Card>
     );
-    const columns =
-      part === 'plan'
-        ? [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]]
-        : [[card(timeOff, 'time-off'), card(preferred, 'preferred')], [card(assistant, 'assistant')]];
+    if (part === 'timeoff') {
+      return (
+        <div className="max-w-2xl">{card(timeOff, 'time-off')}</div>
+      );
+    }
+    const columns = part === 'plan' ? [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]] : [[card(preferred, 'preferred')], [card(assistant, 'assistant')]];
     return (
       <div className="space-y-3">
         <div className="grid items-start gap-4 lg:grid-cols-2">

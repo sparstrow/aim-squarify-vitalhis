@@ -34,7 +34,8 @@ A full page per client, like the staff profile. It opens from the Clients page (
   - **Overview:** two columns. Left, how the clinic schedules them: status and last day, and the **Flags** card (notice, keep this therapist, can be in a dyad, session days and siblings, saved together with **Save**/**Cancel**; see [client-flags](../client-flags/README.md)). Right, the people and what happened: parents and contacts, notes, the avoid list and recent sessions with **Open schedule**. On a narrow screen the right column comes first. Above both, an amber strip appears only when something needs a look: standing sessions to check (goes to Agreed schedule) and services that need review (goes to Services and billing).
   - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
   - **Agreed schedule** (`schedule.plan`): weekly goals and when they can come on the left, standing sessions on the right, in cards (see [scheduling-assistant](../scheduling-assistant/README.md)). An amber count shows standing sessions to check.
-  - **Preferences** (`schedule.plan`): time off and preferred therapists on the left, therapist assistant on the right.
+  - **Time off** (`schedule.plan`): the days the family is away; drafts leave those sessions out (see [client-time-off](../client-time-off/README.md)).
+  - **Preferences** (`schedule.plan`): preferred therapists on the left, therapist assistant on the right.
   - **Proposal** (`schedule.plan`): see [schedule-proposals](../schedule-proposals/README.md).
   - **Services and billing:** services taken on the left (with, under them, the **Different locations per service** switch: on, each service needs a location or **No fixed location**), with **Reset** / **Save services**; with `billing.read` the price group and rates on the right (the tab is just **Services** without it).
 

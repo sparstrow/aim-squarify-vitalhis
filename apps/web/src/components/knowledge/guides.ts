@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the settings and the people, Schedule the calendar, then Agreed schedule, Preferences and Proposal for planning, and Services and billing for what they take and pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the settings and the people, Schedule the calendar, then Agreed schedule, Time off, Preferences and Proposal for planning, and Services and billing for what they take and pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -27,7 +27,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
-        text: 'Preferences holds time off, preferred therapists and the therapist assistant. Proposal is the schedule offered to a new family.',
+        text: 'Time off is where you enter the days the family is away. Preferences holds preferred therapists and the therapist assistant. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab.' },
       },
       {
@@ -36,7 +36,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Preferences or Proposal tabs.' },
+      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Time off, Preferences or Proposal tabs.' },
       { when: 'You don’t have billing access', shows: 'The last tab is called Services, with no price group.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
       { when: 'On a phone or a narrow window', shows: 'The people (parents, notes) come before the settings, and the tab bar stays at the top as you scroll.' },
@@ -508,7 +508,7 @@ export const GUIDES: Guide[] = [
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Preferences and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Time off, Preferences and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -572,7 +572,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
       },
       {
-        text: 'Under Preferred therapists, click Add, pick a therapist and, if useful, a short note for the team. Only therapists who offer one of the client’s services are listed. Someone on the client’s avoid list can’t be added.',
+        text: 'On the Preferences tab, under Preferred therapists, click Add, pick a therapist and, if useful, a short note for the team. Only therapists who offer one of the client’s services are listed. Someone on the client’s avoid list can’t be added.',
         shot: { src: 'client-availability-preferred.png', caption: 'Adding a preferred therapist with a team note.' },
       },
       {
@@ -580,7 +580,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, open the Preferences tab, find Time off and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, open the Time off tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],

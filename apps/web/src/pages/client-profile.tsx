@@ -30,7 +30,7 @@ import { useTabTitle } from '@/lib/tab-title';
 /**
  * Client profile (/clients/profile): a compact header (who they are, last and next session, and chips
  * for the flags that are on), then tabs: Overview, Schedule (their sessions by day, week, month or
- * agenda), Agreed schedule, Preferences, Proposal and Services and billing. Opened from the Clients
+ * agenda), Agreed schedule, Time off, Preferences, Proposal and Services and billing. Opened from the Clients
  * page (double-click a row, or "View profile" in its pane). The client id is in history state, never
  * the URL; the tab is a search param.
  */
@@ -144,6 +144,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     ...(canPlan
       ? [
           { id: 'agreed' as const, label: 'Agreed schedule', count: toCheck || undefined, attention: true },
+          { id: 'timeoff' as const, label: 'Time off' },
           { id: 'preferences' as const, label: 'Preferences' },
           { id: 'proposal' as const, label: 'Proposal' },
         ]
@@ -167,6 +168,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" />}
+        {tab === 'timeoff' && <AgreedScheduleBody clientId={c.id} part="timeoff" />}
         {tab === 'preferences' && <AgreedScheduleBody clientId={c.id} part="preferences" />}
         {tab === 'proposal' && (
           <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">

@@ -113,7 +113,7 @@ The checks add:
 - `client.outside` (dates) and `candidate.preferred` to the Slot Finder result.
 
 ## Access & audit
-- Permission: `schedule.plan` on every route; the profile's Agreed schedule, Preferences and Proposal tabs need it.
+- Permission: `schedule.plan` on every route; the profile's Agreed schedule, Time off, Preferences and Proposal tabs need it.
 - Audit (same transaction, ids only):
   - `client.availability_updated` `{change: created|updated|deleted, availabilityId}`;
   - `client.preferred_staff_added` `{staffId, note: boolean}`;

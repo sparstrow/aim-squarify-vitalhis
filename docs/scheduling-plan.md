@@ -55,7 +55,7 @@ Rules for every step (CLAUDE.md):
 ---
 
 ## Next: Client time off — built
-See [client-time-off](client-time-off/README.md). Built as planned; time off is entered in the client's Agreed schedule (profile Preferences tab or side sheet), and new drafts from any source (not only standing sessions) leave away sessions out.
+See [client-time-off](client-time-off/README.md). Built as planned; time off is entered in the client's Agreed schedule (profile Time off tab or side sheet), and new drafts from any source (not only standing sessions) leave away sessions out.
 
 **Purpose:** when a family says "we're away the week of Mar 15" or "no session Tuesday after 3", the team records it once. The draft leaves those sessions out, the goal shows **Away** instead of **short**, and booking warns.
 
