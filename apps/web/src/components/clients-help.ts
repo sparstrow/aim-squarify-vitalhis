@@ -44,7 +44,7 @@ export const CLIENTS_HELP = {
   },
   keepTherapist: {
     title: 'Only them',
-    body: 'Switch on to say only the therapists listed on this row should see this client for this service. Sick-day cover suggests nobody else, and booking someone else warns but can still be saved. Off, the listed therapists are only put first.',
+    body: 'Switch on to say only the therapists listed here should see this client for this service. Sick-day cover suggests nobody else, and booking someone else warns but can still be saved. Off, the listed therapists are only put first.',
     note: 'It applies to this service only; the client’s other services are not affected.',
   },
   sessionDays: {
@@ -100,7 +100,7 @@ export const CLIENTS_HELP = {
   },
   servicesTaken: {
     title: 'Services',
-    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also has its location (when different locations per service is on) and whether it needs a therapist assistant. Click Save services to keep your changes.',
+    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also shows its location (when different locations per service is on), its therapists and whether it needs a therapist assistant. Click the pencil to change them.',
     note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {

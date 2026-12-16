@@ -253,12 +253,15 @@ export function StandingForm({
   clientId,
   schedule,
   standing,
+  inDialog,
   onSaved,
   onDone,
 }: {
   clientId: string;
   schedule: AgreedSchedule;
   standing: StandingSession | null;
+  /** In a pop-up, which has the title already. */
+  inDialog?: boolean;
   onSaved: (next: AgreedSchedule) => void;
   onDone: () => void;
 }) {
@@ -356,11 +359,13 @@ export function StandingForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <Repeat className="size-4 text-primary" aria-hidden="true" />
-          {standing ? 'Edit standing session' : 'New standing session'}
-        </h3>
+      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4' : 'p-4')}>
+        {!inDialog && (
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <Repeat className="size-4 text-primary" aria-hidden="true" />
+            {standing ? 'Edit standing session' : 'New standing session'}
+          </h3>
+        )}
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-service`}>Service</Label>
@@ -526,7 +531,7 @@ export function StandingForm({
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t p-4">
+      <div className={cn('flex justify-end gap-2 border-t', inDialog ? 'px-6 py-4' : 'p-4')}>
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>

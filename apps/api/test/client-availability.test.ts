@@ -187,6 +187,21 @@ describe('therapists per service', () => {
     expect((await put(h.scheduler!, [])).statusCode).toBe(200);
   });
 
+  it('lets someone listed stay after they stop offering it, and forgets a removed service', async () => {
+    const row = { serviceId: service, staffId: ann, keep: true, note: null };
+    expect((await put(h.scheduler!, [row])).statusCode).toBe(200);
+    await t.db.query(`UPDATE staff_services SET deleted_at = now() WHERE staff_id = $1`, [ann]);
+    expect((await put(h.scheduler!, [{ ...row, note: 'Still the one' }])).statusCode).toBe(200);
+    await t.db.query(`UPDATE staff_services SET deleted_at = NULL WHERE staff_id = $1`, [ann]);
+
+    // Without the service, nobody is kept for it any more.
+    await t.db.query(`UPDATE client_services SET deleted_at = now() WHERE client_id = $1`, [client]);
+    expect((await req('GET', `/api/clients/${client}`, h.scheduler!)).json().flags).toMatchObject({ keepTherapist: false, keptStaff: [] });
+    expect(((await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule).serviceStaff).toEqual([]);
+    await t.db.query(`UPDATE client_services SET deleted_at = NULL WHERE client_id = $1`, [client]);
+    expect((await put(h.scheduler!, [])).statusCode).toBe(200);
+  });
+
   it('lists who offers each service, even one the client doesn’t take yet', async () => {
     const s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
     expect(s.staff.find((x) => x.id === ann)!.serviceIds).toEqual([service]);

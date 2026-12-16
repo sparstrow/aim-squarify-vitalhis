@@ -84,8 +84,9 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
 
   /**
    * A client's therapists per service, replaced as a whole: each row is a therapist preferred for a
-   * service the client takes (keep = nobody else should cover it). The therapist must be active in the
-   * client's workspace and offer the service; a new one can't be on the client's avoid list.
+   * service the client takes (keep = nobody else should cover it). A new therapist must be active
+   * in the client's workspace, offer the service and not be on the client's avoid list; one already
+   * listed may stay.
    */
   app.put('/api/clients/:id/service-staff', { preHandler: plan }, async (req) => {
     const { id } = idParams.parse(req.params);
@@ -103,16 +104,6 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
         if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
         if (isAssistantService(service.name)) throw new HttpError(400, 'assistant_service', 'Therapy Assistance goes where the session is, so it has no therapist of its own.');
       }
-      const staffIds = [...new Set(input.rows.map((r) => r.staffId))];
-      if (staffIds.length) {
-        const { rows: ok } = await tx.query<{ id: string; service_id: string }>(
-          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL
-            WHERE st.id = ANY($1::uuid[]) AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
-          [staffIds, client.workspace_id],
-        );
-        const offers = new Set(ok.map((r) => `${r.id}|${r.service_id}`));
-        if (input.rows.some((r) => !offers.has(`${r.staffId}|${r.serviceId}`))) throw new HttpError(400, 'bad_choice', 'Pick therapists who offer that service.');
-      }
       const { rows: current } = await tx.query<{ id: string; service_id: string; staff_id: string; keep: boolean; note: string | null }>(
         `SELECT id, service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL`,
         [id],
@@ -125,6 +116,17 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
         const h = have.get(`${r.serviceId}|${r.staffId}`);
         return !!h && (h.keep !== r.keep || h.note !== r.note);
       });
+      // Only new ones are checked: someone already listed may stay after they leave or stop offering it.
+      const staffIds = [...new Set(added.map((r) => r.staffId))];
+      if (staffIds.length) {
+        const { rows: ok } = await tx.query<{ id: string; service_id: string }>(
+          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL
+            WHERE st.id = ANY($1::uuid[]) AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
+          [staffIds, client.workspace_id],
+        );
+        const offers = new Set(ok.map((r) => `${r.id}|${r.service_id}`));
+        if (added.some((r) => !offers.has(`${r.staffId}|${r.serviceId}`))) throw new HttpError(400, 'bad_choice', 'Pick therapists who offer that service.');
+      }
       for (const r of added) if (await isExcluded(tx, r.staffId, id)) throw new HttpError(409, 'client_excluded', 'This therapist is on the client’s avoid list.');
       if (removed.length) await tx.query(`UPDATE client_service_staff SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [removed.map((r) => r.id)]);
       for (const r of added)

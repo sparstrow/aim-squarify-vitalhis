@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, History, Link2, Loader2, Lock, UserX, Users, UsersRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, History, Link2, Lock, UserX, Users, UsersRound } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,8 @@ import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusBadge } from '@/components/care-status';
-import { CareStatusSection, ClientFlagsSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
+import { CareStatusSection, ClientFlagsSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery } from '@/components/client-panel';
+import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
@@ -170,7 +171,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
-        {tab === 'agreed' && <AgreedTab c={c} />}
+        {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
         {tab === 'timeoff' && <AgreedScheduleBody clientId={c.id} part="timeoff" />}
         {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
@@ -178,7 +179,11 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
             <ProposalTab clientId={c.id} />
           </Card>
         )}
-        {tab === 'services' && <ServicesTab c={c} />}
+        {tab === 'services' && (
+          <div className="max-w-4xl">
+            <ServicesCard c={c} />
+          </div>
+        )}
         {tab === 'billing' && (
           <Card className="max-w-xl">
             <CardContent>
@@ -374,35 +379,13 @@ function PreferencesTab({ c }: { c: ClientDetail }) {
   );
 }
 
-/** The services table in a card, with its Reset and Save. The draft lives here, so it outlasts the card being hidden. */
-function useServicesCard(c: ClientDetail) {
-  const editor = useClientServicesEditor(c.id, c);
+/** The services, in a card: on top of the Agreed schedule, or on their own tab for someone who can't plan. */
+function ServicesCard({ c }: { c: ClientDetail }) {
   return (
     <Card>
-      <CardContent className="space-y-4">
-        {editor.body}
-        {editor.canEdit && (
-          <div className="flex justify-end gap-2 border-t pt-3">
-            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
-              Reset
-            </Button>
-            <Button onClick={editor.save} disabled={!editor.canSave || editor.saving}>
-              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Save services
-            </Button>
-          </div>
-        )}
+      <CardContent>
+        <ClientServicesSection c={c} />
       </CardContent>
     </Card>
   );
-}
-
-/** What they take, then how much of it each week and when. */
-function AgreedTab({ c }: { c: ClientDetail }) {
-  return <AgreedScheduleBody clientId={c.id} part="plan" top={useServicesCard(c)} />;
-}
-
-/** The services on their own, for someone who can't plan schedules. */
-function ServicesTab({ c }: { c: ClientDetail }) {
-  return <div className="max-w-4xl">{useServicesCard(c)}</div>;
 }

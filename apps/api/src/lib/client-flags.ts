@@ -48,11 +48,12 @@ export async function loadClientFlags(q: DbClient, workspaces: readonly string[]
                     FROM client_service_staff k
                     JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL
                     JOIN services sv ON sv.id = k.service_id
+                    JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL
                    WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep
                    GROUP BY st.id, st.name) t), '[]') AS kept
        FROM clients c
       WHERE c.deleted_at IS NULL
-        AND (c.notice_before_change OR EXISTS (SELECT 1 FROM client_service_staff k WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep))
+        AND (c.notice_before_change OR EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep))
         AND (c.id = ANY($1::uuid[]) OR (c.workspace_id = ANY($2::text[]) AND c.clockify_project_id = ANY($3::text[])))`,
     [clientIds, workspaces, projectIds],
   );

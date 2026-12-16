@@ -14,7 +14,7 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 On the client profile's **Agreed schedule** tab:
 
 - **When they can come**: weekly times the family offers: a weekday, from and to (quarter hours; *End of day* is allowed), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term).
-- **Preferred therapists**: set per service, in the **Therapists** column of the client's **Services** table (top of the Agreed schedule tab), with an optional team note (click a name). Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a row also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
+- **Preferred therapists**: set per service, in the service's pop-up (pencil, under **Services** at the top of the Agreed schedule tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
 - **Session shape** is the goal's session length, as before: the goal card reads "6 h a week · 2 h sessions (3 a week)", or adds "any length" when no length is set (no separate switch was added).
 
 Once a client has at least one time in effect on a date, any session that date not inside a time on that weekday is flagged **Outside when the client can come**:

@@ -6,11 +6,11 @@ A client has one switch under **Flags** on their profile (the **Preferences** ta
 | Setting | Where | When it's on |
 |---|---|---|
 | **Give notice before a change** | Flags card | A reminder to tell the family when a session's time or client is edited, a standing session's day, time or therapist is edited, a week draft moves them off their standing session, or cover is being looked for. |
-| **Only them** (keep this therapist) | A row of the **Services** table (top of the Agreed schedule tab) | The therapists listed for that service are the only ones who should see the client for it. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. It applies to that service only. |
+| **Only them** (keep this therapist) | A service's pop-up (pencil, under **Services** at the top of the Agreed schedule tab) | The therapists listed for that service are the only ones who should see the client for it. Booking, editing, drafting or keeping a standing session with anyone else warns. Sick-day cover, the Slot Finder, Recommend schedule and proposals don't count others as fitting. It applies to that service only. |
 
-The therapists on a row are the client's **preferred therapists** for that service (they come first in the Slot Finder and Recommend schedule); **Only them** turns "preferred" into "kept". Only therapists who offer the service can be listed, never someone on the client's avoid list, and never the Therapy Assistance service. See [schedule-proposals](../schedule-proposals/README.md) for how preferred therapists are used.
+The therapists on a service are the client's **preferred therapists** for that service (they come first in the Slot Finder and Recommend schedule); **Only them** turns "preferred" into "kept". Only therapists who offer the service can be listed, never someone on the client's avoid list, and never the Therapy Assistance service. See [schedule-proposals](../schedule-proposals/README.md) for how preferred therapists are used.
 
-**Nothing is saved until you click Save.** The Flags card (the notice switch, Can be in a dyad, Session days and Siblings) is a draft with **Cancel** and "Not saved yet". The services table is saved with **Save services**. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
+**Nothing is saved until you click Save.** The Flags card (the notice switch, Can be in a dyad, Session days and Siblings) is a draft with **Cancel** and "Not saved yet". A service's pop-up has its own **Save**. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
 
 A new flag is a new switch plus the rule that reads it (code and a migration); flags aren't defined from a settings screen.
 
@@ -21,7 +21,7 @@ A new flag is a new switch plus the rule that reads it (code and a migration); f
 | Route | Permission | Does |
 |---|---|---|
 | `PUT /api/clients/:id/flags` | `clients.edit` | `{ noticeBeforeChange }`. |
-| `PUT /api/clients/:id/service-staff` | `schedule.plan` | `{ rows: [{ serviceId, staffId, keep, note }] }`, replacing the client's whole set. Services must be ones the client takes (never Therapy Assistance); therapists active in the client's workspace and offering that service; a new one can't be on the avoid list (409 `client_excluded`). |
+| `PUT /api/clients/:id/service-staff` | `schedule.plan` | `{ rows: [{ serviceId, staffId, keep, note }] }`, replacing the client's whole set. Services must be ones the client takes (never Therapy Assistance); a new therapist must be active in the client's workspace, offer that service and not be on the avoid list (409 `client_excluded`); one already listed may stay. Rows of a service the client no longer takes don't count. |
 
 `GET /api/clients/:id` includes `flags` (`keepTherapist` and `keptStaff` with their services are derived). Agreed schedules include `noticeBeforeChange`, `serviceStaff` and, per therapist, the `serviceIds` they offer (all client services, so one just added to the client can list its therapists before it is saved). The booking checks return `keep` (the kept names when the therapist isn't one), and `check` also returns `notice`. Standing sessions and drafts get a `keep_therapist` warning, drafts also `tell_family`; cover sessions include `notice` and `keptOnly`; the Slot Finder has a `keep_therapist` problem.
 

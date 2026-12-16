@@ -23,7 +23,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The strip, then status and notes on the left and people on the right.' },
       },
       {
-        text: 'Agreed schedule starts with the services table: a row per service with its location, its therapists (with Only them), and whether it needs a therapist assistant. Below it are the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
+        text: 'Agreed schedule starts with the services: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below it are the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
@@ -137,8 +137,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. In the services table’s Assistant column, switch on each service that needs one, then click Save services. Preferred assistants appear under the table: add them, and the first one is filled in for you when booking.',
-        shot: { src: 'assistant-client.png', caption: 'The Assistant column on the services table, with a preferred assistant.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
+        shot: { src: 'assistant-client.png', caption: 'The assistant switch at the bottom of a service’s pop-up.' },
       },
       {
         text: 'Book a session as usual. When you pick that client and service, Needs a therapist assistant appears with Also book the assistant ticked. Check the assistant and, if you have billing access, both charges, then click Book.',
@@ -166,8 +166,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Under the services table, switch on Different locations per service. A Location column appears and each service needs one: pick a location, or No fixed location for in-home and online. Click Save services.',
-        shot: { src: 'locations-client.png', caption: 'The services table with a location for each service.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, switch on Different locations per service. A pop-up asks where they have each one: pick a location, or No fixed location for in-home and online. Click Switch on. To change one later, click the pencil on the service.',
+        shot: { src: 'locations-client.png', caption: 'Every service needs an answer before it switches on.' },
       },
       {
         text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',
@@ -176,7 +176,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
-      { when: 'The switch is on and a service has no location yet', shows: 'The field is marked, and Save services stays off until each service has a location or No fixed location.' },
+      { when: 'The switch is on and you add a service', shows: 'The pop-up asks for its location too. Add service stays off until you pick one, or No fixed location.' },
       { when: 'A standing session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
       { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
       { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
@@ -572,8 +572,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
       },
       {
-        text: 'On the same tab, in the services table at the top, find the service’s Therapists column and add a therapist, and if useful click their name to add a short note for the team. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save services.',
-        shot: { src: 'client-availability-preferred.png', caption: 'The Therapists column of the services table.' },
+        text: 'On the same tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
         text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists for the service come first in the Slot Finder.',
@@ -725,8 +725,8 @@ export const GUIDES: Guide[] = [
         text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
       },
       {
-        text: 'Go to the Agreed schedule tab. In the services table’s Therapists column, add the therapists for each service (only those who offer it are listed). Switch on Only them for a service when nobody else should cover it. Click Save services.',
-        shot: { src: 'flags-profile.png', caption: 'Therapists per service, with Only them switched on for one.' },
+        text: 'Go to the Agreed schedule tab. Under Services, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
+        shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
       },
       {
         text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, cancel the session yourself.',

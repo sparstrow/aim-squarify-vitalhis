@@ -762,11 +762,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad,
               json_build_object(
                 'noticeBeforeChange', c.notice_before_change,
-                'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep),
+                'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep),
                 'keptStaff', coalesce((
                   SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'services', t.services) ORDER BY lower(t.name), t.id)
                     FROM (SELECT st.id, st.name, json_agg(sv.name ORDER BY lower(sv.name)) AS services
                             FROM client_service_staff k JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL JOIN services sv ON sv.id = k.service_id
+                            JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL
                            WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep
                            GROUP BY st.id, st.name) t), '[]')) AS flags,
               json_build_object(

@@ -350,6 +350,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const serviceStaff = await q.query<{ serviceId: string; staffId: string; keep: boolean; note: string | null }>(
     `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", p.keep, p.note
        FROM client_service_staff p JOIN staff st ON st.id = p.staff_id JOIN services sv ON sv.id = p.service_id
+       JOIN client_services cs ON cs.client_id = p.client_id AND cs.service_id = p.service_id AND cs.deleted_at IS NULL
       WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(sv.name), lower(st.name)`,
     [client.id],
   );

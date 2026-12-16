@@ -22,6 +22,7 @@ import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -91,11 +92,18 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
 
 type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'add-standing' } | { mode: 'edit-standing'; standing: StandingSession } | null;
 
+const FORM_TITLES: Record<NonNullable<Editing>['mode'], string> = {
+  add: 'Add a weekly goal',
+  edit: 'Change the weekly goal',
+  'add-standing': 'Add a standing session',
+  'edit-standing': 'Change the standing session',
+};
+
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
  * columns of cards (the profile's Agreed schedule and Time off tabs): `plan` is the goals, when they
  * can come and the standing sessions; `timeoff` is the days the family is away. `top` is a card shown
- * above the goals (the profile's services table), hidden while a form has the page.
+ * above the goals (the profile's services). Goals and standing sessions are added and changed in a pop-up.
  */
 export type AgreedPart = 'plan' | 'timeoff';
 
@@ -136,30 +144,31 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     );
   }
   const data = query.data;
-  // On the profile a form takes the page, in a card like the one the sheet gives it.
-  const formCard = (form: ReactNode) => (part ? <Card className="flex max-w-2xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">{form}</Card> : form);
-  if (editing?.mode === 'add-standing' || editing?.mode === 'edit-standing') {
-    return formCard(
-      <StandingForm
-        clientId={clientId}
-        schedule={data}
-        standing={editing.mode === 'edit-standing' ? editing.standing : null}
-        onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
-        onDone={() => setEditing(null)}
-      />,
-    );
-  }
-  if (editing) {
-    return formCard(
-      <GoalForm
-        clientId={clientId}
-        schedule={data}
-        goal={editing.mode === 'edit' ? editing.goal : null}
-        defaultFrom={defaultFrom}
-        onDone={() => setEditing(null)}
-      />,
-    );
-  }
+  const close = () => setEditing(null);
+  const form = editing && (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="px-6 pt-6 pb-1">
+          <DialogTitle>{FORM_TITLES[editing.mode]}</DialogTitle>
+          <DialogDescription>
+            {editing.mode === 'add' || editing.mode === 'edit' ? 'How much of a service the family agreed to each week.' : 'A session that happens every week at the same time.'}
+          </DialogDescription>
+        </DialogHeader>
+        {editing.mode === 'add-standing' || editing.mode === 'edit-standing' ? (
+          <StandingForm
+            inDialog
+            clientId={clientId}
+            schedule={data}
+            standing={editing.mode === 'edit-standing' ? editing.standing : null}
+            onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+            onDone={close}
+          />
+        ) : (
+          <GoalForm clientId={clientId} schedule={data} goal={editing.mode === 'edit' ? editing.goal : null} defaultFrom={defaultFrom} onDone={close} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 
   const on = today();
   const current = data.goals.filter((g) => !isPast(g, on));
@@ -182,7 +191,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
       {current.length === 0 ? (
         <EmptyState icon={<CalendarCheck />} title="No goals yet">
           {noServices
-            ? 'This client has no services yet. Add and save them in the Services table first (top of the Agreed schedule tab on their profile).'
+            ? 'This client has no services yet. Add one first, at the top of the Agreed schedule tab on their profile.'
             : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
         </EmptyState>
       ) : (
@@ -255,6 +264,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     const columns = [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]];
     return (
       <div className="space-y-4">
+        {form}
         {top}
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
@@ -270,6 +280,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {form}
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {goals}
         {standing}
@@ -388,8 +399,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <h3 className="text-sm font-medium">{goal ? 'Edit goal' : 'New goal'}</h3>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
           <Select value={serviceId} onValueChange={setServiceId}>
@@ -499,7 +509,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t p-4">
+      <div className="flex justify-end gap-2 border-t px-6 py-4">
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
