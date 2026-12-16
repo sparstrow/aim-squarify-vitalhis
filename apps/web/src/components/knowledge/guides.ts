@@ -19,8 +19,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are Notes on the left and recent sessions on the right.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, then notes and recent sessions.' },
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are recent sessions on the left and Notes on the right.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then recent sessions and notes.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',

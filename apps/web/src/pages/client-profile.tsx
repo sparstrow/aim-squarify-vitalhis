@@ -340,17 +340,17 @@ function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck:
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
-          <CardContent>
-            <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
-          </CardContent>
-        </Card>
-        <Card>
           <CardContent className="space-y-3">
             <RecentSessions c={c} />
             <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
               <CalendarDays aria-hidden="true" />
               Open schedule
             </Button>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
           </CardContent>
         </Card>
       </div>
