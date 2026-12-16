@@ -18,7 +18,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { EmptyState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
@@ -79,9 +78,7 @@ export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId
         </Button>
       </div>
       {schedule.timeOff.length === 0 ? (
-        <EmptyState icon={<Plane />} title="No time off coming up">
-          Add the days the family says they’re away, so drafts leave those sessions out.
-        </EmptyState>
+        <p className="text-sm text-muted-foreground">None coming up. Add the days the family says they’re away, so drafts leave those sessions out.</p>
       ) : (
         <ul className="space-y-2">
           {schedule.timeOff.map((t) => (

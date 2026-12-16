@@ -14,8 +14,8 @@ declare module '@tanstack/react-router' {
 
 export const CLIENT_PROFILE_TABS = ['overview', 'schedule', 'plan', 'services'] as const;
 export type ClientProfileTab = (typeof CLIENT_PROFILE_TABS)[number];
-/** The two parts of the Plan tab. */
-export const PLAN_SECTIONS = ['agreed', 'proposal'] as const;
+/** The parts of the Plan tab. */
+export const PLAN_SECTIONS = ['agreed', 'preferences', 'proposal'] as const;
 export type PlanSection = (typeof PLAN_SECTIONS)[number];
 
 export function useOpenClientProfile() {

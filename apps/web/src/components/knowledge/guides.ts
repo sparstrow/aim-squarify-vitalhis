@@ -23,8 +23,12 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The strip, then settings on the left and people on the right.' },
       },
       {
-        text: 'Plan is for planning: switch between Agreed schedule (weekly goals and standing sessions) and Proposal (the schedule offered to a new family). The amber number on the tab is how many standing sessions need checking.',
-        shot: { src: 'profile-plan.png', caption: 'Plan, with the two steps at the top.' },
+        text: 'Plan is for planning, in three parts you switch between at the top. Agreed schedule has the weekly goals and when they can come on the left, and the standing sessions on the right. The amber number on the tab is how many standing sessions need checking.',
+        shot: { src: 'profile-plan.png', caption: 'Plan, with its three parts at the top.' },
+      },
+      {
+        text: 'Away and preferences holds time off, preferred therapists, the therapist assistant and different locations per service. Proposal is the schedule offered to a new family.',
+        shot: { src: 'profile-preferences.png', caption: 'Away and preferences.' },
       },
       {
         text: 'Services and billing shows the services taken and, if you have billing access, the price group beside them. Schedule is the client’s calendar by day, week, month or agenda.',
@@ -575,7 +579,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, find Time off in the same Agreed schedule and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, find Time off under Away and preferences on the same Plan tab, and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],

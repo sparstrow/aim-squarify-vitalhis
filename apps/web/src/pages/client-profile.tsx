@@ -348,13 +348,13 @@ function OverviewTab({ c, toCheck, onTab }: { c: ClientDetail; toCheck: number; 
   );
 }
 
-const PLAN_LABELS: Record<PlanSection, string> = { agreed: 'Agreed schedule', proposal: 'Proposal' };
+const PLAN_LABELS: Record<PlanSection, string> = { agreed: 'Agreed schedule', preferences: 'Away and preferences', proposal: 'Proposal' };
 
-/** The planning steps in order: the weekly goals and standing sessions, then a proposal for the family. */
+/** The planning parts: the agreed schedule, the family's away days and preferences, then a proposal for them. */
 function PlanTab({ c, section, onSection }: { c: ClientDetail; section: PlanSection; onSection: (s: PlanSection) => void }) {
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Plan steps" className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+      <div role="group" aria-label="Plan parts" className="inline-flex rounded-lg border bg-muted/40 p-0.5">
         {PLAN_SECTIONS.map((s) => (
           <button
             key={s}
@@ -371,9 +371,9 @@ function PlanTab({ c, section, onSection }: { c: ClientDetail; section: PlanSect
         ))}
       </div>
       {section === 'agreed' ? (
-        <Card className="flex max-w-2xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
-          <AgreedScheduleBody clientId={c.id} />
-        </Card>
+        <AgreedScheduleBody clientId={c.id} part="plan" />
+      ) : section === 'preferences' ? (
+        <AgreedScheduleBody clientId={c.id} part="preferences" />
       ) : (
         <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
           <ProposalTab clientId={c.id} />

@@ -16,7 +16,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { EmptyState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
@@ -77,9 +76,7 @@ export function ClientAvailabilitySection({ clientId, schedule, onSaved }: { cli
         </Button>
       </div>
       {schedule.availability.length === 0 ? (
-        <EmptyState icon={<CalendarClock />} title="Not set yet">
-          Add the weekly times the family says the client can come. Until then, no session is checked against them.
-        </EmptyState>
+        <p className="text-sm text-muted-foreground">Not set yet. Add the weekly times the family says the client can come. Until then, no session is checked against them.</p>
       ) : (
         <ul className="space-y-2">
           {schedule.availability.map((w) => {
