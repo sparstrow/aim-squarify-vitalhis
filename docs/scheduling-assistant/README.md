@@ -27,7 +27,7 @@ Each week's draft is built from them (step 5). Goals and standing sessions are k
   - **Add goal** shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
   - **Renewals:** adding a goal for a service that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
   - **Remove** is for goals entered by mistake. To stop a goal, set an end date instead.
-- **Standing sessions** (in the same panel, under the goals, and on the client profile's **Plan** tab, under **Agreed schedule**):
+- **Standing sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
   - One card per standing session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended standing sessions**.
   - Each current goal shows what its standing sessions add up to: "✓ Standing sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the standing sessions that apply in the week the goal is in effect from today.
   - **Checks**, run on each standing session's next date: the therapist's hours and location (as in booking), before their first day, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another standing session of the therapist at that time (any client), and another standing session of this client with someone else at that time. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.

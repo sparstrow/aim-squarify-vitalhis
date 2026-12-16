@@ -23,7 +23,7 @@ import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
 import { StaffProfilePage, STAFF_PROFILE_TABS } from '@/pages/staff-profile';
 import { ClientProfilePage } from '@/pages/client-profile';
-import { CLIENT_PROFILE_TABS, PLAN_SECTIONS } from '@/lib/client-profile';
+import { CLIENT_PROFILE_TABS } from '@/lib/client-profile';
 import { NotificationsPage } from '@/pages/notifications';
 import { NotesPage } from '@/pages/notes';
 import { LocationsPage, LOCATION_TABS } from '@/pages/locations';
@@ -88,7 +88,7 @@ const clientProfileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/clients/profile',
   // `open` is a one-time handoff token from another tab (lib/client-profile.ts), never a client id.
-  validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined), section: z.enum(PLAN_SECTIONS).optional().catch(undefined), open: z.uuid().optional().catch(undefined) }),
+  validateSearch: z.object({ tab: z.enum(CLIENT_PROFILE_TABS).optional().catch(undefined), open: z.uuid().optional().catch(undefined) }),
   component: ClientProfilePage,
 });
 // A service id is catalog data, not PHI, so it may sit in the URL to open its details pane.

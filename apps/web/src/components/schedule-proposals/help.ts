@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const PROPOSAL_HELP = {
   page: {
     title: 'Schedule Proposals',
-    body: 'Every new client’s weekly schedule, from waiting for one to accepted. Click a client to open the Proposal on their Plan tab.',
+    body: 'Every new client’s weekly schedule, from waiting for one to accepted. Click a client to open their Proposal tab.',
     note: 'A client is listed as Needs a schedule once they have a weekly goal and no standing sessions.',
   },
   statuses: {

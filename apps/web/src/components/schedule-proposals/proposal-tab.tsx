@@ -208,7 +208,7 @@ function ProposalBody({
       <ProposalActions proposal={proposal} onChange={onChange} />
       {!proposal.hasAvailability && (
         <p className="rounded-md border border-warning/40 px-3 py-2 text-sm" role="status">
-          Add when the client can come on the Plan tab (Agreed schedule) first: Recommend places sessions only inside those times.
+          Add when the client can come on the Agreed schedule tab first: Recommend places sessions only inside those times.
         </p>
       )}
 
@@ -217,7 +217,7 @@ function ProposalBody({
           <HelpTarget help={PROPOSAL_HELP.goals}>Goals</HelpTarget>
         </h3>
         {proposal.goals.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Plan tab (Agreed schedule).</p>
+          <p className="text-sm text-muted-foreground">No weekly goals that week. Add them on the Agreed schedule tab.</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
@@ -968,7 +968,7 @@ function AcceptedState({
       <div className="mr-auto min-w-0 text-sm">
         <p className="font-medium">Version {last.version} accepted</p>
         <p className="text-muted-foreground">
-          Its sessions are standing sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Plan tab (Agreed schedule). Weekly drafts include them from then on.
+          Its sessions are standing sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Agreed schedule tab. Weekly drafts include them from then on.
         </p>
       </div>
       <Button variant="outline" size="sm" onClick={onStart} disabled={starting}>

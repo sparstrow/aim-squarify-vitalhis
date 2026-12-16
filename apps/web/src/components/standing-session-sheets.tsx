@@ -108,7 +108,7 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           <Detail label="Until">{row.endsOn ? shortDate(row.endsOn) : 'Ongoing'}</Detail>
           <Detail label="Next date">{row.checkedOn ? shortDate(row.checkedOn) : 'Ended'}</Detail>
         </dl>
-        <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(row.clientId, 'plan', 'agreed')}>
+        <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(row.clientId, 'agreed')}>
           <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
         </Button>
       </div>

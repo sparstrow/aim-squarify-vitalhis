@@ -95,8 +95,8 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
- * columns of cards (the profile's Plan tab): `plan` is the goals, when they can come and the standing
- * sessions; `preferences` is time off, preferred therapists, locations and the therapist assistant.
+ * columns of cards (the profile's Agreed schedule and Preferences tabs): `plan` is the goals, when they
+ * can come and the standing sessions; `preferences` is time off, preferred therapists, locations and the therapist assistant.
  */
 export type AgreedPart = 'plan' | 'preferences';
 

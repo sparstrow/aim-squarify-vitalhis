@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * Schedule Proposals (scheduling plan step 11c): every new client's proposal by status, and the
- * clients still waiting for one. A row opens the Proposal on the client's Plan tab. Needs schedule.plan.
+ * clients still waiting for one. A row opens the client's Proposal tab. Needs schedule.plan.
  */
 
 const dateFmt = new Intl.DateTimeFormat(undefined, {
@@ -104,7 +104,7 @@ export function ScheduleProposalsPage() {
               <li key={i.clientId}>
                 <button
                   type="button"
-                  onClick={() => open(i.clientId, 'plan', 'proposal')}
+                  onClick={() => open(i.clientId, 'proposal')}
                   className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                 >
                   <span className="min-w-0 flex-1">
