@@ -208,7 +208,7 @@ function ProposalBody({
       <ProposalActions proposal={proposal} onChange={onChange} />
       {!proposal.hasAvailability && (
         <p className="rounded-md border border-warning/40 px-3 py-2 text-sm" role="status">
-          Add when the client can come on the Agreed schedule tab first: Recommend places sessions only inside those times.
+          Add when the client can come on the Availability tab first: Recommend places sessions only inside those times.
         </p>
       )}
 

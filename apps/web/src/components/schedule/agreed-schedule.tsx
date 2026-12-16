@@ -101,11 +101,11 @@ const FORM_TITLES: Record<NonNullable<Editing>['mode'], string> = {
 
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
- * columns of cards (the profile's Agreed schedule and Time off tabs): `plan` is the goals, when they
- * can come and the standing sessions; `timeoff` is the days the family is away. `top` is a card shown
+ * columns of cards (the profile's Agreed schedule and Availability tabs): `plan` is the goals and the
+ * standing sessions; `availability` is when the client can come and the days they're away. `top` is a card shown
  * above the goals (the profile's services). Goals and standing sessions are added and changed in a pop-up.
  */
-export type AgreedPart = 'plan' | 'timeoff';
+export type AgreedPart = 'plan' | 'availability';
 
 export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode }) {
   const canPlan = useCan('schedule.plan');
@@ -256,12 +256,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
         <CardContent>{node}</CardContent>
       </Card>
     );
-    if (part === 'timeoff') {
-      return (
-        <div className="max-w-2xl">{card(timeOff, 'time-off')}</div>
-      );
-    }
-    const columns = [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]];
+    const columns = part === 'availability' ? [[card(availability, 'availability')], [card(timeOff, 'time-off')]] : [[card(goals, 'goals')], [card(standing, 'standing')]];
     return (
       <div className="space-y-4">
         {form}
@@ -273,7 +268,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
             </div>
           ))}
         </div>
-        {note}
+        {part === 'plan' && note}
       </div>
     );
   }

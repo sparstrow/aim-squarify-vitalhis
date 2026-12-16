@@ -67,7 +67,7 @@ export function ClientAvailabilitySection({ clientId, schedule, onSaved }: { cli
       <div className="flex items-center justify-between gap-2">
         <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
           <CalendarClock className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={SCHEDULE_HELP.clientAvailability}>When they can come</HelpTarget>
+          <HelpTarget help={SCHEDULE_HELP.clientAvailability}>Client availability</HelpTarget>
         </h3>
         <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ entry: null })}>
           <Plus aria-hidden="true" />

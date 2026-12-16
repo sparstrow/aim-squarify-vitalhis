@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule (with their services), Time off and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the status, notes and people, Schedule the calendar, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -23,11 +23,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-overview.png', caption: 'The strip, then status and notes on the left and people on the right.' },
       },
       {
-        text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals and when they can come. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
+        text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
-        text: 'Time off is where you enter the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
+        text: 'Availability is where you enter the weekly times the client can come, and the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
       },
       {
@@ -36,7 +36,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Time off or Proposal tabs. The services are on a Services tab instead.' },
+      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
       { when: 'On a phone or a narrow window', shows: 'The people (parents, recent sessions) come first, and the tab bar stays at the top as you scroll.' },
@@ -508,7 +508,7 @@ export const GUIDES: Guide[] = [
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Time off and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -524,7 +524,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
+        text: 'Set the client’s weekly goals on the Agreed schedule tab and when they can come on the Availability tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
@@ -544,12 +544,12 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Agreed schedule tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
+      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Availability tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
       { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
       { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
       { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Time off and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -561,7 +561,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules)',
     steps: [
       {
-        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -569,10 +569,10 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
-        shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
+        shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
       },
       {
-        text: 'On the same tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        text: 'On the Agreed schedule tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
         shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
@@ -580,7 +580,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, open the Time off tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, go back to the Availability tab and click Add under Time off. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],
@@ -589,7 +589,7 @@ export const GUIDES: Guide[] = [
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
       { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Time off and Proposal tabs aren’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {

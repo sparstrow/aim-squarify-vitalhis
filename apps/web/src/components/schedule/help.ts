@@ -65,7 +65,7 @@ export const SCHEDULE_HELP = {
     body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
   },
   clientAvailability: {
-    title: 'When they can come',
+    title: 'Client availability',
     body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
     note: 'Once set, booking, the session form, standing sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
   },
