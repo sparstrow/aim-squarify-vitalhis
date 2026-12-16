@@ -265,10 +265,10 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     return (
       <div className="space-y-4">
         {form}
-        {top}
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
-            <div key={i} className="space-y-4">
+            <div key={i} className="min-w-0 space-y-4">
+              {i === 0 && top}
               {col}
             </div>
           ))}
