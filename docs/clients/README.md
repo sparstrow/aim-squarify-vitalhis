@@ -31,7 +31,7 @@ States: loading, no clients yet (they come from Clockify), no results (with Clea
 A full page per client, like the staff profile. It opens from the Clients page (double-click a row, or **View profile** in the details pane), or in a new tab from the icon beside a name in the Calendar's Client view.
 - **Header:** name, status badge, "Archived in Clockify" when it applies, sessions in the last 12 months, services, last and next session, and the price group (with `billing.read`).
 - **Tabs:**
-  - **Overview:** status (editable with `clients.edit`), the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab), and recent sessions with **Open schedule**.
+  - **Overview:** two columns. Left, how the clinic schedules them: status and last day, the **Flags** card (notice, keep this therapist, can be in a dyad, session days and siblings, saved together with **Save**/**Cancel**; see [client-flags](../client-flags/README.md)), and the avoid list. Right, the people and what happened: parents and contacts, notes, the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab) and recent sessions with **Open schedule**.
   - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
   - **Agreed schedule:** the weekly goals and standing weekly sessions (`schedule.plan`; see [scheduling-assistant](../scheduling-assistant/README.md)).
   - **Services:** services taken, with **Reset** / **Save services**.

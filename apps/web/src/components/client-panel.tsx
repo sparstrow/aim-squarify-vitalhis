@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, UsersRound, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
@@ -178,49 +178,6 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
   );
 }
 
-/** Whether this client can share a therapist with another at the same time, and if not, who said no. */
-export function DyadSection({ c }: { c: ClientDetail }) {
-  const canEdit = useCan('clients.edit');
-  const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: (dyad: DyadSetting | null) => api<ClientDetail>(`/clients/${c.id}/dyad`, { method: 'PUT', body: { dyad } }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(['clients', 'detail', c.id], next);
-      toast.success(next.dyad === 'yes' ? 'Can be in a dyad' : next.dyad ? 'Marked as no dyad' : 'Dyad cleared');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const value = c.dyad ?? 'unset';
-
-  return (
-    <section className="space-y-2">
-      <Label htmlFor={`dy-${c.id}`} className="flex items-center gap-2">
-        <UsersRound className="size-4 text-primary" aria-hidden="true" />
-        <HelpTarget help={CLIENTS_HELP.dyad} current={value}>
-          Can be in a dyad
-        </HelpTarget>
-      </Label>
-      {canEdit ? (
-        <Select value={value} onValueChange={(v) => save.mutate(v === 'unset' ? null : (v as DyadSetting))} disabled={save.isPending}>
-          <SelectTrigger id={`dy-${c.id}`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="unset">Not set</SelectItem>
-            {DYAD_SETTINGS.map((d) => (
-              <SelectItem key={d} value={d}>
-                {DYAD_LABELS[d]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <p className="text-sm">{c.dyad ? DYAD_LABELS[c.dyad] : <span className="text-muted-foreground">Not set</span>}</p>
-      )}
-    </section>
-  );
-}
-
 type Named = { id: string; name: string };
 
 /**
@@ -230,7 +187,7 @@ type Named = { id: string; name: string };
  */
 export function ClientFlagsSection({ c }: { c: ClientDetail }) {
   // A new key whenever the saved flags change, so the draft always starts from what's saved.
-  const saved = JSON.stringify([c.flags.noticeBeforeChange, c.flags.keptStaff.map((s) => s.id), c.grouping.sessionDays, c.grouping.siblings.map((s) => s.id)]);
+  const saved = JSON.stringify([c.flags.noticeBeforeChange, c.flags.keptStaff.map((s) => s.id), c.grouping.sessionDays, c.grouping.siblings.map((s) => s.id), c.dyad]);
   return <FlagsForm key={`${c.id}-${saved}`} c={c} />;
 }
 
@@ -242,15 +199,17 @@ function FlagsForm({ c }: { c: ClientDetail }) {
   const [keepOn, setKeepOn] = useState(c.flags.keepTherapist);
   const [kept, setKept] = useState<Named[]>(c.flags.keptStaff);
   const [days, setDays] = useState<SessionDays | null>(c.grouping.sessionDays);
+  const [dyad, setDyad] = useState<DyadSetting | null>(c.dyad);
   const [siblings, setSiblings] = useState<Named[]>(c.grouping.siblings);
 
   const keptIds = keepOn ? kept.map((s) => s.id) : [];
   const savedKept = c.flags.keptStaff.map((s) => s.id);
   const flagsChanged = notice !== c.flags.noticeBeforeChange || !sameSet(keptIds, savedKept);
   const daysChanged = days !== c.grouping.sessionDays;
+  const dyadChanged = dyad !== c.dyad;
   const savedSiblings = c.grouping.siblings.map((s) => s.id);
   const siblingsChanged = !sameSet(siblings.map((s) => s.id), savedSiblings);
-  const dirty = flagsChanged || daysChanged || siblingsChanged;
+  const dirty = flagsChanged || daysChanged || dyadChanged || siblingsChanged;
 
   const staffOptions = useQuery({
     queryKey: ['clients', 'kept-staff-options', c.id],
@@ -271,6 +230,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
       if (flagsChanged)
         next = await api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body: { noticeBeforeChange: notice, keepTherapist: keptIds.length > 0, keptStaffIds: keptIds } satisfies ClientFlagsUpdate });
       if (daysChanged) next = await api<ClientDetail>(`/clients/${c.id}/session-days`, { method: 'PUT', body: { sessionDays: days } });
+      if (dyadChanged) next = await api<ClientDetail>(`/clients/${c.id}/dyad`, { method: 'PUT', body: { dyad } });
       for (const id of savedSiblings.filter((x) => !siblings.some((s) => s.id === x))) next = await api<ClientDetail>(`/clients/${c.id}/siblings/${id}`, { method: 'DELETE' });
       for (const s of siblings.filter((s) => !savedSiblings.includes(s.id))) next = await api<ClientDetail>(`/clients/${c.id}/siblings`, { method: 'POST', body: { siblingId: s.id } });
       return next;
@@ -293,6 +253,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
     setKeepOn(c.flags.keepTherapist);
     setKept(c.flags.keptStaff);
     setDays(c.grouping.sessionDays);
+    setDyad(c.dyad);
     setSiblings(c.grouping.siblings);
   };
   const busy = save.isPending;
@@ -340,6 +301,30 @@ function FlagsForm({ c }: { c: ClientDetail }) {
           {!kept.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
         </div>
       )}
+      <div className="space-y-1.5">
+        <Label htmlFor={`dy-${c.id}`} className="font-normal">
+          <HelpTarget help={CLIENTS_HELP.dyad} current={dyad ?? 'unset'}>
+            Can be in a dyad
+          </HelpTarget>
+        </Label>
+        {canEdit ? (
+          <Select value={dyad ?? 'unset'} onValueChange={(v) => setDyad(v === 'unset' ? null : (v as DyadSetting))} disabled={busy}>
+            <SelectTrigger id={`dy-${c.id}`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="unset">Not set</SelectItem>
+              {DYAD_SETTINGS.map((d) => (
+                <SelectItem key={d} value={d}>
+                  {DYAD_LABELS[d]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <p className="text-sm">{dyad ? DYAD_LABELS[dyad] : <span className="text-muted-foreground">Not set</span>}</p>
+        )}
+      </div>
       <div className="space-y-1.5">
         <Label htmlFor={`sd-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.sessionDays} current={days ?? 'unset'}>
@@ -678,8 +663,6 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
           </Button>
 
           <CareStatusSection c={c} />
-
-          <DyadSection c={c} />
 
           <ClientFlagsSection key={c.id} c={c} />
 

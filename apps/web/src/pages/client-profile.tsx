@@ -13,7 +13,7 @@ import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusBadge } from '@/components/care-status';
-import { CareStatusSection, ClientFlagsSection, DyadSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
+import { CareStatusSection, ClientFlagsSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
 import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
@@ -239,6 +239,7 @@ function ProfileHeader({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }
 // ─── Tabs ───
 
 function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
+  // Left: how we schedule them (status, flags and dyad, who to avoid). Right: the people and what happened.
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <div className="space-y-4">
@@ -249,14 +250,12 @@ function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean;
         </Card>
         <Card>
           <CardContent>
-            <DyadSection c={c} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
             <ClientFlagsSection key={c.id} c={c} />
           </CardContent>
         </Card>
+        <AvoidListCard side="client" id={c.id} name={c.name} />
+      </div>
+      <div className="space-y-4">
         <Card>
           <CardContent>
             <ClientContactsSection clientId={c.id} clientName={c.name} />
@@ -267,7 +266,6 @@ function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean;
             <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
           </CardContent>
         </Card>
-        <AvoidListCard side="client" id={c.id} name={c.name} />
         {canPlan && (
           <Card>
             <CardContent>
@@ -275,16 +273,16 @@ function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean;
             </CardContent>
           </Card>
         )}
+        <Card>
+          <CardContent className="space-y-3">
+            <RecentSessions c={c} />
+            <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
+              <CalendarDays aria-hidden="true" />
+              Open schedule
+            </Button>
+          </CardContent>
+        </Card>
       </div>
-      <Card>
-        <CardContent className="space-y-3">
-          <RecentSessions c={c} />
-          <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
-            <CalendarDays aria-hidden="true" />
-            Open schedule
-          </Button>
-        </CardContent>
-      </Card>
     </div>
   );
 }

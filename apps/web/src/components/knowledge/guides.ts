@@ -651,8 +651,8 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. Under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no). Leave it Not set if nobody has said: that never counts as Yes.',
-        shot: { src: 'dyad-profile.png', caption: 'The dyad setting on a client’s profile.' },
+        text: 'Open the client’s profile. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
+        shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card, waiting for Save.' },
       },
       {
         text: 'Book, draft or add standing sessions as usual. When a therapist has two clients at once and both are Yes, the session reads Dyad instead of double-booked.',

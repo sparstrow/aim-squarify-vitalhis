@@ -3,7 +3,7 @@
 ## Overview
 Two switches on each client's profile (Overview, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
 
-**Nothing is saved until you click Save.** The whole Flags card (the two switches, the kept therapists, Session days and Siblings) is a draft: **Cancel** puts back what was saved, and "Not saved yet" shows while there are changes. Switching a flag off and saving removes its therapists. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
+**Nothing is saved until you click Save.** The whole Flags card (the two switches, the kept therapists, Can be in a dyad, Session days and Siblings) is a draft: **Cancel** puts back what was saved, and "Not saved yet" shows while there are changes. Switching a flag off and saving removes its therapists. See [client-grouping](../client-grouping/README.md) for Session days and Siblings.
 
 | Flag | When it's on |
 |---|---|
@@ -30,7 +30,7 @@ Migration `0054_client_flags.sql`: `clients.notice_before_change`, `clients.keep
 - The warnings appear on screens that already need their own permission and are already audited.
 
 ## Notes
-- Save sends the flags, then Session days, then each sibling added or removed, one request each (each is audited on its own). If one fails, the card shows what was saved.
+- Save sends the flags, then Session days, then Can be in a dyad, then each sibling added or removed, one request each (each is audited on its own). If one fails, the card shows what was saved.
 - The reminders don't send anything to the family and don't record that they were told.
 - Deleting a session doesn't remind.
 - A therapist kept before they left or went onto the avoid list stays listed until removed.
