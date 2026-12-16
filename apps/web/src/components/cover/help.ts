@@ -39,7 +39,7 @@ export const COVER_HELP = {
   },
   siblings: {
     title: 'Sibling also coming that day',
-    body: 'A linked brother or sister has a session that day too. If you cancel or move this one, check the family’s drop-off and pick-up still work, and tell them.',
+    body: 'A linked brother or sister has a session that day too. If you cancel or move this one, check the family’s pick-up still works, and tell them.',
   },
   dyads: {
     title: 'Dyad options',

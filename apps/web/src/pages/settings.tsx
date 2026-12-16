@@ -91,7 +91,7 @@ export function SettingsPage() {
                   <Label htmlFor="setting-siblings-together">Keep siblings together</Label>
                 </HelpTarget>
                 <p className="text-sm text-muted-foreground">
-                  Linked brothers and sisters have the same drop-off and pick-up, with any services in between. Sessions that don’t are flagged.
+                  Linked brothers and sisters are picked up at the same time, with any services before it. Sessions that aren’t are flagged.
                 </p>
               </div>
               <Switch

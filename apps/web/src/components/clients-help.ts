@@ -36,7 +36,7 @@ export const CLIENTS_HELP = {
   flags: {
     title: 'Flags',
     body: 'Things to remember about this client’s schedule. Set one and the app warns whoever is changing their sessions or looking for cover. Nothing is blocked.',
-    note: 'Kept in VitalHIS only. Nothing is changed in Clockify.',
+    note: 'Changes here are saved only when you click Save; Cancel puts back what was saved. Kept in VitalHIS only. Nothing is changed in Clockify.',
   },
   noticeBeforeChange: {
     title: 'Give notice before a change',
@@ -58,7 +58,7 @@ export const CLIENTS_HELP = {
   },
   siblings: {
     title: 'Siblings',
-    body: 'Brothers and sisters who come together: the same drop-off and pick-up, with any services in between, so no child waits. The one who comes on fewer days should match the other’s times.',
+    body: 'Brothers and sisters who come together: picked up at the same time, with any services before it, so no child waits. They can arrive at different times. The one who comes on fewer days should match the other’s pick-up.',
     note: 'Linking here links both profiles. The warnings can be turned off for the clinic on the Settings page.',
   },
   dyad: {

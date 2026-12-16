@@ -139,29 +139,34 @@ describe('the grouping rules', () => {
     expect(kinds(ot, 'split', [ot, s('ot', '2', 540, 600), s('speech', '2', 600, 660)])).toEqual([]);
   });
 
-  it('knows whether a time is on the way to the sibling’s drop-off and pick-up', () => {
+  it('knows whether a time is on the way to the sibling’s pick-up', () => {
     const theirs = [s('aba', '1', 540, 720)];
     const fits = (me: GroupSession, mine: GroupSession[] = []) => fitsSiblingTrip(me, [...mine, me], theirs);
-    expect(fits(s('aba', '1', 540, 660))).toBe(true);
+    expect(fits(s('aba', '1', 540, 720))).toBe(true);
     expect(fits(s('ot', '1', 660, 720))).toBe(true);
+    // Arriving earlier or later is fine; leaving early or late is not.
+    expect(fits(s('aba', '1', 480, 720))).toBe(true);
     expect(fits(s('ot', '1', 600, 660))).toBe(false);
     expect(fits(s('ot', '1', 600, 660), [s('aba', '1', 540, 600)])).toBe(true);
-    expect(fits(s('aba', '1', 480, 600))).toBe(false);
+    expect(fits(s('aba', '1', 540, 780))).toBe(false);
     expect(fits(s('aba', '2', 540, 660))).toBe(false);
     expect(fitsSiblingTrip(s('aba', '2', 540, 660), [], [])).toBe(true);
   });
 
-  it('expects the sibling on fewer days to have the other’s drop-off and pick-up', () => {
+  it('expects the sibling on fewer days to have the other’s pick-up', () => {
     const me = s('aba', '1', 540, 660);
-    // Any services, as long as the first start and the last end are the same.
+    // Any services, as long as the last end is the same.
     const theirs = [s('ot', '1', 540, 600), s('speech', '1', 600, 660), s('aba', '2', 540, 660)];
     expect(kinds(me, null, [me], [theirs])).toEqual([]);
     const ot = s('ot', '1', 600, 660);
     expect(kinds(ot, null, [s('aba', '1', 540, 600), ot], [theirs])).toEqual([]);
-    // Back to back, or only one end the same, leaves a child waiting or a second trip.
+    // A different arrival is fine when they leave together.
+    expect(kinds(me, null, [me], [[s('aba', '1', 600, 660)]])).toEqual([]);
+    expect(kinds(me, null, [me], [[s('aba', '1', 480, 660)]])).toEqual([]);
+    // Back to back, or leaving at different times, leaves a child waiting.
     expect(kinds(me, null, [me], [[s('aba', '1', 660, 720)]])).toEqual(['sibling_apart']);
     expect(kinds(me, null, [me], [[s('aba', '1', 540, 720)]])).toEqual(['sibling_apart']);
-    expect(kinds(me, null, [me], [[s('aba', '1', 600, 660)]])).toEqual(['sibling_apart']);
+    expect(kinds(me, null, [me], [[s('aba', '1', 540, 600)]])).toEqual(['sibling_apart']);
     // Not at another place, or at home when the other is at the clinic.
     expect(kinds(me, null, [me], [[s('aba', '1', 540, 660, { location: 'Other' })]])).toEqual(['sibling_apart']);
     expect(kinds({ ...me, setting: 'clinic' }, null, [], [[s('aba', '1', 540, 660, { setting: 'in_home' })]])).toEqual(['sibling_apart']);

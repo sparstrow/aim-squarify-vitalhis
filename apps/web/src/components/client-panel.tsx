@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SiblingOptions } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -221,31 +221,82 @@ export function DyadSection({ c }: { c: ClientDetail }) {
   );
 }
 
-/** Flags: warnings set per client. Switching one on never blocks anything by itself. */
+type Named = { id: string; name: string };
+
+/**
+ * Flags: warnings set per client. Nothing changes until Save: the switches, the therapist and
+ * sibling lists and Session days are a draft, and Cancel puts back what was saved. Switching one on
+ * never blocks anything by itself.
+ */
 export function ClientFlagsSection({ c }: { c: ClientDetail }) {
+  // A new key whenever the saved flags change, so the draft always starts from what's saved.
+  const saved = JSON.stringify([c.flags.noticeBeforeChange, c.flags.keptStaff.map((s) => s.id), c.grouping.sessionDays, c.grouping.siblings.map((s) => s.id)]);
+  return <FlagsForm key={`${c.id}-${saved}`} c={c} />;
+}
+
+function FlagsForm({ c }: { c: ClientDetail }) {
   const canEdit = useCan('clients.edit');
   const queryClient = useQueryClient();
-  const { noticeBeforeChange, keepTherapist, keptStaff } = c.flags;
+  const [notice, setNotice] = useState(c.flags.noticeBeforeChange);
   // Switched on but nobody picked yet: nothing is saved until there is a therapist to keep.
-  const [picking, setPicking] = useState(false);
-  const keepOn = keepTherapist || picking;
-  const options = useQuery({
+  const [keepOn, setKeepOn] = useState(c.flags.keepTherapist);
+  const [kept, setKept] = useState<Named[]>(c.flags.keptStaff);
+  const [days, setDays] = useState<SessionDays | null>(c.grouping.sessionDays);
+  const [siblings, setSiblings] = useState<Named[]>(c.grouping.siblings);
+
+  const keptIds = keepOn ? kept.map((s) => s.id) : [];
+  const savedKept = c.flags.keptStaff.map((s) => s.id);
+  const flagsChanged = notice !== c.flags.noticeBeforeChange || !sameSet(keptIds, savedKept);
+  const daysChanged = days !== c.grouping.sessionDays;
+  const savedSiblings = c.grouping.siblings.map((s) => s.id);
+  const siblingsChanged = !sameSet(siblings.map((s) => s.id), savedSiblings);
+  const dirty = flagsChanged || daysChanged || siblingsChanged;
+
+  const staffOptions = useQuery({
     queryKey: ['clients', 'kept-staff-options', c.id],
     queryFn: () => api<KeptStaffOptions>(`/clients/${c.id}/kept-staff-options`),
     enabled: canEdit && keepOn,
     staleTime: 5 * 60_000,
   });
+  const siblingOptions = useQuery({
+    queryKey: ['clients', 'sibling-options', c.id],
+    queryFn: () => api<SiblingOptions>(`/clients/${c.id}/sibling-options`),
+    enabled: canEdit,
+    staleTime: 5 * 60_000,
+  });
+
   const save = useMutation({
-    mutationFn: (body: ClientFlagsUpdate) => api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body }),
+    mutationFn: async () => {
+      let next = c;
+      if (flagsChanged)
+        next = await api<ClientDetail>(`/clients/${c.id}/flags`, { method: 'PUT', body: { noticeBeforeChange: notice, keepTherapist: keptIds.length > 0, keptStaffIds: keptIds } satisfies ClientFlagsUpdate });
+      if (daysChanged) next = await api<ClientDetail>(`/clients/${c.id}/session-days`, { method: 'PUT', body: { sessionDays: days } });
+      for (const id of savedSiblings.filter((x) => !siblings.some((s) => s.id === x))) next = await api<ClientDetail>(`/clients/${c.id}/siblings/${id}`, { method: 'DELETE' });
+      for (const s of siblings.filter((s) => !savedSiblings.includes(s.id))) next = await api<ClientDetail>(`/clients/${c.id}/siblings`, { method: 'POST', body: { siblingId: s.id } });
+      return next;
+    },
     onSuccess: (next) => {
       queryClient.setQueryData(['clients', 'detail', c.id], next);
-      for (const key of [['cover'], ['draft-week'], ['standing-sessions'], ['staff-availability'], ['agreed-schedule', c.id]]) void queryClient.invalidateQueries({ queryKey: key });
+      // Siblings' own profiles change too.
+      for (const key of [['clients', 'detail'], ['clients', 'sibling-options'], ['cover'], ['draft-week'], ['standing-sessions'], ['staff-availability'], ['agreed-schedule']])
+        void queryClient.invalidateQueries({ queryKey: key });
       toast.success('Flags saved');
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => {
+      // Some of it may have gone through: show what's saved.
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail', c.id] });
+      toast.error(err.message);
+    },
   });
-  const ids = keptStaff.map((s) => s.id);
-  const put = (notice: boolean, keep: string[]) => save.mutate({ noticeBeforeChange: notice, keepTherapist: keep.length > 0, keptStaffIds: keep });
+  const reset = () => {
+    setNotice(c.flags.noticeBeforeChange);
+    setKeepOn(c.flags.keepTherapist);
+    setKept(c.flags.keptStaff);
+    setDays(c.grouping.sessionDays);
+    setSiblings(c.grouping.siblings);
+  };
+  const busy = save.isPending;
+  const siblingChoices = [...(siblingOptions.data?.clients ?? []), ...c.grouping.siblings].filter((o, i, all) => all.findIndex((x) => x.id === o.id) === i && !siblings.some((s) => s.id === o.id));
 
   return (
     <section className="space-y-3">
@@ -257,108 +308,46 @@ export function ClientFlagsSection({ c }: { c: ClientDetail }) {
         <Label htmlFor={`fn-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.noticeBeforeChange}>Give notice before a change</HelpTarget>
         </Label>
-        <Switch id={`fn-${c.id}`} checked={noticeBeforeChange} onCheckedChange={(on) => put(on, ids)} disabled={!canEdit || save.isPending} />
+        <Switch id={`fn-${c.id}`} checked={notice} onCheckedChange={setNotice} disabled={!canEdit || busy} />
       </div>
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={`fk-${c.id}`} className="font-normal">
           <HelpTarget help={CLIENTS_HELP.keepTherapist}>Keep this therapist</HelpTarget>
         </Label>
-        <Switch
-          id={`fk-${c.id}`}
-          checked={keepOn}
-          onCheckedChange={(on) => {
-            setPicking(on);
-            if (!on && keepTherapist) put(noticeBeforeChange, []);
-          }}
-          disabled={!canEdit || save.isPending}
-        />
+        <Switch id={`fk-${c.id}`} checked={keepOn} onCheckedChange={setKeepOn} disabled={!canEdit || busy} />
       </div>
       {keepOn && (
         <div className="space-y-2">
-          {keptStaff.length > 0 && (
-            <ul className="flex flex-wrap gap-2">
-              {keptStaff.map((s) => (
-                <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
-                  {s.name}
-                  {canEdit && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-6"
-                      aria-label={`Stop keeping ${s.name}`}
-                      disabled={save.isPending}
-                      onClick={() => {
-                        setPicking(true);
-                        put(
-                          noticeBeforeChange,
-                          ids.filter((x) => x !== s.id),
-                        );
-                      }}
-                    >
-                      <X aria-hidden="true" />
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          {kept.length > 0 && <NameChips names={kept} canEdit={canEdit} busy={busy} label={(n) => `Stop keeping ${n}`} onRemove={(id) => setKept(kept.filter((s) => s.id !== id))} />}
           {canEdit &&
-            (options.isError ? (
-              <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
-            ) : !options.data ? (
+            (staffOptions.isError ? (
+              <ErrorState message={staffOptions.error.message} onRetry={() => void staffOptions.refetch()} />
+            ) : !staffOptions.data ? (
               <Skeleton className="h-9 w-full" />
             ) : (
               <Combobox
                 id={`fs-${c.id}`}
                 value=""
-                options={options.data.staff.filter((s) => !ids.includes(s.id))}
-                placeholder={keptStaff.length ? 'Add another therapist' : 'Pick the therapist to keep'}
-                onChange={(staffId) => put(noticeBeforeChange, [...ids, staffId])}
-                disabled={save.isPending}
+                options={staffOptions.data.staff.filter((s) => !kept.some((k) => k.id === s.id))}
+                placeholder={kept.length ? 'Add another therapist' : 'Pick the therapist to keep'}
+                onChange={(staffId) => {
+                  const picked = staffOptions.data.staff.find((s) => s.id === staffId);
+                  if (picked) setKept([...kept, picked]);
+                }}
+                disabled={busy}
               />
             ))}
-          {!keptStaff.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
+          {!kept.length && <p className="text-xs text-muted-foreground">Nothing is flagged until a therapist is picked.</p>}
         </div>
       )}
-      <GroupingFields c={c} />
-    </section>
-  );
-}
-
-/** Which therapies share a day, and siblings who should come together. Part of Flags. */
-function GroupingFields({ c }: { c: ClientDetail }) {
-  const canEdit = useCan('clients.edit');
-  const queryClient = useQueryClient();
-  const { sessionDays, siblings } = c.grouping;
-  const options = useQuery({
-    queryKey: ['clients', 'sibling-options', c.id],
-    queryFn: () => api<SiblingOptions>(`/clients/${c.id}/sibling-options`),
-    enabled: canEdit,
-    staleTime: 5 * 60_000,
-  });
-  const save = useMutation({
-    mutationFn: ({ path, method, body }: { path: string; method: 'PUT' | 'POST' | 'DELETE'; body?: unknown }) => api<ClientDetail>(`/clients/${c.id}/${path}`, { method, body }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(['clients', 'detail', c.id], next);
-      // Siblings' own profiles change too.
-      for (const key of [['clients', 'detail'], ['clients', 'sibling-options'], ['cover'], ['draft-week'], ['standing-sessions'], ['agreed-schedule']])
-        void queryClient.invalidateQueries({ queryKey: key });
-      toast.success('Saved');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const value = sessionDays ?? 'unset';
-
-  return (
-    <>
       <div className="space-y-1.5">
         <Label htmlFor={`sd-${c.id}`} className="font-normal">
-          <HelpTarget help={CLIENTS_HELP.sessionDays} current={value}>
+          <HelpTarget help={CLIENTS_HELP.sessionDays} current={days ?? 'unset'}>
             Session days
           </HelpTarget>
         </Label>
         {canEdit ? (
-          <Select value={value} onValueChange={(v) => save.mutate({ path: 'session-days', method: 'PUT', body: { sessionDays: v === 'unset' ? null : v } })} disabled={save.isPending}>
+          <Select value={days ?? 'unset'} onValueChange={(v) => setDays(v === 'unset' ? null : (v as SessionDays))} disabled={busy}>
             <SelectTrigger id={`sd-${c.id}`} className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -372,7 +361,7 @@ function GroupingFields({ c }: { c: ClientDetail }) {
             </SelectContent>
           </Select>
         ) : (
-          <p className="text-sm">{sessionDays ? SESSION_DAYS_LABELS[sessionDays] : <span className="text-muted-foreground">Not set</span>}</p>
+          <p className="text-sm">{days ? SESSION_DAYS_LABELS[days] : <span className="text-muted-foreground">Not set</span>}</p>
         )}
       </div>
       <div className="space-y-1.5">
@@ -380,45 +369,59 @@ function GroupingFields({ c }: { c: ClientDetail }) {
           <HelpTarget help={CLIENTS_HELP.siblings}>Siblings</HelpTarget>
         </Label>
         {siblings.length > 0 ? (
-          <ul className="flex flex-wrap gap-2">
-            {siblings.map((s) => (
-              <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
-                {s.name}
-                {canEdit && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-6"
-                    aria-label={`Unlink ${s.name}`}
-                    disabled={save.isPending}
-                    onClick={() => save.mutate({ path: `siblings/${s.id}`, method: 'DELETE' })}
-                  >
-                    <X aria-hidden="true" />
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <NameChips names={siblings} canEdit={canEdit} busy={busy} label={(n) => `Unlink ${n}`} onRemove={(id) => setSiblings(siblings.filter((s) => s.id !== id))} />
         ) : (
           !canEdit && <p className="text-sm text-muted-foreground">None linked</p>
         )}
         {canEdit &&
-          (options.isError ? (
-            <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
-          ) : !options.data ? (
+          (siblingOptions.isError ? (
+            <ErrorState message={siblingOptions.error.message} onRetry={() => void siblingOptions.refetch()} />
+          ) : !siblingOptions.data ? (
             <Skeleton className="h-9 w-full" />
           ) : (
             <Combobox
               id={`sb-${c.id}`}
               value=""
-              options={options.data.clients}
+              options={siblingChoices}
               placeholder="Link a brother or sister"
-              onChange={(siblingId) => save.mutate({ path: 'siblings', method: 'POST', body: { siblingId } })}
-              disabled={save.isPending}
+              onChange={(siblingId) => {
+                const picked = siblingChoices.find((o) => o.id === siblingId);
+                if (picked) setSiblings([...siblings, picked]);
+              }}
+              disabled={busy}
             />
           ))}
       </div>
-    </>
+      {canEdit && (
+        <div className="flex items-center justify-end gap-2 border-t pt-3">
+          {dirty && !busy && <span className="mr-auto text-xs text-muted-foreground">Not saved yet</span>}
+          <Button type="button" variant="outline" size="sm" onClick={reset} disabled={!dirty || busy}>
+            Cancel
+          </Button>
+          <Button type="button" size="sm" onClick={() => save.mutate()} disabled={!dirty || busy}>
+            {busy && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Save
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function NameChips({ names, canEdit, busy, label, onRemove }: { names: Named[]; canEdit: boolean; busy: boolean; label: (name: string) => string; onRemove: (id: string) => void }) {
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {names.map((s) => (
+        <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
+          {s.name}
+          {canEdit && (
+            <Button variant="ghost" size="icon" className="size-6" aria-label={label(s.name)} disabled={busy} onClick={() => onRemove(s.id)}>
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

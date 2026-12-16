@@ -5,7 +5,7 @@ A **Settings** page (sidebar, below Roles & access) with clinic-wide switches th
 
 Under **Features**:
 - **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, standing and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
-- **Keep siblings together** (on by default): linked siblings should have the same drop-off and pick-up. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
+- **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
 
 Also there: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 

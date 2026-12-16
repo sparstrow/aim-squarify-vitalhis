@@ -3,9 +3,10 @@ import { sessionSetting, type WorkSetting } from './staff.ts';
 
 /**
  * Grouping a client's week: siblings who should come together, and whether their therapies share a
- * day. Siblings are "together" when they have the same drop-off and pick-up that day (first start
- * and last end), whatever services fill the time, so no child waits for another. A client's own
- * therapies are "one visit" when at the same time or back to back. Both are at the same place.
+ * day. Siblings are "together" when they are picked up at the same time that day (the last end),
+ * whatever services fill the time and whenever each arrives, so no child waits for another. A
+ * client's own therapies are "one visit" when at the same time or back to back. Both are at the
+ * same place.
  * Warnings only; nothing is blocked. Therapist assistant sessions don't count.
  */
 
@@ -67,31 +68,29 @@ const samePlace = (a: GroupSession, b: GroupSession) =>
 /** Same day, same place, at the same time or back to back. */
 const touches = (a: GroupSession, b: GroupSession) => a.day === b.day && a.start <= b.end && b.start <= a.end && samePlace(a, b);
 
-/** When they're dropped off and picked up for these sessions. */
-const trip = (sessions: readonly GroupSession[]) => ({ dropOff: Math.min(...sessions.map((s) => s.start)), pickUp: Math.max(...sessions.map((s) => s.end)) });
+/** When they're picked up after these sessions: the last end. */
+const pickUp = (sessions: readonly GroupSession[]) => Math.max(...sessions.map((s) => s.end));
 /** Those on `me`'s day at `me`'s place. */
 const thereWith = (me: GroupSession, all: readonly GroupSession[]) => all.filter((s) => s.day === me.day && samePlace(s, me));
 
-function sameTrip(me: GroupSession, mine: readonly GroupSession[], theirs: readonly GroupSession[]): boolean {
+function samePickUp(me: GroupSession, mine: readonly GroupSession[], theirs: readonly GroupSession[]): boolean {
   const b = thereWith(me, theirs);
   if (!b.length) return false;
-  const a = trip(thereWith(me, mine.includes(me) ? mine : [...mine, me]));
-  const other = trip(b);
-  return a.dropOff === other.dropOff && a.pickUp === other.pickUp;
+  return pickUp(thereWith(me, mine.includes(me) ? mine : [...mine, me])) === pickUp(b);
 }
 
 /**
- * For placing a week one session at a time: whether `me` is on the way to the sibling's drop-off and
- * pick-up. It must be inside their time, and start at their drop-off, end at their pick-up, or be
- * back to back with another of the client's sessions there.
+ * For placing a week one session at a time: whether `me` is on the way to the sibling's pick-up. It
+ * must not end after it, and either end at it or be back to back with another of the client's
+ * sessions there.
  */
 export function fitsSiblingTrip(me: GroupSession, mine: readonly GroupSession[], theirs: readonly GroupSession[]): boolean {
   if (!theirs.length) return true;
   const there = thereWith(me, theirs.filter((s) => !s.assistant));
   if (!there.length) return false;
-  const { dropOff, pickUp } = trip(there);
-  if (me.start < dropOff || me.end > pickUp) return false;
-  return me.start === dropOff || me.end === pickUp || mine.some((s) => s !== me && !s.assistant && touches(s, me));
+  const theirEnd = pickUp(there);
+  if (me.end > theirEnd) return false;
+  return me.end === theirEnd || mine.some((s) => s !== me && !s.assistant && touches(s, me));
 }
 
 /** The sessions making one visit with `me`, itself first. */
@@ -114,7 +113,7 @@ const daysOf = (sessions: readonly GroupSession[]) => new Set(sessions.map((s) =
 /**
  * What's off about one of a client's sessions. `client.sessions` is their week, `me` among them;
  * siblings with no sessions that week are ignored. Of a client and a sibling, the one who comes on
- * fewer days (or both, if equal) is expected to have the other's drop-off and pick-up.
+ * fewer days (or both, if equal) is expected to have the other's pick-up.
  */
 export function groupingIssues(
   me: GroupSession,
@@ -128,7 +127,7 @@ export function groupingIssues(
 
   const apart = siblings.filter((sibling) => {
     const theirs = sibling.sessions.filter((s) => !s.assistant);
-    return theirs.length > 0 && daysOf(mine) <= daysOf(theirs) && !sameTrip(me, mine, theirs);
+    return theirs.length > 0 && daysOf(mine) <= daysOf(theirs) && !samePickUp(me, mine, theirs);
   });
   if (apart.length) issues.push({ kind: 'sibling_apart', names: apart.map((s) => s.name) });
 
@@ -147,7 +146,7 @@ export function groupingIssues(
 export function groupingText(i: GroupingIssue): string {
   switch (i.kind) {
     case 'sibling_apart':
-      return `Different drop-off or pick-up from ${i.names.join(', ')}`;
+      return `Different pick-up from ${i.names.join(', ')}`;
     case 'not_stacked':
       return 'Not next to another of their sessions';
     case 'split_days':

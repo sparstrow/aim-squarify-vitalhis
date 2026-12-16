@@ -1,9 +1,9 @@
 # Siblings and session days
 
 ## Overview
-Two settings on each client's profile (Overview, and the client side pane), under **Flags**. They warn; nothing is blocked and nothing is changed in Clockify.
+Two settings on each client's profile (Overview, and the client side pane), under **Flags**, which are saved together with **Save** (Cancel undoes the changes). They warn; nothing is blocked and nothing is changed in Clockify.
 
-**Siblings are together when they have the same drop-off and pick-up** that day: the first session starts at the same time and the last one ends at the same time, at the same place. Any services can fill the time. So no child waits for the other, which the family would be billed for.
+**Siblings are together when they have the same pick-up** that day: the last session ends at the same time, at the same place. Any services can fill the time before it, and they can arrive at different times (one 1–5 PM and the other 4–5 PM is fine). So no child waits for the other at the end, which the family would be billed for.
 
 The clinic can turn the sibling rule off on the [Settings](../settings/README.md) page (**Keep siblings together**, on by default).
 
@@ -11,14 +11,14 @@ For a client's own therapies, **one visit** means sessions at the same time or b
 
 | Setting | What it asks for |
 |---|---|
-| **Siblings** | Brothers and sisters have the same drop-off and pick-up. Linking on one profile shows on each of theirs. Up to 6 in a family. |
+| **Siblings** | Brothers and sisters are picked up at the same time. Linking on one profile shows on each of theirs. Up to 6 in a family. |
 | **Session days: Stack on the same day** | Each OT or speech session sits next to another of the client's sessions (a client with only one session is fine). |
 | **Session days: OT and speech one day, ABA another** | OT and speech are in one visit, with no ABA on that day. |
 
 The rules in detail (`packages/shared/src/grouping.ts`):
 - **Who is warned about a sibling:** the one who comes on fewer days (both, if equal). Jade three days a week and Liam two: Liam's sessions are checked, so Jade's extra day is fine. A sibling with no sessions in that week is ignored.
 - **Same place:** the same location (or none given), and not at home while the other is at the clinic.
-- **Back to back is not together:** one child 10–11 and the other 11–12 is flagged, and so is sharing only the pick-up or only the drop-off.
+- **Back to back is not together:** one child 10–11 and the other 11–12 is flagged, and so is a different pick-up. A different drop-off is not flagged.
 - **OT, speech, ABA** come from the service's discipline, or its name. Other services are never OT or speech.
 - **Therapist assistant sessions** are ignored.
 
@@ -28,7 +28,7 @@ The rules in detail (`packages/shared/src/grouping.ts`):
 | Standing sessions | A check on the session: **Sibling apart**, **Not stacked** or **Day split**. Compares standing sessions that run on the same dates. |
 | Week draft | The same warnings on draft sessions, counting the week's drafts and the Clockify sessions that aren't cancelled. |
 | Sick-day cover | "… also comes that day" on a session when a sibling has a session that day, whether or not the sibling rule is on. |
-| Recommend schedule | Places each session inside the sibling's drop-off and pick-up, working in from either end or back to back, and where the session days setting asks; then any free time, so it still recommends a week when nothing fits. |
+| Recommend schedule | Places each session so it ends at the sibling's pick-up (or back to back with one that does), and where the session days setting asks; then any free time, so it still recommends a week when nothing fits. |
 
 Booking and editing a single session don't check these.
 

@@ -629,7 +629,7 @@ export const GUIDES: Guide[] = [
       { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
-      { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s drop-off and pick-up before moving either.' },
+      { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Keep this therapist only the kept therapists. If none can, cancel the session and tell the family.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
       { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
@@ -682,10 +682,10 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. Under Flags, switch on Give notice before a change if the family wants to hear first.',
+        text: 'Open the client’s profile. Under Flags, switch on Give notice before a change if the family wants to hear first. Nothing is saved yet: the card says “Not saved yet”.',
       },
       {
-        text: 'Switch on Keep this therapist, then pick the therapist, or each one of a small team. Nothing is flagged until someone is picked.',
+        text: 'Switch on Keep this therapist, then pick the therapist, or each one of a small team. Nothing is flagged until someone is picked. Click Save to keep the changes, or Cancel to put back what was there. Switching a flag off and saving removes its therapists.',
         shot: { src: 'flags-profile.png', caption: 'Both flags on, with the two therapists this client keeps.' },
       },
       {
@@ -705,16 +705,16 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Keep siblings and therapies together',
     summary:
-      'Link brothers and sisters so they have the same drop-off and pick-up, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Siblings can have any services in between, so nobody waits. The app warns; it never moves or blocks a session.',
+      'Link brothers and sisters so they are picked up at the same time, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Siblings can have any services before the pick-up, and arrive at different times, so nobody waits. The app warns; it never moves or blocks a session.',
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
-        text: 'Open the client’s profile. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister; it shows on both profiles.',
-        shot: { src: 'grouping-profile.png', caption: 'Session days and a linked brother on a client’s profile.' },
+        text: 'Open the client’s profile. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister. Click Save (or Cancel to undo); once saved, the link shows on both profiles.',
+        shot: { src: 'grouping-profile.png', caption: 'A brother or sister picked on the Flags card, waiting for Save.' },
       },
       {
         text: 'Open Standing sessions and pick To check. A session that breaks a setting says why when you open it.',
-        shot: { src: 'grouping-standing.png', caption: 'His sister isn’t there on Thursdays.' },
+        shot: { src: 'grouping-standing.png', caption: 'A session picked up at a different time from his linked brothers and sisters.' },
       },
       {
         text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off on the Settings page, under Keep siblings together.',
@@ -727,13 +727,15 @@ export const GUIDES: Guide[] = [
       { text: 'For a new client, Recommend schedule tries times that fit these settings first. Week drafts show the same warnings as standing sessions.' },
     ],
     situations: [
-      { when: 'A sibling who comes on fewer days (or as many) has a different first start or last end that day', shows: '“Different drop-off or pick-up from …” (Sibling apart). The one who comes more often is fine on their extra days.' },
+      { when: 'A sibling who comes on fewer days (or as many) has a different last end that day', shows: '“Different pick-up from …” (Sibling apart). The one who comes more often is fine on their extra days.' },
       { when: 'One sibling is booked 10–11 and the other 11–12', shows: 'The same warning: back to back would leave a child waiting.' },
+      { when: 'One sibling is booked 1–5 and the other 4–5', shows: 'Nothing: they’re picked up together, and arriving at different times is fine.' },
       { when: 'Stack is set and an OT or speech session stands alone', shows: '“Not next to another of their sessions” (Not stacked). A client with only one session that week is fine.' },
       { when: 'Split is set and OT or speech is on an ABA day', shows: '“On an ABA day: OT and speech go on another day” (Day split).' },
       { when: 'Split is set and OT and speech aren’t at the same time or back to back', shows: '“OT and speech aren’t in one visit” (Day split).' },
       { when: 'Keep siblings together is off in Settings', shows: 'No sibling warnings. The links stay, and Sick-day cover still says when a sibling comes that day.' },
       { when: 'You book or edit one session', shows: 'Nothing: these are checked on standing sessions and week drafts.' },
+      { when: 'You change a flag, Session days or Siblings and leave without saving', shows: 'Nothing is kept. The card says “Not saved yet” until you click Save or Cancel.' },
     ],
   },
   {
