@@ -339,10 +339,10 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     service_ids: string[];
   }>(
     `SELECT st.id, st.name, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
-            coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN client_services cs ON cs.service_id = ss.service_id AND cs.client_id = $2 AND cs.deleted_at IS NULL
+            coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN services sv ON sv.id = ss.service_id AND sv.kind = 'client'
                        WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS service_ids
        FROM staff st WHERE st.workspace_id = $1 AND st.deleted_at IS NULL AND st.active ORDER BY lower(st.name)`,
-    [client.workspace_id, client.id],
+    [client.workspace_id],
   );
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);

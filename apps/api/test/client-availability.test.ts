@@ -187,9 +187,9 @@ describe('therapists per service', () => {
     expect((await put(h.scheduler!, [])).statusCode).toBe(200);
   });
 
-  it('lists who offers each of the client’s services', async () => {
+  it('lists who offers each service, even one the client doesn’t take yet', async () => {
     const s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
     expect(s.staff.find((x) => x.id === ann)!.serviceIds).toEqual([service]);
-    expect(s.staff.find((x) => x.id === cy)!.serviceIds).toEqual([]);
+    expect(s.staff.find((x) => x.id === cy)!.serviceIds).toEqual([speech]);
   });
 });

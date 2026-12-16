@@ -360,7 +360,7 @@ export const agreedScheduleSchema = z.object({
       bookingStatus: z.enum(BOOKING_STATUSES),
       /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
       workSettings: z.array(z.enum(WORK_SETTINGS)),
-      /** The client's services they offer (the services table lists them only for those services). */
+      /** Every client service they offer, so a service just added to the client can list them before it's saved. */
       serviceIds: z.array(z.string().uuid()),
     }),
   ),

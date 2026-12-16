@@ -541,6 +541,8 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
     onSuccess: ({ next, latest }) => {
       if (next) queryClient.setQueryData(['clients', 'detail', id], next);
       if (latest) queryClient.setQueryData(agreedScheduleKey(id), latest);
+      // Only the services changed: the agreed schedule lists them too.
+      else if (next) void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(id) });
       if (locDirty) void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
       if (assistDirty) for (const key of [['draft-week'], ['appointments'], ['appointment-assistant-options']]) void queryClient.invalidateQueries({ queryKey: key });
       if (staffDirty) {
