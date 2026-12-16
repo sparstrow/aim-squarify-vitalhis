@@ -84,7 +84,7 @@ export const SCHEDULE_HELP = {
   },
   serviceLocations: {
     title: 'Different locations per service',
-    body: 'For a client who has some services at one clinic and some at another. Each service’s location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
+    body: 'For a client who has some services at one clinic and some at another. Switch it on in the Services taken card, then pick a location for each service (or No fixed location, for in-home or online). The location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',

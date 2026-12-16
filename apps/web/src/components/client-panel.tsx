@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CircleDot, CalendarDays, Flag, History, Layers, Loader2, Stethoscope, UserRound, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CalendarDays, CircleDot, Flag, History, Layers, Loader2, MapPin, Stethoscope, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type ServicesResponse, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, type ServiceReviewAction, type AgreedSchedule, type ServicesResponse, isAssistantService, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, type KeptStaffOptions, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +15,9 @@ import { Combobox, DetailRow, TagPicker } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
-import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { AgreedScheduleSection, agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { HelpTarget } from '@/components/help/help-target';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -38,6 +39,7 @@ export const priceGroupsQuery = {
 };
 
 const NO_GROUP = 'none';
+const NO_LOCATION = 'none';
 const MATCH_TEXT = {
   template: (g: string) => `Clockify rates match ${g}.`,
   custom: () => 'Clockify rates differ from every template.',
@@ -493,19 +495,42 @@ export function SessionDate({ iso, empty }: { iso: string | null; empty: string 
 export const clientDetailQuery = (id: string) => ({ queryKey: ['clients', 'detail', id], queryFn: () => api<ClientDetail>(`/clients/${id}`) });
 
 /**
- * The services a client takes, editable with clients.edit: `body` is the picker (or read-only badges)
- * with the review list; `save` / `reset` / `dirty` drive the caller's buttons.
+ * The services a client takes, editable with clients.edit, and with schedule.plan the "different
+ * locations per service" switch in the same card: switched on, each service needs a location. `body` is
+ * the card's content; `save` / `reset` / `dirty` / `canSave` drive the caller's buttons. Nothing is
+ * saved until `save`: the services first, then the locations.
  */
 export function useClientServicesEditor(id: string, c: ClientDetail | undefined) {
   const canEdit = useCan('clients.edit');
+  const canPlan = useCan('schedule.plan');
   const queryClient = useQueryClient();
   const fieldId = useId();
+  const locId = useId();
   const services = useQuery({ ...servicesQuery, enabled: canEdit });
+  const agreed = useAgreedScheduleQuery(canEdit && canPlan ? id : null);
 
   const saved = useMemo(() => c?.services.map((s) => s.id) ?? [], [c]);
   const [picked, setPicked] = useState<string[]>([]);
   useEffect(() => setPicked(saved), [saved]);
-  const dirty = !!c && !sameSet(picked, saved);
+  const servicesDirty = !!c && !sameSet(picked, saved);
+
+  // Locations per service: the draft, starting from what the agreed schedule says.
+  const placed = agreed.data?.serviceLocations;
+  const savedLocOn = placed?.enabled ?? false;
+  const savedLocs = useMemo(() => Object.fromEntries((placed?.services ?? []).map((s) => [s.serviceId, s.locationId])) as Record<string, string | null>, [placed]);
+  const [locOn, setLocOn] = useState(false);
+  // Only what was picked in this draft; undefined = not answered yet, null = "no fixed location".
+  const [locs, setLocs] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    setLocOn(savedLocOn);
+    setLocs({});
+  }, [savedLocOn, savedLocs]);
+  const locationOf = (serviceId: string): string | null | undefined => {
+    if (serviceId in locs) return locs[serviceId];
+    if (savedLocs[serviceId]) return savedLocs[serviceId];
+    // Already switched on and saved without one: that was a choice.
+    return savedLocOn && saved.includes(serviceId) ? null : undefined;
+  };
 
   // Active services, plus any this client already has that went inactive (they may stay).
   const options = useMemo(() => {
@@ -514,15 +539,42 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
     return all.filter((s) => (s.active && s.kind === 'client') || saved.includes(s.id)).map((s) => ({ id: s.id, name: s.active ? s.name : `${s.name} (no longer offered)` }));
   }, [services.data, c, saved]);
 
+  // The assistant goes where the session is, so its service has no location of its own.
+  const rows = options.filter((o) => picked.includes(o.id) && !isAssistantService(o.name));
+  const missing = locOn ? rows.filter((r) => locationOf(r.id) === undefined) : [];
+  const locDirty = !!placed && (locOn !== savedLocOn || (locOn && rows.some((r) => (locationOf(r.id) ?? null) !== (savedLocs[r.id] ?? null))));
+  const dirty = servicesDirty || locDirty;
+  const noPlaces = locOn && !!placed && placed.options.length === 0;
+  const canSave = dirty && missing.length === 0 && !noPlaces;
+
   const save = useMutation({
-    mutationFn: (serviceIds: string[]) => api<ClientDetail>(`/clients/${id}/services`, { method: 'PUT', body: { serviceIds } }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(['clients', 'detail', id], next);
+    mutationFn: async () => {
+      let next: ClientDetail | null = null;
+      let schedule: AgreedSchedule | null = null;
+      if (servicesDirty) next = await api<ClientDetail>(`/clients/${id}/services`, { method: 'PUT', body: { serviceIds: picked } });
+      if (locDirty) {
+        schedule = await api<AgreedSchedule>(`/clients/${id}/service-locations`, {
+          method: 'PUT',
+          body: { enabled: locOn, locations: locOn ? rows.map((r) => ({ serviceId: r.id, locationId: locationOf(r.id) ?? null })) : [] },
+        });
+      }
+      return { next, schedule };
+    },
+    onSuccess: ({ next, schedule }) => {
+      if (next) queryClient.setQueryData(['clients', 'detail', id], next);
+      if (schedule) {
+        queryClient.setQueryData(agreedScheduleKey(id), schedule);
+        void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
+      }
       // Refresh the list, not this detail (a refetch would log another view).
       void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
-      toast.success('Services saved');
+      toast.success(servicesDirty && locDirty ? 'Services and locations saved' : locDirty ? 'Locations saved' : 'Services saved');
     },
-    onError: (err) => toast.error(err.message),
+    onError: (err) => {
+      // Part of it may have gone through: show what is saved.
+      void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(id) });
+      toast.error(err.message);
+    },
   });
 
   const review = useMutation({
@@ -582,10 +634,71 @@ export function useClientServicesEditor(id: string, c: ClientDetail | undefined)
       />
       <ServiceLegend />
       <p className="text-xs text-muted-foreground">Used for scheduling. Kept in VitalHIS only; Clockify isn’t changed.</p>
+      {canEdit && canPlan && placed && (
+        <div className="space-y-3 border-t pt-3">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor={`${locId}-on`} className="flex items-center gap-2">
+              <MapPin className="size-4 text-primary" aria-hidden="true" />
+              <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Different locations per service</HelpTarget>
+            </Label>
+            <Switch id={`${locId}-on`} checked={locOn} onCheckedChange={setLocOn} disabled={save.isPending} />
+          </div>
+          {!locOn ? (
+            <p className="text-xs text-muted-foreground">Off: the location follows the therapist’s hours when booking.</p>
+          ) : !rows.length ? (
+            <p className="text-sm text-muted-foreground">Pick the services above first: each one gets a location.</p>
+          ) : noPlaces ? (
+            <p className="text-sm text-muted-foreground">No locations yet. Add them on the Locations page, or switch this off.</p>
+          ) : (
+            <>
+              <ul className="divide-y rounded-md border">
+                {rows.map((r) => (
+                  <li key={r.id} className="space-y-1.5 px-3 py-2.5">
+                    <Label htmlFor={`${locId}-${r.id}`} className="font-normal">
+                      {r.name}
+                    </Label>
+                    <Select
+                      value={locationOf(r.id) === undefined ? '' : (locationOf(r.id) ?? NO_LOCATION)}
+                      disabled={save.isPending}
+                      onValueChange={(v) => setLocs({ ...locs, [r.id]: v === NO_LOCATION ? null : v })}
+                    >
+                      <SelectTrigger id={`${locId}-${r.id}`} className="w-full" aria-invalid={locationOf(r.id) === undefined}>
+                        <SelectValue placeholder="Pick a location" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_LOCATION}>No fixed location</SelectItem>
+                        <SelectSeparator />
+                        {placed.options.map((o) => (
+                          <SelectItem key={o.id} value={o.id}>
+                            {o.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </li>
+                ))}
+              </ul>
+              {missing.length > 0 && <p className="text-xs text-destructive">Pick a location for {missing.length === 1 ? 'the service' : 'each service'} above to save (No fixed location for in-home or online), or switch this off.</p>}
+            </>
+          )}
+        </div>
+      )}
     </section>
   ) : null;
 
-  return { canEdit, body, dirty, saving: save.isPending, save: () => save.mutate(picked), reset: () => setPicked(saved) };
+  return {
+    canEdit,
+    body,
+    dirty,
+    canSave,
+    saving: save.isPending,
+    save: () => save.mutate(),
+    reset: () => {
+      setPicked(saved);
+      setLocOn(savedLocOn);
+      setLocs({});
+    },
+  };
 }
 
 /** The 10 most recent sessions of a client. */
@@ -641,7 +754,7 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
             <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
               Reset
             </Button>
-            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+            <Button onClick={editor.save} disabled={!editor.canSave || editor.saving}>
               {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save services
             </Button>

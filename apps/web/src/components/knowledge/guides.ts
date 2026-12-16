@@ -27,11 +27,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
       },
       {
-        text: 'Preferences holds time off, preferred therapists, the therapist assistant and different locations per service. Proposal is the schedule offered to a new family.',
+        text: 'Preferences holds time off, preferred therapists and the therapist assistant. Proposal is the schedule offered to a new family.',
         shot: { src: 'profile-preferences.png', caption: 'The Preferences tab.' },
       },
       {
-        text: 'Services and billing shows the services taken and, if you have billing access, the price group beside them. Schedule is the client’s calendar by day, week, month or agenda.',
+        text: 'Services and billing shows the services taken, with the different-locations switch under them, and, if you have billing access, the price group beside them. Schedule is the client’s calendar by day, week, month or agenda.',
         shot: { src: 'profile-services.png', caption: 'Services on the left, price group on the right.' },
       },
     ],
@@ -166,8 +166,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile, go to the Preferences tab. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
-        shot: { src: 'locations-client.png', caption: 'Each service with its own location.' },
+        text: 'Open the client’s profile and go to Services and billing. In the Services taken card, switch on Different locations per service. Each service then needs a location: pick one, or No fixed location for in-home and online. Click Save services.',
+        shot: { src: 'locations-client.png', caption: 'Each service with its own location, in the Services taken card.' },
       },
       {
         text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',
@@ -176,6 +176,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
+      { when: 'The switch is on and a service has no location yet', shows: 'The field is marked, and Save services stays off until each service has a location or No fixed location.' },
       { when: 'A standing session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
       { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
       { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },

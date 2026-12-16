@@ -368,7 +368,7 @@ function ServicesTab({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }) 
               <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
                 Reset
               </Button>
-              <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+              <Button onClick={editor.save} disabled={!editor.canSave || editor.saving}>
                 {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
                 Save services
               </Button>

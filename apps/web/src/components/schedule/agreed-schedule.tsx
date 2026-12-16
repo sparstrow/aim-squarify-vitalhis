@@ -19,7 +19,6 @@ import {
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
 import { TherapistAssistantSection } from '@/components/schedule/therapist-assistant';
-import { ServiceLocationsSection } from '@/components/schedule/service-locations';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -96,7 +95,7 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 /**
  * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
  * columns of cards (the profile's Agreed schedule and Preferences tabs): `plan` is the goals, when they
- * can come and the standing sessions; `preferences` is time off, preferred therapists, locations and the therapist assistant.
+ * can come and the standing sessions; `preferences` is time off, preferred therapists and the therapist assistant.
  */
 export type AgreedPart = 'plan' | 'preferences';
 
@@ -240,7 +239,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
   );
   const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const preferred = <PreferredStaffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
-  const locations = <ServiceLocationsSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const assistant = <TherapistAssistantSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const timeOff = <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
   const note = <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>;
@@ -254,7 +252,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
     const columns =
       part === 'plan'
         ? [[card(goals, 'goals'), card(availability, 'availability')], [card(standing, 'standing')]]
-        : [[card(timeOff, 'time-off'), card(preferred, 'preferred')], [card(assistant, 'assistant'), card(locations, 'locations')]];
+        : [[card(timeOff, 'time-off'), card(preferred, 'preferred')], [card(assistant, 'assistant')]];
     return (
       <div className="space-y-3">
         <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -276,7 +274,6 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part }: { clientId: 
         {standing}
         {availability}
         {preferred}
-        {locations}
         {assistant}
         {timeOff}
         {note}
