@@ -132,10 +132,6 @@ export const STAFF_HELP = {
     title: 'Upcoming time off',
     body: 'Approved time off that’s coming up, and requests still waiting for a decision.',
   },
-  thisWeek: {
-    title: 'This week',
-    body: 'Their sessions this week from Clockify, by day. Open the Schedule tab for the full calendar.',
-  },
   availablePerWeek: {
     title: 'Available per week',
     body: 'Total weekly hours in the schedule that applies today. It’s what they can work, not what’s booked.',

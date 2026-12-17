@@ -544,19 +544,8 @@ function LastDayDialog({ c, onClose }: { c: ClientDetail; onClose: () => void })
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
-export function SessionDate({ iso, empty, stackOnPhone }: { iso: string | null; empty: string; stackOnPhone?: boolean }) {
+export function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
   if (!iso) return <span className="text-muted-foreground">{empty}</span>;
-  if (stackOnPhone) {
-    return (
-      <span className="max-md:flex max-md:min-w-0 max-md:flex-col max-md:leading-tight">
-        <span className="max-md:truncate">{formatDate(iso)}</span>{' '}
-        <span className="text-muted-foreground max-md:truncate max-md:text-[11px]">
-          <span className="max-md:hidden">· </span>
-          {formatRelative(iso)}
-        </span>
-      </span>
-    );
-  }
   return (
     <span>
       {formatDate(iso)} <span className="text-muted-foreground">· {formatRelative(iso)}</span>

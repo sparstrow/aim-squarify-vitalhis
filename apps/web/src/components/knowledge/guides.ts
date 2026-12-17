@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes and recent sessions, Schedule the calendar, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -19,8 +19,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are recent sessions on the left and Notes on the right.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, then recent sessions and notes.' },
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are the Notes.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then the notes.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
@@ -39,7 +39,7 @@ export const GUIDES: Guide[] = [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
-      { when: 'On a phone or a narrow window', shows: 'Everything stacks in one column, and the tab bar stays at the top as you scroll.' },
+      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. The tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -985,7 +985,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {
-        text: 'On a client or staff profile, swipe the row of tabs sideways to reach the rest of them.',
+        text: 'A client or staff profile starts with the name, status and the tabs. Tap Details for what a computer shows in the top card: parents, last day and services for a client; experience, locations and Edit details for staff. Swipe the row of tabs sideways to reach the rest.',
+        shot: { src: 'phone-details.png', caption: 'A client’s Details tab on a phone.' },
       },
     ],
     situations: [
