@@ -1,4 +1,4 @@
-import type { Guide } from './types';
+import type { Guide } from './guide-types.ts';
 
 /**
  * Knowledge center guides. Each new feature adds one (or updates one), with a screenshot beside
@@ -962,6 +962,38 @@ export const GUIDES: Guide[] = [
       { when: 'You approve hours with an end date inside current hours', shows: 'The current schedule is split: it stops the day before, and carries on the day after the new hours end.' },
       { when: 'You approve hours with no end date', shows: 'The current schedule ends the day before the new hours start. Later schedules inside the new dates are replaced.' },
       { when: 'A schedule is locked', shows: 'A lock icon on its chip on the Availability tab. Therapists can’t send new hours starting before the date; you can still change them.' },
+    ],
+  },
+  {
+    id: 'ask-vitalhis',
+    area: 'Getting started',
+    title: 'Ask VitalHIS a question',
+    summary:
+      'Type a question in your own words and get an answer from the app: sessions, who is free, sick-day cover, who is away, or how to do something. It only tells you what you can already see, and it can’t change anything.',
+    who: 'Everyone, once an owner or admin turns it on',
+    steps: [
+      {
+        text: 'Owners and admins: open Settings, find Ask VitalHIS and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
+        shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch on Settings.' },
+      },
+      {
+        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). Pick an example or type your own question and press Enter.',
+        shot: { src: 'ask-open.png', caption: 'The panel, with example questions.' },
+      },
+      {
+        text: 'Read the answer, then click the link under it to check the page it came from. AI can be wrong, so check before you act on it.',
+        shot: { src: 'ask-answer.png', caption: 'An answer, with a link to the page it used.' },
+      },
+      { text: 'Ask a follow-up, such as “Who could cover that morning?”. It remembers the conversation until you sign out or reload the page.' },
+    ],
+    situations: [
+      { when: 'You ask about dollar values without access to them', shows: 'It says your access doesn’t include them.' },
+      { when: 'You’re a therapist', shows: 'It answers about your own sessions only.' },
+      { when: 'You ask it to book, change or cancel something', shows: 'It says it can’t, and where in the app to do it.' },
+      { when: 'You ask about a week that isn’t booked yet', shows: 'It gives the booked sessions and says to check the Calendar’s draft week for the rest.' },
+      { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
+      { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
+      { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
     ],
   },
   {

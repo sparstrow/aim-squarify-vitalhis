@@ -9,12 +9,14 @@ Under **Features**:
 
 Also there: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
+Under **Ask VitalHIS** (off by default): whether staff can use the AI chat. It can't be turned on until a provider is set up on the server. See [ai-chat](../ai-chat/README.md).
+
 Under **Notifications**: which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
 
 States: loading skeleton, error with retry, no-access for roles without `users.manage`. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work` and `siblings_together`), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 

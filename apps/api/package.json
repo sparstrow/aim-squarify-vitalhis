@@ -22,6 +22,10 @@
     "services:fill": "tsx --env-file-if-exists=.env src/cli/services-fill.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.121",
+    "@ai-sdk/google": "^4.0.141",
+    "@ai-sdk/openai": "^4.0.136",
+    "@ai-sdk/openai-compatible": "^3.0.106",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.0",
@@ -29,6 +33,7 @@
     "@fastify/static": "^11.0.0",
     "@node-rs/argon2": "^2.2.2",
     "@vitalhis/shared": "workspace:*",
+    "ai": "^7.1.7",
     "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.1",
     "nodemailer": "^10.6.3",

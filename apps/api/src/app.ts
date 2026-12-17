@@ -42,6 +42,8 @@ import { coverRoutes } from './routes/cover.ts';
 import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
 import { notesRoutes } from './routes/notes.ts';
+import { aiChatRoutes } from './routes/ai-chat.ts';
+import { createAi, type Ai } from './lib/ai.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
 export async function buildApp({
@@ -50,6 +52,7 @@ export async function buildApp({
   jobs = null,
   clockify,
   mailer,
+  ai,
 }: {
   config: Config;
   db: Db;
@@ -59,6 +62,8 @@ export async function buildApp({
   clockify?: ClockifyClient | null;
   /** Sends invite emails. Defaults to SMTP when configured; tests pass a fake. */
   mailer?: Mailer | null;
+  /** The AI behind Ask VitalHIS. Defaults to the configured provider; tests and the demo pass a stand-in. */
+  ai?: Ai | null;
 }) {
   const clockifyClient =
     clockify !== undefined
@@ -168,6 +173,7 @@ export async function buildApp({
   await app.register(clientAvailabilityRoutes, { config, db });
   await app.register(scheduleProposalRoutes, { config, db });
   await app.register(notesRoutes, { config, db });
+  await app.register(aiChatRoutes, { config, db, ai: ai !== undefined ? ai : createAi(config) });
   await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
 
   return app;

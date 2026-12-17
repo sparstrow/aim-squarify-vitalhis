@@ -62,6 +62,8 @@ export const PERMISSIONS = [
   'users.manage',
   /** Download tables as Excel files. */
   'data.export',
+  /** Ask VitalHIS: the read-only AI chat. It answers from what the person can already see. */
+  'ai_chat.use',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -74,6 +76,7 @@ export const PERMISSION_GROUPS = [
   { key: 'time_off', label: 'Time off' },
   { key: 'scheduling', label: 'Scheduling' },
   { key: 'billing', label: 'Dollar values' },
+  { key: 'ai', label: 'Ask VitalHIS' },
   { key: 'admin', label: 'Administration' },
 ] as const;
 export type PermissionGroup = (typeof PERMISSION_GROUPS)[number]['key'];
@@ -119,6 +122,11 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   },
   'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
   'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download tables as Excel files. Each download is in the audit log.' },
+  'ai_chat.use': {
+    group: 'ai',
+    label: 'Ask questions',
+    hint: 'The AI chat. It only reads, and only what this role can already see: no dollar values without “See dollar values”.',
+  },
 };
 
 /** A permission is only useful together with these; granting it grants them too. */
@@ -169,10 +177,10 @@ export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => 
 export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
-  accountant: [...SCHEDULER, 'billing.read', 'billing.edit'],
-  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish']),
+  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use'],
+  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own', 'time_off.request'],
+  staff: ['appointments.read_own', 'time_off.request', 'ai_chat.use'],
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */

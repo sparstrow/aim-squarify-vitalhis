@@ -77,3 +77,15 @@ export function clinicDaysApart(timeZone: string, start: Date, end: Date): numbe
   const b = Date.parse(`${clinicToday(timeZone, end)}T00:00:00Z`);
   return Math.round((b - a) / 86_400_000);
 }
+
+/** The instant a clinic-local day (YYYY-MM-DD) starts. */
+export function clinicMidnight(timeZone: string, date: string): Date {
+  const want = Date.parse(`${date}T00:00:00Z`);
+  let t = want;
+  // Twice, so a daylight-saving change between the guess and the answer is settled.
+  for (let i = 0; i < 2; i++) {
+    const p = parts(new Date(t), timeZone);
+    t += want - (Date.parse(`${p.date}T00:00:00Z`) + p.minutes * 60_000);
+  }
+  return new Date(t);
+}
