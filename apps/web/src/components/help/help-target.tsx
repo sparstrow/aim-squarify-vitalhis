@@ -79,7 +79,7 @@ export function HelpTarget({ help, label, current, reveal = 'always', children, 
   const body = <HelpContent entry={help} current={current} onClose={pinned || touch ? close : undefined} />;
 
   return (
-    <span className={cn('inline-flex min-w-0 items-center', className)}>
+    <span className={cn('inline-flex min-w-0 items-center', children === null && 'shrink-0', className)}>
       <span ref={anchorRef} className="group/help inline-flex min-w-0 items-center gap-1" onPointerEnter={onEnter} onPointerLeave={onLeave}>
         <Popover open={open && !touch}>
           <PopoverAnchor asChild>
@@ -104,7 +104,8 @@ export function HelpTarget({ help, label, current, reveal = 'always', children, 
             className={cn(
               'inline-flex size-[22px] flex-none items-center justify-center rounded-[5px] text-muted-foreground transition-[background-color,color,opacity] duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-expanded:opacity-100',
               reveal === 'always' ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover/help:opacity-100 group-hover/row:opacity-100',
-              'pointer-coarse:size-11 pointer-coarse:opacity-100',
+              // A 44px target without taking 44px of room in the layout.
+              'pointer-coarse:relative pointer-coarse:size-7 pointer-coarse:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2',
             )}
           >
             <Info className="size-3.5" aria-hidden="true" />

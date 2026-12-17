@@ -83,6 +83,8 @@ import {
   useTablePrefs,
   useTableViews,
   ViewsMenu,
+  PhoneSort,
+  RowCards,
   type FilterFieldDef,
   type GroupByOption,
   type StatusTabItem,
@@ -91,11 +93,13 @@ import {
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
+import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -388,6 +392,7 @@ function Pagination(props: {
 export function ClientsPage() {
   const allowed = useCan('clients.read');
   const canEdit = useCan('clients.edit');
+  const phone = usePhone();
   const canExport = useCan('data.export');
   const seesMoney = useCan('billing.read');
   const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
@@ -939,6 +944,21 @@ export function ClientsPage() {
     );
   };
 
+  const groupHeading = (key: string | null): string => {
+    switch (prefs.groupBy) {
+      case 'careStatus':
+        return CARE_STATUS_LABELS[key as CareStatus] ?? key ?? 'Not set';
+      case 'priceGroup':
+        return key ?? 'Not assigned';
+      case 'rateMatch':
+        return RATE_MATCH_LABELS[key as RateMatch] ?? key ?? 'Not set';
+      case 'archived':
+        return key === 'true' ? 'Archived' : 'Active';
+      default:
+        return key ?? 'Not set';
+    }
+  };
+
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
@@ -952,6 +972,7 @@ export function ClientsPage() {
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {/* Primary table toolbar: tabs -> search -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
           <StatusTabs
             items={tabItems}
             value={tab}
@@ -963,8 +984,10 @@ export function ClientsPage() {
           <HelpTarget help={CLIENTS_HELP.tabs} label="the tabs">
             {null}
           </HelpTarget>
+          </div>
 
-          <div className="relative w-full sm:w-52">
+          <div className="flex w-full items-center gap-1 md:contents">
+          <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
             <Label htmlFor="clients-search" className="sr-only">
               Search clients
             </Label>
@@ -986,6 +1009,7 @@ export function ClientsPage() {
           <HelpTarget help={CLIENTS_HELP.search} label="Search">
             {null}
           </HelpTarget>
+          </div>
 
           <FilterMenu
             fields={filterFields}
@@ -1002,6 +1026,7 @@ export function ClientsPage() {
             initialField={filterMenuField}
           />
 
+          <PhoneMore>
           <AdvancedFilterSheet
             open={advancedOpen}
             onOpenChange={setAdvancedOpen}
@@ -1018,7 +1043,15 @@ export function ClientsPage() {
             triggerBadgeCount={advancedBadgeCount}
           />
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+            <PhoneSort
+              columns={frozen.ordered}
+              sort={sort}
+              onSort={(next) => {
+                setSort(next);
+                setActiveViewId(null);
+              }}
+            />
             <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
               {query.data ? `${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
@@ -1027,7 +1060,7 @@ export function ClientsPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
               onClick={openShortcutsDialog}
               title="Keyboard shortcuts (?)"
               aria-label="Keyboard shortcuts"
@@ -1130,6 +1163,7 @@ export function ClientsPage() {
               </span>
             )}
           </div>
+          </PhoneMore>
         </div>
 
         {/* Active filter chips */}
@@ -1187,9 +1221,36 @@ export function ClientsPage() {
             </EmptyState>
           )
         ) : (
-          /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
-          <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
-            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+          /* contain:size pins the table card to remaining viewport height so only the rows scroll. On a phone the page scrolls. */
+          <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+              {phone ? (
+                <RowCards
+                  label="Clients"
+                  rows={rows}
+                  loading={query.isPending}
+                  groups={renderedGroups?.map((g) => ({
+                    id: g.id,
+                    label: groupHeading(g.key),
+                    count: g.count,
+                    collapsed: prefs.collapsedGroups.has(g.id),
+                    onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                    rows: g.rows,
+                  }))}
+                  columns={frozen.ordered}
+                  titleKey="name"
+                  badgeKey="careStatus"
+                  wideKeys={['parentEmail', 'services']}
+                  renderCell={renderCellContent}
+                  rowId={(c) => c.id}
+                  rowLabel={(c) => c.name}
+                  openId={openId}
+                  onOpen={(c) => setOpenId(c.id)}
+                  selected={selected}
+                  onToggleSelect={canEdit ? (c) => toggleSelectOne(c.id) : undefined}
+                  selectAll={canEdit ? { state: allPicked ? true : picked.length ? 'indeterminate' : false, onToggle: toggleSelectAll } : undefined}
+                />
+              ) : (
               <Table
                 style={{ minWidth: frozen.totalWidth }}
                 containerClassName={cn(
@@ -1259,18 +1320,7 @@ export function ClientsPage() {
                       const collapsed = prefs.collapsedGroups.has(g.id);
                       const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
                       const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
-                      const groupLabel =
-                        prefs.groupBy === 'careStatus'
-                          ? (CARE_STATUS_LABELS[g.key as CareStatus] ?? g.key ?? 'Not set')
-                          : prefs.groupBy === 'priceGroup'
-                          ? (g.key ?? 'Not assigned')
-                          : prefs.groupBy === 'rateMatch'
-                            ? (RATE_MATCH_LABELS[g.key as RateMatch] ?? g.key ?? 'Not set')
-                            : prefs.groupBy === 'archived'
-                              ? g.key === 'true'
-                                ? 'Archived'
-                                : 'Active'
-                              : (g.key ?? 'Not set');
+                      const groupLabel = groupHeading(g.key);
                       const badgeGroup = (prefs.groupBy === 'archived' || prefs.groupBy === 'careStatus') && g.key !== null;
                       const groupSwatch = !badgeGroup ? undefined : prefs.groupBy === 'archived' ? (
                         <StatusGroupBadge archived={g.key === 'true'} />
@@ -1309,6 +1359,7 @@ export function ClientsPage() {
                   )}
                 </TableBody>
               </Table>
+              )}
 
               {query.data && (
                 <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} onPageSize={setPageSize} />

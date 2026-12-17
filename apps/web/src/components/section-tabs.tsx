@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -19,6 +19,12 @@ export function SectionTabs<T extends string>({
   idPrefix: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // On a narrow screen the row scrolls: keep the open tab in sight.
+  useEffect(() => {
+    const tab = refs.current[active];
+    const row = tab?.parentElement;
+    if (tab && row) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [active]);
   const onKeyDown = (e: KeyboardEvent) => {
     const i = tabs.findIndex((t) => t.id === active);
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
@@ -29,7 +35,7 @@ export function SectionTabs<T extends string>({
     refs.current[t.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className="-mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label={label} className="relative -mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onKeyDown={onKeyDown}>
       {tabs.map((t) => {
         const on = t.id === active;
         return (

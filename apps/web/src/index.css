@@ -146,6 +146,36 @@
   }
 }
 
+/* Phones: controls big enough for a finger, and 16px fields so iOS doesn't zoom in on focus.
+   Unlayered on purpose, so it wins over the compact h-* and text-xs classes used on desktop. */
+@media (max-width: 767px) and (pointer: coarse) {
+  /* Not data-slot='button': a menu or dialog trigger made from a Button replaces that. */
+  [data-variant][data-size],
+  [data-slot='input'],
+  [data-slot='select-trigger'],
+  [data-slot='select-item'],
+  [data-slot='command-item'],
+  [data-slot='dropdown-menu-item'],
+  [data-slot='dropdown-menu-radio-item'],
+  [data-slot='dropdown-menu-checkbox-item'] {
+    min-height: 2.5rem;
+  }
+  [data-variant][data-size^='icon'] {
+    min-width: 2.5rem;
+  }
+  [data-variant][data-size$='xs'] {
+    min-height: 2rem;
+  }
+  [data-slot='input'],
+  [data-slot='textarea'],
+  [data-slot='command-input'],
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Hours someone can't work (calendars): red diagonal hatching over the grid. */
 @utility bg-unavailable {
   background-color: color-mix(in oklab, var(--destructive) 5%, transparent);

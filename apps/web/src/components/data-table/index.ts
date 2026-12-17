@@ -2,6 +2,7 @@ export * from './types';
 export * from './use-table-prefs';
 export * from './use-table-keyboard';
 export * from './status-tabs';
+export * from './row-cards';
 export * from './filter-menu';
 export * from './advanced-filter-sheet';
 export * from './filter-chips';

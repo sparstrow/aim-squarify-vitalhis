@@ -69,7 +69,7 @@ export function ServiceBadgeList({ services, max = 3, empty = 'None yet' }: { se
   const ordered = [...services].sort((a, b) => Number(b.needsReview) - Number(a.needsReview));
   const shown = ordered.slice(0, max);
   return (
-    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+    <span className="flex min-w-0 items-center gap-1 overflow-hidden max-md:flex-wrap">
       {shown.map((s) => (
         <ServiceBadge key={s.id} service={s} />
       ))}
