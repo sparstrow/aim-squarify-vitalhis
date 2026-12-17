@@ -9,6 +9,7 @@ import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import type { ClientDays } from '@/components/calendar/client-days';
 import { OpenClientProfile } from '@/components/calendar/open-profile-button';
+import { PhoneMore } from '@/components/phone-more';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';
 import { GoalLines, useGoalProgress, useWeekGoals } from '@/components/schedule/goal-progress';
@@ -176,7 +177,7 @@ export function ClientViewPage() {
                     setSlotFinderPrefill({ date: from, clientId: c.id });
                     void navigate({ to: '/slot-finder' });
                   }}
-                  className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9"
                 >
                   <CalendarSearch className="size-3" aria-hidden="true" />
                   Find a therapist
@@ -203,7 +204,7 @@ export function ClientViewPage() {
 
   const body = () => {
     if (query.isError) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
-    if (!data) return <Skeleton className="min-h-0 flex-1 rounded-xl" aria-label="Loading sessions" />;
+    if (!data) return <Skeleton className="min-h-0 flex-1 rounded-xl max-md:min-h-60" aria-label="Loading sessions" />;
     if (!linked) {
       return (
         <EmptyState icon={<Link2Off />} title="Your account isn’t linked to Clockify yet">
@@ -271,45 +272,51 @@ export function ClientViewPage() {
           searchPlaceholder="Search clients"
           searchRef={searchRef}
         >
-          <Select value={discipline} onValueChange={setDiscipline}>
-            <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Discipline">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All disciplines</SelectItem>
-              {data?.disciplines.map((d) => (
-                <SelectItem key={d.id} value={d.id}>
-                  {d.name}
-                </SelectItem>
-              ))}
-              <SelectItem value={NONE}>No discipline</SelectItem>
-            </SelectContent>
-          </Select>
-          <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter"><span className="sr-only">Discipline filter</span></HelpTarget>
-          {canPlan && !own && (
-            <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
-              <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Goals">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All goals</SelectItem>
-                <SelectItem value="off">Goal not met</SelectItem>
-                <SelectItem value="none">No goal</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-          {canPlan && !own && <HelpTarget help={CALENDAR_HELP.goalsFilter} label="the goals filter"><span className="sr-only">Goals filter</span></HelpTarget>}
-          {!own && (
-            <div className="flex items-center gap-2">
-              <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
-              <HelpTarget help={CALENDAR_HELP.onlyClients}>
-                <Label htmlFor="only-with-sessions" className="text-xs font-normal">
-                  Only clients with sessions
-                </Label>
-              </HelpTarget>
+          <PhoneMore label="Options">
+            <div className="flex items-center gap-1 max-md:w-full md:contents">
+              <Select value={discipline} onValueChange={setDiscipline}>
+                <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Discipline">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All disciplines</SelectItem>
+                  {data?.disciplines.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={NONE}>No discipline</SelectItem>
+                </SelectContent>
+              </Select>
+              <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter"><span className="sr-only">Discipline filter</span></HelpTarget>
             </div>
-          )}
-          {canPlan && !own && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+            {canPlan && !own && (
+              <div className="flex items-center gap-1 max-md:w-full md:contents">
+                <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
+                  <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Goals">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All goals</SelectItem>
+                    <SelectItem value="off">Goal not met</SelectItem>
+                    <SelectItem value="none">No goal</SelectItem>
+                  </SelectContent>
+                </Select>
+                <HelpTarget help={CALENDAR_HELP.goalsFilter} label="the goals filter"><span className="sr-only">Goals filter</span></HelpTarget>
+              </div>
+            )}
+            {!own && (
+              <div className="flex items-center gap-2">
+                <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
+                <HelpTarget help={CALENDAR_HELP.onlyClients}>
+                  <Label htmlFor="only-with-sessions" className="text-xs font-normal">
+                    Only clients with sessions
+                  </Label>
+                </HelpTarget>
+              </div>
+            )}
+            {canPlan && !own && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+          </PhoneMore>
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
@@ -326,10 +333,12 @@ export function ClientViewPage() {
           </Alert>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 md:gap-y-1">
+          <PhoneMore label="Key" className="max-md:order-last">
+            <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
+          </PhoneMore>
           {data && linked && (
-            <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            <p className="text-xs text-muted-foreground tabular-nums max-md:order-first" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.clientSummary}>
                 {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
                 {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft).length, 'draft', 'drafts')}`}

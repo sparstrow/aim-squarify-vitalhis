@@ -68,7 +68,7 @@ export function SettingsPage() {
             <Skeleton className="h-12 w-full" />
           ) : (
             <div className="flex items-start justify-between gap-4">
-              <div className="space-y-0.5">
+              <div className="min-w-0 space-y-0.5">
                 <HelpTarget help={SETTINGS_HELP.whereTheyWork}>
                   <Label htmlFor="setting-where-they-work">Where they work</Label>
                 </HelpTarget>
@@ -86,7 +86,7 @@ export function SettingsPage() {
           )}
           {settings.data && (
             <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
-              <div className="space-y-0.5">
+              <div className="min-w-0 space-y-0.5">
                 <HelpTarget help={SETTINGS_HELP.siblingsTogether}>
                   <Label htmlFor="setting-siblings-together">Keep siblings together</Label>
                 </HelpTarget>
@@ -143,8 +143,8 @@ export function SettingsPage() {
           ) : !settings.data ? (
             <Skeleton className="h-12 w-full" />
           ) : (
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-0.5">
+            <div className="flex items-start justify-between gap-4 max-md:flex-col">
+              <div className="min-w-0 space-y-0.5">
                 <HelpTarget help={SETTINGS_HELP.assistantCoverage} current={settings.data.assistantCoverage}>
                   <Label htmlFor="setting-assistant-coverage">Therapist assistant attends</Label>
                 </HelpTarget>
@@ -155,7 +155,7 @@ export function SettingsPage() {
                 disabled={save.isPending}
                 onValueChange={(v) => save.mutate({ assistantCoverage: v as AssistantCoverage })}
               >
-                <SelectTrigger id="setting-assistant-coverage" className="w-40 shrink-0">
+                <SelectTrigger id="setting-assistant-coverage" className="w-40 shrink-0 max-md:w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -209,7 +209,7 @@ function NotificationSettingsCard() {
               <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.module}</h3>
               {group.settings.map((s) => (
                 <div key={s.kind} className="flex items-start justify-between gap-4">
-                  <div className="space-y-0.5">
+                  <div className="min-w-0 space-y-0.5">
                     <HelpTarget help={SETTING_HELP[s.kind]}>
                       <Label htmlFor={`notify-${s.kind}`}>{s.label}</Label>
                     </HelpTarget>
@@ -262,7 +262,7 @@ function NumberSetting({
   };
   return (
     <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
-      <div className="space-y-0.5">
+      <div className="min-w-0 space-y-0.5">
         <HelpTarget help={help}>
           <Label htmlFor={id}>{label}</Label>
         </HelpTarget>

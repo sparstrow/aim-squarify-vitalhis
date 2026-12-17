@@ -53,7 +53,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
           <HelpTarget help={CLIENTS_HELP.contacts}>Parents and contacts</HelpTarget>
         </h3>
         {canEdit && list.data && (
-          <Button variant="link" size="sm" className={cn('h-auto gap-1 p-0', compact && 'text-xs')} onClick={() => setAdding(true)}>
+          <Button variant="link" size="sm" className={cn('h-auto gap-1 p-0', compact && 'text-xs max-md:-my-2')} onClick={() => setAdding(true)}>
             <Plus className="size-3" aria-hidden="true" />
             Add
           </Button>
@@ -68,9 +68,9 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
           None yet.{canEdit && !compact ? ' Add the parents or guardians the clinic writes to, so an email from them finds this client.' : ''}
         </p>
       ) : (
-        <ul className={compact ? 'grid gap-x-6 gap-y-2 text-sm @lg:grid-cols-2' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
+        <ul className={compact ? 'grid gap-x-6 gap-y-2 text-sm max-md:gap-y-1.5 @lg:grid-cols-2' : 'divide-y rounded-md border text-sm'} aria-label="Parents and contacts">
           {list.data.contacts.map((c) => (
-            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0' : 'gap-2 px-3 py-2')}>
+            <li key={c.id} className={cn('flex items-start', compact ? 'min-w-0 max-md:items-center' : 'gap-2 px-3 py-2')}>
               {!compact && <UsersRound className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -86,7 +86,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
                     <a href={`mailto:${c.email}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
                       {c.email}
                     </a>
-                    <Button variant="ghost" size="icon" className="size-6 text-muted-foreground" onClick={() => copy(c.email!)} aria-label={`Copy ${c.name}’s email`} title="Copy email">
+                    <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.email!)} aria-label={`Copy ${c.name}’s email`} title="Copy email">
                       <Copy className="size-3" aria-hidden="true" />
                     </Button>
                   </div>
@@ -95,14 +95,14 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
                 )}
               </div>
               {canEdit && (
-                <>
+                <div className={cn('flex shrink-0 items-center', compact && 'max-md:-mr-1')}>
                   <Button variant="ghost" size="icon" className="size-7" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
                     <Pencil className="size-3.5" aria-hidden="true" />
                   </Button>
                   <Button variant="ghost" size="icon" className="size-7" onClick={() => setRemoving(c)} aria-label={`Remove ${c.name}`}>
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   </Button>
-                </>
+                </div>
               )}
             </li>
           ))}

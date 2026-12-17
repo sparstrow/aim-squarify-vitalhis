@@ -92,7 +92,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
   return (
     <section className="@container space-y-3" aria-labelledby={`${ids}-title`}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${ids}-title`} className="flex items-center gap-2 text-sm font-medium">
           <Stethoscope className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services</HelpTarget>
@@ -145,7 +145,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                   key={s.id}
                   className={cn('relative grid items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm @2xl:[grid-template-columns:var(--cols)]', s.needsReview && 'bg-warning/10')}
                 >
-                  <div className="min-w-0 @max-2xl:pr-18">
+                  <div className="min-w-0 @max-2xl:pr-18 max-md:pr-24">
                     <span className="flex items-center gap-1.5 font-medium" title={serviceHint(s)}>
                       <ServiceStateIcon service={s} />
                       <span className="min-w-0 break-words">{s.name}</span>
@@ -223,12 +223,12 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
 
       {schedule && placed && (
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={`${ids}-places`} className="flex items-center gap-2 font-normal">
-            <MapPin className="size-4 text-primary" aria-hidden="true" />
+          <Label htmlFor={`${ids}-places`} className="flex min-w-0 items-center gap-2 font-normal">
+            <MapPin className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <HelpTarget help={SCHEDULE_HELP.serviceLocations}>Different locations per service</HelpTarget>
           </Label>
           {/* On needs an answer for each service, so it asks first; off keeps the locations for later. */}
-          <Switch id={`${ids}-places`} checked={placed.enabled} disabled={locationsOff.isPending} onCheckedChange={(on) => (on ? setDialog('locations') : locationsOff.mutate())} />
+          <Switch id={`${ids}-places`} className="shrink-0" checked={placed.enabled} disabled={locationsOff.isPending} onCheckedChange={(on) => (on ? setDialog('locations') : locationsOff.mutate())} />
         </div>
       )}
 
@@ -410,7 +410,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-7 text-muted-foreground hover:text-destructive"
+                            className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
                             aria-label={`Take off ${staffName(t.staffId)}`}
                             disabled={save.isPending}
                             onClick={() => {

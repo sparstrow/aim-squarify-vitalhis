@@ -367,20 +367,20 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
           )}
         </div>
 
-        <SheetFooter className="flex-row items-center gap-2 border-t">
+        <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
           {save.data ? (
-            <Button className="ml-auto" onClick={close}>
+            <Button className="ml-auto max-md:ml-0 max-md:flex-1" onClick={close}>
               Done
             </Button>
           ) : (
             <>
-              <p className="mr-auto text-xs text-muted-foreground" aria-live="polite">
+              <p className="mr-auto text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
                 {save.isPending ? 'Saving to Clockify…' : 'missing' in ready ? ready.missing : `Changes ${turnedOn.map((f) => FIELD_LABELS[f].toLowerCase()).join(', ')}`}
               </p>
-              <Button variant="outline" onClick={close} disabled={save.isPending}>
+              <Button variant="outline" className="max-md:flex-1" onClick={close} disabled={save.isPending}>
                 Cancel
               </Button>
-              <Button onClick={() => 'changes' in ready && save.mutate(ready.changes)} disabled={!('changes' in ready) || save.isPending}>
+              <Button className="max-md:flex-1" onClick={() => 'changes' in ready && save.mutate(ready.changes)} disabled={!('changes' in ready) || save.isPending}>
                 {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
                 Update {plural(n)}
               </Button>

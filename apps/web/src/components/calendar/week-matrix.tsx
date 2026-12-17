@@ -1,8 +1,10 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { useMemo, type MouseEvent, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
+import { DayStrip, useWeekDay } from './day-strip';
 import { SessionChip, type ChipField } from './session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
 import { ClientDayLabels, clientDay, type ClientDays } from './client-days';
@@ -57,6 +59,56 @@ export function WeekMatrix({
   /** What the "+" does, for its label ("New session", "Add a draft session"). */
   cellOpenLabel?: string;
 }) {
+  const phone = usePhone();
+  const [selectedDay, setSelectedDay] = useWeekDay(days);
+  const daysWithSessions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of rows) {
+      for (const s of r.sessions) set.add(dayKey(s.startAt));
+    }
+    return set;
+  }, [rows]);
+
+  if (phone) {
+    const selectedKey = dayKey(selectedDay);
+    return (
+      <div className="flex flex-col gap-3">
+        <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} hasSessions={daysWithSessions} />
+        <div className="flex flex-col gap-2" role="list" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} for ${dayNum.format(selectedDay)}`}>
+          {rows.map((r) => {
+            const daySessions = r.sessions.filter((s) => dayKey(s.startAt) === selectedKey);
+            return (
+              <section key={r.id} role="listitem" className="min-w-0 overflow-hidden rounded-xl border bg-card">
+                <div className="border-b bg-muted/30 px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <span className="block min-w-0 flex-1 truncate text-sm font-medium" title={r.label}>
+                      {r.label}
+                    </span>
+                    {r.action}
+                  </div>
+                  {r.sub && <div className="mt-0.5 text-xs text-muted-foreground">{r.sub}</div>}
+                </div>
+                <MatrixCell
+                  variant="card"
+                  day={selectedDay}
+                  staffId={r.staffId}
+                  client={r.client}
+                  sessions={daySessions}
+                  disciplines={disciplines}
+                  fields={fields}
+                  onOpen={onOpen}
+                  selectedId={selectedId}
+                  onAdd={onCellOpen && r.addable !== false ? () => onCellOpen(r, selectedDay) : undefined}
+                  addLabel={`${cellOpenLabel}: ${r.label}, ${dayNum.format(selectedDay)}`}
+                />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   const gridTemplate = `minmax(11rem, 14rem) repeat(${days.length}, minmax(8.5rem, 1fr))`;
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card" role="grid" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} and day`} aria-rowcount={rows.length + 1}>
@@ -125,6 +177,7 @@ function MatrixCell({
   onAdd,
   addLabel,
   client,
+  variant = 'grid',
 }: {
   day: Date;
   staffId?: string;
@@ -136,7 +189,9 @@ function MatrixCell({
   selectedId?: string | null;
   onAdd?: () => void;
   addLabel: string;
+  variant?: 'grid' | 'card';
 }) {
+  const card = variant === 'card';
   const status = dayStatus(useStaffAvailability(staffId), day);
   const list = [...sessions].sort((a, b) => a.startAt.localeCompare(b.startAt));
   const off = status?.timeOff;
@@ -145,12 +200,13 @@ function MatrixCell({
   const onCellClick = onAdd && ((e: MouseEvent) => !(e.target as HTMLElement).closest('button') && onAdd());
   return (
     <div
-      role="gridcell"
+      role={card ? undefined : 'gridcell'}
       onClick={onCellClick}
       className={cn(
-        'group/cell flex min-w-0 flex-col gap-1 border-b border-l p-1',
+        'group/cell flex min-w-0 flex-col gap-1',
+        card ? 'gap-1.5 p-2.5' : 'border-b border-l p-1',
         onAdd && 'cursor-pointer hover:bg-muted/40',
-        isToday(day) && 'bg-primary/[0.03]',
+        !card && isToday(day) && 'bg-primary/[0.03]',
         (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
         off?.status === 'pending' && 'bg-warning/[0.06]',
         off?.status === 'approved' && 'bg-destructive/10',
@@ -172,7 +228,17 @@ function MatrixCell({
         </span>
       ))}
       {list.length
-        ? list.map((s) => <SessionChip key={s.id} session={s} disciplines={disciplines} fields={fields} onOpen={onOpen} selected={s.id === selectedId} />)
+        ? list.map((s) => (
+            <SessionChip
+              key={s.id}
+              session={s}
+              disciplines={disciplines}
+              fields={fields}
+              onOpen={onOpen}
+              selected={s.id === selectedId}
+              className={card ? 'px-2.5 py-1.5 text-xs pointer-coarse:min-h-9' : undefined}
+            />
+          ))
         : !off &&
           !status?.dayOff &&
           !clientStatus &&
@@ -187,10 +253,20 @@ function MatrixCell({
           onClick={onAdd}
           aria-label={addLabel}
           title={addLabel}
-          className="group/add flex min-h-7 flex-1 items-center justify-center rounded border border-dashed border-transparent text-muted-foreground/40 transition-colors duration-(--dur-fast) group-hover/cell:border-border group-hover/cell:text-muted-foreground focus-visible:border-ring focus-visible:text-foreground focus-visible:outline-none"
+          className={cn(
+            'group/add flex min-h-7 flex-1 items-center justify-center rounded border border-dashed border-transparent text-muted-foreground/40 transition-colors duration-(--dur-fast) group-hover/cell:border-border group-hover/cell:text-muted-foreground focus-visible:border-ring focus-visible:text-foreground focus-visible:outline-none',
+            'pointer-coarse:min-h-9 pointer-coarse:border-border/70 pointer-coarse:text-muted-foreground',
+            card && 'min-h-9 border-border/70 text-muted-foreground',
+          )}
         >
-          {list.length ? <Plus className="size-3.5 opacity-0 group-hover/cell:opacity-100 group-focus-visible/add:opacity-100" aria-hidden="true" /> : <span className="text-xs group-hover/cell:hidden group-focus-visible/add:hidden" aria-hidden="true">—</span>}
-          {!list.length && <Plus className="hidden size-3.5 group-hover/cell:block group-focus-visible/add:block" aria-hidden="true" />}
+          {list.length ? (
+            <Plus className={cn('size-3.5 opacity-0 group-hover/cell:opacity-100 group-focus-visible/add:opacity-100 pointer-coarse:opacity-100', card && 'opacity-100')} aria-hidden="true" />
+          ) : (
+            <span className={cn('text-xs group-hover/cell:hidden group-focus-visible/add:hidden pointer-coarse:hidden', card && 'hidden')} aria-hidden="true">
+              —
+            </span>
+          )}
+          {!list.length && <Plus className={cn('hidden size-3.5 group-hover/cell:block group-focus-visible/add:block pointer-coarse:block', card && 'block')} aria-hidden="true" />}
         </button>
       )}
     </div>

@@ -25,7 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
-import { evaluateFilterTree, FilterChips, FilterMenu, SortHeader, type EvalFieldMap, type FilterFieldDef } from '@/components/data-table';
+import { evaluateFilterTree, FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, type EvalFieldMap, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { SectionTabs } from '@/components/section-tabs';
 import { HelpTarget } from '@/components/help/help-target';
@@ -38,6 +38,7 @@ import { apiBlob } from '@/lib/api';
 import { disciplineTone, locationsQuery, normValue, useLocationUsage, weekEnd, weekOf } from '@/lib/locations';
 import { formatTime } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
@@ -278,7 +279,7 @@ function AllLocations({
           Add each clinic site with the value staff use in Clockify’s Location field.
         </EmptyState>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {data.locations.map((l) => {
             const u = usageOf(l.id);
             return (
@@ -331,6 +332,7 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
 
 /** Rooms as tiles, wider for more capacity, coloured by their first discipline. */
 function MiniMap({ rooms, disciplines, className }: { rooms: Room[]; disciplines: Disciplines; className?: string }) {
+  const phone = usePhone();
   if (!rooms.length)
     return <div className={cn('flex h-16 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground', className)}>No rooms yet</div>;
   return (
@@ -339,8 +341,8 @@ function MiniMap({ rooms, disciplines, className }: { rooms: Room[]; disciplines
         <div
           key={r.id}
           title={`${r.name} · ${plural(r.capacity, 'session')} at once`}
-          className={cn('flex h-7 min-w-0 items-center justify-center truncate rounded-sm border px-1 text-[10px] font-medium', disciplineTone(disciplines, r.disciplineIds[0]).tile)}
-          style={{ flexGrow: r.capacity, flexBasis: `${r.capacity * 1.75}rem` }}
+          className={cn('flex h-7 min-w-0 items-center justify-center truncate rounded-sm border px-1 text-[10px] font-medium max-md:block max-md:text-left max-md:leading-[1.625rem]', disciplineTone(disciplines, r.disciplineIds[0]).tile)}
+          style={phone ? { flexGrow: 1, flexBasis: 'calc(50% - 0.125rem)' } : { flexGrow: r.capacity, flexBasis: `${r.capacity * 1.75}rem` }}
         >
           {r.name.replace(/\s+room$/i, '')}
         </div>
@@ -429,7 +431,7 @@ function LocationView({
           </p>
         </div>
         {canEdit && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 max-md:w-full">
             {unit ? (
               <>
                 <Button variant="outline" size="sm" onClick={() => open({ kind: 'unit', location, unit })}>
@@ -498,7 +500,7 @@ function LocationView({
             {usageState.isError && <ErrorState message={usageState.error.message} onRetry={() => void usageState.refetch()} />}
             {!unit && usage && <DayStrip usage={usage} capacity={capacity} />}
             {!unit && (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {groups.map((g) => (
                   <button
                     key={g.unit?.id ?? 'none'}
@@ -563,7 +565,7 @@ function Stat({ icon, value, label, warn, help }: { icon: ReactNode; value: Reac
     <Card className="gap-1 py-3">
       <CardContent className="flex items-center gap-3 px-4">
         <span
-          className={cn('flex size-9 shrink-0 items-center justify-center rounded-md [&>svg]:size-4', warn ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary')}
+          className={cn('flex size-9 shrink-0 items-center justify-center rounded-md max-md:hidden [&>svg]:size-4', warn ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary')}
           aria-hidden="true"
         >
           {icon}
@@ -677,6 +679,7 @@ function RoomsTable({
   open: (d: DialogState) => void;
 }) {
   const canExport = useCan('data.export');
+  const phone = usePhone();
   const [exportOpen, setExportOpen] = useState(false);
   const [filterTree, setFilterTree] = useState<FilterTree<RoomColumn>>(emptyFilterTree<RoomColumn>());
   const [sort, setSort] = useState<{ key: RoomColumn; dir: 'asc' | 'desc' }>();
@@ -708,6 +711,66 @@ function RoomsTable({
       </EmptyState>
     );
   const discName = (id: string) => disciplines.find((d) => d.id === id)?.name;
+  const cell = (key: string, r: Room) => {
+    const u = roomUsage(r.id);
+    const over = !!u && u.peak > r.capacity;
+    switch (key) {
+      case 'room':
+        return r.name;
+      case 'unit':
+        return location.units.find((x) => x.id === r.unitId)?.name ?? '—';
+      case 'clockifyRoom':
+        return <code className="rounded bg-muted px-1 font-mono text-xs">{r.clockifyValue}</code>;
+      case 'disciplines':
+        return r.disciplineIds.length ? (
+          <span className="flex items-center gap-x-2.5 whitespace-nowrap max-md:flex-wrap max-md:whitespace-normal">
+            {r.disciplineIds.map((id) => (
+              <span key={id} className="inline-flex items-center gap-1.5">
+                <span className={cn('size-1.5 rounded-full', disciplineTone(disciplines, id).dot)} aria-hidden="true" />
+                {discName(id) ?? 'Removed'}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Any</span>
+        );
+      case 'capacity':
+        return r.capacity;
+      case 'thisWeek':
+        return usageLoading ? '…' : (u?.sessions ?? 0);
+      case 'actions':
+        return (
+          <span className="inline-flex justify-end">
+            <Button variant="ghost" size="icon" className="size-7" onClick={() => open({ kind: 'room', location, room: r, unitId: r.unitId })} aria-label={`Edit ${r.name}`}>
+              <Pencil aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() =>
+                open({ kind: 'remove', title: `Remove ${r.name}?`, description: 'Sessions in Clockify keep their Room no. value; the audit log keeps a record.', path: `/locations/${location.id}/rooms/${r.id}`, done: 'Room removed' })
+              }
+              aria-label={`Remove ${r.name}`}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </span>
+        );
+      default:
+        return usageLoading ? (
+          '…'
+        ) : over ? (
+          <span className="inline-flex items-center gap-1 font-medium text-destructive" title={`Over capacity for ${u.overCapacityMinutes} min${u.peakAt ? `, first at ${formatTime(u.peakAt)}` : ''}`}>
+            <AlertTriangle className="size-3.5" aria-hidden="true" />
+            {u.peak} / {r.capacity}
+            <span className="sr-only">, over capacity for {u.overCapacityMinutes} minutes</span>
+          </span>
+        ) : (
+          `${u?.peak ?? 0} / ${r.capacity}`
+        );
+    }
+  };
 
   // What each column holds, for sorting and filtering. A room for any discipline has an empty list.
   const values: EvalFieldMap<Room, RoomColumn> = {
@@ -747,6 +810,7 @@ function RoomsTable({
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
           <span className="text-xs font-medium text-muted-foreground">Rooms</span>
           <FilterMenu fields={fields} value={filterTree} onChange={setFilterTree} />
+          <PhoneSort columns={headers.map((h) => ({ key: h.key, label: h.label, width: 0, sortKey: h.key }))} sort={sort} onSort={setSort} />
           <FilterChips fields={fields} value={filterTree} onChange={setFilterTree} />
           {canExport && (
             <span className="ml-auto inline-flex items-center gap-1">
@@ -766,87 +830,62 @@ function RoomsTable({
             </span>
           )}
         </div>
-        <Table className="text-sm">
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            {headers.map((h) => (
-              <TableHead key={h.key} className={h.end ? 'text-right' : undefined} aria-sort={sort?.key === h.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                <SortHeader label={h.label} dir={sort?.key === h.key ? sort.dir : null} onToggle={() => toggleSort(h.key)} help={h.help} align={h.end ? 'end' : 'start'} />
-              </TableHead>
-            ))}
-            {canEdit && <TableHead className="w-20"><span className="sr-only">Actions</span></TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {shown.length === 0 && countFilterConditions(filterTree) > 0 && (
-            <TableRow>
-              <TableCell colSpan={headers.length + (canEdit ? 1 : 0)} className="py-6 text-center text-muted-foreground">
-                No rooms match these filters.
-              </TableCell>
+        {phone ? (
+          <>
+            <RowCards
+              label="Rooms"
+              rows={shown}
+              columns={[...headers.map((h) => ({ key: h.key, label: h.label })), ...(canEdit ? [{ key: 'actions', label: 'Actions' }] : [])]}
+              titleKey="room"
+              badgeKey={canEdit ? 'actions' : 'busiest'}
+              wideKeys={['disciplines']}
+              renderCell={cell}
+              rowId={(r) => r.id}
+              rowLabel={(r) => r.name}
+            />
+            {shown.length === 0 && countFilterConditions(filterTree) > 0 && <p className="px-4 py-6 text-center text-sm text-muted-foreground">No rooms match these filters.</p>}
+          </>
+        ) : (
+          <Table className="text-sm">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              {headers.map((h) => (
+                <TableHead key={h.key} className={h.end ? 'text-right' : undefined} aria-sort={sort?.key === h.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  <SortHeader label={h.label} dir={sort?.key === h.key ? sort.dir : null} onToggle={() => toggleSort(h.key)} help={h.help} align={h.end ? 'end' : 'start'} />
+                </TableHead>
+              ))}
+              {canEdit && <TableHead className="w-20"><span className="sr-only">Actions</span></TableHead>}
             </TableRow>
-          )}
-          {shown.map((r) => {
-            const u = roomUsage(r.id);
-            const over = !!u && u.peak > r.capacity;
-            return (
-              <TableRow key={r.id}>
-                <TableCell className="font-medium">{r.name}</TableCell>
-                {showUnit && <TableCell className="text-muted-foreground">{location.units.find((x) => x.id === r.unitId)?.name ?? '—'}</TableCell>}
-                <TableCell>
-                  <code className="rounded bg-muted px-1 font-mono text-xs">{r.clockifyValue}</code>
+          </TableHeader>
+          <TableBody>
+            {shown.length === 0 && countFilterConditions(filterTree) > 0 && (
+              <TableRow>
+                <TableCell colSpan={headers.length + (canEdit ? 1 : 0)} className="py-6 text-center text-muted-foreground">
+                  No rooms match these filters.
                 </TableCell>
-                <TableCell>
-                  {r.disciplineIds.length ? (
-                    <span className="flex items-center gap-x-2.5 whitespace-nowrap">
-                      {r.disciplineIds.map((id) => (
-                        <span key={id} className="inline-flex items-center gap-1.5">
-                          <span className={cn('size-1.5 rounded-full', disciplineTone(disciplines, id).dot)} aria-hidden="true" />
-                          {discName(id) ?? 'Removed'}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">Any</span>
-                  )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{r.capacity}</TableCell>
-                <TableCell className="text-right tabular-nums">{usageLoading ? '…' : (u?.sessions ?? 0)}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {usageLoading ? (
-                    '…'
-                  ) : over ? (
-                    <span className="inline-flex items-center gap-1 font-medium text-destructive" title={`Over capacity for ${u.overCapacityMinutes} min${u.peakAt ? `, first at ${formatTime(u.peakAt)}` : ''}`}>
-                      <AlertTriangle className="size-3.5" aria-hidden="true" />
-                      {u.peak} / {r.capacity}
-                      <span className="sr-only">, over capacity for {u.overCapacityMinutes} minutes</span>
-                    </span>
-                  ) : (
-                    `${u?.peak ?? 0} / ${r.capacity}`
-                  )}
-                </TableCell>
-                {canEdit && (
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="icon" className="size-7" onClick={() => open({ kind: 'room', location, room: r, unitId: r.unitId })} aria-label={`Edit ${r.name}`}>
-                      <Pencil aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      onClick={() =>
-                        open({ kind: 'remove', title: `Remove ${r.name}?`, description: 'Sessions in Clockify keep their Room no. value; the audit log keeps a record.', path: `/locations/${location.id}/rooms/${r.id}`, done: 'Room removed' })
-                      }
-                      aria-label={`Remove ${r.name}`}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
-                  </TableCell>
-                )}
               </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+            )}
+            {shown.map((r) => {
+              return (
+                <TableRow key={r.id}>
+                  <TableCell className="font-medium">{cell('room', r)}</TableCell>
+                  {showUnit && <TableCell className="text-muted-foreground">{cell('unit', r)}</TableCell>}
+                  <TableCell>{cell('clockifyRoom', r)}</TableCell>
+                  <TableCell>{cell('disciplines', r)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{cell('capacity', r)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{cell('thisWeek', r)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{cell('busiest', r)}</TableCell>
+                  {canEdit && (
+                    <TableCell className="text-right">
+                      {cell('actions', r)}
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+        )}
         {!!withoutRoom && (
           <p className="border-t px-4 py-2 text-xs text-muted-foreground">
             {plural(withoutRoom, 'session')} this week at {location.name} had no room (or one that isn’t listed) in Clockify.
@@ -892,7 +931,7 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
           Location.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-6 lg:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section aria-labelledby="ck-loc" className="space-y-2">
           <h3 id="ck-loc" className="text-sm font-medium">
             <HelpTarget help={ADMIN_HELP.clockifyLocationField}>Location field</HelpTarget>
@@ -904,7 +943,7 @@ function ClockifyCard({ data, canEdit, open }: { data: LocationsResponse; canEdi
               {locationValues.map((v) => {
                 const l = data.locations.find((x) => x.id === v.matchId);
                 return (
-                  <li key={v.value} className="flex items-center gap-2 px-3 py-2 text-sm">
+                  <li key={v.value} className="flex items-center gap-2 px-3 py-2 text-sm max-md:flex-wrap">
                     <code className="font-mono text-xs">{v.value}</code>
                     <span className="text-xs text-muted-foreground tabular-nums">{plural(v.sessions, 'session')}</span>
                     <span className="ml-auto">{l ? <LinkedBadge to={l.name} /> : <UnlinkedBadge />}</span>

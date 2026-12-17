@@ -193,11 +193,11 @@ export function RolesPage() {
             <Table className="text-sm">
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="min-w-64 py-3 align-bottom"><HelpTarget help={ADMIN_HELP.permissionColumn}>Permission</HelpTarget></TableHead>
+                  <TableHead className="min-w-64 py-3 align-bottom max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card"><HelpTarget help={ADMIN_HELP.permissionColumn}>Permission</HelpTarget></TableHead>
                   {roles.map((r) => {
                     const cur = current(r);
                     return (
-                      <TableHead key={r.role} className="w-32 py-3 text-center align-bottom">
+                      <TableHead key={r.role} className="w-32 py-3 text-center align-bottom max-md:w-24 max-md:min-w-24 max-md:px-1">
                         <span className="flex items-center justify-center gap-1 font-medium text-foreground">
                           {r.locked && <Lock className="size-3 text-muted-foreground" aria-hidden="true" />}
                           {r.label}
@@ -228,14 +228,14 @@ export function RolesPage() {
                   return [
                     <TableRow key={g.key} className="bg-muted/40 hover:bg-muted/40">
                       <TableCell colSpan={roles.length + 1} className="py-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        {g.label}
+                        <span className="max-md:sticky max-md:left-2">{g.label}</span>
                       </TableCell>
                     </TableRow>,
                     ...perms.map((p) => (
                       <TableRow key={p}>
-                        <TableCell className="whitespace-normal">
+                        <TableCell className="whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
                           <span className="block font-medium">{nameOf(p)}</span>
-                          <span className="block text-xs text-muted-foreground">
+                          <span className="block text-xs text-muted-foreground max-md:hidden">
                             {PERMISSION_INFO[p].hint}
                             {PERMISSION_REQUIRES[p] && ` Includes ${PERMISSION_REQUIRES[p]!.map(nameOf).join(', ').toLowerCase()}.`}
                           </span>
@@ -254,7 +254,7 @@ export function RolesPage() {
                                 ? `Unticking also removes ${dependents.map(nameOf).join(', ').toLowerCase()}.`
                                 : undefined;
                           return (
-                            <TableCell key={r.role} className={cn('text-center', on !== was && 'bg-primary/10')} title={reason}>
+                            <TableCell key={r.role} className={cn('text-center max-md:px-1', on !== was && 'bg-primary/10')} title={reason}>
                               <Checkbox
                                 checked={on}
                                 disabled={r.locked || selfLock || save.isPending}
@@ -323,9 +323,9 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
       <Table className="text-sm">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="min-w-64">Area</TableHead>
+            <TableHead className="min-w-64 max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card">Area</TableHead>
             {roles.map((r) => (
-              <TableHead key={r.role} className="w-32 text-center">
+              <TableHead key={r.role} className="w-32 text-center max-md:w-24 max-md:min-w-24 max-md:px-1">
                 {r.label}
               </TableHead>
             ))}
@@ -335,7 +335,7 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
           {ACCESS_AREAS.flatMap((area) =>
             ACCESS_OPS.filter((op) => area.ops[op]).map((op, i) => (
               <TableRow key={`${area.key}:${op}`} className={cn(i === 0 && 'border-t-2')}>
-                <TableCell className="whitespace-normal">
+                <TableCell className="whitespace-normal max-md:sticky max-md:left-0 max-md:z-10 max-md:w-36 max-md:min-w-36 max-md:max-w-36 max-md:bg-card max-md:px-2">
                   {i === 0 && <span className="block font-medium">{area.label}</span>}
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <span
@@ -349,7 +349,7 @@ function CrudSummary({ roles, grants }: { roles: RoleAccess[]; grants: Record<Ro
                   </span>
                 </TableCell>
                 {roles.map((r) => (
-                  <TableCell key={r.role} className="text-center">
+                  <TableCell key={r.role} className="text-center max-md:px-1">
                     <LevelCell level={accessLevel(grants[r.role] ?? [], area, op)} />
                   </TableCell>
                 ))}

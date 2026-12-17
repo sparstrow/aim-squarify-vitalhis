@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { BookOpen, ImageOff, Search } from 'lucide-react';
+import { ArrowLeft, BookOpen, ImageOff, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { GUIDES } from '@/components/knowledge/guides';
 import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
 import { GUIDE_AREAS, type Guide, type GuideShot } from '@/components/knowledge/types';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
@@ -20,6 +21,7 @@ import { cn } from '@/lib/utils';
 export function KnowledgePage() {
   const { guide: selected } = useSearch({ from: '/app/knowledge' });
   const navigate = useNavigate({ from: '/knowledge' });
+  const phone = usePhone();
   const [query, setQuery] = useState('');
 
   const matches = useMemo(() => {
@@ -30,72 +32,91 @@ export function KnowledgePage() {
       return words.every((w) => text.includes(w));
     });
   }, [query]);
-  const guide = GUIDES.find((g) => g.id === selected) ?? matches[0] ?? GUIDES[0]!;
+  const picked = selected ? GUIDES.find((g) => g.id === selected) : undefined;
+  const guide = picked ?? matches[0] ?? GUIDES[0]!;
   const open = (id: string) => {
     void navigate({ search: { guide: id }, replace: true });
     // The app's main panel is the scroller, not the window.
     document.querySelector('main')?.scrollTo({ top: 0 });
   };
+  const backToList = () => {
+    void navigate({ search: {}, replace: true });
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  };
+  const showList = !phone || !picked;
+  const showGuide = !phone || !!picked;
 
   return (
     <div className="space-y-6">
       <PageHeader title="Knowledge center" description="How to use VitalHIS, step by step, and what the app shows you along the way." help={KNOWLEDGE_HELP.page} />
-      <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <nav aria-label="Guides" className="space-y-4 lg:sticky lg:top-4 lg:self-start">
-          <div className="space-y-1.5">
-            <HelpTarget help={KNOWLEDGE_HELP.search}>
-              <label htmlFor="guide-search" className="text-sm font-medium">
-                Search guides
-              </label>
-            </HelpTarget>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input id="guide-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" className="pl-8" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        {showList && (
+          <nav aria-label="Guides" className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
+            <div className="space-y-1.5">
+              <HelpTarget help={KNOWLEDGE_HELP.search}>
+                <label htmlFor="guide-search" className="text-sm font-medium">
+                  Search guides
+                </label>
+              </HelpTarget>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input id="guide-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" className="pl-8" />
+              </div>
             </div>
-          </div>
-          {!matches.length ? (
-            <p className="text-sm text-muted-foreground">No guide matches “{query}”. Try fewer words.</p>
-          ) : (
-            GUIDE_AREAS.map((area) => {
-              const inArea = matches.filter((g) => g.area === area);
-              if (!inArea.length) return null;
-              return (
-                <div key={area} className="space-y-1">
-                  <h2 className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{area}</h2>
-                  <ul>
-                    {inArea.map((g) => (
-                      <li key={g.id}>
-                        <button
-                          type="button"
-                          onClick={() => open(g.id)}
-                          aria-current={g.id === guide.id ? 'page' : undefined}
-                          className={cn(
-                            'w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent',
-                            g.id === guide.id && 'bg-accent font-medium',
-                          )}
-                        >
-                          {g.title}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
-          )}
-        </nav>
-        {GUIDES.length ? <GuideView guide={guide} onOpen={open} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />}
+            {!matches.length ? (
+              <p className="text-sm text-muted-foreground">No guide matches “{query}”. Try fewer words.</p>
+            ) : (
+              GUIDE_AREAS.map((area) => {
+                const inArea = matches.filter((g) => g.area === area);
+                if (!inArea.length) return null;
+                return (
+                  <div key={area} className="space-y-1">
+                    <h2 className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{area}</h2>
+                    <ul>
+                      {inArea.map((g) => {
+                        const active = !phone && g.id === guide.id;
+                        return (
+                          <li key={g.id}>
+                            <button
+                              type="button"
+                              onClick={() => open(g.id)}
+                              aria-current={active ? 'page' : undefined}
+                              className={cn(
+                                'w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent pointer-coarse:min-h-9',
+                                active && 'bg-accent font-medium',
+                              )}
+                            >
+                              {g.title}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })
+            )}
+          </nav>
+        )}
+        {showGuide &&
+          (GUIDES.length ? <GuideView guide={guide} onOpen={open} onBack={phone ? backToList : undefined} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />)}
       </div>
     </div>
   );
 }
 
-function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => void }) {
+function GuideView({ guide, onOpen, onBack }: { guide: Guide; onOpen: (id: string) => void; onBack?: () => void }) {
   const [zoom, setZoom] = useState<GuideShot | null>(null);
   // A prerequisite whose guide id doesn't exist keeps its text but loses the link, so a typo never breaks the page.
   const prereqs = (guide.prereqs ?? []).map((p) => ({ text: p.text, target: GUIDES.find((g) => g.id === p.guide) }));
   return (
     <article className="min-w-0 space-y-6" aria-labelledby="guide-title">
+      {onBack && (
+        <Button type="button" variant="outline" size="sm" onClick={onBack}>
+          <ArrowLeft aria-hidden="true" />
+          All guides
+        </Button>
+      )}
       <header className="space-y-2">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{guide.area}</p>
         <h2 id="guide-title" className="text-xl font-semibold tracking-tight">
@@ -138,13 +159,13 @@ function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => vo
           {guide.steps.map((step, i) => (
             <li
               key={i}
-              className={cn('grid gap-4 rounded-xl border bg-card p-4', step.shot && 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start')}
+              className={cn('grid grid-cols-1 gap-4 rounded-xl border bg-card p-4', step.shot && 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start')}
             >
-              <div className="flex gap-3">
+              <div className="flex min-w-0 gap-3">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums" aria-hidden="true">
                   {i + 1}
                 </span>
-                <p className="pt-0.5 text-sm">
+                <p className="min-w-0 pt-0.5 text-sm">
                   <span className="sr-only">Step {i + 1}: </span>
                   {step.text}
                 </p>
@@ -168,17 +189,17 @@ function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => vo
       </section>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="max-md:px-4">
           <CardTitle className="text-base">
             <HelpTarget help={KNOWLEDGE_HELP.situations}>What you’ll see</HelpTarget>
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-md:px-4">
           <dl className="divide-y text-sm">
             {guide.situations.map((s, i) => (
-              <div key={i} className="grid gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
-                <dt className="font-medium">{s.when}</dt>
-                <dd className="text-muted-foreground">{s.shows}</dd>
+              <div key={i} className="grid grid-cols-1 gap-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4">
+                <dt className="min-w-0 font-medium">{s.when}</dt>
+                <dd className="min-w-0 text-muted-foreground">{s.shows}</dd>
               </div>
             ))}
           </dl>
@@ -186,7 +207,7 @@ function GuideView({ guide, onOpen }: { guide: Guide; onOpen: (id: string) => vo
       </Card>
 
       <Dialog open={!!zoom} onOpenChange={(o) => !o && setZoom(null)}>
-        <DialogContent className="max-h-[95vh] overflow-auto sm:max-w-[min(95vw,1600px)]">
+        <DialogContent className="grid-cols-1 max-h-[95vh] overflow-auto sm:max-w-[min(95vw,1600px)]">
           <DialogTitle className="text-base">{guide.title}</DialogTitle>
           <DialogDescription>{zoom?.caption}</DialogDescription>
           {zoom && <Shot src={zoom.src} alt={zoom.caption} />}

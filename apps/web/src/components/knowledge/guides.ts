@@ -964,4 +964,35 @@ export const GUIDES: Guide[] = [
       { when: 'A schedule is locked', shows: 'A lock icon on its chip on the Availability tab. Therapists can’t send new hours starting before the date; you can still change them.' },
     ],
   },
+  {
+    id: 'phone',
+    area: 'Getting started',
+    title: 'Use VitalHIS on your phone',
+    summary:
+      'Every page works on a phone, with the same information and the same buttons as on a computer. Wide tables turn into cards, and the calendar shows one day at a time.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Open VitalHIS in your phone’s browser and sign in as usual. Tap the three lines at the top left for the menu. Your account and Sign out are at the bottom of it.',
+        shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
+      },
+      {
+        text: 'Tables show a card for each row. Tap a card to open it. Search and Filter stay on screen; tap More for sorting, grouping, columns, saved views and Export.',
+        shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
+      },
+      {
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Options holds the other filters, and Key explains the colours.',
+        shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
+      },
+      {
+        text: 'On a client or staff profile, swipe the row of tabs sideways to reach the rest of them.',
+      },
+    ],
+    situations: [
+      { when: 'In Month view', shows: 'Dots for that day’s sessions. Tap a day to open it.' },
+      { when: 'In the Schedule’s Day view', shows: 'One column per therapist. Swipe sideways inside the calendar to see the others.' },
+      { when: 'On Roles & access', shows: 'A table you swipe sideways. The permission names stay in place.' },
+      { when: 'You turn the phone sideways', shows: 'Most phones are then wide enough for the computer layout.' },
+    ],
+  },
 ];

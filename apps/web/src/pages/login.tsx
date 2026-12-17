@@ -46,17 +46,17 @@ export function LoginPage() {
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
-      <div className="w-full max-w-sm space-y-6 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-slow) ease-(--ease-decelerate)">
+      <div className="w-full min-w-0 max-w-sm space-y-6 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-slow) ease-(--ease-decelerate)">
         <div className="flex flex-col items-center gap-2 text-center">
           <LogoMark className="size-10" />
           <span className="text-lg font-semibold tracking-tight">VitalHIS</span>
         </div>
         <Card>
-          <CardHeader>
+          <CardHeader className="max-md:px-4">
             <CardTitle className="text-xl">Sign in</CardTitle>
             <CardDescription>Use your clinic account.</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="max-md:px-4">
             <form onSubmit={onSubmit} className="space-y-4" noValidate>
               {search.reason && !error && (
                 <Alert>

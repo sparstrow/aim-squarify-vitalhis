@@ -148,7 +148,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const form = editing && (
     <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
-        <DialogHeader className="px-6 pt-6 pb-1">
+        <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
           <DialogTitle>{FORM_TITLES[editing.mode]}</DialogTitle>
           <DialogDescription>
             {editing.mode === 'add' || editing.mode === 'edit' ? 'How much of a service the family agreed to each week.' : 'A session that happens every week at the same time.'}
@@ -178,7 +178,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const onSaved = (next: AgreedSchedule) => queryClient.setQueryData(agreedScheduleKey(clientId), next);
   const goals = (
     <section className="space-y-3" aria-labelledby={`${clientId}-goals`}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${clientId}-goals`} className="flex items-center gap-2 text-sm font-medium">
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
@@ -227,8 +227,8 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   );
   const standing = (
     <section className="space-y-3" aria-labelledby={`${clientId}-standing`}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 id={`${clientId}-standing`} className="flex items-center gap-2 text-sm font-medium">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`${clientId}-standing`} className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <Repeat className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
           <StandingWarningsBadge standing={data.standing} />
@@ -253,14 +253,14 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   if (part) {
     const card = (node: ReactNode, key: string) => (
       <Card key={key}>
-        <CardContent>{node}</CardContent>
+        <CardContent className="max-md:px-4">{node}</CardContent>
       </Card>
     );
     const columns = part === 'availability' ? [[card(availability, 'availability')], [card(timeOff, 'time-off')]] : [[card(goals, 'goals')], [card(standing, 'standing')]];
     return (
       <div className="space-y-4">
         {form}
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
             <div key={i} className="min-w-0 space-y-4">
               {i === 0 && top}
@@ -394,7 +394,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-md:px-4">
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
           <Select value={serviceId} onValueChange={setServiceId}>
@@ -428,7 +428,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
                 aria-checked={unit === u}
                 onClick={() => setUnit(u)}
                 className={cn(
-                  'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9',
                   unit === u && 'bg-background text-foreground shadow-sm',
                 )}
               >
@@ -457,7 +457,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         <div className="space-y-2">
           <Label htmlFor="goal-length">Session length</Label>
           <Select value={length} onValueChange={setLength}>
-            <SelectTrigger id="goal-length" className="w-48">
+            <SelectTrigger id="goal-length" className="w-48 max-md:w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -474,14 +474,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
           <p className="text-xs text-muted-foreground">As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.</p>
         </div>
 
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">
           <div className="space-y-2">
             <Label htmlFor="goal-from">From</Label>
-            <Input id="goal-from" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+            <Input id="goal-from" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44 max-md:w-full" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="goal-until">Until (optional)</Label>
-            <Input id="goal-until" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} className="w-44" aria-invalid={datesBad || undefined} />
+            <Input id="goal-until" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} className="w-44 max-md:w-full" aria-invalid={datesBad || undefined} />
           </div>
         </div>
         {datesBad && <p className="text-xs text-destructive">The end date is before the start date.</p>}
@@ -504,7 +504,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t px-6 py-4">
+      <div className="flex justify-end gap-2 border-t px-6 py-4 max-md:px-4">
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
@@ -537,7 +537,7 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
     : [];
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-medium">
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>

@@ -234,12 +234,12 @@ export function CoverPage() {
       <PageHeader title="Sick-day cover" description="Pick who’s out to see each of their sessions and who can take it." help={COVER_HELP.page} />
 
       <Card>
-        <CardHeader>
+        <CardHeader className="max-md:px-4">
           <CardTitle>
             <HelpTarget help={COVER_HELP.pick}>Who’s out</HelpTarget>
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-md:px-4">
           {staff.isError ? (
             <ErrorState message={staff.error.message} onRetry={() => void staff.refetch()} />
           ) : !staff.data ? (
@@ -249,11 +249,11 @@ export function CoverPage() {
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1.5 lg:col-span-2">
+              <div className="min-w-0 space-y-1.5 lg:col-span-2">
                 <Label htmlFor={`${ids}-staff`}>Therapist</Label>
                 <Combobox id={`${ids}-staff`} value={staffId} options={staff.data.staff} placeholder="Pick a therapist" onChange={setStaffId} />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={`${ids}-date`}>Day</Label>
                 <Input id={`${ids}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
@@ -270,7 +270,7 @@ export function CoverPage() {
         <ErrorState message={cover.error.message} onRetry={() => void cover.refetch()} />
       ) : !result ? (
         <div className="space-y-3">
-          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-8 w-64 max-w-full" />
           <Skeleton className="h-40 w-full" />
           <Skeleton className="h-40 w-full" />
         </div>

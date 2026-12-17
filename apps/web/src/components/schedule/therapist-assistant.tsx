@@ -76,7 +76,7 @@ export function PreferredAssistants({
   return (
     <section className="space-y-4">
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-2 text-sm font-medium">
             <UserPlus className="size-4 text-primary" aria-hidden="true" />
             <HelpTarget help={SCHEDULE_HELP.preferredAssistants}>Preferred assistants</HelpTarget>
@@ -114,7 +114,7 @@ export function PreferredAssistants({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground"
+                  className="size-7 shrink-0 text-muted-foreground"
                   aria-label={`Remove ${name(p.staffId)} from preferred assistants`}
                   disabled={removePreferred.isPending && removePreferred.variables === p.staffId}
                   onClick={() => removePreferred.mutate(p.staffId)}

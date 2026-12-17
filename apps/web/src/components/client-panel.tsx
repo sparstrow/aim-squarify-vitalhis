@@ -113,8 +113,8 @@ export function PriceGroupSection({ c }: { c: ClientDetail }) {
           </p>
           <ul className="divide-y text-sm">
             {(c.priceGroup?.kind === 'custom' ? c.rates : differing).map((r) => (
-              <li key={r.serviceId} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
-                <span className="truncate">{r.serviceName}</span>
+              <li key={r.serviceId} className="flex items-baseline justify-between gap-2 px-3 py-1.5 max-md:flex-wrap">
+                <span className="min-w-0 truncate">{r.serviceName}</span>
                 <span className="shrink-0 tabular-nums">
                   {formatMoney(r.rateCents, r.currency)}
                   {r.groupRateCents !== null && r.groupRateCents !== r.rateCents && (
@@ -256,10 +256,10 @@ function FlagsForm({ c }: { c: ClientDetail }) {
       </h3>
       <SubHeading>Family</SubHeading>
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor={`fn-${c.id}`} className="font-normal">
+        <Label htmlFor={`fn-${c.id}`} className="min-w-0 font-normal">
           <HelpTarget help={CLIENTS_HELP.noticeBeforeChange}>Give notice before a change</HelpTarget>
         </Label>
-        <Switch id={`fn-${c.id}`} checked={notice} onCheckedChange={setNotice} disabled={!canEdit || busy} />
+        <Switch id={`fn-${c.id}`} className="shrink-0" checked={notice} onCheckedChange={setNotice} disabled={!canEdit || busy} />
       </div>
       <SubHeading>Grouping</SubHeading>
       <div className="space-y-1.5">
@@ -339,7 +339,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
           ))}
       </div>
       {canEdit && (
-        <div className="flex items-center justify-end gap-2 border-t pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {dirty && !busy && <span className="mr-auto text-xs text-muted-foreground">Not saved yet</span>}
           <Button type="button" variant="outline" size="sm" onClick={reset} disabled={!dirty || busy}>
             Cancel
@@ -363,10 +363,10 @@ function NameChips({ names, canEdit, busy, label, onRemove }: { names: Named[]; 
   return (
     <ul className="flex flex-wrap gap-2">
       {names.map((s) => (
-        <li key={s.id} className="flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
-          {s.name}
+        <li key={s.id} className="flex max-w-full items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
+          <span className="min-w-0 truncate">{s.name}</span>
           {canEdit && (
-            <Button variant="ghost" size="icon" className="size-6" aria-label={label(s.name)} disabled={busy} onClick={() => onRemove(s.id)}>
+            <Button variant="ghost" size="icon" className="size-6 shrink-0" aria-label={label(s.name)} disabled={busy} onClick={() => onRemove(s.id)}>
               <X aria-hidden="true" />
             </Button>
           )}
@@ -419,7 +419,7 @@ function LastDayField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
             if (dirty) save.mutate(value || null);
           }}
         >
-          <Input id={`ld-${c.id}`} type="date" value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
+          <Input id={`ld-${c.id}`} type="date" value={value} onChange={(e) => setValue(e.target.value)} className="w-44 max-md:min-w-0 max-md:flex-1" />
           <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             Save
@@ -447,7 +447,7 @@ export function CareStatusMenu({ c }: { c: ClientDetail }) {
   const canEdit = useCan('clients.edit');
   const save = useSetCareStatus(c);
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex shrink-0 items-center gap-1">
       {canEdit ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -455,7 +455,7 @@ export function CareStatusMenu({ c }: { c: ClientDetail }) {
               type="button"
               disabled={save.isPending}
               aria-label={`Status: ${CARE_STATUS_LABELS[c.careStatus]}. Change it`}
-              className="flex items-center gap-0.5 rounded-full text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex items-center gap-0.5 rounded-full text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:-my-1.5 pointer-coarse:min-h-9"
             >
               <CareStatusBadge status={c.careStatus} />
               {save.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
@@ -486,10 +486,10 @@ export function LastDayValue({ c }: { c: ClientDetail }) {
   const canEdit = useCan('clients.edit');
   const [open, setOpen] = useState(false);
   return (
-    <span className="flex items-center gap-1">
-      {c.lastDay ? formatDate(`${c.lastDay}T12:00:00`) : <span className="text-muted-foreground">None set</span>}
+    <span className="flex min-w-0 items-center gap-1 max-md:flex-wrap max-md:gap-y-0">
+      <span className="min-w-0 truncate">{c.lastDay ? formatDate(`${c.lastDay}T12:00:00`) : <span className="text-muted-foreground">None set</span>}</span>
       {canEdit && (
-        <Button variant="ghost" size="icon" className="size-6 text-muted-foreground" aria-label={c.lastDay ? 'Change the last day' : 'Set a last day'} onClick={() => setOpen(true)}>
+        <Button variant="ghost" size="icon" className="size-6 shrink-0 text-muted-foreground max-md:-my-1.5 max-md:-mr-1" aria-label={c.lastDay ? 'Change the last day' : 'Set a last day'} onClick={() => setOpen(true)}>
           <Pencil className="size-3" aria-hidden="true" />
         </Button>
       )}
@@ -544,8 +544,19 @@ function LastDayDialog({ c, onClose }: { c: ClientDetail; onClose: () => void })
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
-export function SessionDate({ iso, empty }: { iso: string | null; empty: string }) {
+export function SessionDate({ iso, empty, stackOnPhone }: { iso: string | null; empty: string; stackOnPhone?: boolean }) {
   if (!iso) return <span className="text-muted-foreground">{empty}</span>;
+  if (stackOnPhone) {
+    return (
+      <span className="max-md:flex max-md:min-w-0 max-md:flex-col max-md:leading-tight">
+        <span className="max-md:truncate">{formatDate(iso)}</span>{' '}
+        <span className="text-muted-foreground max-md:truncate max-md:text-[11px]">
+          <span className="max-md:hidden">· </span>
+          {formatRelative(iso)}
+        </span>
+      </span>
+    );
+  }
   return (
     <span>
       {formatDate(iso)} <span className="text-muted-foreground">· {formatRelative(iso)}</span>

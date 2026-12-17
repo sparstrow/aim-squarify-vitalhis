@@ -151,7 +151,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
     <>
       <ProfileHeader member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />
       <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
-      <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
+      <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
         {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} onTab={onTab} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
@@ -171,13 +171,13 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
 
 function Fact({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
+    <div className="flex min-w-0 items-start gap-2.5 max-md:grid max-md:grid-cols-[auto_1fr] max-md:gap-x-2 max-md:gap-y-0">
+      <span className="mt-0.5 text-muted-foreground max-md:mt-0 max-md:self-center [&>svg]:size-3.5" aria-hidden="true">
         {icon}
       </span>
-      <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
-        <div className="truncate text-sm">{children}</div>
+      <div className="min-w-0 max-md:contents">
+        <p className="min-w-0 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
+        <div className="truncate text-sm max-md:col-start-2 max-md:break-words max-md:whitespace-normal">{children}</div>
       </div>
     </div>
   );
@@ -211,18 +211,18 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
   const notSet = <span className="text-muted-foreground">Not set</span>;
   return (
     <Card className="py-5">
-      <CardContent className="flex flex-wrap items-start gap-4 px-5">
-        <div className="flex items-start gap-3">
-          <div className="mt-3">
+      <CardContent className="flex flex-wrap items-start gap-4 px-5 max-md:grid max-md:grid-cols-[auto_1fr] max-md:gap-3 max-md:px-4">
+        <div className="flex items-start gap-3 max-md:items-center">
+          <div className="mt-3 max-md:mt-0">
             <BackLink />
           </div>
-          <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xl font-semibold text-primary" aria-hidden="true">
+          <span className="flex size-16 shrink-0 max-md:size-11 items-center justify-center rounded-full bg-primary/10 text-xl font-semibold text-primary max-md:text-base" aria-hidden="true">
             {initials(member.name)}
           </span>
         </div>
-        <div className="min-w-52 flex-1 space-y-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-52 flex-1 space-y-3 max-md:contents max-md:space-y-0">
+          <div className="max-md:contents">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:col-start-2 max-md:self-center">
               <HelpTarget help={STAFF_HELP.profile}>
                 <h1 className="text-xl font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
               </HelpTarget>
@@ -239,6 +239,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 </Badge>
               )}
             </div>
+            <div className="max-md:col-span-2 max-md:min-w-0">
             {member.fullName && member.fullName !== member.name && (
               <p className="text-xs text-muted-foreground">
                 <HelpTarget help={STAFF_HELP.fullName}>Clockify name: {member.name}</HelpTarget>
@@ -249,8 +250,9 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
             <p className="text-sm text-muted-foreground">
               {member.recentSessions.toLocaleString()} sessions · {(member.recentSeconds / 3600).toFixed(1)} h in the last {STAFF_RECENT_DAYS} days
             </p>
+            </div>
           </div>
-          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-3 max-md:col-span-2 max-md:gap-x-3 sm:grid-cols-2 xl:grid-cols-3">
             <Fact icon={<Building2 />} label="At the clinic" help={STAFF_HELP.clinicStart}>
               {member.clinicStartOn ? (
                 <>
@@ -284,7 +286,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
           </div>
         </div>
         {canEdit && (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 max-md:col-span-2 max-md:flex-wrap max-md:justify-between">
             <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
               <Pencil aria-hidden="true" />
               Edit details
@@ -309,7 +311,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
 function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode; label: string; help?: HelpEntry }) {
   return (
     <Card className="gap-1 py-4">
-      <CardContent className="flex items-center gap-3 px-4">
+      <CardContent className="flex min-w-0 items-center gap-3 px-4">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary [&>svg]:size-4" aria-hidden="true">
           {icon}
         </span>
@@ -347,15 +349,15 @@ function OverviewTab({
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="min-w-0 space-y-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : loading} label="Sessions today" />}
         {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : loading} label="Sessions this week" />}
         <Stat icon={<Stethoscope />} value={member.services.length} label="Services offered" />
         <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="min-w-0 space-y-4">
           {seesSessions && (
             <Card className="gap-3">
               <CardHeader className="flex flex-row items-center justify-between">
@@ -389,7 +391,7 @@ function OverviewTab({
             </CardContent>
           </Card>
         </div>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
         <AvoidListCard side="staff" id={member.id} name={member.name} />
@@ -411,7 +413,7 @@ function OverviewTab({
               <ul className="space-y-2">
                 {upcoming.slice(0, 5).map((t) => (
                   <li key={t.id} className="rounded-md bg-muted/60 px-3 py-2 text-sm">
-                    <span className="flex items-center gap-2 font-medium">
+                    <span className="flex flex-wrap items-center gap-2 font-medium">
                       {TIME_OFF_LABELS[t.kind]}
                       <TimeOffStatusBadge status={t.status} />
                     </span>
@@ -454,7 +456,7 @@ function WeekList({ sessions }: { sessions: CalendarSession[] }) {
           const today = dayKey(startOfDay(new Date())) === key;
           return (
             <li key={s.id} className={cn('flex items-center gap-3 rounded-md px-3 py-2 text-sm', today ? 'bg-primary/10' : 'bg-muted/60')}>
-              <span className="w-24 shrink-0 leading-tight">
+              <span className="w-24 shrink-0 leading-tight max-md:w-20">
                 <span className={cn('block text-[11px] font-semibold tracking-wide uppercase', today ? 'text-primary' : 'text-muted-foreground')}>
                   {today ? 'Today' : format(day, 'EEE MMM d')}
                 </span>
@@ -480,7 +482,7 @@ function ServicesTab({ member, canEdit }: { member: StaffMember; canEdit: boolea
   const editor = useServicesEditor(member, canEdit);
   return (
     <Card className="max-w-3xl gap-3">
-      <CardHeader className="flex flex-row items-center justify-between">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Stethoscope className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={STAFF_HELP.services}>Services offered</HelpTarget>

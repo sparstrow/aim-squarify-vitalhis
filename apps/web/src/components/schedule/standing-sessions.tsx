@@ -359,7 +359,7 @@ export function StandingForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4' : 'p-4')}>
+      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
         {!inDialog && (
           <h3 className="flex items-center gap-2 text-sm font-medium">
             <Repeat className="size-4 text-primary" aria-hidden="true" />
@@ -424,8 +424,8 @@ export function StandingForm({
           </Select>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
+          <div className="min-w-0 space-y-2 max-md:col-span-2">
             <Label htmlFor={`${ids}-day`}>Day</Label>
             <Select value={weekday} onValueChange={setWeekday}>
               <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -440,11 +440,11 @@ export function StandingForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-start`}>Start</Label>
             <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-length`}>Length</Label>
             <Select value={minutes} onValueChange={setMinutes}>
               <SelectTrigger id={`${ids}-length`} className="w-full" aria-invalid={!!lengthBad || undefined}>
@@ -495,10 +495,10 @@ export function StandingForm({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">
           <div className="space-y-2">
             <Label htmlFor={`${ids}-from`}>From</Label>
-            <Input id={`${ids}-from`} type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+            <Input id={`${ids}-from`} type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44 max-md:w-full" />
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${ids}-until`}>Until (optional)</Label>
@@ -508,7 +508,7 @@ export function StandingForm({
               value={endsOn}
               min={startsOn || undefined}
               onChange={(e) => setEndsOn(e.target.value)}
-              className="w-44"
+              className="w-44 max-md:w-full"
               aria-invalid={!!datesBad || undefined}
             />
           </div>
@@ -531,7 +531,7 @@ export function StandingForm({
           </p>
         )}
       </div>
-      <div className={cn('flex justify-end gap-2 border-t', inDialog ? 'px-6 py-4' : 'p-4')}>
+      <div className={cn('flex justify-end gap-2 border-t', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>

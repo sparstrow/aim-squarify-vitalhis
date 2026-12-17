@@ -55,6 +55,8 @@ import {
   SortHeader,
   GroupByMenu,
   GroupHeaderRow,
+  PhoneSort,
+  RowCards,
   SELECT_COL_WIDTH,
   StatusTabs,
   useTableKeyboard,
@@ -68,11 +70,13 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { PhoneMore } from '@/components/phone-more';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api, apiBlob } from '@/lib/api';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { HoursBadge, LEAVING_SOON_DAYS, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
@@ -110,6 +114,7 @@ export function StaffPage() {
   const canEdit = useCan('staff.edit');
   const canExport = useCan('data.export');
   const canManageAccess = useCan('users.manage');
+  const phone = usePhone();
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -563,8 +568,8 @@ export function StaffPage() {
     switch (colKey) {
       case 'name':
         return (
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0">
+          <span className="flex min-w-0 items-center gap-2 max-md:flex-wrap">
+            <span className="min-w-0 max-md:max-w-full">
               <span className="block truncate font-medium" title={s.name}>
                 {s.name}
               </span>
@@ -714,6 +719,7 @@ export function StaffPage() {
           </h2>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
               items={tabItems}
               value={tab}
@@ -722,8 +728,10 @@ export function StaffPage() {
                 setActiveViewId(null);
               }}
             />
+            </div>
 
-            <div className="relative w-full sm:w-52">
+            <div className="flex w-full items-center gap-1 md:contents">
+            <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
               <Label htmlFor="staff-search" className="sr-only">
                 Search staff
               </Label>
@@ -742,6 +750,7 @@ export function StaffPage() {
                 autoComplete="off"
               />
             </div>
+            </div>
 
             <FilterMenu
               fields={filterFields}
@@ -758,6 +767,7 @@ export function StaffPage() {
               initialField={filterMenuField}
             />
 
+            <PhoneMore>
             <AdvancedFilterSheet
               open={advancedOpen}
               onOpenChange={setAdvancedOpen}
@@ -774,7 +784,15 @@ export function StaffPage() {
               triggerBadgeCount={advancedBadgeCount}
             />
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+              <PhoneSort
+                columns={frozen.ordered}
+                sort={sort}
+                onSort={(next) => {
+                  setSort(next);
+                  setActiveViewId(null);
+                }}
+              />
               <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
                 {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
               </span>
@@ -783,7 +801,7 @@ export function StaffPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
                 onClick={openShortcutsDialog}
                 title="Keyboard shortcuts (?)"
                 aria-label="Keyboard shortcuts"
@@ -882,6 +900,7 @@ export function StaffPage() {
                 </span>
               )}
             </div>
+            </PhoneMore>
           </div>
 
           <FilterChips
@@ -906,7 +925,7 @@ export function StaffPage() {
               <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
                 Clear
               </Button>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-2 max-md:w-full max-md:[&>*]:flex-1">
                 <Button id="staff-bulk-active" size="sm" className="h-7 text-xs" onClick={() => bulk.mutate(true)} disabled={bulk.isPending} title="Mark active (E)">
                   Mark active
                 </Button>
@@ -918,8 +937,44 @@ export function StaffPage() {
           )}
 
           {/* contain:size: the table takes the space left on screen instead of growing the page. */}
-          <div className="flex min-h-64 flex-1 gap-3 [contain:size]">
-            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+          <div className="flex min-h-64 flex-1 gap-3 md:[contain:size]">
+            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+              {phone ? (
+                rows.length === 0 ? (
+                  <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                    No staff match these filters.{' '}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+                      <X className="mr-0.5 inline size-3" aria-hidden="true" />
+                      Clear filters
+                    </button>
+                  </p>
+                ) : (
+                  <RowCards
+                    label="Staff"
+                    rows={rows}
+                    groups={renderedGroups?.map((g) => ({
+                      id: g.id,
+                      label: g.key === 'active' ? 'Active' : 'Inactive',
+                      count: g.rows.length,
+                      collapsed: prefs.collapsedGroups.has(g.id),
+                      onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                      rows: g.rows,
+                    }))}
+                    columns={frozen.ordered}
+                    titleKey="name"
+                    badgeKey="status"
+                    wideKeys={['services', 'account']}
+                    renderCell={renderCellContent}
+                    rowId={(s) => s.id}
+                    rowLabel={(s) => s.name}
+                    openId={openId}
+                    onOpen={(s) => setOpenId(s.id)}
+                    selected={selected}
+                    onToggleSelect={canEdit ? (s) => toggleSelectOne(s.id) : undefined}
+                    selectAll={canEdit ? { state: allPicked ? true : picked.length ? 'indeterminate' : false, onToggle: toggleSelectAll } : undefined}
+                  />
+                )
+              ) : (
               <Table style={{ minWidth: frozen.totalWidth }} containerClassName="min-h-0 flex-1 overflow-auto">
                 <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
                   <TableRow className="hover:bg-transparent" style={{ minHeight: densityMetrics.headerHeight }}>
@@ -1007,6 +1062,7 @@ export function StaffPage() {
                   )}
                 </TableBody>
               </Table>
+              )}
               <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground">
                 {rows.length.toLocaleString()} of {data.staff.length.toLocaleString()} staff. Sessions and hours count the last {STAFF_RECENT_DAYS} days of synced sessions.
               </p>

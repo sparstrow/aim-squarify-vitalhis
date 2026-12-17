@@ -21,7 +21,7 @@ export function Agenda({
   client?: ClientDays;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border bg-card">
+    <div className="rounded-lg border bg-card md:min-h-0 md:flex-1 md:overflow-y-auto">
       {groups.map(({ day, sessions }) => {
         const status = clientDay(client, day);
         return (
@@ -31,27 +31,30 @@ export function Agenda({
             {status && <span className="text-destructive"> · {status.left ? 'Left' : status.away.map(awayText).join(', ')}</span>}
           </h2>
           <ul className="divide-y">
-            {sessions.map((s) => (
+            {sessions.map((s) => {
+              const place = [s.location, s.room].filter(Boolean).join(' · ');
+              return (
               <li key={s.id}>
                 <button
                   type="button"
                   onClick={() => onOpen(s.id)}
                   aria-pressed={s.id === selectedId}
                   className={cn(
-                    'flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted/60',
+                    'flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 text-left text-sm transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted/60 pointer-coarse:min-h-11',
                     'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
                     s.id === selectedId && 'bg-muted',
                   )}
                 >
-                  <span className="w-36 shrink-0 text-xs text-muted-foreground tabular-nums">{formatTimeRange(s.startAt, s.endAt)}</span>
+                  <span className="w-36 shrink-0 text-xs text-muted-foreground tabular-nums max-md:w-auto">{formatTimeRange(s.startAt, s.endAt)}</span>
                   <span className={cn('size-2.5 shrink-0 rounded-full', toneFor(disciplines, s.disciplineId).dot)} aria-hidden="true" />
-                  <span className="min-w-0 font-medium">{s.clientName ?? 'No client'}</span>
-                  <span className="min-w-0 text-muted-foreground">{s.serviceName ?? 'No service'}</span>
-                  {s.staffName && <span className="min-w-0 text-muted-foreground">{s.staffName}</span>}
-                  <span className="min-w-0 text-xs text-muted-foreground sm:ml-auto">{[s.location, s.room].filter(Boolean).join(' · ')}</span>
+                  <span className="min-w-0 break-words font-medium">{s.clientName ?? 'No client'}</span>
+                  <span className="min-w-0 break-words text-muted-foreground">{s.serviceName ?? 'No service'}</span>
+                  {s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
+                  {place && <span className="min-w-0 break-words text-xs text-muted-foreground md:ml-auto">{place}</span>}
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
         );

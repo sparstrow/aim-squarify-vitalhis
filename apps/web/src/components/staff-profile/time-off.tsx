@@ -163,7 +163,7 @@ export function DecisionButtons({ entry, label }: { entry: Pick<TimeOff, 'id'>; 
   const decide = useDecideTimeOff();
   const busy = decide.isPending;
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5 max-md:flex-1 max-md:*:flex-1">
       <Button size="sm" variant="outline" disabled={busy} onClick={() => decide.mutate({ id: entry.id, decision: 'declined' })} aria-label={`Decline ${label}`}>
         {busy && decide.variables?.decision === 'declined' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
         Decline
@@ -294,7 +294,7 @@ function Section({
   onRemove: (t: TimeOff) => void;
 }) {
   return (
-    <Card className="gap-3">
+    <Card className="gap-3 max-md:*:data-[slot=card-content]:px-4 max-md:*:data-[slot=card-header]:px-4">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
           <Sun className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -312,7 +312,7 @@ function Section({
               const label = `${TIME_OFF_LABELS[t.kind]} ${fmt(t.startsOn)}`;
               return (
                 <li key={t.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 max-md:basis-full">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {TIME_OFF_LABELS[t.kind]}
                       {t.status !== 'approved' && (
@@ -503,7 +503,7 @@ export function TimeOffDialog({
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="timeoff-from">First day</Label>
               <Input
                 id="timeoff-from"
@@ -515,7 +515,7 @@ export function TimeOffDialog({
                 }}
               />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="timeoff-to">Last day</Label>
               <Input
                 id="timeoff-to"
@@ -528,7 +528,7 @@ export function TimeOffDialog({
             </div>
           </div>
           {request && (
-            <div className={cn('grid gap-3', request === 'new' && 'grid-cols-2')}>
+            <div className={cn('grid gap-3', request === 'new' && 'grid-cols-2 max-sm:grid-cols-1')}>
               <div className="space-y-2">
                 <Label htmlFor="timeoff-asked">
                   <HelpTarget help={STAFF_HELP.requestedOn}>Asked on</HelpTarget>
@@ -610,7 +610,7 @@ export function TimeOffDialog({
                 <div className="space-y-2">
                   {blocks.map((b, i) => (
                     <div key={i} className="flex items-end gap-2">
-                      <div className="flex-1 space-y-1.5">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <Label htmlFor={`timeoff-start-${i}`} className={cn(i > 0 && 'sr-only')}>
                           From
                         </Label>
@@ -627,7 +627,7 @@ export function TimeOffDialog({
                           </SelectContent>
                         </Select>
                       </div>
-                      <div className="flex-1 space-y-1.5">
+                      <div className="min-w-0 flex-1 space-y-1.5">
                         <Label htmlFor={`timeoff-end-${i}`} className={cn(i > 0 && 'sr-only')}>
                           To
                         </Label>

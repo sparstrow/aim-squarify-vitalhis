@@ -221,7 +221,7 @@ export function TimeColumns({
   const nowTop = ((minutesOfDay(now) - startHour * 60) / 60) * hourHeight;
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card" role="grid" aria-label="Sessions by time">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card max-md:h-[70dvh] max-md:flex-none" role="grid" aria-label="Sessions by time">
       <div className="grid" style={{ gridTemplateColumns: gridTemplate, minWidth: `calc(3.5rem + ${columns.length * minColumnWidth}px)` }}>
         {/* Header row */}
         <div className="sticky top-0 left-0 z-30 border-r border-b bg-muted" />

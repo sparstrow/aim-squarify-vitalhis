@@ -114,11 +114,11 @@ function ProfileSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading client profile">
       <Card>
-        <CardContent className="flex gap-4">
-          <Skeleton className="size-16 rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-6 w-56" />
-            <Skeleton className="h-4 w-40" />
+        <CardContent className="flex gap-4 max-md:px-4">
+          <Skeleton className="size-16 shrink-0 rounded-full max-md:hidden" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-6 w-56 max-w-full" />
+            <Skeleton className="h-4 w-40 max-w-full" />
             <Skeleton className="h-10 w-full" />
           </div>
         </CardContent>
@@ -185,7 +185,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         )}
         {tab === 'billing' && (
           <Card className="max-w-xl">
-            <CardContent>
+            <CardContent className="max-md:px-4">
               <PriceGroupSection c={c} />
             </CardContent>
           </Card>
@@ -226,28 +226,30 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
   return (
     <Card className="@container gap-0 overflow-hidden py-0">
       {/* Who they are, and what to know about them. */}
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
-        <div className="flex min-w-0 items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4 max-md:gap-x-3 max-md:gap-y-2 max-md:px-3.5 max-md:py-2.5">
+        <div className="flex min-w-0 items-center gap-4 max-md:w-full max-md:gap-2.5">
           <BackLink />
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary @max-md:hidden" aria-hidden="true">
             {initials(c.name)}
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
-              <CareStatusMenu c={c} />
+          <div className="min-w-0 max-md:flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 max-md:gap-x-2">
+              <div className="contents max-md:flex max-md:w-full max-md:min-w-0 max-md:items-center max-md:gap-2">
+                <h1 className="text-xl font-semibold tracking-tight max-md:min-w-0 max-md:truncate max-md:text-base">{c.name}</h1>
+                <CareStatusMenu c={c} />
+              </div>
               {c.archived && (
                 <HelpTarget help={CLIENTS_HELP.archived}>
                   <Badge variant="outline">Archived in Clockify</Badge>
                 </HelpTarget>
               )}
             </div>
-            <p className="mt-0.5 text-sm text-muted-foreground">
+            <p className="mt-0.5 text-sm text-muted-foreground max-md:text-xs">
               <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
+        <div className="flex flex-wrap items-center gap-1.5 max-md:w-full @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
           {c.flags.noticeBeforeChange && (
             <Chip icon={<Bell aria-hidden="true" />} onClick={onFlags} title="Tell the family before changing their sessions">
               Notice first
@@ -278,18 +280,18 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         </div>
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-3 @5xl:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.1fr)]">
-        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-3 @5xl:col-span-1">
+      <div className="grid grid-cols-2 gap-px border-t bg-border max-md:grid-cols-3 @lg:grid-cols-3 @5xl:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.1fr)]">
+        <div className="col-span-2 bg-card px-5 py-3 max-md:order-last max-md:col-span-3 max-md:px-3.5 max-md:py-2.5 @lg:col-span-3 @5xl:col-span-1">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
-        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 @lg:col-span-1">
+        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 max-md:col-span-1 @lg:col-span-1">
           <LastDayValue c={c} />
         </Fact>
         <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
-          <SessionDate iso={c.lastSessionAt} empty="None yet" />
+          <SessionDate iso={c.lastSessionAt} empty="None yet" stackOnPhone />
         </Fact>
         <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
-          <SessionDate iso={c.nextSessionAt} empty="None booked" />
+          <SessionDate iso={c.nextSessionAt} empty="None booked" stackOnPhone />
         </Fact>
       </div>
     </Card>
@@ -298,13 +300,18 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
 
 function Fact({ icon, label, help, className, children }: { icon: ReactNode; label: string; help?: HelpEntry; className?: string; children: ReactNode }) {
   return (
-    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3', className)}>
-      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
+    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3 max-md:block max-md:px-2 max-md:py-2', className)}>
+      <span className="mt-0.5 text-muted-foreground max-md:hidden [&>svg]:size-3.5" aria-hidden="true">
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
-        <div className="mt-0.5 text-sm">{children}</div>
+        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase max-md:flex max-md:items-center max-md:gap-1 max-md:text-[10px] max-md:leading-tight max-md:tracking-normal">
+          <span className="hidden shrink-0 text-muted-foreground max-md:inline-flex [&>svg]:size-3" aria-hidden="true">
+            {icon}
+          </span>
+          {help ? <HelpTarget help={help}>{label}</HelpTarget> : label}
+        </p>
+        <div className="mt-0.5 text-sm max-md:text-xs">{children}</div>
       </div>
     </div>
   );
@@ -338,9 +345,9 @@ function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck:
   return (
     <div className="space-y-4">
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <Card>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 max-md:px-4">
             <RecentSessions c={c} />
             <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
               <CalendarDays aria-hidden="true" />
@@ -349,7 +356,7 @@ function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck:
           </CardContent>
         </Card>
         <Card>
-          <CardContent>
+          <CardContent className="max-md:px-4">
             <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
           </CardContent>
         </Card>
@@ -361,9 +368,9 @@ function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck:
 /** How the clinic schedules them: the flags on the left, and who to avoid on the right. */
 function PreferencesTab({ c }: { c: ClientDetail }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <Card id={FLAGS_ID} className="scroll-mt-16">
-        <CardContent>
+        <CardContent className="max-md:px-4">
           <ClientFlagsSection key={c.id} c={c} />
         </CardContent>
       </Card>
@@ -376,7 +383,7 @@ function PreferencesTab({ c }: { c: ClientDetail }) {
 function ServicesCard({ c }: { c: ClientDetail }) {
   return (
     <Card>
-      <CardContent>
+      <CardContent className="max-md:px-4">
         <ClientServicesSection c={c} />
       </CardContent>
     </Card>

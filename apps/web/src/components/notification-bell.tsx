@@ -62,7 +62,7 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
           </button>
         )}
       </PopoverTrigger>
-      <PopoverContent side={variant === 'nav' ? 'right' : 'bottom'} align={variant === 'nav' ? 'end' : 'end'} className="w-96 p-0">
+      <PopoverContent side={variant === 'nav' ? 'right' : 'bottom'} align={variant === 'nav' ? 'end' : 'end'} className="w-96 max-w-[calc(100vw-1rem)] p-0">
         <div className="flex items-center justify-between border-b px-3 py-2.5">
           <h2 className="text-sm font-semibold">Notifications</h2>
           <Link

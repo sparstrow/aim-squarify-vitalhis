@@ -85,7 +85,7 @@ export function AcceptInvitePage() {
   const body = () => {
     if (invalid) {
       return (
-        <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
+        <CardContent className="flex flex-col items-center gap-3 py-6 text-center max-md:px-4">
           <MailX className="size-8 text-muted-foreground" aria-hidden="true" />
           <p className="text-sm font-medium">This invite link can’t be used</p>
           <p className="text-sm text-muted-foreground">It has expired, was already used, or was replaced by a newer invite. Ask the clinic for a new one.</p>
@@ -97,7 +97,7 @@ export function AcceptInvitePage() {
     }
     if (preview.isError) {
       return (
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 max-md:px-4">
           <Alert variant="destructive" role="alert">
             <AlertCircle aria-hidden="true" />
             <AlertDescription>{preview.error.message}</AlertDescription>
@@ -110,7 +110,7 @@ export function AcceptInvitePage() {
     }
     if (!preview.data) {
       return (
-        <CardContent className="space-y-4" aria-busy="true" aria-label="Loading invite">
+        <CardContent className="space-y-4 max-md:px-4" aria-busy="true" aria-label="Loading invite">
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
           <Skeleton className="h-9 w-full" />
@@ -118,7 +118,7 @@ export function AcceptInvitePage() {
       );
     }
     return (
-      <CardContent>
+      <CardContent className="max-md:px-4">
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           {acceptError && (
             <Alert variant="destructive" role="alert">
@@ -181,13 +181,13 @@ export function AcceptInvitePage() {
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
-      <div className="w-full max-w-sm space-y-6 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-slow) ease-(--ease-decelerate)">
+      <div className="w-full min-w-0 max-w-sm space-y-6 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-slow) ease-(--ease-decelerate)">
         <div className="flex flex-col items-center gap-2 text-center">
           <LogoMark className="size-10" />
           <span className="text-lg font-semibold tracking-tight">VitalHIS</span>
         </div>
         <Card>
-          <CardHeader>
+          <CardHeader className="max-md:px-4">
             <CardTitle className="text-xl">Set up your account</CardTitle>
             <CardDescription>You’ve been invited to the clinic’s VitalHIS. Choose a password to finish.</CardDescription>
           </CardHeader>

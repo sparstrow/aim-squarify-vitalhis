@@ -64,7 +64,7 @@ export function ClientAvailabilitySection({ clientId, schedule, onSaved }: { cli
 
   return (
     <section className="space-y-3" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
           <CalendarClock className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.clientAvailability}>Client availability</HelpTarget>
@@ -177,7 +177,7 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${ids}-start`}>From</Label>
               <Select value={start} onValueChange={setStart}>
                 <SelectTrigger id={`${ids}-start`} className="w-full">
@@ -192,7 +192,7 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${ids}-end`}>To</Label>
               <Select value={end} onValueChange={setEnd}>
                 <SelectTrigger id={`${ids}-end`} className="w-full">
@@ -208,8 +208,8 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
               </Select>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
+            <div className="min-w-0 space-y-2">
               <HelpTarget help={SCHEDULE_HELP.availabilitySetting}>
                 <Label htmlFor={`${ids}-setting`}>Where</Label>
               </HelpTarget>
@@ -243,7 +243,7 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
             <HelpTarget help={SCHEDULE_HELP.availabilityDates}>
               <span className="text-sm font-medium">Dates (optional)</span>
             </HelpTarget>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
               <div className="space-y-1">
                 <Label htmlFor={`${ids}-from`} className="text-xs font-normal text-muted-foreground">
                   From

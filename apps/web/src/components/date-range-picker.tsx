@@ -61,16 +61,16 @@ export function DateRangePicker(props: {
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button id={props.id} variant="outline" size="sm" className={cn('h-8 justify-start font-normal', props.className)}>
+        <Button id={props.id} variant="outline" size="sm" className={cn('h-8 justify-start font-normal max-md:overflow-hidden', props.className)}>
           <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          {props.preset !== 'custom' && <span className="font-medium">{PRESETS[props.preset]}</span>}
+          {props.preset !== 'custom' && <span className="font-medium max-md:shrink-0">{PRESETS[props.preset]}</span>}
           {current?.from && current.to && (
-            <span className={props.preset !== 'custom' ? 'text-muted-foreground' : undefined}>{formatDayRange(current.from, current.to)}</span>
+            <span className={cn('max-md:truncate', props.preset !== 'custom' && 'text-muted-foreground')}>{formatDayRange(current.from, current.to)}</span>
           )}
           <ChevronDown className="ml-auto text-muted-foreground" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto p-0">
+      <PopoverContent align="start" className="w-auto max-w-[calc(100vw-1rem)] p-0">
         <div className="flex flex-col sm:flex-row">
           <nav aria-label="Date range presets" className="flex flex-wrap gap-1 border-b p-2 sm:w-44 sm:flex-col sm:flex-nowrap sm:border-r sm:border-b-0">
             {(Object.keys(PRESETS) as Preset[])
@@ -84,7 +84,7 @@ export function DateRangePicker(props: {
                     setOpen(false);
                   }}
                   className={cn(
-                    'rounded-md px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                    'rounded-md px-3 py-1.5 pointer-coarse:min-h-9 text-left text-sm text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
                     props.preset === p && 'bg-accent font-medium text-accent-foreground',
                   )}
                   aria-pressed={props.preset === p}
@@ -108,8 +108,8 @@ export function DateRangePicker(props: {
               onSelect={setDraft}
               className="p-3 [--cell-size:--spacing(9)]"
             />
-            <div className="flex items-center gap-2 border-t p-3">
-              <p className="mr-auto text-sm text-muted-foreground" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-2 border-t p-3">
+              <p className="mr-auto min-w-0 basis-full text-sm text-muted-foreground sm:basis-auto" aria-live="polite">
                 {tooLong ? (
                   <span className="text-destructive">Pick a range of a year or less.</span>
                 ) : draft?.from ? (

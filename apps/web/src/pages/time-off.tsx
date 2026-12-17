@@ -51,7 +51,7 @@ export function TimeOffPage() {
               : 'Ask for time off or send new hours. The scheduling team approves them, then they count.'
         }
       />
-      <div className="grid max-w-5xl gap-4">
+      <div className="grid max-w-5xl min-w-0 gap-4">
         {canApprove && <Requests />}
         {canApprove && <HoursRequestsCard />}
         {canRequest && <Mine />}
@@ -76,7 +76,7 @@ function ListSkeleton({ label }: { label: string }) {
 function Requests() {
   const query = useQuery({ queryKey: ['time-off', 'requests'], queryFn: () => api<TimeOffRequests>('/time-off/requests') });
   return (
-    <Card className="gap-3">
+    <Card className="gap-3 max-md:*:data-[slot=card-content]:px-4 max-md:*:data-[slot=card-header]:px-4">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Inbox className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -118,7 +118,7 @@ function Requests() {
                       key={r.id}
                       r={r}
                       action={
-                        <span className="flex flex-wrap items-center justify-end gap-1">
+                        <span className="flex flex-wrap items-center justify-end gap-1 max-md:justify-between">
                           <span className="text-xs text-muted-foreground">
                             {r.status === 'approved' ? 'Approved' : 'Declined'}
                             {r.decidedBy && ` by ${r.decidedBy}`}
@@ -141,8 +141,8 @@ function Requests() {
 
 function RequestRow({ r, action }: { r: TimeOffRequest; action: ReactNode }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-      <div className="min-w-0 flex-1">
+    <li className="flex flex-wrap items-center gap-3 px-3 py-2.5 max-md:flex-col max-md:items-stretch">
+      <div className="min-w-0 flex-1 max-md:w-full">
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <Link to="/staff/$staffId" params={{ staffId: r.staff.id }} search={{ tab: 'timeoff' }} className="font-medium hover:underline">
             {r.staff.name}
@@ -196,9 +196,9 @@ function Mine() {
   );
 
   return (
-    <Card className="gap-3">
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div className="space-y-1.5">
+    <Card className="gap-3 max-md:*:data-[slot=card-content]:px-4 max-md:*:data-[slot=card-header]:px-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 max-md:flex-col">
+        <div className="min-w-0 space-y-1.5">
           <CardTitle className="flex items-center gap-2 text-base">
             <Sun className="size-4 text-muted-foreground" aria-hidden="true" />
             <HelpTarget help={STAFF_HELP.myTimeOff}>My time off</HelpTarget>
@@ -285,8 +285,8 @@ function MineList({
       ) : (
         <ul className="divide-y rounded-lg border">
           {entries.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-              <div className="min-w-0 flex-1">
+            <li key={t.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 max-md:flex-col max-md:items-stretch">
+              <div className="min-w-0 flex-1 max-md:w-full">
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                   {TIME_OFF_LABELS[t.kind]}
                   {multi && <span className="font-normal text-muted-foreground">· {t.staff.name}</span>}

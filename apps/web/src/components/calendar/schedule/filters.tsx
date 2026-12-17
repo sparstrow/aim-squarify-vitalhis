@@ -71,10 +71,10 @@ function FilterList({
       <div className="flex items-center justify-between">
         <legend className="text-xs font-semibold">{title}</legend>
         <div className="flex gap-2 text-xs">
-          <button type="button" className="text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => onChange(new Set())}>
+          <button type="button" className="text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9 pointer-coarse:px-1" onClick={() => onChange(new Set())}>
             Select all
           </button>
-          <button type="button" className="text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => onChange(new Set(options.map((o) => o.key)))}>
+          <button type="button" className="text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9 pointer-coarse:px-1" onClick={() => onChange(new Set(options.map((o) => o.key)))}>
             Clear
           </button>
         </div>
@@ -87,7 +87,7 @@ function FilterList({
       )}
       <div className="max-h-40 space-y-0.5 overflow-y-auto">
         {shown.map((o) => (
-          <label key={o.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-muted">
+          <label key={o.key} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-muted pointer-coarse:min-h-9">
             <Checkbox checked={!off.has(o.key)} onCheckedChange={() => toggle(o.key)} />
             <span className="truncate">{o.label}</span>
           </label>
@@ -111,7 +111,7 @@ export function FilterPopover({ data, filters, onChange }: { data: CalendarRespo
           {count > 0 && <Badge className="h-4 min-w-4 justify-center px-1 text-[10px]">{count}</Badge>}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 space-y-4">
+      <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-4 max-md:max-h-[70dvh] max-md:overflow-y-auto">
         <FilterList title="Staff" searchable options={options.staff} off={filters.staff} onChange={(staff) => onChange({ ...filters, staff })} />
         <FilterList title="Discipline" options={options.discipline} off={filters.discipline} onChange={(discipline) => onChange({ ...filters, discipline })} />
         <FilterList title="Location" options={options.location} off={filters.location} onChange={(location) => onChange({ ...filters, location })} />

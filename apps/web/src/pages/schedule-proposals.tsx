@@ -70,7 +70,7 @@ export function ScheduleProposalsPage() {
               aria-pressed={filter === s}
               onClick={() => setFilter(s)}
               className={cn(
-                'rounded-full border px-3 py-1 text-xs transition-colors duration-(--dur-fast)',
+                'rounded-full border px-3 py-1 text-xs transition-colors duration-(--dur-fast) pointer-coarse:min-h-9',
                 filter === s ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent',
               )}
             >
@@ -80,7 +80,7 @@ export function ScheduleProposalsPage() {
         })}
         <HelpTarget help={PROPOSAL_HELP.statuses}>{null}</HelpTarget>
         {(list.data?.items ?? []).some((i) => i.holdUntil && daysLeft(i.holdUntil) <= 2) && (
-          <span className="ml-auto flex items-center gap-1 text-xs text-warning">
+          <span className="ml-auto flex items-center gap-1 text-xs text-warning max-md:ml-0">
             <HelpTarget help={PROPOSAL_HELP.holdEnds}>Holds ending soon</HelpTarget>
           </span>
         )}
@@ -107,28 +107,32 @@ export function ScheduleProposalsPage() {
                   onClick={() => open(i.clientId, 'proposal')}
                   className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{i.clientName}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {i.status === 'needs_schedule'
-                        ? 'Has a weekly goal, no standing sessions yet'
-                        : [
-                            i.version ? `Version ${i.version}` : null,
-                            `${i.sessions} ${i.sessions === 1 ? 'session' : 'sessions'}`,
-                            i.holdUntil ? `held until ${dayText(i.holdUntil)} (${daysLeft(i.holdUntil)} days left)` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                  <span className="contents max-md:flex max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-1.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{i.clientName}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {i.status === 'needs_schedule'
+                          ? 'Has a weekly goal, no standing sessions yet'
+                          : [
+                              i.version ? `Version ${i.version}` : null,
+                              `${i.sessions} ${i.sessions === 1 ? 'session' : 'sessions'}`,
+                              i.holdUntil ? `held until ${dayText(i.holdUntil)} (${daysLeft(i.holdUntil)} days left)` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                      </span>
+                    </span>
+                    <span className="contents max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-1.5">
+                      {i.holdUntil && daysLeft(i.holdUntil) <= 2 && (
+                        <Badge variant="outline" className="shrink-0 border-warning/50 text-warning">
+                          Hold ends soon
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className={cn('shrink-0', STATUS_TONE[i.status])}>
+                        {PROPOSAL_LIST_STATUS_LABELS[i.status]}
+                      </Badge>
                     </span>
                   </span>
-                  {i.holdUntil && daysLeft(i.holdUntil) <= 2 && (
-                    <Badge variant="outline" className="shrink-0 border-warning/50 text-warning">
-                      Hold ends soon
-                    </Badge>
-                  )}
-                  <Badge variant="outline" className={cn('shrink-0', STATUS_TONE[i.status])}>
-                    {PROPOSAL_LIST_STATUS_LABELS[i.status]}
-                  </Badge>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </button>
               </li>

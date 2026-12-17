@@ -67,7 +67,7 @@ export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId
 
   return (
     <section className="space-y-3" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
           <Plane className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.clientTimeOff}>Time off</HelpTarget>
@@ -163,7 +163,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
             <DialogTitle>{entry ? 'Change time off' : 'Add time off'}</DialogTitle>
             <DialogDescription>Days the family says the client is away. New drafts leave those sessions out.</DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
             <div className="space-y-2">
               <Label htmlFor={`${ids}-from`}>First day</Label>
               <Input
@@ -193,7 +193,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
             {!oneDay && <p className="text-xs text-muted-foreground">Part of a day only goes with a single day.</p>}
             {partDay && oneDay && (
               <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
+                <div className="min-w-0 space-y-2">
                   <Label htmlFor={`${ids}-start`}>From</Label>
                   <Select value={start} onValueChange={setStart}>
                     <SelectTrigger id={`${ids}-start`} className="w-full">
@@ -208,7 +208,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-2">
+                <div className="min-w-0 space-y-2">
                   <Label htmlFor={`${ids}-end`}>To</Label>
                   <Select value={end} onValueChange={setEnd}>
                     <SelectTrigger id={`${ids}-end`} className="w-full">

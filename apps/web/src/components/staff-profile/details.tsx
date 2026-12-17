@@ -229,7 +229,7 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
                     setMode(m);
                   }}
                   className={cn(
-                    'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground pointer-coarse:h-9 transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                     mode === m && 'bg-background text-foreground shadow-sm',
                   )}
                 >

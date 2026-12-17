@@ -118,11 +118,12 @@ export function SlotFinderPage() {
   const actions = (c: SlotCandidate) => {
     if (!asked || !result || c.group === 'cant') return null;
     return (
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div className="flex shrink-0 flex-wrap gap-2 max-md:w-full">
         {booking.openAt && (
           <Button
             size="sm"
             variant={c.group === 'fits' ? 'default' : 'outline'}
+            className="max-md:flex-1"
             onClick={() =>
               booking.openAt!({
                 staffId: c.staffId,
@@ -143,6 +144,7 @@ export function SlotFinderPage() {
           <Button
             size="sm"
             variant="outline"
+            className="max-md:flex-1"
             disabled={addDraft.isPending}
             onClick={() =>
               addDraft.mutate({
@@ -172,7 +174,7 @@ export function SlotFinderPage() {
     const total = result!.dates.length;
     const wantsMore = c.minWeekHours !== null && c.weekHours < c.minWeekHours;
     return (
-      <li key={c.staffId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <li key={c.staffId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 max-md:flex-col max-md:items-stretch max-md:gap-2.5">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.name}</span>
@@ -209,33 +211,35 @@ export function SlotFinderPage() {
       {booking.sheet}
 
       <Card>
-        <CardHeader>
+        <CardHeader className="max-md:px-4">
           <CardTitle>
             <HelpTarget help={SLOT_FINDER_HELP.slot}>The slot</HelpTarget>
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="max-md:px-4">
           {options.isError ? (
             <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
           ) : !options.data ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {Array.from({ length: 7 }, (_, i) => (
                 <Skeleton key={i} className="h-14" />
               ))}
             </div>
           ) : (
             <form
-              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid gap-4 max-md:grid-cols-2 max-md:gap-3 sm:grid-cols-2 lg:grid-cols-4"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (canSearch) run();
               }}
             >
-              <div className="space-y-1.5">
-                <Label htmlFor={`${ids}-date`}>{form.weeks > 1 ? 'First day' : 'Day'}</Label>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor={`${ids}-date`} className="max-md:flex max-md:min-h-7 max-md:items-center">
+                  {form.weeks > 1 ? 'First day' : 'Day'}
+                </Label>
                 <Input id={`${ids}-date`} type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <HelpTarget help={SLOT_FINDER_HELP.repeat}>
                   <Label htmlFor={`${ids}-repeat`}>Repeat</Label>
                 </HelpTarget>
@@ -252,11 +256,11 @@ export function SlotFinderPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={`${ids}-start`}>Start</Label>
                 <Input id={`${ids}-start`} type="time" step={900} value={form.start} onChange={(e) => set({ start: e.target.value })} />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={`${ids}-end`}>End</Label>
                 <Input id={`${ids}-end`} type="time" step={900} value={form.end} onChange={(e) => set({ end: e.target.value })} aria-invalid={!timesOk || !quarter} />
                 {!timesOk ? (
@@ -265,13 +269,13 @@ export function SlotFinderPage() {
                   !quarter && <p className="text-xs text-destructive">Use times on the quarter hour.</p>
                 )}
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5 max-md:col-span-2">
                 <HelpTarget help={SLOT_FINDER_HELP.service}>
                   <Label htmlFor={`${ids}-service`}>Service</Label>
                 </HelpTarget>
                 <Combobox id={`${ids}-service`} value={form.serviceId} options={options.data.services} placeholder="Pick a service" onChange={(id) => set({ serviceId: id })} />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5 max-md:col-span-2">
                 <HelpTarget help={SLOT_FINDER_HELP.location}>
                   <Label htmlFor={`${ids}-location`}>Location</Label>
                 </HelpTarget>
@@ -289,7 +293,7 @@ export function SlotFinderPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5 max-md:col-span-2">
                 <HelpTarget help={SLOT_FINDER_HELP.client}>
                   <Label htmlFor={`${ids}-client`}>Client (optional)</Label>
                 </HelpTarget>
@@ -304,7 +308,7 @@ export function SlotFinderPage() {
                   )}
                 </div>
               </div>
-              <div className="flex items-end">
+              <div className="flex items-end max-md:col-span-2">
                 <Button type="submit" className="w-full" disabled={!canSearch}>
                   <CalendarSearch aria-hidden="true" />
                   {search.isPending ? 'Finding…' : 'Find who can take it'}
@@ -365,7 +369,7 @@ export function SlotFinderPage() {
           ) : (
             groups.map((g) => (
               <Card key={g.group} className="gap-0 py-0">
-                <CardHeader className="flex flex-row items-center justify-between gap-2 border-b px-4 py-3 [.border-b]:pb-3">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b px-4 py-3 [.border-b]:pb-3">
                   <CardTitle className="text-base">
                     <HelpTarget help={g.help}>
                       {g.title} ({g.list.length})
