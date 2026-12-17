@@ -45,6 +45,8 @@ export const proposalSessionSchema = z.object({
   clientAway: z.boolean(),
   /** Another session in this proposal overlaps: the same therapist, or the client. */
   clash: z.object({ staff: z.boolean(), client: z.boolean() }),
+  /** The therapist's other session at this time makes a dyad with this client. */
+  dyad: z.boolean(),
   /** Other therapists who fit this slot with nothing in the way. */
   otherFits: z.number().int(),
   /** Ticked from the family's reply: they can't do this one. */

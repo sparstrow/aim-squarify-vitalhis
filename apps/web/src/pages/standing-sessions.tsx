@@ -48,6 +48,7 @@ import {
   type ExportScope,
   type TableView,
   type TableViewConfig,
+  isWarningNote,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -66,6 +67,8 @@ import {
   SortHeader,
   GroupByMenu,
   GroupHeaderRow,
+  PhoneSort,
+  RowCards,
   SELECT_COL_WIDTH,
   StatusTabs,
   useTableKeyboard,
@@ -80,6 +83,7 @@ import {
 import { TablePagination, type PageSize } from '@/components/data-table/pagination';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
+import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import {
@@ -96,6 +100,7 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { api, apiBlob } from '@/lib/api';
 import { clockLabel, formatHours } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -192,7 +197,7 @@ function NotSet({ value }: { value: string | null }) {
 }
 
 function Checks({ row }: { row: StandingListRow }) {
-  const problems = row.warnings.filter((w) => w.kind !== 'no_hours');
+  const problems = row.warnings.filter((w) => !isWarningNote(w));
   if (!problems.length) {
     if (!row.checkedOn) return <span className="text-muted-foreground">Ended</span>;
     const note = row.warnings[0];
@@ -224,7 +229,7 @@ function renderCell(column: string, s: StandingListRow) {
     case 'day':
       return dayName(s.weekday);
     case 'time':
-      return <span className="whitespace-nowrap tabular-nums">{standingTimeText(s)}</span>;
+      return <span className="whitespace-nowrap tabular-nums max-md:whitespace-normal">{standingTimeText(s)}</span>;
     case 'service':
       return (
         <span className="block truncate" title={s.serviceName}>
@@ -257,6 +262,7 @@ function renderCell(column: string, s: StandingListRow) {
 export function StandingSessionsPage() {
   const allowed = useCan('schedule.plan');
   const canExport = useCan('data.export');
+  const phone = usePhone();
 
   const [tab, setTab] = useState<StandingTab>('current');
   const [filterTree, setFilterTree] = useState<StandingFilterTree>(emptyFilterTree<StandingFilterField>());
@@ -586,6 +592,9 @@ export function StandingSessionsPage() {
     };
   };
 
+  // On phones, day and time come first among a card's details.
+  const cardColumns = [...frozen.ordered].sort((a, b) => Number(b.key === 'day' || b.key === 'time') - Number(a.key === 'day' || a.key === 'time'));
+
   const rowLabel = (s: StandingListRow) => `${dayName(s.weekday)} ${standingTimeText(s)} standing session`;
 
   const renderDataRow = (s: StandingListRow) => {
@@ -655,7 +664,7 @@ export function StandingSessionsPage() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1">
+          <span className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
               items={tabItems}
               value={tab}
@@ -669,7 +678,8 @@ export function StandingSessionsPage() {
             </HelpTarget>
           </span>
 
-          <div className="relative w-full sm:w-52">
+          <div className="flex w-full items-center gap-1 md:contents">
+          <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
             <Label htmlFor="standing-search" className="sr-only">
               Search standing sessions
             </Label>
@@ -686,6 +696,7 @@ export function StandingSessionsPage() {
               autoComplete="off"
             />
           </div>
+          </div>
 
           <FilterMenu
             fields={filterFields}
@@ -699,6 +710,7 @@ export function StandingSessionsPage() {
             initialField={filterMenuField}
           />
 
+          <PhoneMore>
           <AdvancedFilterSheet
             open={advancedOpen}
             onOpenChange={setAdvancedOpen}
@@ -712,7 +724,8 @@ export function StandingSessionsPage() {
             triggerBadgeCount={advancedBadgeCount}
           />
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+            <PhoneSort columns={frozen.ordered} sort={sort} onSort={(next) => { setSort(next); setActiveViewId(null); }} />
             <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
               {summary ? `${summary.count.toLocaleString()} ${summary.count === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
@@ -721,7 +734,7 @@ export function StandingSessionsPage() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
               onClick={openShortcutsDialog}
               title="Keyboard shortcuts (?)"
               aria-label="Keyboard shortcuts"
@@ -819,6 +832,7 @@ export function StandingSessionsPage() {
               </span>
             )}
           </div>
+          </PhoneMore>
         </div>
 
         <FilterChips
@@ -840,11 +854,11 @@ export function StandingSessionsPage() {
             <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
               Clear
             </Button>
-            <div className="ml-auto flex items-center gap-2">
-              <Button variant="outline" size="sm" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => openBulk('remove', picked)}>
+            <div className="ml-auto flex items-center gap-2 max-md:w-full">
+              <Button variant="outline" size="sm" className="h-7 text-xs text-destructive hover:text-destructive max-md:flex-1" onClick={() => openBulk('remove', picked)}>
                 <Trash2 className="size-3.5" aria-hidden="true" /> Remove
               </Button>
-              <Button size="sm" className="h-7 text-xs" onClick={() => openBulk('edit', picked)}>
+              <Button size="sm" className="h-7 text-xs max-md:flex-1" onClick={() => openBulk('edit', picked)}>
                 <Pencil className="size-3.5" aria-hidden="true" /> Edit {picked.length === 1 ? 'session' : 'sessions'}
               </Button>
             </div>
@@ -881,8 +895,34 @@ export function StandingSessionsPage() {
           )
         ) : (
           /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
-          <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
-            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+          <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+            <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+              {phone ? (
+                <RowCards
+                  label="Standing sessions"
+                  rows={rows}
+                  loading={query.isPending}
+                  groups={renderedGroups?.map((g) => ({
+                    id: g.id,
+                    label: g.key === null ? 'Not set' : groupBy === 'weekday' ? dayName(Number(g.key)) : g.key,
+                    count: g.count,
+                    collapsed: prefs.collapsedGroups.has(g.id),
+                    onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                    rows: g.rows,
+                  }))}
+                  columns={cardColumns}
+                  titleKey="client"
+                  wideKeys={['service', 'checks']}
+                  renderCell={renderCell}
+                  rowId={(s) => s.id}
+                  rowLabel={rowLabel}
+                  openId={openId}
+                  onOpen={(s) => setOpenId(s.id)}
+                  selected={selected}
+                  onToggleSelect={(s) => toggleSelectOne(s.id)}
+                  selectAll={{ state: allPicked ? true : picked.length ? 'indeterminate' : false, onToggle: toggleSelectAll }}
+                />
+              ) : (
               <Table
                 style={{ minWidth: frozen.totalWidth }}
                 containerClassName={cn('min-h-0 flex-1 overflow-auto transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}
@@ -974,6 +1014,7 @@ export function StandingSessionsPage() {
                   )}
                 </TableBody>
               </Table>
+              )}
 
               {summary && (
                 <TablePagination

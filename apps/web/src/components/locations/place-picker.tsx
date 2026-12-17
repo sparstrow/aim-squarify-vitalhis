@@ -72,7 +72,7 @@ export function PlacePicker(p: Props) {
   const free = fitting.filter((r) => !r.full).length;
 
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
       <div className="space-y-1.5">
         <Label htmlFor={`${p.idPrefix}-location`}><HelpTarget help={ADMIN_HELP.placePickerLocation}>Location</HelpTarget></Label>
         <Select
@@ -121,7 +121,7 @@ export function PlacePicker(p: Props) {
           </SelectContent>
         </Select>
       </div>
-      <p id={`${p.idPrefix}-room-hint`} className={cn('col-span-2 text-xs', blocked ? 'font-medium text-destructive' : 'text-muted-foreground')} role={blocked ? 'alert' : undefined}>
+      <p id={`${p.idPrefix}-room-hint`} className={cn('col-span-2 text-xs max-md:col-span-1', blocked ? 'font-medium text-destructive' : 'text-muted-foreground')} role={blocked ? 'alert' : undefined}>
         {blocked ??
           (known && body && availability.data
             ? `${free} of ${fitting.length} ${discipline ? `${discipline.name} ` : ''}rooms have space at this time.${otherCount ? ` ${otherCount} for other disciplines not shown.` : ''}`
@@ -139,7 +139,7 @@ function Space({ room }: { room: RoomAvailability['rooms'][number] }) {
 
 function FreeText(p: Props) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
       <div className="space-y-1.5">
         <Label htmlFor={`${p.idPrefix}-location`}><HelpTarget help={ADMIN_HELP.placePickerLocation}>Location</HelpTarget></Label>
         <Input id={`${p.idPrefix}-location`} list={`${p.idPrefix}-locations`} value={p.location} maxLength={100} placeholder="Not set" onChange={(e) => p.onChange({ location: e.target.value })} autoComplete="off" />

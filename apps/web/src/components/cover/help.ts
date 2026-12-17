@@ -1,0 +1,65 @@
+import type { HelpMap } from '@/components/help/types';
+
+/** ⓘ help for sick-day cover. */
+export const COVER_HELP = {
+  page: {
+    title: 'Sick-day cover',
+    body: 'Pick a therapist and a day to see each of their sessions and who else could take it.',
+    note: 'For schedulers (Plan schedules). It only looks: nothing is booked, moved or cancelled.',
+  },
+  pick: {
+    title: 'Who’s out',
+    body: 'The therapist who can’t make it, and the day. Their sessions booked in Clockify are listed, with any in a draft that isn’t published yet.',
+    note: 'Looking is recorded in the audit log.',
+  },
+  alsoOff: {
+    title: 'Also off that day',
+    body: 'Other therapists with time off that day, approved or asked for. Record a sick call as time off so that person isn’t suggested for anyone else’s sessions.',
+  },
+  session: {
+    title: 'A session to cover',
+    body: 'One of their sessions that day, with the client, service and place, and who could take it at the same time.',
+  },
+  canTake: {
+    title: 'Can take it',
+    body: 'Offers the service, is free then, is within their weekly hours and maximum, isn’t on time off, fits the place, and isn’t on the client’s avoid list. The client’s preferred therapists come first, then those who already see the client.',
+  },
+  almost: {
+    title: 'Almost fits',
+    body: 'One thing is in the way, said in words (for example already booked, or hours at another location). Worth a look when nobody can take it.',
+  },
+  notice: {
+    title: 'Give notice before a change',
+    body: 'A flag on this client. The family wants to hear before their session is moved, cancelled or given to someone else.',
+  },
+  keep: {
+    title: 'Only them',
+    body: 'Set on this client’s service. Only the therapists listed for it may see them, so nobody else is suggested. If none of them can, cancel the session and tell the family.',
+    note: 'The session is still cancelled by you: cover changes nothing.',
+  },
+  siblings: {
+    title: 'Sibling also coming that day',
+    body: 'A linked brother or sister has a session that day too. If you cancel or move this one, check the family’s pick-up still works, and tell them.',
+  },
+  dyads: {
+    title: 'Dyad options',
+    body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, at the same place, and one session lasts the whole of the other.',
+    note: 'Suggestions only. Check with the therapists and families, then change the sessions yourself.',
+  },
+  hours: {
+    title: 'Hours this week',
+    body: 'Hours already in Clockify that week, with their weekly minimum and maximum when set. Wants more hours means they’re under their minimum.',
+  },
+  draft: {
+    title: 'Draft',
+    body: 'This session is only in the week’s draft, not in Clockify yet. Change its therapist in the Staff or Client view before publishing.',
+  },
+  clientAway: {
+    title: 'Client away',
+    body: 'The client has time off then, so there may be nothing to cover.',
+  },
+  outsideTimeOff: {
+    title: 'Outside their time off',
+    body: 'Their recorded time off that day is for other hours, so they may still take this session.',
+  },
+} satisfies HelpMap;

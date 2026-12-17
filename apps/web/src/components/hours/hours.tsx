@@ -125,7 +125,7 @@ function HoursDecision({ r }: { r: HoursRequest }) {
   });
   const label = `${r.staff.name}’s new hours from ${r.startsOn}`;
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5 max-md:w-full max-md:*:flex-1">
       <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate('declined')} aria-label={`Decline ${label}`}>
         {decide.isPending && decide.variables === 'declined' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
         Decline
@@ -141,8 +141,8 @@ function HoursDecision({ r }: { r: HoursRequest }) {
 /** One request: who, dates, hours, badges, and the decision or its result. */
 export function HoursRequestRow({ r, showStaff = true, action }: { r: HoursRequest; showStaff?: boolean; action?: ReactNode }) {
   return (
-    <li className="flex flex-wrap items-start gap-3 px-3 py-2.5">
-      <div className="min-w-0 flex-1 space-y-1">
+    <li className="flex flex-wrap items-start gap-3 px-3 py-2.5 max-md:flex-col max-md:items-stretch">
+      <div className="min-w-0 flex-1 space-y-1 max-md:w-full">
         <p className="flex flex-wrap items-center gap-2 text-sm">
           {showStaff && <span className="font-medium">{r.staff.name}</span>}
           {showStaff && <span className="text-muted-foreground">·</span>}
@@ -188,7 +188,7 @@ export function HoursRequestRow({ r, showStaff = true, action }: { r: HoursReque
 export function HoursRequestsCard() {
   const query = useQuery({ queryKey: ['hours', 'requests'], queryFn: () => api<HoursRequests>('/hours/requests') });
   return (
-    <Card className="gap-3">
+    <Card className="gap-3 max-md:*:data-[slot=card-content]:px-4 max-md:*:data-[slot=card-header]:px-4">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <CalendarClock className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -281,9 +281,9 @@ export function MyHoursCard() {
   );
 
   return (
-    <Card className="gap-3">
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div className="space-y-1.5">
+    <Card className="gap-3 max-md:*:data-[slot=card-content]:px-4 max-md:*:data-[slot=card-header]:px-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 max-md:flex-col">
+        <div className="min-w-0 space-y-1.5">
           <CardTitle className="flex items-center gap-2 text-base">
             <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
             <HelpTarget help={HOURS_HELP.myHours}>My hours</HelpTarget>
@@ -442,16 +442,16 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
               </Select>
             </div>
           )}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="hours-from">Starts on</Label>
               <Input id="hours-from" type="date" min={earliest} value={startsOn} onChange={(e) => setStartsOn(e.target.value)} aria-invalid={tooSoon} />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="hours-to">Ends on (optional)</Label>
               <Input id="hours-to" type="date" min={startsOn || undefined} value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2 max-sm:col-span-2">
               <Label htmlFor="hours-label">Name (optional)</Label>
               <Input id="hours-label" maxLength={60} placeholder="e.g. Winter term" value={label} onChange={(e) => setLabel(e.target.value)} />
             </div>
@@ -466,15 +466,15 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
             {DAYS.map((d) => {
               const r = rows[d]!;
               return (
-                <div key={d} className="grid grid-cols-[7rem_1fr_1fr_1.4fr] items-center gap-2">
-                  <label className="flex items-center gap-2 text-sm">
+                <div key={d} className="grid grid-cols-[7rem_1fr_1fr_1.4fr] items-center gap-2 max-md:grid-cols-2 max-md:gap-y-1.5 max-md:border-b max-md:py-2 max-md:last:border-b-0">
+                  <label className="flex min-w-0 items-center gap-2 text-sm max-md:order-1">
                     <Checkbox checked={r.on} onCheckedChange={(v) => set(d, { on: v === true })} />
                     {WEEKDAY_LABELS[d]}
                   </label>
-                  <Input type="time" step={900} value={r.start} disabled={!r.on} onChange={(e) => set(d, { start: e.target.value })} aria-label={`${WEEKDAY_LABELS[d]} from`} />
-                  <Input type="time" step={900} value={r.end} disabled={!r.on} onChange={(e) => set(d, { end: e.target.value })} aria-label={`${WEEKDAY_LABELS[d]} to`} />
+                  <Input type="time" step={900} value={r.start} disabled={!r.on} onChange={(e) => set(d, { start: e.target.value })} className="min-w-0 max-md:order-3" aria-label={`${WEEKDAY_LABELS[d]} from`} />
+                  <Input type="time" step={900} value={r.end} disabled={!r.on} onChange={(e) => set(d, { end: e.target.value })} className="min-w-0 max-md:order-4" aria-label={`${WEEKDAY_LABELS[d]} to`} />
                   <Select value={r.location} onValueChange={(location) => set(d, { location })} disabled={!r.on}>
-                    <SelectTrigger className="w-full" aria-label={`${WEEKDAY_LABELS[d]} location`}>
+                    <SelectTrigger className="w-full min-w-0 max-md:order-2" aria-label={`${WEEKDAY_LABELS[d]} location`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -12,13 +12,19 @@ export function SectionTabs<T extends string>({
   label,
   idPrefix,
 }: {
-  tabs: { id: T; label: string; count?: number }[];
+  tabs: { id: T; label: string; count?: number; /** The count is something to look at (amber), not just a total. */ attention?: boolean }[];
   active: T;
   onChange: (t: T) => void;
   label: string;
   idPrefix: string;
 }) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // On a narrow screen the row scrolls: keep the open tab in sight.
+  useEffect(() => {
+    const tab = refs.current[active];
+    const row = tab?.parentElement;
+    if (tab && row) row.scrollLeft = tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2;
+  }, [active]);
   const onKeyDown = (e: KeyboardEvent) => {
     const i = tabs.findIndex((t) => t.id === active);
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
@@ -29,7 +35,7 @@ export function SectionTabs<T extends string>({
     refs.current[t.id]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className="-mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b" onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label={label} className="relative -mt-1 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" onKeyDown={onKeyDown}>
       {tabs.map((t) => {
         const on = t.id === active;
         return (
@@ -51,7 +57,9 @@ export function SectionTabs<T extends string>({
             )}
           >
             {t.label}
-            {t.count !== undefined && <span className="rounded-full bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums">{t.count}</span>}
+            {t.count !== undefined && (
+              <span title={t.attention ? `${t.count} to check` : undefined} className={cn('rounded-full px-1.5 text-[11px] tabular-nums', t.attention ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400' : 'bg-muted text-muted-foreground')}>{t.count}</span>
+            )}
           </button>
         );
       })}

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
   ASSISTANT_SERVICE_NAME,
-  CLIENT_EXCLUDED_TEXT,
+  CLIENT_EXCLUDED_TEXT, keepTherapistText,
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
@@ -22,6 +22,8 @@ import {
   type EditOptions,
   type ServiceOptions,
   type WorkSetting,
+  DYAD_TEXT,
+  dyadRefusedText,
 } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -120,6 +122,9 @@ function initialForm(d: CreateDefaults): Form {
 }
 
 /** The start of every session the form describes, in local time. */
+/** Sessions then that don't make a dyad with this client. */
+const doubleBooked = (c: { booked: number; dyad: unknown }) => c.booked > 0 && c.dyad !== 'ok';
+
 export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'weekdays' | 'endMode' | 'count' | 'until'>): Date[] {
   const day = fromInputDate(f.date);
   const m = /^(\d{2}):(\d{2})$/.exec(f.startTime);
@@ -252,11 +257,11 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
 
   const check = useQuery({
-    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, sessions],
+    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, serviceName, sessions],
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, sessions },
+        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, service: serviceName, sessions },
       }),
     enabled: !!form.staffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
@@ -267,7 +272,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, sessions },
+        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, service: assistantTask?.name ?? ASSISTANT_SERVICE_NAME, sessions },
       }),
     enabled: alsoBookAssistant && !!assistantStaffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
@@ -279,14 +284,15 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => c.conflict || c.booked || c.clientAway || c.outsideAvailability || c.onHold).length;
-  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || c.booked || c.onHold).length;
+  const warnings = [...checks.values()].filter((c) => c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold).length;
+  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !bookingOutcome ? check.data.bookingNote : null;
   const wrongSetting = form.staffId && check.data && !bookingOutcome ? check.data.wrongSetting : null;
   // Clients to avoid: the server refuses the booking, so it can't be sent.
   const excluded = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.excluded);
+  const keep = form.staffId && form.clientId && check.data && !bookingOutcome ? check.data.keep : null;
   const assistantBookingNote = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.bookingNote : null;
   const assistantWrongSetting = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.wrongSetting : null;
   const assistantExcluded = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.excluded);
@@ -462,6 +468,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
               </p>
             )}
+            {keep && (
+              <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {keepTherapistText(keep)}
+              </p>
+            )}
             {wrongSetting && (
               <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                 <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -632,10 +644,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <Label htmlFor={`${ids}-date`}>{form.repeat ? 'Starts on' : 'Date'}</Label>
               {first && <span className="text-xs font-medium text-primary">{longDate.format(fromInputDate(form.date) ?? first)}</span>}
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-md:flex-wrap">
               <Popover>
                 <PopoverTrigger asChild>
-                  <Button id={`${ids}-date`} variant="outline" className="flex-1 justify-start font-normal">
+                  <Button id={`${ids}-date`} variant="outline" className="flex-1 justify-start font-normal max-md:min-w-40">
                     <CalendarDays className="text-muted-foreground" aria-hidden="true" />
                     {form.date}
                   </Button>
@@ -663,7 +675,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-start`}>Start</Label>
               <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
@@ -684,7 +696,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               />
               {first && firstEnd && firstEnd.getDate() !== first.getDate() && <p className="text-xs text-muted-foreground">Next day</p>}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 max-md:col-span-2">
               <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
                 <Label htmlFor={`${ids}-duration`}>Duration</Label>
               </HelpTarget>
@@ -727,7 +739,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                       On
                     </span>
                   </HelpTarget>
-                  <div className="flex flex-wrap gap-1" role="group" aria-labelledby={`${ids}-days`}>
+                  <div className="flex flex-wrap gap-1 max-md:flex-nowrap" role="group" aria-labelledby={`${ids}-days`}>
                     {WEEK.map((day) => {
                       const on = form.weekdays.includes(day);
                       return (
@@ -737,7 +749,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                           size="sm"
                           variant={on ? 'default' : 'outline'}
                           aria-pressed={on}
-                          className="w-11"
+                          className="w-11 max-md:w-auto max-md:min-w-0 max-md:flex-1 max-md:px-0"
                           onClick={() => set({ weekdays: on ? form.weekdays.filter((d) => d !== day) : [...form.weekdays, day] })}
                         >
                           {weekdayName(day)}
@@ -747,7 +759,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   </div>
                   {!form.weekdays.length && <p className="text-xs text-destructive">Pick at least one day.</p>}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
                   <div className="space-y-1.5">
                     <HelpTarget help={APPOINTMENTS_HELP.repeatEnds} label="Ends">
                       <Label htmlFor={`${ids}-ends`}>Ends</Label>
@@ -865,14 +877,14 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         </fieldset>
       </div>
 
-      <SheetFooter className="flex-row items-center gap-2 border-t">
+      <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         {bookingOutcome ? (
-          <Button type="button" className="ml-auto" onClick={onDone}>
+          <Button type="button" className="ml-auto max-md:ml-0 max-md:flex-1" onClick={onDone}>
             Done
           </Button>
         ) : (
           <>
-            <span className="mr-auto text-xs text-muted-foreground" aria-live="polite">
+            <span className="mr-auto text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
               {!form.staffId || !form.clientId || !form.serviceId
                 ? 'Pick a therapist, client and service'
                 : tooMany
@@ -903,10 +915,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                                   ? 'Saved to Clockify'
                                   : `${sessions.length} sessions, saved to Clockify`}
             </span>
-            <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
+            <Button type="button" variant="outline" className="max-md:flex-1" onClick={onDone} disabled={save.isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!canSubmit}>
+            <Button type="submit" className="max-md:flex-1" disabled={!canSubmit}>
               <Check aria-hidden="true" />
               {save.isPending
                 ? 'Booking…'
@@ -1005,6 +1017,7 @@ function SessionList(p: {
       p.assistantRequested.has(k) ||
       !!c?.conflict ||
       !!c?.booked ||
+      c?.dyad === 'ok' ||
       !!c?.clientAway ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
@@ -1047,10 +1060,8 @@ function SessionList(p: {
               : r.message
             : c?.conflict
               ? conflictText(c.conflict)
-              : c?.booked
-                ? c.booked === 1
-                  ? 'Already has a session then'
-                  : `Already has ${c.booked} sessions then`
+              : c && doubleBooked(c)
+                ? `${c.booked === 1 ? 'Already has a session then' : `Already has ${c.booked} sessions then`}${Array.isArray(c.dyad) ? `. ${dyadRefusedText(c.dyad)}` : ''}`
                 : c?.clientAway
                   ? 'Client away then'
                   : c?.outsideAvailability
@@ -1058,7 +1069,8 @@ function SessionList(p: {
                     : c?.onHold
                       ? 'On hold for a proposal'
                       : null;
-          // Not a warning: there's just nothing to check this day against.
+          // Not warnings: a dyad, or nothing to check this day against.
+          const dyadNote = !r && !note && c?.dyad === 'ok';
           const noHours = !r && !note && c && !c.hoursSet;
           const assistantNote = ar
             ? ar.status === 'created'
@@ -1068,7 +1080,7 @@ function SessionList(p: {
               ? `Not booked (${p.assistantError})`
               : !r && ac?.conflict
                 ? conflictText(ac.conflict)
-                : !r && ac?.booked
+                : !r && ac && doubleBooked(ac)
                   ? ac.booked === 1
                     ? 'Already has a session then'
                     : `Already has ${ac.booked} sessions then`
@@ -1088,7 +1100,7 @@ function SessionList(p: {
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : c?.booked || c?.clientAway || c?.outsideAvailability || c?.onHold || ac?.booked || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />
@@ -1106,6 +1118,7 @@ function SessionList(p: {
                     {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
                   </span>
                 )}
+                {dyadNote && !off && <span className="block text-xs text-muted-foreground">{DYAD_TEXT}</span>}
                 {noHours && !off && <span className="block text-xs text-muted-foreground">No hours set for this day</span>}
                 {ar?.status === 'created' && <span className="block text-xs text-success">Assistant: Booked</span>}
                 {assistantNote && !off && (

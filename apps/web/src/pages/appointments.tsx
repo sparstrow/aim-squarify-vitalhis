@@ -78,6 +78,8 @@ import {
   SortHeader,
   GroupByMenu,
   GroupHeaderRow,
+  PhoneSort,
+  RowCards,
   SELECT_COL_WIDTH,
   StatusTabs,
   useTableKeyboard,
@@ -92,11 +94,13 @@ import {
 import { TablePagination } from '@/components/data-table/pagination';
 import { DateRangePicker } from '@/components/date-range-picker';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
+import { PhoneMore } from '@/components/phone-more';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, apiBlob } from '@/lib/api';
 import { addDays, fromInputDate, PRESETS, presetRange, toInputDate, type Preset } from '@/lib/date-ranges';
 import { clockLabel, daysApart, formatDate, formatDuration, formatHours, formatMoney, formatRelative, formatTime } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -244,7 +248,7 @@ function SyncIndicator({ status }: { status: SyncStatus }) {
   const busy = running || waitingSince !== null || syncNow.isPending;
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-3 max-md:flex-wrap max-md:gap-y-1">
       <span className="flex items-center gap-1.5 text-sm text-muted-foreground" aria-live="polite">
         {busy ? (
           <>
@@ -413,6 +417,7 @@ export function AppointmentsPage() {
   const canDelete = useCan('appointments.delete');
   const canExport = useCan('data.export');
   const canSelect = canEdit || canDelete;
+  const phone = usePhone();
 
   const status = useSyncStatus();
   const initial = useMemo(() => loadInitialRangePrefs(), []);
@@ -956,6 +961,26 @@ export function AppointmentsPage() {
     }
   };
 
+  const groupHeading = (key: string | null): string =>
+    key === null ? 'Not set' : effectiveGroupBy === 'billable' ? (key === 'true' ? 'Billable' : 'Non-billable') : effectiveGroupBy === 'date' ? formatDateGroupKey(key) : key;
+
+  // Phone cards: date and time are one prominent line, and a session with no client is headed by its service.
+  const whenShown = frozen.ordered.some((c) => c.key === 'date' || c.key === 'start' || c.key === 'end');
+  const cardColumns: TableColumnDef[] = [
+    ...(whenShown ? [{ key: 'when', label: 'When', width: 0 }] : []),
+    ...frozen.ordered.filter((c) => c.key !== 'date' && c.key !== 'start' && c.key !== 'end'),
+  ];
+  const renderCardCell = (colKey: string, a: Appointment) => {
+    if (colKey === 'when')
+      return (
+        <span className="font-medium tabular-nums">
+          {formatDate(a.startAt)} · {formatTime(a.startAt)} – <EndTime startAt={a.startAt} endAt={a.endAt} />
+        </span>
+      );
+    if (colKey === 'client' && !a.clientName && a.serviceName) return <span className="block truncate font-medium">{a.serviceName}</span>;
+    return renderCellContent(colKey, a);
+  };
+
   const renderDataRow = (a: Appointment) => {
     const isSelected = selected.has(a.id);
     const isOpen = a.id === openId;
@@ -1034,7 +1059,7 @@ export function AppointmentsPage() {
         description={seesAll ? 'Sessions logged in Clockify, synced automatically.' : 'Your sessions logged in Clockify, synced automatically.'}
         actions={
           status.data?.configured && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 max-md:flex-wrap">
               <SyncIndicator status={status.data} />
               {booking.button}
             </div>
@@ -1052,6 +1077,7 @@ export function AppointmentsPage() {
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* Primary table toolbar: tabs -> search -> date range -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
             <StatusTabs
               items={tabItems}
               value={tab}
@@ -1060,8 +1086,10 @@ export function AppointmentsPage() {
                 setActiveViewId(null);
               }}
             />
+            </div>
 
-            <div className="relative w-full sm:w-52">
+            <div className="flex w-full items-center gap-1 md:contents">
+            <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
               <Label htmlFor="appt-search" className="sr-only">
                 Search appointments
               </Label>
@@ -1082,6 +1110,7 @@ export function AppointmentsPage() {
                 autoComplete="off"
               />
             </div>
+            </div>
 
             <DateRangePicker
               id="appt-range"
@@ -1090,7 +1119,7 @@ export function AppointmentsPage() {
               to={rangeOk ? range.to : null}
               onPreset={(preset) => updateRange({ preset })}
               onCustom={(from, to) => updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) })}
-              className="text-xs"
+              className="text-xs max-md:max-w-full max-md:min-w-0"
             />
 
             <FilterMenu
@@ -1108,6 +1137,7 @@ export function AppointmentsPage() {
               initialField={filterMenuField}
             />
 
+            <PhoneMore>
             <AdvancedFilterSheet
               open={advancedOpen}
               onOpenChange={setAdvancedOpen}
@@ -1124,7 +1154,8 @@ export function AppointmentsPage() {
               triggerBadgeCount={advancedBadgeCount}
             />
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+              <PhoneSort columns={frozen.ordered} sort={sort} onSort={(next) => { setSort(next); setActiveViewId(null); }} />
               <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
                 {summary ? `${summary.count.toLocaleString()} ${summary.count === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
               </span>
@@ -1133,7 +1164,7 @@ export function AppointmentsPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
                 onClick={openShortcutsDialog}
                 title="Keyboard shortcuts (?)"
                 aria-label="Keyboard shortcuts"
@@ -1243,6 +1274,7 @@ export function AppointmentsPage() {
                 </span>
               )}
             </div>
+            </PhoneMore>
           </div>
 
           {/* Active filter chips */}
@@ -1269,12 +1301,12 @@ export function AppointmentsPage() {
               <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
                 Clear
               </Button>
-              <div className="ml-auto flex items-center gap-2">
+              <div className="ml-auto flex items-center gap-2 max-md:w-full">
                 {canDelete && (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    className="h-7 text-xs text-destructive hover:text-destructive max-md:flex-1"
                     onClick={() => {
                       setBulkRows(picked);
                       setDeleteOpen(true);
@@ -1286,7 +1318,7 @@ export function AppointmentsPage() {
                 {canEdit && (
                   <Button
                     size="sm"
-                    className="h-7 text-xs"
+                    className="h-7 text-xs max-md:flex-1"
                     onClick={() => {
                       setBulkRows(picked);
                       setBulkOpen(true);
@@ -1331,8 +1363,35 @@ export function AppointmentsPage() {
             )
           ) : (
             /* contain:size pins the table card to remaining viewport height so only the rows scroll. */
-            <div className="flex min-h-80 flex-1 gap-3 [contain:size]">
-              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+            <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+                {phone ? (
+                  <RowCards
+                    label="Appointments"
+                    rows={rows}
+                    loading={query.isPending}
+                    groups={renderedGroups?.map((g) => ({
+                      id: g.id,
+                      label: groupHeading(g.key),
+                      count: g.count,
+                      collapsed: prefs.collapsedGroups.has(g.id),
+                      onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                      rows: g.rows,
+                    }))}
+                    columns={cardColumns}
+                    titleKey="client"
+                    badgeKey="billable"
+                    wideKeys={['when', 'service', 'tags']}
+                    renderCell={renderCardCell}
+                    rowId={(a) => a.id}
+                    rowLabel={(a) => `session on ${formatDate(a.startAt)}`}
+                    openId={openId}
+                    onOpen={(a) => setOpenId(a.id)}
+                    selected={selected}
+                    onToggleSelect={canSelect ? (a) => toggleSelectOne(a.id) : undefined}
+                    selectAll={canSelect ? { state: allPicked ? true : picked.length ? 'indeterminate' : false, onToggle: toggleSelectAll } : undefined}
+                  />
+                ) : (
                 <Table
                   style={{ minWidth: frozen.totalWidth }}
                   containerClassName={cn(
@@ -1412,16 +1471,7 @@ export function AppointmentsPage() {
                         const collapsed = prefs.collapsedGroups.has(g.id);
                         const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
                         const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
-                        const groupLabel =
-                          g.key === null
-                            ? 'Not set'
-                            : effectiveGroupBy === 'billable'
-                              ? g.key === 'true'
-                                ? 'Billable'
-                                : 'Non-billable'
-                              : effectiveGroupBy === 'date'
-                                ? formatDateGroupKey(g.key)
-                                : g.key;
+                        const groupLabel = groupHeading(g.key);
                         const groupSwatch =
                           effectiveGroupBy === 'billable' && g.key !== null ? (
                             <BillableBadge billable={g.key === 'true'} />
@@ -1459,6 +1509,7 @@ export function AppointmentsPage() {
                     )}
                   </TableBody>
                 </Table>
+                )}
 
                 {summary && (
                   <TablePagination

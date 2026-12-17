@@ -63,6 +63,8 @@ import {
   SortHeader,
   GroupByMenu,
   GroupHeaderRow,
+  PhoneSort,
+  RowCards,
   SELECT_COL_WIDTH,
   StatusTabs,
   useTableKeyboard,
@@ -76,6 +78,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { DetailRow } from '@/components/appointment-panel';
+import { PhoneMore } from '@/components/phone-more';
 import { DisciplinesDialog } from '@/components/disciplines-dialog';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -84,6 +87,7 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { api, apiBlob } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { HelpTarget } from '@/components/help/help-target';
 import { SERVICES_HELP } from '@/components/services-help';
@@ -276,22 +280,22 @@ function PriceGroups({ catalog }: { catalog: ServicesCatalog }) {
         <Layers className="size-4 text-primary" aria-hidden="true" />
         <HelpTarget help={SERVICES_HELP.priceGroups}>Price groups</HelpTarget>
       </h2>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-3 gap-2 md:gap-3 xl:grid-cols-5">
         {priceGroups.map((g) => (
-          <Card key={g.id} className="gap-1 px-4 py-3">
-            <Link to="/clients" search={{ priceGroup: g.id }} className="text-sm font-medium hover:underline">
+          <Card key={g.id} className="min-w-0 gap-1 px-4 py-3 max-md:gap-0.5 max-md:px-2.5 max-md:py-2">
+            <Link to="/clients" search={{ priceGroup: g.id }} className="min-w-0 text-sm font-medium break-words hover:underline max-md:text-xs max-md:leading-tight">
               {g.name}
             </Link>
-            <p className="text-2xl font-semibold tabular-nums">{g.clientCount.toLocaleString()}</p>
-            <p className="text-xs text-muted-foreground">{g.kind === 'custom' ? 'clients on their own Clockify rates' : 'clients'}</p>
+            <p className="text-2xl font-semibold tabular-nums max-md:text-xl">{g.clientCount.toLocaleString()}</p>
+            <p className="text-xs text-muted-foreground max-md:line-clamp-2 max-md:text-[11px] max-md:leading-tight">{g.kind === 'custom' ? 'clients on their own Clockify rates' : 'clients'}</p>
           </Card>
         ))}
-        <Card className="gap-1 px-4 py-3">
-          <Link to="/clients" search={{ priceGroup: 'none' }} className="text-sm font-medium hover:underline">
+        <Card className="min-w-0 gap-1 px-4 py-3 max-md:gap-0.5 max-md:px-2.5 max-md:py-2">
+          <Link to="/clients" search={{ priceGroup: 'none' }} className="min-w-0 text-sm font-medium break-words hover:underline max-md:text-xs max-md:leading-tight">
             Not assigned
           </Link>
-          <p className="text-2xl font-semibold tabular-nums">{rc.unassigned.toLocaleString()}</p>
-          <p className="text-xs text-muted-foreground">active clients</p>
+          <p className="text-2xl font-semibold tabular-nums max-md:text-xl">{rc.unassigned.toLocaleString()}</p>
+          <p className="text-xs text-muted-foreground max-md:line-clamp-2 max-md:text-[11px] max-md:leading-tight">active clients</p>
         </Card>
       </div>
 
@@ -534,6 +538,7 @@ export function ServicesPage() {
   const allowed = useCan('services.read');
   const canEdit = useCan('services.edit');
   const canExport = useCan('data.export');
+  const phone = usePhone();
   // Rates and price groups are dollar values (the server sends none without billing.read).
   const seesMoney = useCan('billing.read');
   const routeSearch = useSearch({ from: '/app/services' });
@@ -1115,6 +1120,19 @@ export function ServicesPage() {
     );
   };
 
+  const groupHeading = (key: string | null): string => {
+    switch (prefs.groupBy) {
+      case 'discipline':
+        return key === null ? NO_DISCIPLINE_LABEL : (disciplineName.get(key) ?? NO_DISCIPLINE_LABEL);
+      case 'type':
+        return key === 'internal' ? KIND_LABELS.internal : KIND_LABELS.client;
+      case 'status':
+        return key === 'active' ? 'Active' : 'Inactive';
+      default:
+        return key ?? 'Not set';
+    }
+  };
+
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
@@ -1136,9 +1154,9 @@ export function ServicesPage() {
         <ErrorState message={catalog.error.message} onRetry={() => void catalog.refetch()} />
       ) : !data ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-3 gap-2 md:gap-3 xl:grid-cols-5">
             {Array.from({ length: 5 }, (_, i) => (
-              <Skeleton key={i} className="h-24" />
+              <Skeleton key={i} className="h-24 max-md:h-16" />
             ))}
           </div>
           <Skeleton className="h-96" />
@@ -1159,6 +1177,7 @@ export function ServicesPage() {
 
             {/* Primary table toolbar */}
             <div className="flex flex-wrap items-center gap-2">
+              <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
               <StatusTabs
                 items={tabItems}
                 value={tab}
@@ -1167,8 +1186,10 @@ export function ServicesPage() {
                   setActiveViewId(null);
                 }}
               />
+              </div>
 
-              <div className="relative w-full sm:w-52">
+              <div className="flex w-full items-center gap-1 md:contents">
+              <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
                 <Label htmlFor="services-search" className="sr-only">
                   Search services
                 </Label>
@@ -1187,6 +1208,7 @@ export function ServicesPage() {
                   autoComplete="off"
                 />
               </div>
+              </div>
 
               <FilterMenu
                 fields={filterFields}
@@ -1203,6 +1225,7 @@ export function ServicesPage() {
                 initialField={filterMenuField}
               />
 
+              <PhoneMore>
               <AdvancedFilterSheet
                 open={advancedOpen}
                 onOpenChange={setAdvancedOpen}
@@ -1219,7 +1242,15 @@ export function ServicesPage() {
                 triggerBadgeCount={advancedBadgeCount}
               />
 
-              <div className="ml-auto flex flex-wrap items-center gap-2">
+              <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
+                <PhoneSort
+                  columns={frozen.ordered}
+                  sort={sort}
+                  onSort={(next) => {
+                    setSort(next);
+                    setActiveViewId(null);
+                  }}
+                />
                 <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
                   {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
                 </span>
@@ -1228,7 +1259,7 @@ export function ServicesPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-1 px-2 text-xs text-muted-foreground"
+                  className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
                   onClick={openShortcutsDialog}
                   title="Keyboard shortcuts (?)"
                   aria-label="Keyboard shortcuts"
@@ -1331,6 +1362,7 @@ export function ServicesPage() {
                   </span>
                 )}
               </div>
+              </PhoneMore>
             </div>
 
             {/* Active filter chips */}
@@ -1357,7 +1389,7 @@ export function ServicesPage() {
                 <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setSelected(new Set())}>
                   Clear
                 </Button>
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-2 max-md:w-full max-md:[&>*]:flex-1">
                   <Button size="sm" className="h-7 text-xs" onClick={() => setBulkOpen(true)}>
                     <Pencil className="size-3.5" aria-hidden="true" /> Edit {picked.length === 1 ? 'service' : 'services'}
                   </Button>
@@ -1366,8 +1398,43 @@ export function ServicesPage() {
             )}
 
             {/* contain:size: the table takes the space left on screen instead of growing the page. */}
-            <div className="flex min-h-64 flex-1 gap-3 [contain:size]">
-              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+            <div className="flex min-h-64 flex-1 gap-3 md:[contain:size]">
+              <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
+                {phone ? (
+                  rows.length === 0 ? (
+                    <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      No services match these filters.{' '}
+                      <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+                        <X className="mr-0.5 inline size-3" aria-hidden="true" />
+                        Clear filters
+                      </button>
+                    </p>
+                  ) : (
+                    <RowCards
+                      label="Services"
+                      rows={rows}
+                      groups={renderedGroups?.map((g) => ({
+                        id: g.id,
+                        label: groupHeading(g.key),
+                        count: g.rows.length,
+                        collapsed: prefs.collapsedGroups.has(g.id),
+                        onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                        rows: g.rows,
+                      }))}
+                      columns={frozen.ordered}
+                      titleKey="name"
+                      badgeKey="status"
+                      renderCell={renderCellContent}
+                      rowId={(s) => s.id}
+                      rowLabel={(s) => s.name}
+                      openId={openId}
+                      onOpen={(s) => setOpenId(s.id)}
+                      selected={selected}
+                      onToggleSelect={canEdit ? (s) => toggleSelectOne(s.id) : undefined}
+                      selectAll={canEdit ? { state: allPicked ? true : picked.length ? 'indeterminate' : false, onToggle: toggleSelectAll } : undefined}
+                    />
+                  )
+                ) : (
                 <Table style={{ minWidth: frozen.totalWidth }} containerClassName="min-h-0 flex-1 overflow-auto">
                   <TableHeader className="sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0">
                     <TableRow className="hover:bg-transparent" style={{ minHeight: densityMetrics.headerHeight }}>
@@ -1434,20 +1501,7 @@ export function ServicesPage() {
                         const collapsed = prefs.collapsedGroups.has(g.id);
                         const groupAllSelected = g.rows.length > 0 && g.rows.every((r) => selected.has(r.id));
                         const groupSomeSelected = !groupAllSelected && g.rows.some((r) => selected.has(r.id));
-                        const groupLabel =
-                          prefs.groupBy === 'discipline'
-                            ? g.key === null
-                              ? NO_DISCIPLINE_LABEL
-                              : (disciplineName.get(g.key) ?? NO_DISCIPLINE_LABEL)
-                            : prefs.groupBy === 'type'
-                            ? g.key === 'internal'
-                              ? KIND_LABELS.internal
-                              : KIND_LABELS.client
-                            : prefs.groupBy === 'status'
-                              ? g.key === 'active'
-                                ? 'Active'
-                                : 'Inactive'
-                              : (g.key ?? 'Not set');
+                        const groupLabel = groupHeading(g.key);
                         const groupSwatch =
                           prefs.groupBy === 'status' && g.key !== null ? (
                             <Badge variant="outline" className={cn('font-normal', g.key !== 'active' && 'text-muted-foreground')}>
@@ -1486,6 +1540,7 @@ export function ServicesPage() {
                     )}
                   </TableBody>
                 </Table>
+                )}
                 <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground">
                   {rows.length.toLocaleString()} of {data.services.length.toLocaleString()} services. Rates are per hour, from each “Project Template” project in Clockify; change them there and they update here on the next sync.
                 </p>

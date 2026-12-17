@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -7,6 +8,14 @@ import {
   EXPORT_MAX_ROWS,
   clientBulkUpdateSchema,
   clientCareStatusUpdateSchema,
+  clientDyadUpdateSchema,
+  clientFlagsUpdateSchema,
+  clientSessionDaysUpdateSchema,
+  clientSiblingInputSchema,
+  CLIENT_SIBLINGS_MAX,
+  type ClientGrouping,
+  type SiblingOptions,
+  type ClientFlags,
   clientLastDayUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
@@ -20,6 +29,7 @@ import {
   type ClientBulkResult,
   type ClientExportColumn,
   type CareStatus,
+  type DyadSetting,
   type ClientDetail,
   type ClientFacetOption,
   type ClientFilterField,
@@ -45,6 +55,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { isExcluded } from '../lib/exclusions.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
@@ -89,6 +100,7 @@ const CONTACT_LATERAL = `
 
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 const idParams = z.object({ id: z.string().uuid() });
+const siblingParams = z.object({ id: z.uuid(), siblingId: z.uuid() });
 const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -746,8 +758,24 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   }
 
   async function loadFullDetail(id: string): Promise<ClientDetail> {
-    const { rows } = await db.query<ClientRow & { clockify_project_id: string }>(
-      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id FROM clients c${SESS_LATERAL}
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string; dyad: DyadSetting | null; flags: ClientFlags; grouping: ClientGrouping }>(
+      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad,
+              json_build_object(
+                'noticeBeforeChange', c.notice_before_change,
+                'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep),
+                'keptStaff', coalesce((
+                  SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'services', t.services) ORDER BY lower(t.name), t.id)
+                    FROM (SELECT st.id, st.name, json_agg(sv.name ORDER BY lower(sv.name)) AS services
+                            FROM client_service_staff k JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL JOIN services sv ON sv.id = k.service_id
+                            JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL
+                           WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep
+                           GROUP BY st.id, st.name) t), '[]')) AS flags,
+              json_build_object(
+                'sessionDays', c.session_days,
+                'siblings', coalesce((
+                  SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY lower(s.name), s.id)
+                    FROM clients s WHERE s.sibling_group = c.sibling_group AND s.id <> c.id AND s.deleted_at IS NULL), '[]')) AS grouping
+         FROM clients c${SESS_LATERAL}
         WHERE c.id = $1 AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
       [id, config.clockify.workspaceIds],
     );
@@ -779,6 +807,9 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     ]);
     return {
       ...toClient(r),
+      dyad: r.dyad,
+      flags: r.flags,
+      grouping: r.grouping,
       sessionsLastYear: year.rows[0]!.n,
       rates: rates.rows.map((x) => ({
         serviceId: x.service_id,
@@ -909,6 +940,127 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityId: id,
         metadata: { changed: ['careStatus'] },
       });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Can this client share a therapist with another at the same time, and if not, who said no. */
+  app.put('/api/clients/:id/dyad', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { dyad } = clientDyadUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.dyad === dyad) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET dyad = $2 WHERE id = $1`, [id, dyad]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['dyad'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** The client's flags, replaced as a whole (now just "give notice before a change"; keeping a therapist is per service). */
+  app.put('/api/clients/:id/flags', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const input = clientFlagsUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.flags.noticeBeforeChange === input.noticeBeforeChange) return current;
+
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await tx.query(`UPDATE clients SET notice_before_change = $2 WHERE id = $1`, [id, input.noticeBeforeChange]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['flags'] },
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** How the client's therapies should fall across the week. */
+  app.put('/api/clients/:id/session-days', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { sessionDays } = clientSessionDaysUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.grouping.sessionDays === sessionDays) return current;
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET session_days = $2 WHERE id = $1`, [id, sessionDays]);
+      await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: id, metadata: { changed: ['sessionDays'] } });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Clients of the same workspace who aren't already this client's siblings. */
+  app.get('/api/clients/:id/sibling-options', { preHandler: requirePermission(db, 'clients.edit') }, async (req): Promise<SiblingOptions> => {
+    const { id } = idParams.parse(req.params);
+    const { rows: clients } = await db.query<{ id: string; name: string }>(
+      `SELECT c.id, c.name FROM clients me
+         JOIN clients c ON c.workspace_id = me.workspace_id AND c.id <> me.id AND c.deleted_at IS NULL AND NOT c.archived
+          AND (me.sibling_group IS NULL OR c.sibling_group IS DISTINCT FROM me.sibling_group)
+        WHERE me.id = $1 AND me.deleted_at IS NULL AND me.workspace_id = ANY($2::text[])
+        ORDER BY lower(c.name), c.id`,
+      [id, config.clockify.workspaceIds],
+    );
+    await writeAudit(db, { ...auditContext(req), action: 'clients.viewed', outcome: 'success', entityType: 'clients', entityId: id, metadata: { count: clients.length } });
+    return { clients };
+  });
+
+  /** Make two clients siblings. Anyone already linked to either becomes a sibling of both. */
+  app.post('/api/clients/:id/siblings', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { siblingId } = clientSiblingInputSchema.parse(req.body);
+    await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ id: string; sibling_group: string | null; workspace_id: string }>(
+        `SELECT id, sibling_group, workspace_id FROM clients WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE`,
+        [[id, siblingId]],
+      );
+      const me = rows.find((r) => r.id === id)!;
+      const other = rows.find((r) => r.id === siblingId);
+      if (!other || other.id === id || other.workspace_id !== me.workspace_id) throw new HttpError(400, 'bad_choice', 'Pick a client from the list.');
+      if (me.sibling_group && me.sibling_group === other.sibling_group) return;
+      const groups = [me.sibling_group, other.sibling_group].filter((g): g is string => !!g);
+      const group = groups[0] ?? randomUUID();
+      const { rows: joined } = await tx.query<{ id: string }>(
+        `UPDATE clients SET sibling_group = $1 WHERE (id = ANY($2::uuid[]) OR sibling_group = ANY($3::uuid[])) AND sibling_group IS DISTINCT FROM $1 RETURNING id`,
+        [group, [id, siblingId], groups],
+      );
+      const { rows: size } = await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM clients WHERE sibling_group = $1 AND deleted_at IS NULL`, [group]);
+      if (size[0]!.n > CLIENT_SIBLINGS_MAX) throw new HttpError(409, 'too_many_siblings', `No more than ${CLIENT_SIBLINGS_MAX} siblings can be linked.`);
+      for (const c of new Set([id, ...joined.map((j) => j.id)]))
+        await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: c, metadata: { changed: ['siblings'] } });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Take one sibling out of this client's family. */
+  app.delete('/api/clients/:id/siblings/:siblingId', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, siblingId } = siblingParams.parse(req.params);
+    await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ group: string }>(
+        `UPDATE clients s SET sibling_group = NULL FROM clients me
+          WHERE me.id = $1 AND s.id = $2 AND s.id <> me.id AND s.sibling_group = me.sibling_group
+          RETURNING me.sibling_group AS group`,
+        [id, siblingId],
+      );
+      if (!rows[0]) throw new HttpError(404, 'not_found', 'They’re no longer linked. Reload the page.');
+      // A family of one isn't a family.
+      const { rows: alone } = await tx.query<{ id: string }>(
+        `UPDATE clients SET sibling_group = NULL WHERE sibling_group = $1 AND (SELECT count(*) FROM clients WHERE sibling_group = $1 AND deleted_at IS NULL) = 1 RETURNING id`,
+        [rows[0].group],
+      );
+      for (const c of new Set([id, siblingId, ...alone.map((a) => a.id)]))
+        await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: c, metadata: { changed: ['siblings'] } });
     });
     return loadDetail(id, seesMoney(req));
   });

@@ -29,6 +29,7 @@ import {
   type ProposalSession,
   type ScheduleProposal,
   type SlotFinderResult,
+  DYAD_TEXT,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,9 +45,10 @@ import { HelpTarget } from '@/components/help/help-target';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
-import { problemText } from '@/pages/slot-finder';
+import { problemText } from '@/components/slot-finder/problem-text';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
@@ -111,7 +113,7 @@ export function ProposalTab({ clientId }: { clientId: string }) {
   if (query.isPending) {
     return (
       <div className="space-y-3 p-4" aria-busy="true" aria-label="Loading the proposal">
-        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-8 w-64 max-w-full" />
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-72 w-full" />
       </div>
@@ -184,13 +186,14 @@ function ProposalBody({
           <Badge variant="secondary">{PROPOSAL_STATUS_LABELS[proposal.version.status]}</Badge>
         </p>
         {draftingNow && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setEditing({ session: null })}>
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+            <Button variant="outline" size="sm" className="max-md:flex-1" onClick={() => setEditing({ session: null })}>
               <Plus aria-hidden="true" />
               Add session
             </Button>
             <Button
               size="sm"
+              className="max-md:flex-1"
               disabled={recommend.isPending || !proposal.hasAvailability}
               onClick={() =>
                 (!proposal.sessions.length || window.confirm(`Replace the ${proposal.sessions.length} sessions shown with a new recommendation?`)) &&
@@ -207,7 +210,7 @@ function ProposalBody({
       <ProposalActions proposal={proposal} onChange={onChange} />
       {!proposal.hasAvailability && (
         <p className="rounded-md border border-warning/40 px-3 py-2 text-sm" role="status">
-          Add when the client can come on the Agreed schedule tab first: Recommend places sessions only inside those times.
+          Add when the client can come on the Availability tab first: Recommend places sessions only inside those times.
         </p>
       )}
 
@@ -220,7 +223,7 @@ function ProposalBody({
         ) : (
           <ul className="flex flex-wrap gap-2">
             {proposal.goals.map((g) => (
-              <li key={g.serviceId} className={cn('rounded-md border px-3 py-1.5 text-sm', !g.met && 'border-warning/50')}>
+              <li key={g.serviceId} className={cn('max-w-full rounded-md border px-3 py-1.5 text-sm', !g.met && 'border-warning/50')}>
                 <span className="flex items-center gap-1.5">
                   {g.met ? (
                     <CircleCheck className="size-4 text-success" aria-hidden="true" />
@@ -238,7 +241,7 @@ function ProposalBody({
       </section>
 
       <section aria-label="The week" className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">
             <HelpTarget help={PROPOSAL_HELP.week}>The week</HelpTarget>
           </h3>
@@ -248,7 +251,7 @@ function ProposalBody({
             </span>
           )}
         </div>
-        <WeekGrid proposal={proposal} agreed={agreed} onOpen={(s) => setEditing({ session: s })} />
+        <WeekSchedule proposal={proposal} agreed={agreed} onOpen={(s) => setEditing({ session: s })} />
       </section>
 
       {proposal.history.length > 0 && <VersionHistory proposal={proposal} />}
@@ -263,6 +266,95 @@ function ProposalBody({
           onClose={() => setEditing(null)}
         />
       )}
+    </div>
+  );
+}
+
+function WeekSchedule({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const phone = usePhone();
+  return phone ? <WeekList proposal={proposal} agreed={agreed} onOpen={onOpen} /> : <WeekGrid proposal={proposal} agreed={agreed} onOpen={onOpen} />;
+}
+
+/** Phone view of the proposal week: days and sessions as a vertical list, with no sideways scroll. */
+function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const windows = agreed?.availability ?? [];
+  const days = [1, 2, 3, 4, 5, 6, 7].filter(
+    (d) => proposal.sessions.some((s) => s.weekday === d) || windows.some((w) => w.weekday === d),
+  );
+  if (!days.length) {
+    return <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No sessions in this proposal yet.</p>;
+  }
+  return (
+    <div className="divide-y rounded-lg border">
+      {days.map((d) => {
+        const mine = proposal.sessions.filter((s) => s.weekday === d).sort((a, b) => toMin(a.start) - toMin(b.start));
+        const dayWindows = windows.filter((w) => w.weekday === d).sort((a, b) => toMin(a.start) - toMin(b.start));
+        return (
+          <div key={d} className="p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <p className="text-xs font-semibold">
+                {WEEKDAY_NAMES[d - 1]} <span className="font-normal text-muted-foreground">{dateText(addDays(proposal.version.weekOf, d - 1))}</span>
+              </p>
+              {dayWindows.length > 0 && (
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                  Available {dayWindows.map((w) => `${formatHm(w.start)}–${w.end === '24:00' ? 'end of day' : formatHm(w.end)}`).join(', ')}
+                </p>
+              )}
+            </div>
+            {mine.length === 0 ? (
+              <p className="mt-1.5 text-xs text-muted-foreground">No sessions</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {mine.map((s) => {
+                  const bad = sessionIssues(s);
+                  return (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpen(s)}
+                        aria-label={`${WEEKDAY_NAMES[d - 1]} ${formatHm(s.start)} to ${formatHm(s.end)}, ${s.serviceName}, ${s.staffName ?? 'no therapist'}${bad.length ? `. ${bad.join('. ')}` : ''}`}
+                        className={cn(
+                          'w-full rounded-md border bg-card px-3 py-2 text-left text-sm transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                          bad.length ? 'border-destructive/70' : 'border-primary/40',
+                        )}
+                      >
+                        <span className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                          <span className="tabular-nums">
+                            {formatHm(s.start)}–{formatHm(s.end)}
+                          </span>
+                          {s.dyad && <Badge variant="secondary">Dyad</Badge>}
+                        </span>
+                        <span className="mt-0.5 block">
+                          {s.serviceName}{' '}
+                          <span className={s.staffName ? 'text-muted-foreground' : 'text-destructive'}>
+                            · {s.staffName ?? 'No therapist'}
+                          </span>
+                        </span>
+                        {bad.length > 0 ? (
+                          <span className="mt-1 space-y-0.5">
+                            {bad.map((issue) => (
+                              <span key={issue} className="flex items-start gap-1 text-xs text-destructive">
+                                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                                <span>{issue}</span>
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          s.otherFits > 0 && (
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {s.otherFits} other {s.otherFits === 1 ? 'fit' : 'fits'}
+                            </span>
+                          )
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -353,6 +445,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                     </span>
                     <span className="block truncate">{s.serviceName}</span>
                     <span className={cn('block truncate', s.staffName ? 'text-muted-foreground' : 'text-destructive')}>{s.staffName ?? 'No therapist'}</span>
+                    {s.dyad && <span className="block truncate text-muted-foreground">Dyad</span>}
                     {bad.length > 0 ? (
                       <span className="mt-0.5 flex items-center gap-1 text-destructive">
                         <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
@@ -476,6 +569,7 @@ function SessionDialog({
             <DialogTitle>{session ? 'Change a session' : 'Add a session'}</DialogTitle>
             <DialogDescription>A weekly session in this proposal. It’s re-checked when you save.</DialogDescription>
           </DialogHeader>
+          {session?.dyad && <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{DYAD_TEXT}</p>}
           {issues.length > 0 && (
             <ul className="space-y-0.5 rounded-md border border-destructive/40 px-3 py-2 text-sm" role="status">
               {issues.map((t) => (
@@ -487,8 +581,8 @@ function SessionDialog({
             </ul>
           )}
           <fieldset disabled={readOnly} className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
+              <div className="min-w-0 space-y-2 max-md:col-span-2">
                 <Label htmlFor={`${ids}-day`}>Day</Label>
                 <Select value={String(weekday)} onValueChange={(v) => setWeekday(Number(v))}>
                   <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -503,7 +597,7 @@ function SessionDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-start`}>From</Label>
                 <Select value={start} onValueChange={setStart}>
                   <SelectTrigger id={`${ids}-start`} className="w-full">
@@ -518,7 +612,7 @@ function SessionDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-end`}>To</Label>
                 <Select value={end} onValueChange={setEnd}>
                   <SelectTrigger id={`${ids}-end`} className="w-full">
@@ -582,7 +676,7 @@ function SessionDialog({
                       {almost.map((c) => (
                         <SelectItem key={c.staffId} value={c.staffId}>
                           {c.name}
-                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS) : ''}</span>
+                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : ''}</span>
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -609,9 +703,9 @@ function SessionDialog({
                 Remove
               </Button>
             ) : (
-              <span />
+              <span className="max-sm:hidden" />
             )}
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-sm:w-full [&>button]:max-sm:flex-1">
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                 {readOnly ? 'Close' : 'Cancel'}
               </Button>
@@ -706,7 +800,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
             )}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 max-md:flex-col max-md:items-stretch">
           <p className="mr-auto text-sm text-muted-foreground">
             {!proposal.sessions.length
               ? 'Add sessions, then mark it as proposed once you’ve offered it to the family.'
@@ -714,11 +808,13 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
                 ? `Pick a therapist for ${missing === 1 ? 'the session' : `${missing} sessions`} without one before proposing.`
                 : 'Ready? Mark it as proposed when you offer it to the family: it freezes this version and holds the times.'}
           </p>
-          {withdraw}
-          <Button size="sm" disabled={act.isPending || !proposal.sessions.length || missing > 0} onClick={() => act.mutate('propose')}>
-            {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-            Mark as proposed
-          </Button>
+          <div className="contents max-md:flex max-md:flex-wrap max-md:gap-2 [&>button]:max-md:flex-1">
+            {withdraw}
+            <Button size="sm" disabled={act.isPending || !proposal.sessions.length || missing > 0} onClick={() => act.mutate('propose')}>
+              {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+              Mark as proposed
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -726,7 +822,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
   if (status === 'proposed') {
     return (
       <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-md:flex-col max-md:items-stretch">
           <p className="mr-auto text-sm">
             <HelpTarget help={PROPOSAL_HELP.hold}>
               {proposal.holdUntil ? (
@@ -739,18 +835,20 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
               )}
             </HelpTarget>
           </p>
-          {withdraw}
-          <Button size="sm" variant="outline" onClick={() => setReplying(true)}>
-            <MessageSquareReply aria-hidden="true" />
-            Record the reply
-          </Button>
-          <Button size="sm" onClick={() => setAccepting(true)}>
-            <CircleCheck aria-hidden="true" />
-            Accept
-          </Button>
+          <div className="contents max-md:flex max-md:flex-wrap max-md:gap-2">
+            {withdraw}
+            <Button size="sm" variant="outline" className="max-md:flex-1" onClick={() => setReplying(true)}>
+              <MessageSquareReply aria-hidden="true" />
+              Record the reply
+            </Button>
+            <Button size="sm" className="max-md:flex-1" onClick={() => setAccepting(true)}>
+              <CircleCheck aria-hidden="true" />
+              Accept
+            </Button>
+          </div>
         </div>
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <HelpTarget help={PROPOSAL_HELP.summary}>
               <span className="text-sm font-medium">Summary to send</span>
             </HelpTarget>
@@ -774,7 +872,7 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
   }
   if (status === 'changes_requested') {
     return (
-      <div className="flex flex-wrap items-start gap-2 rounded-lg border border-warning/50 bg-warning/5 px-3 py-2">
+      <div className="flex flex-wrap items-start gap-2 rounded-lg border border-warning/50 bg-warning/5 px-3 py-2 max-md:flex-col max-md:items-stretch">
         <div className="mr-auto min-w-0 space-y-0.5 text-sm">
           <p className="font-medium">The family asked for changes</p>
           {proposal.version.status === 'changes_requested' && proposal.sessions.some((s) => s.cantDo) && (
@@ -782,11 +880,13 @@ function ProposalActions({ proposal, onChange }: { proposal: ScheduleProposal; o
           )}
           {proposal.version.replyNote && <p className="whitespace-pre-wrap text-muted-foreground">“{proposal.version.replyNote}”</p>}
         </div>
-        {withdraw}
-        <Button size="sm" disabled={act.isPending} onClick={() => act.mutate('versions')}>
-          {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
-          Make version {proposal.version.number + 1}
-        </Button>
+        <div className="contents max-md:flex max-md:flex-wrap max-md:gap-2 [&>button]:max-md:flex-1">
+          {withdraw}
+          <Button size="sm" disabled={act.isPending} onClick={() => act.mutate('versions')}>
+            {act.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            Make version {proposal.version.number + 1}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -857,8 +957,9 @@ function ReplyDialog({ proposal, onSaved, onClose }: { proposal: ScheduleProposa
               <ul className="max-h-48 divide-y overflow-y-auto rounded-md border">
                 {sessions.map((s) => (
                   <li key={s.id}>
-                    <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                    <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm max-md:items-start">
                       <Checkbox
+                        className="max-md:mt-0.5"
                         checked={cantDo.has(s.id)}
                         onCheckedChange={(v) =>
                           setCantDo((prev) => {
@@ -869,11 +970,13 @@ function ReplyDialog({ proposal, onSaved, onClose }: { proposal: ScheduleProposa
                           })
                         }
                       />
-                      <span className="tabular-nums">
-                        {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)}
-                      </span>
-                      <span className="truncate text-muted-foreground">
-                        {s.serviceName} · {s.staffName ?? 'No therapist'}
+                      <span className="contents max-md:flex max-md:min-w-0 max-md:flex-1 max-md:flex-col">
+                        <span className="shrink-0 tabular-nums">
+                          {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)}
+                        </span>
+                        <span className="min-w-0 truncate text-muted-foreground">
+                          {s.serviceName} · {s.staffName ?? 'No therapist'}
+                        </span>
                       </span>
                     </label>
                   </li>
@@ -922,7 +1025,7 @@ function VersionHistory({ proposal }: { proposal: ScheduleProposal }) {
         {proposal.history.map((v) => (
           <li key={v.number}>
             <details className="group rounded-lg border px-3 py-2">
-              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm">
+              <summary className="flex flex-wrap cursor-pointer list-none items-center gap-2 text-sm pointer-coarse:min-h-9">
                 <span className="font-medium">Version {v.number}</span>
                 <Badge variant="outline">{PROPOSAL_STATUS_LABELS[v.status]}</Badge>
                 <span className="text-xs text-muted-foreground">
@@ -1020,11 +1123,11 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
             <Label htmlFor={`${formId}-start`} className="flex items-center gap-1">
               Start date <HelpTarget help={PROPOSAL_HELP.startDate}>{null}</HelpTarget>
             </Label>
-            <Input id={`${formId}-start`} type="date" min={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-44" aria-invalid={!valid} />
+            <Input id={`${formId}-start`} type="date" min={today} value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-44 max-md:w-full" aria-invalid={!valid} />
             {!valid && <p className="text-xs text-destructive">Pick a date from today on.</p>}
           </div>
           <section aria-label="Checks from the start date" className="space-y-1.5">
-            <p className="flex items-center justify-between text-sm font-medium">
+            <p className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm font-medium">
               <HelpTarget help={PROPOSAL_HELP.acceptCheck}>Checked again from {valid ? dateText(startDate) : 'the start date'}</HelpTarget>
               {check.data && (
                 <span className={cn('text-xs font-normal', bad ? 'text-destructive' : 'text-success')}>{bad ? `${bad} no longer ${bad === 1 ? 'fits' : 'fit'}` : 'Everything still fits'}</span>
@@ -1053,6 +1156,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
                           {SHORT_DAYS[s.weekday - 1]} {formatHm(s.start)}–{formatHm(s.end)} · {s.serviceName} · {s.staffName ?? 'No therapist'}
                         </span>
                         {issues.length > 0 && <span className="block text-xs text-destructive">{issues.join(' · ')}</span>}
+                        {s.dyad && <span className="block text-xs text-muted-foreground">{DYAD_TEXT}</span>}
                       </span>
                     </li>
                   );

@@ -73,6 +73,6 @@ export const PROPOSAL_HELP = {
   },
   therapist: {
     title: 'Therapist',
-    body: 'Who could take this slot, checked like the Slot Finder: Fits first (preferred therapists at the top), then Almost fits with what’s in the way.',
+    body: 'Who could take this slot, checked like the Slot Finder: Fits first (preferred therapists at the top), then Almost fits with what’s in the way. “Could be a dyad with …” means they’re booked with one client both of you allow a dyad with: your call.',
   },
 } satisfies HelpMap;

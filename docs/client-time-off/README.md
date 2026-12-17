@@ -5,7 +5,7 @@ Plan: [scheduling-plan.md](../scheduling-plan.md) (the first step after the sche
 ## Overview
 Days, or part of one day, a client is away ("we're away the week of Mar 15", "no session Tuesday after 3"). The scheduling team records it once; families don't sign in.
 
-- **Where it's entered:** the client's **Agreed schedule** (the profile's Agreed schedule tab, or the side sheet from the Client view), in a **Time off** section under the standing sessions. Add, change or remove; upcoming and current entries only (past ones aren't listed).
+- **Where it's entered:** the client's **Agreed schedule** (the profile's **Availability** tab, beside Client availability, or the side sheet from the Client view), in a **Time off** section under the standing sessions. Add, change or remove; upcoming and current entries only (past ones aren't listed).
 - **Fields:** first and last day; **Part of the day** (from / to, quarter hours, "End of day"), only for a single day; a **reason** (*Vacation*, *Sick*, *School / activity*, *Other*); an optional short **note** for the team, never clinical details.
 - **What it does:**
   - **New drafts** (any source: standing sessions, last week, another draft) leave out sessions that fall in it. The "Draft started" message says how many: "1 left out: client away".

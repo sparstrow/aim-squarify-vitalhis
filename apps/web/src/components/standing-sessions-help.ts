@@ -14,7 +14,7 @@ export const STANDING_HELP = {
   day: { title: 'Day', body: 'The weekday it repeats on, every week.' },
   checks: {
     title: 'Checks',
-    body: 'What may not work on the next date it falls on: the therapist’s hours, location and last day, clashes, the client’s time off and times, and whether an assistant is needed.',
+    body: 'What may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist), the client’s time off and times, and whether an assistant is needed.',
     note: 'Warnings only. They never stop a save.',
   },
   from: { title: 'From', body: 'The first date the weekly session applies.' },

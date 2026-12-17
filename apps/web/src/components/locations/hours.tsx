@@ -92,12 +92,12 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
                   />
                   {h ? (
                     canEdit ? (
-                      <span className="flex items-center gap-2">
-                        <Input type="time" step={900} value={h.opens} onChange={(e) => setDay(d, { ...h, opens: e.target.value })} className="w-32" aria-label={`${DAY_NAMES[d]} opens`} />
+                      <span className="flex items-center gap-2 max-md:w-full">
+                        <Input type="time" step={900} value={h.opens} onChange={(e) => setDay(d, { ...h, opens: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" aria-label={`${DAY_NAMES[d]} opens`} />
                         <span className="text-muted-foreground" aria-hidden="true">
                           –
                         </span>
-                        <Input type="time" step={900} value={h.closes} onChange={(e) => setDay(d, { ...h, closes: e.target.value })} className="w-32" aria-label={`${DAY_NAMES[d]} closes`} />
+                        <Input type="time" step={900} value={h.closes} onChange={(e) => setDay(d, { ...h, closes: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" aria-label={`${DAY_NAMES[d]} closes`} />
                       </span>
                     ) : (
                       <span className="text-sm tabular-nums">
@@ -139,8 +139,8 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
                 <li key={i} className="flex flex-wrap items-center gap-3 py-2">
                   {canEdit ? (
                     <>
-                      <Input value={h.name} maxLength={80} placeholder="Name, e.g. Christmas Day" onChange={(e) => setHoliday(i, { name: e.target.value })} className="min-w-48 flex-1" aria-label="Holiday name" />
-                      <Input type="date" value={h.date} onChange={(e) => setHoliday(i, { date: e.target.value })} className="w-40" aria-label="Date" />
+                      <Input value={h.name} maxLength={80} placeholder="Name, e.g. Christmas Day" onChange={(e) => setHoliday(i, { name: e.target.value })} className="min-w-48 flex-1 max-md:min-w-0 max-md:basis-full" aria-label="Holiday name" />
+                      <Input type="date" value={h.date} onChange={(e) => setHoliday(i, { date: e.target.value })} className="w-40 max-md:min-w-0 max-md:flex-1" aria-label="Date" />
                       <label className="flex items-center gap-2 text-sm">
                         <Switch checked={h.repeatsYearly} onCheckedChange={(v) => setHoliday(i, { repeatsYearly: v })} />
                         Every year

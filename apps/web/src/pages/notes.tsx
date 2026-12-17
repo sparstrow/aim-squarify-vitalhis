@@ -27,15 +27,17 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { FilterChips, FilterMenu, SortHeader, StatusTabs, type FilterFieldDef } from '@/components/data-table';
+import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, StatusTabs, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { NOTES_HELP } from '@/components/notes/help';
+import { PhoneMore } from '@/components/phone-more';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ApiRequestError, api, apiBlob } from '@/lib/api';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import { formatDate, formatRelative, formatTime } from '@/lib/format';
 import { useCan, useCanAny, useSession } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
@@ -75,6 +77,8 @@ const COLUMNS: { key: NoteSortKey; label: string; className: string }[] = [
   { key: 'status', label: 'Status', className: 'w-28' },
 ];
 
+const PHONE_COLUMNS = COLUMNS.map((c) => ({ key: c.key, label: c.label, width: 0, sortKey: c.key }));
+
 const NOTE_EXPORT_COLUMNS = [
   { key: 'record', label: 'Record' },
   { key: 'type', label: 'Type' },
@@ -90,6 +94,7 @@ const NOTE_EXPORT_COLUMNS = [
 export function NotesPage() {
   const allowed = useCanAny(NOTE_READ_PERMISSIONS);
   const canExport = useCan('data.export');
+  const phone = usePhone();
   const { data: session } = useSession();
   const navigate = useNavigate();
   const openClientProfile = useOpenClientProfile();
@@ -157,6 +162,100 @@ export function NotesPage() {
   if (query.isError && query.error instanceof ApiRequestError && query.error.status === 403) return <NoAccess />;
 
   const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS || hasColumnFilter;
+
+  const renderCellContent = (key: string, n: NoteWithEntity) => {
+    const Icon = ENTITY_ICONS[n.entity.type];
+    const invalid = n.status === 'invalid';
+    switch (key) {
+      case 'record':
+        return (
+          <span className="flex items-center gap-2">
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate">{n.entity.name}</span>
+          </span>
+        );
+      case 'type':
+        return (
+          <Badge variant="outline" className="font-normal">
+            {NOTE_ENTITY_LABELS[n.entity.type]}
+          </Badge>
+        );
+      case 'note':
+        return (
+          <>
+            <p className={cn('text-sm leading-relaxed break-words whitespace-pre-wrap', invalid && 'text-muted-foreground line-through')}>{n.body}</p>
+            {invalid && n.invalid && (
+              <p className="mt-1 text-xs text-destructive">
+                Marked invalid by {n.invalid.by.name} · {when(n.invalid.at)} — {n.invalid.reason}
+              </p>
+            )}
+          </>
+        );
+      case 'addedBy':
+        return (
+          <span className="flex items-center gap-2">
+            <span
+              className={cn(
+                'inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold',
+                invalid ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary',
+              )}
+              aria-hidden="true"
+            >
+              {initials(n.author.name)}
+            </span>
+            <span className="truncate">{n.author.name}</span>
+          </span>
+        );
+      case 'date':
+        return <span title={formatRelative(n.createdAt)}>{when(n.createdAt)}</span>;
+      default:
+        return invalid ? (
+          <Badge variant="outline" className="border-destructive/30 bg-destructive/10 font-normal text-destructive">
+            Invalid
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
+            Valid
+          </Badge>
+        );
+    }
+  };
+
+  const typeFilter = availableTypes.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by record type">
+          <span className="mr-1 text-xs font-medium text-muted-foreground">
+            <HelpTarget help={NOTES_HELP.recordType}>Record type</HelpTarget>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant={selectedTypes.length === 0 ? 'secondary' : 'outline'}
+            className={cn('h-7 rounded-full px-3 text-xs', selectedTypes.length === 0 && 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15')}
+            aria-pressed={selectedTypes.length === 0}
+            onClick={() => setSelectedTypes([])}
+          >
+            All types
+          </Button>
+          {availableTypes.map((t) => {
+            const Icon = ENTITY_ICONS[t];
+            const active = selectedTypes.includes(t);
+            return (
+              <Button
+                key={t}
+                type="button"
+                size="sm"
+                variant={active ? 'secondary' : 'outline'}
+                className={cn('h-7 gap-1.5 rounded-full px-3 text-xs', active && 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15')}
+                aria-pressed={active}
+                onClick={() => toggleType(t)}
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {NOTE_ENTITY_LABELS[t]}
+              </Button>
+            );
+          })}
+        </div>
+  );
 
   const clearFilters = () => {
     setSearch('');
@@ -242,7 +341,7 @@ export function NotesPage() {
 
       <section aria-label="Filter notes" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex max-w-full min-w-0 items-center gap-1.5 md:contents">
             <StatusTabs
               items={[
                 { id: 'all', label: 'All' },
@@ -257,8 +356,8 @@ export function NotesPage() {
             </HelpTarget>
           </div>
 
-          <div className="flex items-center gap-1">
-            <div className="relative w-full sm:w-64">
+          <div className="flex w-full items-center gap-1 md:contents">
+            <div className="relative min-w-0 flex-1 md:w-64 md:flex-none">
               <Label htmlFor="notes-search" className="sr-only">
                 Search notes
               </Label>
@@ -281,9 +380,12 @@ export function NotesPage() {
             </HelpTarget>
           </div>
 
+          <FilterMenu fields={NOTE_FILTERS} value={filterTree} onChange={setFilterTree} />
+
+          <PhoneMore>
           <div className="flex items-center gap-1">
             <Select value={authorId} onValueChange={setAuthorId}>
-              <SelectTrigger size="sm" className="h-8 w-44 text-xs" aria-label="Filter by author">
+              <SelectTrigger size="sm" className="h-8 w-44 text-xs max-md:w-48" aria-label="Filter by author">
                 <SelectValue placeholder="All authors" />
               </SelectTrigger>
               <SelectContent>
@@ -300,7 +402,9 @@ export function NotesPage() {
             </HelpTarget>
           </div>
 
-          <FilterMenu fields={NOTE_FILTERS} value={filterTree} onChange={setFilterTree} />
+          <PhoneSort columns={PHONE_COLUMNS} sort={sort} onSort={setSort} />
+          {phone && typeFilter}
+          </PhoneMore>
 
           {hasFilters && (
             <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-muted-foreground" onClick={clearFilters}>
@@ -312,41 +416,7 @@ export function NotesPage() {
 
         <FilterChips fields={NOTE_FILTERS} value={filterTree} onChange={setFilterTree} />
 
-        {availableTypes.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by record type">
-            <span className="mr-1 text-xs font-medium text-muted-foreground">
-              <HelpTarget help={NOTES_HELP.recordType}>Record type</HelpTarget>
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant={selectedTypes.length === 0 ? 'secondary' : 'outline'}
-              className={cn('h-7 rounded-full px-3 text-xs', selectedTypes.length === 0 && 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15')}
-              aria-pressed={selectedTypes.length === 0}
-              onClick={() => setSelectedTypes([])}
-            >
-              All types
-            </Button>
-            {availableTypes.map((t) => {
-              const Icon = ENTITY_ICONS[t];
-              const active = selectedTypes.includes(t);
-              return (
-                <Button
-                  key={t}
-                  type="button"
-                  size="sm"
-                  variant={active ? 'secondary' : 'outline'}
-                  className={cn('h-7 gap-1.5 rounded-full px-3 text-xs', active && 'border border-primary/30 bg-primary/10 text-primary hover:bg-primary/15')}
-                  aria-pressed={active}
-                  onClick={() => toggleType(t)}
-                >
-                  <Icon className="size-3.5" aria-hidden="true" />
-                  {NOTE_ENTITY_LABELS[t]}
-                </Button>
-              );
-            })}
-          </div>
-        )}
+        {!phone && typeFilter}
       </section>
 
       {query.isError ? (
@@ -371,6 +441,23 @@ export function NotesPage() {
         )
       ) : (
         <Card className="gap-0 overflow-hidden py-0">
+          {phone ? (
+            <div className={cn('transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}>
+              <RowCards
+                label="Notes"
+                rows={notes}
+                loading={query.isPending}
+                columns={PHONE_COLUMNS}
+                titleKey="record"
+                badgeKey="status"
+                wideKeys={['note']}
+                renderCell={renderCellContent}
+                rowId={(n) => n.id}
+                rowLabel={(n) => n.entity.name}
+                onOpen={(n) => openRecord(n.entity)}
+              />
+            </div>
+          ) : (
           <Table containerClassName={cn('transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -467,6 +554,7 @@ export function NotesPage() {
                   })}
             </TableBody>
           </Table>
+          )}
           {data && (
             <p className="border-t bg-card px-4 py-2 text-xs text-muted-foreground tabular-nums">
               Showing {notes.length.toLocaleString()} {notes.length === 1 ? 'note' : 'notes'}

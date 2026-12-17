@@ -65,7 +65,7 @@ export const SCHEDULE_HELP = {
     body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',
   },
   clientAvailability: {
-    title: 'When they can come',
+    title: 'Client availability',
     body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
     note: 'Once set, booking, the session form, standing sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
   },
@@ -78,17 +78,17 @@ export const SCHEDULE_HELP = {
     body: 'Optional. Leave both empty for every week; set them for a window that only holds for a while, like a school term.',
   },
   preferredStaff: {
-    title: 'Preferred therapists',
-    body: 'Therapists the family would like, for example someone the child already knows. Recommend schedule tries them first. Someone on the client’s avoid list can’t be added.',
+    title: 'Therapists for this service',
+    body: 'The therapists the family would like for this service, for example someone the child already knows. They come first in the Slot Finder and Recommend schedule. Only therapists who offer the service are listed, and not anyone on the client’s avoid list. Each can have a note for the team.',
     note: 'The note is for the team only. Never clinical details.',
   },
   serviceLocations: {
     title: 'Different locations per service',
-    body: 'For a client who has some services at one clinic and some at another. Each service’s location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
+    body: 'For a client who has some services at one clinic and some at another. Switch it on under Services, then pick a location for each service (or No fixed location, for in-home or online). The location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',
-    body: 'Switch on any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a Therapy Assistance session at the same time, and standing sessions or appointments without one show a warning.',
+    body: 'Switch it on for any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a Therapy Assistance session at the same time, and standing sessions or appointments without one show a warning.',
     note: 'Warnings never block saving or booking.',
   },
   preferredAssistants: {

@@ -123,7 +123,7 @@ describe('slot finder', () => {
     expect(by(r, 'Finn')).toMatchObject({ group: 'cant', problems: [{ kind: 'excluded' }] });
     expect(by(r, 'Kai')).toMatchObject({ group: 'almost', problems: [{ kind: 'new_client' }] });
     const audit = (await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'slot_finder.searched'`)).rows;
-    expect(audit).toEqual([{ entity_type: 'client', entity_id: one, metadata: { days: 1, fits: 2, almost: 6 } }]);
+    expect(audit).toEqual([{ entity_type: 'client', entity_id: one, metadata: { days: 1, fits: 2, almost: 6, dyads: 0 } }]);
   });
 
   it('options: services, clients, locations and draft weeks, audited with counts', async () => {
@@ -163,5 +163,20 @@ describe('slot finder', () => {
     const mine = (await find(h.scheduler!, { weeks: 2, clientId: two })).json() as SlotFinderResult;
     expect(by(mine, 'Ann').problems.filter((p) => p.kind === 'booked')).toEqual([]);
     await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE id = $1`, [ss]);
+  });
+});
+
+describe('dyad offers', () => {
+  it('says who they are booked with when both clients can be in a dyad', async () => {
+    await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name, dyad) VALUES ($1, 'p2', 'Client Two', 'yes')`, [WS]);
+    const offer = async () => by((await find(h.scheduler!, { clientId: one })).json() as SlotFinderResult, 'Cara');
+    // Client One hasn't said yes yet.
+    expect((await offer()).dyadWith).toBeUndefined();
+    await t.db.query(`UPDATE clients SET dyad = 'yes' WHERE id = $1`, [one]);
+    const cara = await offer();
+    expect(cara.group).toBe('almost');
+    expect(cara.dyadWith).toEqual({ clientName: 'Client Two', start: '17:00', end: '18:00' });
+    const audit = await t.db.query<{ metadata: { dyads: number } }>(`SELECT metadata FROM audit_log WHERE action = 'slot_finder.searched' ORDER BY id DESC LIMIT 1`);
+    expect(audit.rows[0]!.metadata.dyads).toBe(1);
   });
 });

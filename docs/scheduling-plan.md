@@ -55,7 +55,7 @@ Rules for every step (CLAUDE.md):
 ---
 
 ## Next: Client time off — built
-See [client-time-off](client-time-off/README.md). Built as planned; time off is entered in the client's Agreed schedule (profile tab or side sheet), and new drafts from any source (not only standing sessions) leave away sessions out.
+See [client-time-off](client-time-off/README.md). Built as planned; time off is entered in the client's Agreed schedule (profile Availability tab or side sheet), and new drafts from any source (not only standing sessions) leave away sessions out.
 
 **Purpose:** when a family says "we're away the week of Mar 15" or "no session Tuesday after 3", the team records it once. The draft leaves those sessions out, the goal shows **Away** instead of **short**, and booking warns.
 
@@ -385,7 +385,7 @@ Three groups: **Fits**, **Almost fits** (one problem, shown in words: "Not after
 6. **Accept:** the accepted version becomes the client's **standing sessions** from a start date, and weekly drafts pick them up from there.
 
 ### 11a. The client's availability and needs (Built)
-- On the client profile (Agreed schedule tab): **When they can come**: weekly windows (weekday, from, to), each with a setting (Clinic, In-home, Online, School) and, for clinic, the location. A date range is optional ("until school ends").
+- On the client profile (Availability tab): **Client availability**: weekly windows (weekday, from, to), each with a setting (Clinic, In-home, Online, School) and, for clinic, the location. A date range is optional ("until school ends").
 - **Preferred therapists** (optional) and the existing **therapists to avoid**.
 - **Session shape**: how the weekly goal may be split ("2 h × 3" or "1 h × 6"), from the goal's session length, with a "flexible" switch. *As built:* no new switch; a goal with no session length already means flexible, and the goal card reads "any length".
 - This pulls *availability* and *preferred therapists* forward from "the rest of the client preferences". Once saved, booking, standing and draft checks warn on a session outside the client's availability (the four places, as every rule).

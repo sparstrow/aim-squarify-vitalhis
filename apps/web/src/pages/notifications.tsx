@@ -82,13 +82,15 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h3 className="font-medium">{d.title}</h3>
-              <Badge variant="outline" className="gap-1 font-normal">
-                <SubjectIcon className="size-3" aria-hidden="true" />
-                {n.subject.type === 'client' ? 'Client' : 'Staff'}: {n.subject.name}
+              <Badge variant="outline" className="max-w-full gap-1 font-normal">
+                <SubjectIcon className="size-3 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate">
+                  {n.subject.type === 'client' ? 'Client' : 'Staff'}: {n.subject.name}
+                </span>
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground">{d.problem}</p>
-            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs break-words text-muted-foreground">
               {left && n.left && (
                 <>
                   <div className="flex gap-1">
@@ -138,7 +140,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {actionable && (
                 <>
-                  <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => review.mutate({ n, action: 'remove' })}>
+                  <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy} onClick={() => review.mutate({ n, action: 'remove' })}>
                     {review.isPending && review.variables?.action === 'remove' ? (
                       <Loader2 className="animate-spin" aria-hidden="true" />
                     ) : (
@@ -146,7 +148,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                     )}
                     Remove service
                   </Button>
-                  <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => review.mutate({ n, action: 'keep' })}>
+                  <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy} onClick={() => review.mutate({ n, action: 'keep' })}>
                     {review.isPending && review.variables?.action === 'keep' ? (
                       <Loader2 className="animate-spin" aria-hidden="true" />
                     ) : (

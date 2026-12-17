@@ -5,7 +5,6 @@ import { toast } from 'sonner';
 import {
   ASSISTANT_SERVICE_NAME,
   PREFERRED_NOTE_MAX,
-  isAssistantService,
   type AgreedSchedule,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
@@ -13,17 +12,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
 
 /**
- * Therapist assistant settings on a client's agreed schedule: which of the client's services need
- * a therapist assistant alongside the therapist, and the preferred assistants for booking.
- * Needs `schedule.plan`.
+ * Preferred therapist assistants for a client, shown under the services table once any service needs
+ * an assistant (which services need one is a column of that table). Adding and removing are saved at
+ * once. Needs `schedule.plan`.
  */
-export function TherapistAssistantSection({
+export function PreferredAssistants({
   clientId,
   schedule,
   onSaved,
@@ -32,7 +30,6 @@ export function TherapistAssistantSection({
   schedule: AgreedSchedule;
   onSaved: (next: AgreedSchedule) => void;
 }) {
-  const headingId = useId();
   const ids = useId();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -45,20 +42,6 @@ export function TherapistAssistantSection({
     void queryClient.invalidateQueries({ queryKey: ['appointments'] });
     void queryClient.invalidateQueries({ queryKey: ['appointment-assistant-options'] });
   };
-
-  // Only services the client takes, never the assistant service itself.
-  const eligibleServices = schedule.services.filter((s) => !isAssistantService(s.name));
-  const eligibleIds = new Set(eligibleServices.map((s) => s.id));
-  const flagged = new Set(schedule.assistant.serviceIds);
-
-  const saveServices = useMutation({
-    mutationFn: (serviceIds: string[]) => api<AgreedSchedule>(`/clients/${clientId}/assistant-services`, { method: 'PUT', body: { serviceIds } }),
-    onSuccess: (next) => {
-      refresh(next);
-      toast.success('Therapist assistant services saved');
-    },
-    onError: (err) => toast.error(err.message),
-  });
 
   const providerIds = new Set(schedule.assistant.providerStaffIds);
   const name = (id: string) => schedule.staff.find((s) => s.id === id)?.name ?? 'Former staff';
@@ -90,45 +73,12 @@ export function TherapistAssistantSection({
     onError: (err) => toast.error(err.message),
   });
 
-  const toggleService = (serviceId: string, on: boolean) => {
-    const current = schedule.assistant.serviceIds.filter((id) => eligibleIds.has(id));
-    const nextIds = on ? [...new Set([...current, serviceId])] : current.filter((id) => id !== serviceId);
-    saveServices.mutate(nextIds);
-  };
-
   return (
-    <section className="space-y-4" aria-labelledby={headingId}>
-      <h3 id={headingId} className="flex items-center gap-2 text-sm font-medium">
-        <UserPlus className="size-4 text-primary" aria-hidden="true" />
-        <HelpTarget help={SCHEDULE_HELP.therapistAssistant}>Therapist assistant</HelpTarget>
-      </h3>
-
+    <section className="space-y-4">
       <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">Services that need an assistant</p>
-        {eligibleServices.length === 0 ? (
-          <p className="text-sm text-muted-foreground">This client has no services taken yet. Add them in the client’s details first.</p>
-        ) : (
-          <ul className="divide-y rounded-md border">
-            {eligibleServices.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                <Label htmlFor={`${ids}-svc-${s.id}`} className="min-w-0 flex-1 cursor-pointer truncate font-normal">
-                  {s.name}
-                </Label>
-                <Switch
-                  id={`${ids}-svc-${s.id}`}
-                  checked={flagged.has(s.id)}
-                  disabled={saveServices.isPending}
-                  onCheckedChange={(on) => toggleService(s.id, on)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <UserPlus className="size-4 text-primary" aria-hidden="true" />
             <HelpTarget help={SCHEDULE_HELP.preferredAssistants}>Preferred assistants</HelpTarget>
           </p>
           <Button
@@ -164,7 +114,7 @@ export function TherapistAssistantSection({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground"
+                  className="size-7 shrink-0 text-muted-foreground"
                   aria-label={`Remove ${name(p.staffId)} from preferred assistants`}
                   disabled={removePreferred.isPending && removePreferred.variables === p.staffId}
                   onClick={() => removePreferred.mutate(p.staffId)}

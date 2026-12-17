@@ -27,20 +27,22 @@ export function CalendarHeader({ description, actions }: { description: string; 
   const seesAll = useCan('appointments.read');
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="Calendar"
-        help={CALENDAR_HELP.calendar}
-        description={seesAll ? description : `${description} You see only your own sessions.`}
-        actions={actions}
-      />
-      <div className="flex items-center gap-1">
-      <nav aria-label="Calendar screens" className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+      <div className="max-md:[&>div>div>p]:hidden">
+        <PageHeader
+          title="Calendar"
+          help={CALENDAR_HELP.calendar}
+          description={seesAll ? description : `${description} You see only your own sessions.`}
+          actions={actions}
+        />
+      </div>
+      <div className="flex max-w-full min-w-0 items-center gap-1">
+      <nav aria-label="Calendar screens" className="inline-flex max-w-full overflow-x-auto rounded-lg border bg-muted/50 p-0.5">
         {SCREENS.map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
             activeOptions={{ exact: true }}
-            className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-sm"
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[status=active]:bg-background data-[status=active]:text-foreground data-[status=active]:shadow-sm pointer-coarse:h-9"
           >
             <Icon className="size-3.5" aria-hidden="true" />
             {label}
@@ -75,39 +77,41 @@ export function CalendarToolbar(props: {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" className="h-8" onClick={props.onToday} title="Today (T)">
-        Today
-      </Button>
-      <div className="flex items-center">
-        <Button variant="ghost" size="icon" className="size-8" onClick={props.onPrev} aria-label={`Previous ${props.stepLabel}`} title={`Previous ${props.stepLabel} (←)`}>
-          <ChevronLeft />
+      <div className="flex w-full min-w-0 items-center gap-1 md:contents">
+        <Button variant="outline" size="sm" className="h-8 shrink-0 max-md:order-1" onClick={props.onToday} title="Today (T)">
+          Today
         </Button>
-        <Button variant="ghost" size="icon" className="size-8" onClick={props.onNext} aria-label={`Next ${props.stepLabel}`} title={`Next ${props.stepLabel} (→)`}>
-          <ChevronRight />
-        </Button>
-      </div>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-base font-semibold" aria-label={`${props.heading}. Pick a date`}>
-            {props.heading}
-            <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
+        <div className="contents md:flex md:items-center">
+          <Button variant="ghost" size="icon" className="size-8 shrink-0 max-md:order-2" onClick={props.onPrev} aria-label={`Previous ${props.stepLabel}`} title={`Previous ${props.stepLabel} (←)`}>
+            <ChevronLeft />
           </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
-          <Calendar
-            mode="single"
-            selected={props.date}
-            defaultMonth={props.date}
-            weekStartsOn={WEEK_STARTS_ON}
-            onSelect={(d) => {
-              if (!d) return;
-              props.onDateChange(d);
-              setOpen(false);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-      <div className="relative w-full sm:w-56">
+          <Button variant="ghost" size="icon" className="size-8 shrink-0 max-md:order-4" onClick={props.onNext} aria-label={`Next ${props.stepLabel}`} title={`Next ${props.stepLabel} (→)`}>
+            <ChevronRight />
+          </Button>
+        </div>
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-8 min-w-0 gap-1 px-2 text-base font-semibold max-md:order-3 max-md:flex-1 max-md:justify-center max-md:px-1 max-md:text-sm" aria-label={`${props.heading}. Pick a date`}>
+              <span className="truncate">{props.heading}</span>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar
+              mode="single"
+              selected={props.date}
+              defaultMonth={props.date}
+              weekStartsOn={WEEK_STARTS_ON}
+              onSelect={(d) => {
+                if (!d) return;
+                props.onDateChange(d);
+                setOpen(false);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+      </div>
+      <div className="relative w-full md:w-56">
         <Label htmlFor="calendar-search" className="sr-only">
           {props.searchPlaceholder}
         </Label>
@@ -126,7 +130,7 @@ export function CalendarToolbar(props: {
           autoComplete="off"
         />
       </div>
-      <div className={cn('ml-auto flex flex-wrap items-center gap-2')}>{props.children}</div>
+      <div className={cn('ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full')}>{props.children}</div>
     </div>
   );
 }
@@ -140,7 +144,7 @@ export function CalendarWithPane({ openId, onClose, children }: { openId: string
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (
-    <div className="flex min-h-80 flex-1 gap-4 [contain:size]">
+    <div className="flex flex-1 gap-4 max-md:min-h-0 md:min-h-80 md:[contain:size]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} />}
       <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />

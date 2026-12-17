@@ -17,12 +17,12 @@ import {
   type StandingSession,
 } from '@vitalhis/shared';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
-import { ClientAvailabilitySection, PreferredStaffSection } from '@/components/schedule/client-availability';
-import { TherapistAssistantSection } from '@/components/schedule/therapist-assistant';
-import { ServiceLocationsSection } from '@/components/schedule/service-locations';
+import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -92,7 +92,22 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
 
 type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'add-standing' } | { mode: 'edit-standing'; standing: StandingSession } | null;
 
-export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string; defaultFrom?: string }) {
+const FORM_TITLES: Record<NonNullable<Editing>['mode'], string> = {
+  add: 'Add a weekly goal',
+  edit: 'Change the weekly goal',
+  'add-standing': 'Add a standing session',
+  'edit-standing': 'Change the standing session',
+};
+
+/**
+ * The whole agreed schedule in one column (the side sheet), or, with `part`, one half of it in two
+ * columns of cards (the profile's Agreed schedule and Availability tabs): `plan` is the goals and the
+ * standing sessions; `availability` is when the client can come and the days they're away. `top` is a card shown
+ * above the goals (the profile's services). Goals and standing sessions are added and changed in a pop-up.
+ */
+export type AgreedPart = 'plan' | 'availability';
+
+export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clientId: string; defaultFrom?: string; part?: AgreedPart; top?: ReactNode }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? clientId : null);
   const [editing, setEditing] = useState<Editing>(null);
@@ -129,111 +144,144 @@ export function AgreedScheduleBody({ clientId, defaultFrom }: { clientId: string
     );
   }
   const data = query.data;
-  if (editing?.mode === 'add-standing' || editing?.mode === 'edit-standing') {
-    return (
-      <StandingForm
-        clientId={clientId}
-        schedule={data}
-        standing={editing.mode === 'edit-standing' ? editing.standing : null}
-        onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
-        onDone={() => setEditing(null)}
-      />
-    );
-  }
-  if (editing) {
-    return (
-      <GoalForm
-        clientId={clientId}
-        schedule={data}
-        goal={editing.mode === 'edit' ? editing.goal : null}
-        defaultFrom={defaultFrom}
-        onDone={() => setEditing(null)}
-      />
-    );
-  }
+  const close = () => setEditing(null);
+  const form = editing && (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="px-6 pt-6 pb-1 max-md:px-4 max-md:pt-4">
+          <DialogTitle>{FORM_TITLES[editing.mode]}</DialogTitle>
+          <DialogDescription>
+            {editing.mode === 'add' || editing.mode === 'edit' ? 'How much of a service the family agreed to each week.' : 'A session that happens every week at the same time.'}
+          </DialogDescription>
+        </DialogHeader>
+        {editing.mode === 'add-standing' || editing.mode === 'edit-standing' ? (
+          <StandingForm
+            inDialog
+            clientId={clientId}
+            schedule={data}
+            standing={editing.mode === 'edit-standing' ? editing.standing : null}
+            onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+            onDone={close}
+          />
+        ) : (
+          <GoalForm clientId={clientId} schedule={data} goal={editing.mode === 'edit' ? editing.goal : null} defaultFrom={defaultFrom} onDone={close} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 
   const on = today();
   const current = data.goals.filter((g) => !isPast(g, on));
   const past = data.goals.filter((g) => isPast(g, on));
   const noServices = data.services.length === 0;
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
-        <section className="space-y-3" aria-labelledby={`${clientId}-goals`}>
-          <div className="flex items-center justify-between gap-2">
-            <h3 id={`${clientId}-goals`} className="flex items-center gap-2 text-sm font-medium">
-              <Target className="size-4 text-primary" aria-hidden="true" />
-              <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
-            </h3>
-            <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
-              <Plus aria-hidden="true" />
-              Add goal
-            </Button>
-          </div>
-          {current.length === 0 ? (
-            <EmptyState icon={<CalendarCheck />} title="No goals yet">
-              {noServices
-                ? 'This client has no services taken yet. Add them in the client’s details on the Clients page first.'
-                : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
-            </EmptyState>
-          ) : (
-            <ul className="space-y-2">
-              {current.map((g) => (
-                <GoalCard
-                  key={g.id}
-                  goal={g}
-                  standing={data.standing}
-                  upcoming={g.startsOn > on}
-                  onEdit={() => setEditing({ mode: 'edit', goal: g })}
-                  onDelete={() => remove.mutate(g)}
-                  deleting={remove.isPending && remove.variables?.id === g.id}
-                />
+  const onSaved = (next: AgreedSchedule) => queryClient.setQueryData(agreedScheduleKey(clientId), next);
+  const goals = (
+    <section className="space-y-3" aria-labelledby={`${clientId}-goals`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`${clientId}-goals`} className="flex items-center gap-2 text-sm font-medium">
+          <Target className="size-4 text-primary" aria-hidden="true" />
+          <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
+        </h3>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
+          <Plus aria-hidden="true" />
+          Add goal
+        </Button>
+      </div>
+      {current.length === 0 ? (
+        <EmptyState icon={<CalendarCheck />} title="No goals yet">
+          {noServices
+            ? 'This client has no services yet. Add one first, at the top of the Agreed schedule tab on their profile.'
+            : 'Add the weekly goal agreed with the family for each service, in hours or sessions.'}
+        </EmptyState>
+      ) : (
+        <ul className="space-y-2">
+          {current.map((g) => (
+            <GoalCard
+              key={g.id}
+              goal={g}
+              standing={data.standing}
+              upcoming={g.startsOn > on}
+              onEdit={() => setEditing({ mode: 'edit', goal: g })}
+              onDelete={() => remove.mutate(g)}
+              deleting={remove.isPending && remove.variables?.id === g.id}
+            />
+          ))}
+        </ul>
+      )}
+      {past.length > 0 && (
+        <div className="space-y-2">
+          <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
+            {showPast ? 'Hide' : 'Show'} past goals ({past.length})
+          </Button>
+          {showPast && (
+            <ul className="space-y-2 opacity-75">
+              {past.map((g) => (
+                <GoalCard key={g.id} goal={g} onEdit={() => setEditing({ mode: 'edit', goal: g })} onDelete={() => remove.mutate(g)} deleting={remove.isPending && remove.variables?.id === g.id} />
               ))}
             </ul>
           )}
-          {past.length > 0 && (
-            <div className="space-y-2">
-              <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
-                {showPast ? 'Hide' : 'Show'} past goals ({past.length})
-              </Button>
-              {showPast && (
-                <ul className="space-y-2 opacity-75">
-                  {past.map((g) => (
-                    <GoalCard key={g.id} goal={g} onEdit={() => setEditing({ mode: 'edit', goal: g })} onDelete={() => remove.mutate(g)} deleting={remove.isPending && remove.variables?.id === g.id} />
-                  ))}
-                </ul>
-              )}
+        </div>
+      )}
+    </section>
+  );
+  const standing = (
+    <section className="space-y-3" aria-labelledby={`${clientId}-standing`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={`${clientId}-standing`} className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          <Repeat className="size-4 text-primary" aria-hidden="true" />
+          <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
+          <StandingWarningsBadge standing={data.standing} />
+        </h3>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
+          <Plus aria-hidden="true" />
+          Add
+        </Button>
+      </div>
+      <StandingList
+        schedule={data}
+        onEdit={(row) => setEditing({ mode: 'edit-standing', standing: row })}
+        onDelete={(row) => removeStanding.mutate(row)}
+        deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}
+      />
+    </section>
+  );
+  const availability = <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={onSaved} />;
+  const timeOff = <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={onSaved} />;
+  const note = <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>;
+
+  if (part) {
+    const card = (node: ReactNode, key: string) => (
+      <Card key={key}>
+        <CardContent className="max-md:px-4">{node}</CardContent>
+      </Card>
+    );
+    const columns = part === 'availability' ? [[card(availability, 'availability')], [card(timeOff, 'time-off')]] : [[card(goals, 'goals')], [card(standing, 'standing')]];
+    return (
+      <div className="space-y-4">
+        {form}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {columns.map((col, i) => (
+            <div key={i} className="min-w-0 space-y-4">
+              {i === 0 && top}
+              {col}
             </div>
-          )}
-        </section>
+          ))}
+        </div>
+        {part === 'plan' && note}
+      </div>
+    );
+  }
 
-        <section className="space-y-3" aria-labelledby={`${clientId}-standing`}>
-          <div className="flex items-center justify-between gap-2">
-            <h3 id={`${clientId}-standing`} className="flex items-center gap-2 text-sm font-medium">
-              <Repeat className="size-4 text-primary" aria-hidden="true" />
-              <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
-              <StandingWarningsBadge standing={data.standing} />
-            </h3>
-            <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
-              <Plus aria-hidden="true" />
-              Add
-            </Button>
-          </div>
-          <StandingList
-            schedule={data}
-            onEdit={(row) => setEditing({ mode: 'edit-standing', standing: row })}
-            onDelete={(row) => removeStanding.mutate(row)}
-            deletingId={removeStanding.isPending ? (removeStanding.variables?.id ?? null) : null}
-          />
-        </section>
-
-        <ClientAvailabilitySection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
-        <PreferredStaffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
-        <ServiceLocationsSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
-        <TherapistAssistantSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
-        <ClientTimeOffSection clientId={clientId} schedule={data} onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)} />
-        <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed. The week views tick each goal against the sessions booked that week.</p>
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {form}
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
+        {goals}
+        {standing}
+        {availability}
+        {timeOff}
+        {note}
       </div>
     </div>
   );
@@ -346,8 +394,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <h3 className="text-sm font-medium">{goal ? 'Edit goal' : 'New goal'}</h3>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-md:px-4">
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
           <Select value={serviceId} onValueChange={setServiceId}>
@@ -381,7 +428,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
                 aria-checked={unit === u}
                 onClick={() => setUnit(u)}
                 className={cn(
-                  'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9',
                   unit === u && 'bg-background text-foreground shadow-sm',
                 )}
               >
@@ -410,7 +457,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         <div className="space-y-2">
           <Label htmlFor="goal-length">Session length</Label>
           <Select value={length} onValueChange={setLength}>
-            <SelectTrigger id="goal-length" className="w-48">
+            <SelectTrigger id="goal-length" className="w-48 max-md:w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -427,14 +474,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
           <p className="text-xs text-muted-foreground">As agreed, e.g. 6 h as 2 h × 3. Sessions of another length are noted in the week views.</p>
         </div>
 
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">
           <div className="space-y-2">
             <Label htmlFor="goal-from">From</Label>
-            <Input id="goal-from" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+            <Input id="goal-from" type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44 max-md:w-full" />
           </div>
           <div className="space-y-2">
             <Label htmlFor="goal-until">Until (optional)</Label>
-            <Input id="goal-until" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} className="w-44" aria-invalid={datesBad || undefined} />
+            <Input id="goal-until" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} className="w-44 max-md:w-full" aria-invalid={datesBad || undefined} />
           </div>
         </div>
         {datesBad && <p className="text-xs text-destructive">The end date is before the start date.</p>}
@@ -457,7 +504,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t p-4">
+      <div className="flex justify-end gap-2 border-t px-6 py-4 max-md:px-4">
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
@@ -471,7 +518,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 }
 
 /** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
-export function AgreedScheduleSection({ client, onEdit }: { client: { id: string; name: string }; /** Instead of the side sheet (e.g. the profile's Agreed schedule tab). */ onEdit?: () => void }) {
+export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? client.id : null);
   const agreed = useAgreedSchedule();
@@ -490,12 +537,12 @@ export function AgreedScheduleSection({ client, onEdit }: { client: { id: string
     : [];
   return (
     <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-medium">
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.agreedSchedule}>Agreed schedule</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => (onEdit ? onEdit() : agreed.open(client))} disabled={!query.data}>
+        <Button variant="outline" size="sm" className="h-7" onClick={() => agreed.open(client)} disabled={!query.data}>
           {current.length || standingNow > 0 || assistantServices.length > 0 || places.length > 0 ? 'Edit' : 'Add goal'}
         </Button>
       </div>

@@ -33,6 +33,45 @@ export const CLIENTS_HELP = {
     body: 'Everyone the clinic sees, with a parent’s name and email, their status, price group, services taken and last and next session. Click a client to open their details; double-click to open their profile.',
     note: 'Clients are added, renamed and archived in Clockify and synced here. Status, price group and services taken are kept in VitalHIS only.',
   },
+  flags: {
+    title: 'Flags',
+    body: 'Things to remember about this client’s schedule. Set one and the app warns whoever is changing their sessions or looking for cover. Nothing is blocked.',
+    note: 'Changes here are saved only when you click Save; Cancel puts back what was saved. Kept in VitalHIS only. Nothing is changed in Clockify.',
+  },
+  noticeBeforeChange: {
+    title: 'Give notice before a change',
+    body: 'The family wants to hear first. Moving a session, changing a standing session or looking for cover reminds you to tell them.',
+  },
+  keepTherapist: {
+    title: 'Only them',
+    body: 'Switch on to say only the therapists listed here should see this client for this service. Sick-day cover suggests nobody else, and booking someone else warns but can still be saved. Off, the listed therapists are only put first.',
+    note: 'It applies to this service only; the client’s other services are not affected.',
+  },
+  sessionDays: {
+    title: 'Session days',
+    body: 'How this client’s therapies should fall across the week. Standing sessions and week drafts warn when they don’t, and Recommend schedule tries fitting times first.',
+    options: [
+      { value: 'unset', label: 'Not set', desc: 'Nothing is checked.' },
+      { value: 'stack', label: 'Stack on the same day', desc: 'Each OT or speech session is next to another of their sessions.' },
+      { value: 'split', label: 'OT and speech one day, ABA another', desc: 'OT and speech are back to back, on a day without ABA.' },
+    ],
+  },
+  siblings: {
+    title: 'Siblings',
+    body: 'Brothers and sisters who come together: picked up at the same time, with any services before it, so no child waits. They can arrive at different times. The one who comes on fewer days should match the other’s pick-up.',
+    note: 'Linking here links both profiles. The warnings can be turned off for the clinic on the Settings page.',
+  },
+  dyad: {
+    title: 'Dyad',
+    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes make a dyad; anything else is shown as double-booked.',
+    note: 'Sick-day cover only suggests a dyad for clients set to Yes. Kept in VitalHIS only.',
+    options: [
+      { value: 'unset', label: 'Not set', desc: 'Nobody has said yet, so no dyads are suggested.' },
+      { value: 'yes', label: 'Yes', desc: 'Can share a therapist.' },
+      { value: 'no_parents', label: 'No, the parents said no', desc: 'Pairing them warns.' },
+      { value: 'no_clinician', label: 'No, a clinician said no', desc: 'Pairing them warns.' },
+    ],
+  },
   lastDay: {
     title: 'Last day',
     body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',
@@ -60,8 +99,8 @@ export const CLIENTS_HELP = {
     note: 'Use the “Use …” shortcut to move them to the matching group, or leave them if the difference is intended.',
   },
   servicesTaken: {
-    title: 'Services taken',
-    body: 'The therapy services this client receives, such as ABA or Speech. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them.',
+    title: 'Services',
+    body: 'The therapy services this client receives, such as ABA or Speech, one row each. They’re picked here because Clockify gives almost every client the same list of tasks. Scheduling will use them. With schedule access each row also shows its location (when different locations per service is on), its therapists and whether it needs a therapist assistant. Click the pencil to change them.',
     note: 'Internal services (admin and similar staff time) aren’t offered. Kept in VitalHIS only; Clockify isn’t changed.',
   },
   serviceSymbols: {

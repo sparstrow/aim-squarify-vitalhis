@@ -14,6 +14,8 @@ export const clinicSettingsSchema = z.object({
   proposalHoldDays: z.number().int().min(1).max(60),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
+  /** Linked siblings are picked up at the same time, so no child waits for another. */
+  siblingsTogether: z.boolean(),
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 

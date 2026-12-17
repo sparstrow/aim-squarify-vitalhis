@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { minutesText, type StandingBulkResult, type StandingBulkUpdate, type StandingListRow, type StandingOptions } from '@vitalhis/shared';
+import { minutesText, type StandingBulkResult, type StandingBulkUpdate, type StandingListRow, type StandingOptions, isWarningNote } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -60,8 +60,8 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: StandingListRow; onClose: () => void; onEdit: () => void; onRemove: () => void }) {
   const openProfile = useOpenClientProfile();
-  const problems = row.warnings.filter((w) => w.kind !== 'no_hours');
-  const notes = row.warnings.filter((w) => w.kind === 'no_hours');
+  const problems = row.warnings.filter((w) => !isWarningNote(w));
+  const notes = row.warnings.filter(isWarningNote);
   return (
     <SidePane
       label="Standing session details"
@@ -108,7 +108,7 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           <Detail label="Until">{row.endsOn ? shortDate(row.endsOn) : 'Ongoing'}</Detail>
           <Detail label="Next date">{row.checkedOn ? shortDate(row.checkedOn) : 'Ended'}</Detail>
         </dl>
-        <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(row.clientId, 'goals')}>
+        <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(row.clientId, 'agreed')}>
           <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
         </Button>
       </div>

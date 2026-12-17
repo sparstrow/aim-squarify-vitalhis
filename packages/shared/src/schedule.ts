@@ -3,6 +3,7 @@ import { agreedAssistantSchema } from './assistant.ts';
 import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
+import { DYAD_REFUSALS } from './dyad.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
@@ -191,6 +192,41 @@ export const clientPreferredStaffInputSchema = z.object({
 export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInputSchema>;
 
 /**
+ * A client's therapists for one service. `keep` off = preferred (they come first in lists); on = the
+ * client keeps this therapist for the service, so nobody else should cover it (a warning, never a block).
+ */
+export const clientServiceStaffSchema = z.object({
+  serviceId: z.string().uuid(),
+  staffId: z.string().uuid(),
+  keep: z.boolean(),
+  note: z.string().nullable(),
+});
+export type ClientServiceStaff = z.infer<typeof clientServiceStaffSchema>;
+export const CLIENT_SERVICE_STAFF_MAX = 100;
+/** PUT /api/clients/:id/service-staff (schedule.plan): the whole set of rows, replacing what is saved. */
+export const clientServiceStaffInputSchema = z
+  .object({
+    rows: z
+      .array(
+        z.object({
+          serviceId: z.string().uuid(),
+          staffId: z.string().uuid(),
+          keep: z.boolean(),
+          note: z
+            .string()
+            .trim()
+            .max(PREFERRED_NOTE_MAX)
+            .nullish()
+            .transform((v) => (v ? v : null)),
+        }),
+      )
+      .max(CLIENT_SERVICE_STAFF_MAX)
+      .refine((rows) => new Set(rows.map((r) => `${r.serviceId}|${r.staffId}`)).size === rows.length, 'Each therapist once for a service.'),
+  })
+  .strict();
+export type ClientServiceStaffInput = z.input<typeof clientServiceStaffInputSchema>;
+
+/**
  * Is a clinic-local span inside the client's availability? null when no window is in effect that day
  * (none set, or all outside their dates): nothing to check. Otherwise true when one window of that
  * weekday covers the whole span.
@@ -219,6 +255,9 @@ export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setti
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
 
+/** Warnings that are only worth knowing: they don't count as something to check. */
+export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
+
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
  * The availability kinds are those of the booking checks; then:
@@ -236,6 +275,16 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('no_hours') }),
+  /** A note, not a problem: the therapist's other session then makes a dyad. */
+  z.object({ kind: z.literal('dyad') }),
+  /** The client keeps their therapist (a client flag), and this isn't them. */
+  z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
+  /** Grouping (siblings, therapies on the same or separate days). */
+  z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
+  z.object({ kind: z.literal('not_stacked') }),
+  z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
+  /** A therapist_clash where someone said no to a dyad. */
+  z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
   /** The client needs a therapist assistant for this service and no standing assistant session covers it. */
   z.object({ kind: z.literal('needs_assistant') }),
   /** Not where the client usually has this service (locations per service); `location` is its name. */
@@ -288,6 +337,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 
 /** GET /api/clients/:id/agreed-schedule. */
 export const agreedScheduleSchema = z.object({
+  /** Client flag: remind the user to tell the family before changing a session. */
+  noticeBeforeChange: z.boolean(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
   /** Where the client has each service, when they differ. */
@@ -309,8 +360,8 @@ export const agreedScheduleSchema = z.object({
       bookingStatus: z.enum(BOOKING_STATUSES),
       /** Settings they work in (empty = not set): the draft form warns before adding a session in another. */
       workSettings: z.array(z.enum(WORK_SETTINGS)),
-      /** Offers at least one service this client takes (the preferred-therapist picker lists only these). */
-      offersClientService: z.boolean(),
+      /** Every client service they offer, so a service just added to the client can list them before it's saved. */
+      serviceIds: z.array(z.string().uuid()),
     }),
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
@@ -319,8 +370,8 @@ export const agreedScheduleSchema = z.object({
   excludedStaffIds: z.array(z.string().uuid()),
   /** When the client can come (step 11a), by weekday then start. */
   availability: z.array(clientAvailabilitySchema),
-  /** Therapists the family prefers (step 11a). */
-  preferred: z.array(clientPreferredStaffSchema),
+  /** Preferred and kept therapists, per service. */
+  serviceStaff: z.array(clientServiceStaffSchema),
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
@@ -454,11 +505,20 @@ export const draftWarningSchema = z.union([
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
   outsideAvailabilityWarningSchema,
+  z.object({ kind: z.literal('dyad') }),
+  z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
+  z.object({ kind: z.literal('keep_therapist'), names: z.array(z.string()) }),
+  /** The draft moved a standing session of a family that wants notice. */
+  z.object({ kind: z.literal('tell_family') }),
+  /** Grouping (siblings, therapies on the same or separate days). */
+  z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
+  z.object({ kind: z.literal('not_stacked') }),
+  z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
 /** Warnings that count as "to check" (everything but the no-hours note). */
-export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => w.kind !== 'no_hours');
+export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
 
 export const draftSessionSchema = z.object({
   id: z.string().uuid(),

@@ -21,7 +21,7 @@ export function StatusTabs<T extends string>({
       role="tablist"
       aria-label="Filter by status"
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-lg border bg-muted/70 p-0.5',
+        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border bg-muted/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         className,
       )}
     >
@@ -35,7 +35,7 @@ export function StatusTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 pointer-coarse:h-9 text-xs font-medium whitespace-nowrap transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               active
                 ? 'bg-primary text-primary-foreground shadow-xs'
                 : 'text-muted-foreground hover:bg-background/70 hover:text-foreground',

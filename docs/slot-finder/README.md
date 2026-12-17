@@ -22,7 +22,7 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 
 **Results**, in three groups:
 - **Fits**: no problem on any day asked.
-- **Almost fits**: one kind of problem, in words ("Works 9 AM–5 PM", "Away: Tue, Jan 19", "Would be 21 h, max 20 h a week"). A weekly slot shows "Fits 7 of 8 weeks".
+- **Almost fits**: one kind of problem, in words ("Works 9 AM–5 PM", "Away: Tue, Jan 19", "Would be 21 h, max 20 h a week"). A weekly slot shows "Fits 7 of 8 weeks". When the thing in the way is one other client and both can be in a [dyad](../dyads/README.md), it reads "Could be a dyad with …" and their time instead of "Already booked then".
 - **Can't** (hidden until *Show*): doesn't offer the service, not bookable, can't be booked with this client, or two kinds of problem or more.
 
 Within a group, best first: already sees this client, wants more hours (under their weekly minimum), fits more days, fewer problems, least booked against their maximum, then by name. Each row shows the hours booked that week and the weekly goal.
@@ -48,12 +48,13 @@ Shared: `packages/shared/src/slot-finder.ts` (`slotFinderQuerySchema`, `slotFind
 
 ## Access & audit
 - `slot_finder.options_viewed` (`{ clients, services }` counts) when the page loads its pickers (client names).
-- `slot_finder.searched` when a client is chosen: entity = the client, metadata `{ days, fits, almost }`. Searches without a client read no client data and aren't audited.
+- `slot_finder.searched` when a client is chosen: entity = the client, metadata `{ days, fits, almost, dyads }` (`dyads` = therapists offered as a dyad, each naming the other client). Searches without a client read no client data and aren't audited.
 - No names, times or reasons in the audit log. The client is never in the URL.
 
 ## Notes
 - Not checked yet: travel between sessions (step 7) and caseload (step 6), room space (no room is picked in the finder; the booking form and drafts check it), and the client's own availability (step 11a).
 - "Already booked" and the weekly hours count Clockify sessions only, not drafts.
 - The booking form's service lookup now accepts project ids with `-` and `_` (the demo clinic's made-up ids); before, booking in the demo couldn't load services.
+- [Sick-day cover](../sick-day-cover/README.md) runs the same checks with `cover: true`, which changes who counts as free on the day (see there). The Slot Finder itself is unchanged.
 - Knowledge center: *Find who can take a slot* (`slot-finder`).
 - Tests: `apps/api/test/slot-finder.test.ts`.

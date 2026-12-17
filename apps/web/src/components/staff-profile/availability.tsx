@@ -204,7 +204,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                   setDraft(null);
                 }}
                 className={cn(
-                  'flex items-center gap-2 rounded-full border px-3 py-1 text-left text-xs transition-colors duration-(--dur-fast) disabled:opacity-50',
+                  'flex max-w-full items-center gap-2 rounded-full border px-3 py-1 text-left text-xs transition-colors pointer-coarse:min-h-9 duration-(--dur-fast) disabled:opacity-50',
                   on ? 'border-primary bg-primary/10 text-foreground' : 'bg-background hover:bg-accent',
                   past && !on && 'text-muted-foreground',
                 )}
@@ -317,7 +317,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                     </HelpTarget>
                   )}
                 </CardTitle>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <span className="mr-2 text-xs text-muted-foreground tabular-nums">{formatMinutes(availabilityMinutes(blocks))} / week</span>
                   {canEdit && loc !== null && !primary && named.length > 1 && blocks.length > 0 && (
                     <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => update((d) => ({ ...d, primaryLocation: loc }))}>
@@ -478,11 +478,11 @@ function ScheduleDialog({
             <Input id="schedule-label" maxLength={60} placeholder="e.g. Winter 2027" value={label} onChange={(e) => setLabel(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="schedule-from">Starts on</Label>
               <Input id="schedule-from" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor="schedule-to">Ends on</Label>
               <Input id="schedule-to" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} aria-invalid={reversed} />
             </div>
@@ -578,7 +578,7 @@ function WeekTimeline({ blocks, canEdit, onDay }: { blocks: AvailabilityBlock[];
                 type="button"
                 onClick={() => onDay(d)}
                 aria-label={`${WEEKDAY_LABELS[d]}: ${text}. Change hours`}
-                className="relative h-7 flex-1 rounded-md border border-transparent transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="relative h-7 min-w-0 flex-1 rounded-md border pointer-coarse:h-9 border-transparent transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 {track}
               </button>
@@ -662,12 +662,12 @@ function DayDialog({
               <Label htmlFor={`avail-start-${i}`} className="sr-only">
                 From
               </Label>
-              <Input id={`avail-start-${i}`} type="time" step={900} value={r.start} onChange={(e) => setRange(i, { start: e.target.value })} className="w-32" />
+              <Input id={`avail-start-${i}`} type="time" step={900} value={r.start} onChange={(e) => setRange(i, { start: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" />
               <span className="text-muted-foreground">–</span>
               <Label htmlFor={`avail-end-${i}`} className="sr-only">
                 To
               </Label>
-              <Input id={`avail-end-${i}`} type="time" step={900} value={r.end} onChange={(e) => setRange(i, { end: e.target.value })} className="w-32" />
+              <Input id={`avail-end-${i}`} type="time" step={900} value={r.end} onChange={(e) => setRange(i, { end: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" />
               <Button variant="ghost" size="icon" onClick={() => setRanges((x) => x.filter((_, j) => j !== i))} aria-label="Remove these hours">
                 <X aria-hidden="true" />
               </Button>
@@ -694,7 +694,7 @@ function DayDialog({
                 aria-pressed={days.includes(d)}
                 onClick={() => toggleDay(d)}
                 className={cn(
-                  'h-8 min-w-11 rounded-md border px-2 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'h-8 min-w-11 rounded-md border px-2 text-xs pointer-coarse:h-9 font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   days.includes(d) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
                 )}
               >

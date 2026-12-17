@@ -2,7 +2,7 @@ import { ExternalLink } from 'lucide-react';
 import { openClientProfileInNewTab } from '@/lib/client-profile';
 
 const CLASS =
-  'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-9';
 
 /** Small icon beside a staff name in the calendar: their profile in a new tab. A staff id isn't PHI, so it's a plain link. */
 export function OpenStaffProfile({ staffId, name }: { staffId: string; name: string }) {

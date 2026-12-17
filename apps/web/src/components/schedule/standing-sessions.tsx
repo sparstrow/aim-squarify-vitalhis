@@ -24,6 +24,10 @@ import {
   type StandingWarning,
   CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
+  DYAD_TEXT,
+  dyadRefusedText,
+  isWarningNote,
+  NOTICE_TEXT, groupingText,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -91,6 +95,14 @@ export function warningText(w: StandingWarning): string {
       return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
     case 'client_clash':
       return 'Client has another standing session then';
+    case 'dyad':
+      return DYAD_TEXT;
+    case 'sibling_apart':
+    case 'not_stacked':
+    case 'split_days':
+      return groupingText(w);
+    case 'dyad_refused':
+      return dyadRefusedText(w.by);
     case 'no_hours':
       return 'No hours set to check against';
     case 'client_away':
@@ -189,8 +201,8 @@ function StandingCard({
   today: string;
 }) {
   const place = [s.location, s.room].filter(Boolean).join(' · ');
-  const notes = s.warnings.filter((w) => w.kind === 'no_hours');
-  const problems = s.warnings.filter((w) => w.kind !== 'no_hours');
+  const notes = s.warnings.filter(isWarningNote);
+  const problems = s.warnings.filter((w) => !isWarningNote(w));
   const dates = s.endsOn ? `${shortDate(s.startsOn)} – ${shortDate(s.endsOn)}` : s.startsOn > today ? `From ${shortDate(s.startsOn)}` : null;
   return (
     <li className={cn('rounded-lg border p-3', problems.length && 'border-amber-500/50')}>
@@ -241,12 +253,15 @@ export function StandingForm({
   clientId,
   schedule,
   standing,
+  inDialog,
   onSaved,
   onDone,
 }: {
   clientId: string;
   schedule: AgreedSchedule;
   standing: StandingSession | null;
+  /** In a pop-up, which has the title already. */
+  inDialog?: boolean;
   onSaved: (next: AgreedSchedule) => void;
   onDone: () => void;
 }) {
@@ -308,6 +323,8 @@ export function StandingForm({
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
   const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
   const ignoreBlocked = useCallback(() => {}, []);
+  const moving =
+    !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
 
   const save = useMutation({
     mutationFn: () =>
@@ -342,11 +359,13 @@ export function StandingForm({
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <Repeat className="size-4 text-primary" aria-hidden="true" />
-          {standing ? 'Edit standing session' : 'New standing session'}
-        </h3>
+      <div className={cn('min-h-0 flex-1 space-y-5 overflow-y-auto', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
+        {!inDialog && (
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <Repeat className="size-4 text-primary" aria-hidden="true" />
+            {standing ? 'Edit standing session' : 'New standing session'}
+          </h3>
+        )}
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-service`}>Service</Label>
@@ -405,8 +424,8 @@ export function StandingForm({
           </Select>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
+          <div className="min-w-0 space-y-2 max-md:col-span-2">
             <Label htmlFor={`${ids}-day`}>Day</Label>
             <Select value={weekday} onValueChange={setWeekday}>
               <SelectTrigger id={`${ids}-day`} className="w-full">
@@ -421,11 +440,11 @@ export function StandingForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-start`}>Start</Label>
             <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
           </div>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-length`}>Length</Label>
             <Select value={minutes} onValueChange={setMinutes}>
               <SelectTrigger id={`${ids}-length`} className="w-full" aria-invalid={!!lengthBad || undefined}>
@@ -476,10 +495,10 @@ export function StandingForm({
           </p>
         )}
 
-        <div className="flex flex-wrap gap-4">
+        <div className="flex flex-wrap gap-4 max-md:grid max-md:grid-cols-1 max-md:gap-3">
           <div className="space-y-2">
             <Label htmlFor={`${ids}-from`}>From</Label>
-            <Input id={`${ids}-from`} type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44" />
+            <Input id={`${ids}-from`} type="date" required value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="w-44 max-md:w-full" />
           </div>
           <div className="space-y-2">
             <Label htmlFor={`${ids}-until`}>Until (optional)</Label>
@@ -489,13 +508,19 @@ export function StandingForm({
               value={endsOn}
               min={startsOn || undefined}
               onChange={(e) => setEndsOn(e.target.value)}
-              className="w-44"
+              className="w-44 max-md:w-full"
               aria-invalid={!!datesBad || undefined}
             />
           </div>
         </div>
         {datesBad && <p className="text-xs text-destructive">{datesBad}</p>}
 
+        {moving && schedule.noticeBeforeChange && (
+          <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+            <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            {NOTICE_TEXT}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other standing
           sessions.
@@ -506,7 +531,7 @@ export function StandingForm({
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t p-4">
+      <div className={cn('flex justify-end gap-2 border-t', inDialog ? 'px-6 py-4 max-md:px-4' : 'p-4')}>
         <Button type="button" variant="outline" onClick={onDone} disabled={save.isPending}>
           Cancel
         </Button>
@@ -520,8 +545,11 @@ export function StandingForm({
 }
 
 /** Count of standing sessions with warnings, for a badge. */
+/** How many standing sessions have something to check (notes don't count). */
+export const standingToCheck = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
+
 export function StandingWarningsBadge({ standing }: { standing: readonly StandingSession[] }) {
-  const n = standing.filter((s) => s.warnings.some((w) => w.kind !== 'no_hours')).length;
+  const n = standingToCheck(standing);
   if (!n) return null;
   return (
     <HelpTarget help={SCHEDULE_HELP.toCheck} label={`${n} to check`}>

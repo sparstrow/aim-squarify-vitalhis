@@ -1,8 +1,8 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CalendarClock, CalendarDays, History, Layers, Loader2, Stethoscope, UserX, Users } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, type ClientDetail } from '@vitalhis/shared';
+import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserX, Users, UsersRound } from 'lucide-react';
+import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -12,9 +12,10 @@ import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
-import { CareStatusBadge } from '@/components/care-status';
-import { CareStatusSection, PriceGroupSection, RecentSessions, SessionDate, clientDetailQuery, useClientServicesEditor } from '@/components/client-panel';
-import { AgreedScheduleBody, AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
+import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, SessionDate, clientDetailQuery } from '@/components/client-panel';
+import { ClientServicesSection } from '@/components/client-services';
+import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
@@ -22,12 +23,17 @@ import { ScheduleCalendar } from '@/pages/calendar';
 import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
+import { cn } from '@/lib/utils';
 import { useCan, useCanAny } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
+import { DetailRows } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 
 /**
- * Client profile (/clients/profile): header, then Overview, Schedule (their sessions by day, week,
- * month or agenda), Agreed schedule (weekly goals), Services and Billing. Opened from the Clients
+ * Client profile (/clients/profile): a compact header (who they are, last and next session, and chips
+ * for the flags that are on), then tabs: Overview, Schedule (their sessions by day, week, month or
+ * agenda), Agreed schedule (with the services table on top), Availability, Preferences, Proposal and
+ * Billing. Someone who can't plan schedules gets the services on a tab of their own. Opened from the Clients
  * page (double-click a row, or "View profile" in its pane). The client id is in history state, never
  * the URL; the tab is a search param.
  */
@@ -92,8 +98,7 @@ export function ClientProfilePage() {
   if (!detail.data) return <ProfileSkeleton />;
 
   // Replace the history entry, keeping the client in its state.
-  const setTab = (tab: ClientProfileTab) =>
-    void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId }, replace: true });
+  const setTab = (tab: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId }, replace: true });
   return <Profile c={detail.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
 }
 
@@ -111,11 +116,11 @@ function ProfileSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading client profile">
       <Card>
-        <CardContent className="flex gap-4">
-          <Skeleton className="size-16 rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-6 w-56" />
-            <Skeleton className="h-4 w-40" />
+        <CardContent className="flex gap-4 max-md:px-4">
+          <Skeleton className="size-16 shrink-0 rounded-full max-md:hidden" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-6 w-56 max-w-full" />
+            <Skeleton className="h-4 w-40 max-w-full" />
             <Skeleton className="h-10 w-full" />
           </div>
         </CardContent>
@@ -126,42 +131,66 @@ function ProfileSkeleton() {
   );
 }
 
+const FLAGS_ID = 'client-flags-card';
+
 function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientProfileTab; onTab: (t: ClientProfileTab) => void }) {
   const seesSessions = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canPlan = useCan('schedule.plan');
   const seesMoney = useCan('billing.read');
+  // Already needed for the Overview, so the badge costs no extra read.
+  const agreed = useAgreedScheduleQuery(canPlan ? c.id : null);
+  const toCheck = agreed.data ? standingToCheck(agreed.data.standing) : 0;
 
-  const tabs: { id: ClientProfileTab; label: string; count?: number }[] = [
+  const phone = usePhone();
+  const tabs: { id: ClientProfileTab; label: string; count?: number; attention?: boolean }[] = [
     { id: 'overview', label: 'Overview' },
+    ...(phone ? [{ id: 'details' as const, label: 'Details' }] : []),
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
-    ...(canPlan ? [{ id: 'goals' as const, label: 'Agreed schedule' }, { id: 'proposal' as const, label: 'Proposal' }] : []),
-    { id: 'services', label: 'Services', count: c.services.length },
+    ...(canPlan
+      ? [
+          { id: 'agreed' as const, label: 'Agreed schedule', count: toCheck || undefined, attention: true },
+          { id: 'availability' as const, label: 'Availability' },
+        ]
+      : []),
+    { id: 'preferences', label: 'Preferences' },
+    ...(canPlan ? [{ id: 'proposal' as const, label: 'Proposal' }] : []),
+    // With schedule.plan the services are on top of the Agreed schedule.
+    ...(canPlan ? [] : [{ id: 'services' as const, label: 'Services', count: c.services.length }]),
     ...(seesMoney ? [{ id: 'billing' as const, label: 'Billing' }] : []),
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
+  const toFlags = () => {
+    onTab('preferences');
+    setTimeout(() => document.getElementById(FLAGS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  };
 
   return (
     <>
-      <ProfileHeader c={c} seesMoney={seesMoney} />
-      <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
+      {phone ? <PhoneHeader c={c} onFlags={toFlags} /> : <ProfileHeader c={c} onFlags={toFlags} />}
+      <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pt-1">
+        <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
+      </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab c={c} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'details' && <DetailsTab c={c} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
-        {tab === 'goals' && (
-          <Card className="flex max-w-2xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
-            <AgreedScheduleBody clientId={c.id} />
-          </Card>
-        )}
+        {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
+        {tab === 'availability' && <AgreedScheduleBody clientId={c.id} part="availability" />}
+        {tab === 'preferences' && <PreferencesTab c={c} />}
         {tab === 'proposal' && (
           <Card className="flex max-w-5xl min-h-[28rem] flex-col gap-0 overflow-hidden py-0">
             <ProposalTab clientId={c.id} />
           </Card>
         )}
-        {tab === 'services' && <ServicesTab c={c} />}
+        {tab === 'services' && (
+          <div className="max-w-4xl">
+            <ServicesCard c={c} />
+          </div>
+        )}
         {tab === 'billing' && (
           <Card className="max-w-xl">
-            <CardContent>
+            <CardContent className="max-md:px-4">
               <PriceGroupSection c={c} />
             </CardContent>
           </Card>
@@ -173,131 +202,255 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
 
 // ─── Header ───
 
-function Fact({ icon, label, help, children }: { icon: ReactNode; label: string; help?: HelpEntry; children: ReactNode }) {
+const SERVICE_CHIPS = 3;
+
+function Chip({ icon, children, onClick, title }: { icon?: ReactNode; children: ReactNode; onClick?: () => void; title?: string }) {
+  const cls = 'inline-flex max-w-56 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs [&>svg]:size-3 [&>svg]:shrink-0';
+  const body = (
+    <>
+      {icon}
+      <span className="truncate">{children}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} title={title} className={cn(cls, 'transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none')}>
+      {body}
+    </button>
+  ) : (
+    <span title={title} className={cn(cls, 'border-transparent bg-muted text-muted-foreground')}>
+      {body}
+    </span>
+  );
+}
+
+const keptNames = (c: ClientDetail) => (c.flags.keepTherapist ? c.flags.keptStaff.map((s) => s.name) : []);
+const hasFlags = (c: ClientDetail) => c.flags.noticeBeforeChange || keptNames(c).length > 0 || !!c.dyad || c.grouping.siblings.length > 0;
+
+/** A chip for each flag that is on; each goes to the Flags card. */
+function FlagChips({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
+  const kept = keptNames(c);
+  const siblings = c.grouping.siblings.length;
   return (
-    <div className="flex min-w-0 items-start gap-2.5">
-      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">{help ? <HelpTarget help={help}>{label}</HelpTarget> : label}</p>
-        <div className="truncate text-sm">{children}</div>
+    <>
+      {c.flags.noticeBeforeChange && (
+        <Chip icon={<Bell aria-hidden="true" />} onClick={onFlags} title="Tell the family before changing their sessions">
+          Notice first
+        </Chip>
+      )}
+      {kept.length > 0 && (
+        <Chip icon={<Lock aria-hidden="true" />} onClick={onFlags} title={`Keeps their therapist: ${c.flags.keptStaff.map((s) => `${s.name} (${s.services.join(', ')})`).join('; ')}`}>
+          {kept.length === 1 ? `Keeps ${kept[0]}` : `Keeps ${kept.length} therapists`}
+        </Chip>
+      )}
+      {c.dyad && (
+        <Chip icon={<UsersRound aria-hidden="true" />} onClick={onFlags} title={DYAD_LABELS[c.dyad]}>
+          {c.dyad === 'yes' ? 'Dyad: yes' : 'Dyad: no'}
+        </Chip>
+      )}
+      {siblings > 0 && (
+        <Chip icon={<Link2 aria-hidden="true" />} onClick={onFlags} title={c.grouping.siblings.map((s) => s.name).join(', ')}>
+          {siblings === 1 ? '1 sibling' : `${siblings} siblings`}
+        </Chip>
+      )}
+    </>
+  );
+}
+
+/** Phones: who they are and the flags that are on. The rest is on the Details tab, so the tabs sit near the top. */
+function PhoneHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-3">
+        <BackLink />
+        <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{c.name}</h1>
+        <CareStatusMenu c={c} />
       </div>
+      {(hasFlags(c) || c.archived) && (
+        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+          {c.archived && (
+            <HelpTarget help={CLIENTS_HELP.archived}>
+              <Badge variant="outline">Archived in Clockify</Badge>
+            </HelpTarget>
+          )}
+          <FlagChips c={c} onFlags={onFlags} />
+        </div>
+      )}
     </div>
   );
 }
 
-function ProfileHeader({ c, seesMoney }: { c: ClientDetail; seesMoney: boolean }) {
+/** Phones only: what the header holds on a wider screen. */
+function DetailsTab({ c }: { c: ClientDetail }) {
   return (
-    <Card className="py-5">
-      <CardContent className="flex flex-wrap items-start gap-4 px-5">
-        <div className="flex items-start gap-3">
-          <div className="mt-3">
-            <BackLink />
-          </div>
-          <span className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xl font-semibold text-primary" aria-hidden="true">
-            {initials(c.name)}
-          </span>
-        </div>
-        <div className="min-w-52 flex-1 space-y-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
-              <CareStatusBadge status={c.careStatus} />
-              {c.archived && (
-                <HelpTarget help={CLIENTS_HELP.archived}>
-                  <Badge variant="outline">Archived in Clockify</Badge>
-                </HelpTarget>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
-            </p>
-          </div>
-          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Fact icon={<Stethoscope />} label="Services" help={CLIENTS_HELP.servicesTaken}>
-              {c.services.length ? c.services.map((s) => s.name).join(', ') : <span className="text-muted-foreground">None picked</span>}
-            </Fact>
-            <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
-              <SessionDate iso={c.lastSessionAt} empty="None yet" />
-            </Fact>
-            <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
-              <SessionDate iso={c.nextSessionAt} empty="None booked" />
-            </Fact>
-            {seesMoney && (
-              <Fact icon={<Layers />} label="Price group" help={CLIENTS_HELP.priceGroup}>
-                {c.priceGroup?.name ?? <span className="text-muted-foreground">Not assigned</span>}
-              </Fact>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ─── Tabs ───
-
-function OverviewTab({ c, canPlan, onTab }: { c: ClientDetail; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
-  return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <div className="space-y-4">
-        <Card>
-          <CardContent>
-            <CareStatusSection c={c} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <ClientContactsSection clientId={c.id} clientName={c.name} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
-          </CardContent>
-        </Card>
-        <AvoidListCard side="client" id={c.id} name={c.name} />
-        {canPlan && (
-          <Card>
-            <CardContent>
-              <AgreedScheduleSection client={c} onEdit={() => onTab('goals')} />
-            </CardContent>
-          </Card>
-        )}
-      </div>
-      <Card>
-        <CardContent className="space-y-3">
-          <RecentSessions c={c} />
-          <Button variant="outline" size="sm" onClick={() => onTab('schedule')}>
-            <CalendarDays aria-hidden="true" />
-            Open schedule
-          </Button>
+    <div className="space-y-4">
+      <Card className="py-4">
+        <CardContent className="px-4">
+          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
+        </CardContent>
+      </Card>
+      <Card className="py-2">
+        <CardContent className="px-4">
+          <DetailRows
+            facts={[
+              { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
+              { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
+              { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
+              { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
+              {
+                icon: <Stethoscope />,
+                label: 'Services',
+                value: c.services.length ? (
+                  <span className="flex flex-wrap justify-end gap-1.5">
+                    {c.services.map((s) => (
+                      <Chip key={s.id} title={s.name}>
+                        {s.name}
+                      </Chip>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">None yet</span>
+                ),
+              },
+            ]}
+          />
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function ServicesTab({ c }: { c: ClientDetail }) {
-  const editor = useClientServicesEditor(c.id, c);
+function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
+  const more = c.services.length - SERVICE_CHIPS;
   return (
-    <Card className="max-w-2xl">
-      <CardContent className="space-y-4">
-        {editor.body}
-        {editor.canEdit && (
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
-              Reset
-            </Button>
-            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
-              {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
-              Save services
-            </Button>
+    <Card className="@container gap-0 overflow-hidden py-0">
+      {/* Who they are, and what to know about them. */}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <BackLink />
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary" aria-hidden="true">
+            {initials(c.name)}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="contents">
+                <h1 className="text-xl font-semibold tracking-tight">{c.name}</h1>
+                <CareStatusMenu c={c} />
+              </div>
+              {c.archived && (
+                <HelpTarget help={CLIENTS_HELP.archived}>
+                  <Badge variant="outline">Archived in Clockify</Badge>
+                </HelpTarget>
+              )}
+            </div>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              <HelpTarget help={CLIENTS_HELP.sessionsLastYear}>{c.sessionsLastYear.toLocaleString()} sessions in the last 12 months</HelpTarget>
+            </p>
           </div>
-        )}
-      </CardContent>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 @4xl:ml-auto @4xl:max-w-1/2 @4xl:justify-end">
+          <FlagChips c={c} onFlags={onFlags} />
+          {c.services.slice(0, SERVICE_CHIPS).map((s) => (
+            <Chip key={s.id} title={s.name}>
+              {s.name}
+            </Chip>
+          ))}
+          {more > 0 && <Chip title={c.services.slice(SERVICE_CHIPS).map((s) => s.name).join(', ')}>{`+${more}`}</Chip>}
+          {!hasFlags(c) && !c.services.length && <span className="text-xs text-muted-foreground">No flags or services yet</span>}
+        </div>
+      </div>
+      {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-3 @5xl:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.1fr)]">
+        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-3 @5xl:col-span-1">
+          <ClientContactsSection compact clientId={c.id} clientName={c.name} />
+        </div>
+        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 @lg:col-span-1">
+          <LastDayValue c={c} />
+        </Fact>
+        <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
+          <SessionDate iso={c.lastSessionAt} empty="None yet" />
+        </Fact>
+        <Fact icon={<CalendarClock />} label="Next session" help={CLIENTS_HELP.nextSession}>
+          <SessionDate iso={c.nextSessionAt} empty="None booked" />
+        </Fact>
+      </div>
     </Card>
   );
 }
 
+function Fact({ icon, label, help, className, children }: { icon: ReactNode; label: string; help?: HelpEntry; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn('flex min-w-0 items-start gap-2.5 bg-card px-5 py-3', className)}>
+      <span className="mt-0.5 text-muted-foreground [&>svg]:size-3.5" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+          {help ? <HelpTarget help={help}>{label}</HelpTarget> : label}
+        </p>
+        <div className="mt-0.5 text-sm">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Tabs ───
+
+/** What needs a look on this client, each item taking you to where it's fixed. Nothing shows when all is well. */
+function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
+  const review = c.services.filter((s) => s.needsReview).length;
+  if (!toCheck && !review) return null;
+  const link = 'font-medium underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none';
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+      <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+      {toCheck > 0 && (
+        <button type="button" className={link} onClick={() => onTab('agreed')}>
+          {toCheck} standing {toCheck === 1 ? 'session' : 'sessions'} to check
+        </button>
+      )}
+      {review > 0 && (
+        <button type="button" className={link} onClick={() => onTab(canPlan ? 'agreed' : 'services')}>
+          {review} {review === 1 ? 'service needs' : 'services need'} review
+        </button>
+      )}
+    </div>
+  );
+}
+
+function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
+  return (
+    <div className="space-y-4">
+      <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
+      <Card>
+        <CardContent className="max-md:px-4">
+          <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** How the clinic schedules them: the flags on the left, and who to avoid on the right. */
+function PreferencesTab({ c }: { c: ClientDetail }) {
+  return (
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <Card id={FLAGS_ID} className="scroll-mt-16">
+        <CardContent className="max-md:px-4">
+          <ClientFlagsSection key={c.id} c={c} />
+        </CardContent>
+      </Card>
+      <AvoidListCard side="client" id={c.id} name={c.name} />
+    </div>
+  );
+}
+
+/** The services, in a card: on top of the Agreed schedule, or on their own tab for someone who can't plan. */
+function ServicesCard({ c }: { c: ClientDetail }) {
+  return (
+    <Card>
+      <CardContent className="max-md:px-4">
+        <ClientServicesSection c={c} />
+      </CardContent>
+    </Card>
+  );
+}

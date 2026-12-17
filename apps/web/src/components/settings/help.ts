@@ -16,6 +16,11 @@ export const SETTINGS_HELP = {
     body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
     note: 'While off, settings already ticked are kept and come back when it’s switched on.',
   },
+  siblingsTogether: {
+    title: 'Keep siblings together',
+    body: 'Linked brothers and sisters are picked up at the same time, so no child waits for the other and the family isn’t billed for waiting. Any services can fill the time, and they can arrive at different times.',
+    note: 'Link siblings on a client’s profile. Warnings only; nothing is blocked.',
+  },
   therapistAssistant: {
     title: 'Therapist assistant',
     body: 'Clinic-wide rule for how therapist assistants cover sessions when a client needs one alongside a service.',

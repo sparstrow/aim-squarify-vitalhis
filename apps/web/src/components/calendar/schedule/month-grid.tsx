@@ -1,6 +1,7 @@
 import { format, isSameMonth } from 'date-fns';
 import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
-import { dayKey, isToday } from '@/lib/calendar';
+import { dayKey, isToday, toneFor } from '@/lib/calendar';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
@@ -39,6 +40,92 @@ export function MonthGrid({
   client?: ClientDays;
 }) {
   const av = useStaffAvailability(staffId);
+  const phone = usePhone();
+
+  if (phone) {
+    return (
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <div className="grid grid-cols-7 border-b bg-muted/40">
+          {WEEKDAYS.map((w) => (
+            <div key={w} className="py-1.5 text-center text-[11px] font-medium text-muted-foreground">
+              {w}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {days.map((d) => {
+            const list = byDay.get(dayKey(d)) ?? [];
+            const inMonth = isSameMonth(d, month);
+            const label = format(d, 'EEEE, MMM d');
+            const status = dayStatus(av, d);
+            const off = status?.timeOff;
+            const clientStatus = clientDay(client, d);
+            const dots =
+              list.length <= 3
+                ? list.map((s) => toneFor(disciplines, s.disciplineId).dot)
+                : [...new Set(list.map((s) => s.disciplineId))].slice(0, 3).map((id) => toneFor(disciplines, id).dot);
+            const countText = list.length ? `, ${list.length} ${list.length === 1 ? 'session' : 'sessions'}` : '';
+            const statusNote = off
+              ? `, ${TIME_OFF_TEXT[off.status]}`
+              : status?.dayOff
+                ? `, ${dayOffText(status)}`
+                : clientStatus
+                  ? `, ${clientStatus.left ? 'Left' : 'Away'}`
+                  : '';
+            return (
+              <button
+                key={dayKey(d)}
+                type="button"
+                onClick={() => onOpenDay(d)}
+                aria-label={`${label}${countText}${statusNote}, open day`}
+                className={cn(
+                  'flex min-h-14 min-w-0 flex-col items-center justify-start gap-1 border-r border-b px-0.5 py-1.5 text-center transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted/50 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0',
+                  focusRing,
+                  !inMonth && 'bg-muted/30',
+                  (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
+                  off?.status === 'pending' && 'bg-warning/[0.06]',
+                  off?.status === 'approved' && 'bg-destructive/10',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums',
+                    !inMonth && 'text-muted-foreground/60',
+                    isToday(d) && 'bg-primary text-primary-foreground',
+                  )}
+                >
+                  {format(d, 'd')}
+                </span>
+                {list.length > 0 ? (
+                  <span className="flex flex-col items-center gap-0.5" aria-hidden="true">
+                    <span className="flex items-center justify-center gap-0.5">
+                      {dots.map((dot, i) => (
+                        <span key={i} className={cn('size-1.5 rounded-full', dot)} />
+                      ))}
+                    </span>
+                    {list.length > 3 && (
+                      <span className="text-[10px] leading-none font-medium text-muted-foreground tabular-nums">{list.length}</span>
+                    )}
+                  </span>
+                ) : off ? (
+                  <span className={cn('max-w-full truncate rounded px-1 text-[9px] leading-tight font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : PENDING_OFF_CHIP)}>
+                    {off.status === 'approved' ? 'Off' : 'Req'}
+                  </span>
+                ) : status?.dayOff ? (
+                  <span className="max-w-full truncate text-[9px] leading-tight font-medium text-destructive/80">{dayOffText(status)}</span>
+                ) : clientStatus ? (
+                  <span className={cn('max-w-full truncate text-[9px] leading-tight font-medium', clientStatus.left ? 'text-destructive/80' : 'text-muted-foreground')}>
+                    {clientStatus.left ? 'Left' : 'Away'}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card">
       <div className="flex h-full min-h-[34rem] min-w-[42rem] flex-col">

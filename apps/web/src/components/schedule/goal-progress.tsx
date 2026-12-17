@@ -74,7 +74,7 @@ export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalPr
       <button
         type="button"
         onClick={onOpen}
-        className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="mt-1 inline-flex items-center gap-1 rounded text-[11px] text-muted-foreground/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9"
       >
         <Plus className="size-3" aria-hidden="true" />
         Add goal
@@ -85,7 +85,7 @@ export function GoalLines({ items, onOpen, away = false }: { items: ClientGoalPr
     <button
       type="button"
       onClick={onOpen}
-      className="mt-1 block w-full space-y-0.5 rounded text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="mt-1 block w-full space-y-0.5 rounded text-left hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-9"
       aria-label="Open the agreed schedule"
     >
       {items.map(({ goal, progress }) => {

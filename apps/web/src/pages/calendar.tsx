@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
+import { DayStrip, useWeekDay } from '@/components/calendar/day-strip';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
@@ -14,12 +15,14 @@ import { ClientDaysLegend, type ClientDays } from '@/components/calendar/client-
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
+import { PhoneMore } from '@/components/phone-more';
 import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCanAny } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 const VIEWS = [
@@ -114,7 +117,7 @@ function ViewSwitch({ view, onChange }: { view: ScheduleView; onChange: (v: Sche
           aria-pressed={view === v.id}
           title={`${v.label} (${v.key})`}
           onClick={() => onChange(v.id)}
-          className="h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+          className="h-7 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm max-md:px-2 pointer-coarse:h-9"
         >
           {v.label}
         </button>
@@ -160,6 +163,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   const [focusHour, setFocusHour] = useState<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId;
+  const phone = usePhone();
+  const week = useMemo(() => weekDays(date), [date]);
+  const [selectedDay, setSelectedDay, resetSelectedDay] = useWeekDay(week);
 
   const setView = useCallback((v: ScheduleView) => {
     setViewState(v);
@@ -185,6 +191,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   };
   const goToday = () => {
     setFocusHour(undefined);
+    resetSelectedDay();
     setDate(startOfDay(new Date()));
   };
   const openDay = (d: Date, hour?: number) => {
@@ -234,7 +241,13 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
     client,
   });
   const columns: TimeColumn[] =
-    view !== 'day' ? weekDays(date).map(dayColumn) : single ? [dayColumn(date)] : staffColumns(date, byDay.get(dayKey(date)) ?? []);
+    view !== 'day'
+      ? phone
+        ? [dayColumn(selectedDay)]
+        : week.map(dayColumn)
+      : single
+        ? [dayColumn(date)]
+        : staffColumns(date, byDay.get(dayKey(date)) ?? []);
   const agendaGroups = [...byDay].map(([k, list]) => ({ day: new Date(`${k}T00:00:00`), sessions: list }));
 
   let body;
@@ -255,16 +268,16 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   else if (view === 'agenda' && sessions.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
   else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} />;
   else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} />;
-  else
-    body = (
+  else {
+    const timeGrid = (
       <TimeColumns
         // Remount per view and date, so it scrolls to the right hour each time.
-        key={`${view}:${dayKey(date)}:${focusHour ?? ''}`}
+        key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
         fields={view === 'day' ? ['time', 'client', 'service', 'room'] : ['time', 'client', 'service']}
-        // One column for a staff profile's Day view: give it room.
-        minColumnWidth={view === 'day' ? (single ? 320 : 150) : 120}
+        // One column for a staff profile's Day view: give it room (full width on phones).
+        minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={setOpenId}
         selectedId={openId}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
@@ -275,6 +288,16 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         onSlotOpen={booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))}
       />
     );
+    body =
+      phone && view === 'week' ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <DayStrip days={week} selected={selectedDay} onSelect={setSelectedDay} hasSessions={new Set(byDay.keys())} />
+          {timeGrid}
+        </div>
+      ) : (
+        timeGrid
+      );
+  }
 
   const showSummary = !!data && !query.isError && data.own?.linkedStaff !== 0;
 
@@ -294,8 +317,10 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
           searchPlaceholder="Search sessions"
           searchRef={searchRef}
         >
-          <FilterPopover data={data} filters={filters} onChange={setFilters} />
-          <ViewSwitch view={view} onChange={setView} />
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
+            <FilterPopover data={data} filters={filters} onChange={setFilters} />
+            <ViewSwitch view={view} onChange={setView} />
+          </div>
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
@@ -307,18 +332,20 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
           </Alert>
         )}
         {showSummary && (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 md:gap-y-1">
             <p className="text-xs text-muted-foreground" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.weekSummary}>
                 {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
                 {narrowed && scoped.length > 0 && ' (filtered)'}
               </HelpTarget>
             </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <DisciplineLegend disciplines={disciplines} />
-              {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
-              {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
-            </div>
+            <PhoneMore label="Key">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <DisciplineLegend disciplines={disciplines} />
+                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+                {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
+              </div>
+            </PhoneMore>
           </div>
         )}
         <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>

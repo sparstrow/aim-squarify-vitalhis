@@ -13,7 +13,7 @@ import {
   type AuditQueryResponse,
   type AuditSearch,
 } from '@vitalhis/shared';
-import { FilterChips, FilterMenu, SortHeader, type FilterFieldDef } from '@/components/data-table';
+import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, type FilterFieldDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -26,6 +26,7 @@ import { ADMIN_HELP } from '@/components/locations/help';
 import { api, apiBlob } from '@/lib/api';
 import { AUDIT_ACTION_LABELS } from '@/lib/audit-labels';
 import { useCan } from '@/lib/session';
+import { usePhone } from '@/lib/use-media';
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
@@ -61,6 +62,8 @@ const COLUMNS: { key: AuditColumn; label: string; className?: string }[] = [
   { key: 'ipAddress', label: 'IP address', className: 'hidden md:table-cell w-36' },
 ];
 
+const PHONE_COLUMNS = COLUMNS.map((c) => ({ key: c.key, label: c.label, width: 0, sortKey: c.key }));
+
 const AUDIT_EXPORT_COLUMNS = [
   { key: 'when', label: 'When' },
   { key: 'user', label: 'User' },
@@ -72,6 +75,7 @@ const AUDIT_EXPORT_COLUMNS = [
 
 export function AuditLogPage() {
   const allowed = useCan('audit.read');
+  const phone = usePhone();
   const canExport = useCan('data.export');
   const [exportOpen, setExportOpen] = useState(false);
   const [filterTree, setFilterTree] = useState<AuditFilterTree>(emptyFilterTree<AuditColumn>());
@@ -94,6 +98,22 @@ export function AuditLogPage() {
   });
 
   const events = query.data?.pages.flatMap((p) => p.events) ?? [];
+  const renderCell = (key: string, e: AuditEvent) => {
+    switch (key) {
+      case 'when':
+        return <span className="tabular-nums" title={e.occurredAt}>{dateFmt.format(new Date(e.occurredAt))}</span>;
+      case 'user':
+        return e.actorEmail ?? <span className="text-muted-foreground">{e.metadata.via === 'cli' ? 'Command line' : 'Unknown'}</span>;
+      case 'event':
+        return AUDIT_ACTION_LABELS[e.action] ?? e.action;
+      case 'result':
+        return <Badge variant="outline" className={OUTCOME_STYLE[e.outcome]}>{OUTCOME_LABEL[e.outcome]}</Badge>;
+      case 'record':
+        return <span className="font-mono text-xs text-muted-foreground">{e.entityType ? `${e.entityType}${e.entityId ? `:${e.entityId}` : ''}` : '—'}</span>;
+      default:
+        return <span className="font-mono text-xs text-muted-foreground">{e.ipAddress ?? '—'}</span>;
+    }
+  };
   // The log grows as it is read (viewing it is itself an event), so 'all' never shows a number.
   const exportScopes = useMemo<ExportScopeOption[]>(
     () => [
@@ -134,6 +154,7 @@ export function AuditLogPage() {
       />
       <div className="flex flex-wrap items-center gap-2">
         <FilterMenu fields={FILTERS} value={filterTree} onChange={setFilterTree} />
+        <PhoneSort columns={PHONE_COLUMNS} sort={sort} onSort={setSort} />
         <FilterChips fields={FILTERS} value={filterTree} onChange={setFilterTree} />
       </div>
       {query.isError ? (
@@ -155,6 +176,20 @@ export function AuditLogPage() {
       ) : (
         <>
         <Card className="gap-0 overflow-hidden py-0">
+          {phone ? (
+            <RowCards
+              label="Audit events"
+              rows={events}
+              loading={query.isPending}
+              columns={PHONE_COLUMNS}
+              titleKey="when"
+              badgeKey="result"
+              wideKeys={['user', 'event', 'record']}
+              renderCell={renderCell}
+              rowId={(e) => e.id}
+              rowLabel={(e) => AUDIT_ACTION_LABELS[e.action] ?? e.action}
+            />
+          ) : (
           <Table>
             <TableHeader>
               <TableRow>
@@ -199,6 +234,7 @@ export function AuditLogPage() {
                   ))}
             </TableBody>
           </Table>
+          )}
           {query.hasNextPage && (
             <div className="flex justify-center border-t p-3">
               <Button variant="outline" size="sm" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>

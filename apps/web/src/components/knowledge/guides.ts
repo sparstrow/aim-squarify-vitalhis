@@ -7,6 +7,42 @@ import type { Guide } from './types';
  */
 export const GUIDES: Guide[] = [
   {
+    id: 'client-profile',
+    area: 'Clients',
+    title: 'Find your way around a client’s profile',
+    summary:
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+    who: 'Anyone who can read clients (some tabs need more access)',
+    steps: [
+      {
+        text: 'Open Clients and double-click a client, or click a row and choose View profile. The card at the top has their status (click it to change it), parents and contacts, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
+        shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
+      },
+      {
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are the Notes.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, then the notes.' },
+      },
+      {
+        text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
+        shot: { src: 'profile-plan.png', caption: 'The Agreed schedule tab.' },
+      },
+      {
+        text: 'Availability is where you enter the weekly times the client can come, and the days the family is away. Preferences holds the Flags card and the therapists to avoid. Proposal is the schedule offered to a new family.',
+        shot: { src: 'profile-preferences.png', caption: 'The Preferences tab: the Flags card and therapists to avoid.' },
+      },
+      {
+        text: 'Billing shows the price group, if you have billing access. Schedule is the client’s calendar by day, week, month or agenda.',
+        shot: { src: 'profile-billing.png', caption: 'The Billing tab.' },
+      },
+    ],
+    situations: [
+      { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
+      { when: 'You don’t have billing access', shows: 'No Billing tab.' },
+      { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
+      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. The tab bar stays at the top as you scroll.' },
+    ],
+  },
+  {
     id: 'client-contacts',
     area: 'Clients',
     title: 'See and add parents’ emails, and find a client from one',
@@ -18,7 +54,7 @@ export const GUIDES: Guide[] = [
         text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
       },
       {
-        text: 'To add a parent, click the client. In the pane (or on their profile’s Overview), find Parents and contacts and click Add.',
+        text: 'To add a parent, click the client. In the pane (or in the card at the top of their profile), find Parents and contacts and click Add.',
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
@@ -101,8 +137,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and edit the Agreed schedule. Under Therapist assistant, switch on each service that needs one. Add the preferred assistants: the first one is filled in for you when booking.',
-        shot: { src: 'assistant-client.png', caption: 'Therapist assistant on the agreed schedule: services switched on and a preferred assistant.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
+        shot: { src: 'assistant-client.png', caption: 'The assistant switch at the bottom of a service’s pop-up.' },
       },
       {
         text: 'Book a session as usual. When you pick that client and service, Needs a therapist assistant appears with Also book the assistant ticked. Check the assistant and, if you have billing access, both charges, then click Book.',
@@ -130,8 +166,8 @@ export const GUIDES: Guide[] = [
     who: 'Owners, admins and schedulers',
     steps: [
       {
-        text: 'Open the client’s profile and the Agreed schedule. Switch on Different locations per service, then pick a location for each service. Leave in-home and online services as Not set.',
-        shot: { src: 'locations-client.png', caption: 'Each service with its own location.' },
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, switch on Different locations per service. A pop-up asks where they have each one: pick a location, or No fixed location for in-home and online. Click Switch on. To change one later, click the pencil on the service.',
+        shot: { src: 'locations-client.png', caption: 'Every service needs an answer before it switches on.' },
       },
       {
         text: 'Book as usual. Picking the service fills in its location. If you change it, a warning names the usual clinic; you can still book. New standing sessions fill it in the same way.',
@@ -140,6 +176,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The switch is off', shows: 'The location follows the therapist’s hours, as for any client. Saved locations are kept for when you switch it back on.' },
+      { when: 'The switch is on and you add a service', shows: 'The pop-up asks for its location too. Add service stays off until you pick one, or No fixed location.' },
       { when: 'A standing session is somewhere else', shows: 'It is marked to check, naming the usual clinic.' },
       { when: 'The session needs a therapist assistant', shows: 'The assistant’s session is booked at the same location as the therapist’s.' },
       { when: 'You want to change the price', shows: 'Rates still come from Clockify; a location here doesn’t change them.' },
@@ -289,7 +326,7 @@ export const GUIDES: Guide[] = [
     who: 'Admins and owners (anyone who can edit clients)',
     steps: [
       {
-        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save.',
+        text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click the pencil beside Last day in the top card.',
         shot: { src: 'client-last-day-field.png', caption: 'The Last day field under Status.' },
       },
       {
@@ -410,7 +447,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open the client’s Proposal tab while the schedule is proposed and click Accept.',
+        text: 'Open the client’s Proposal tab while the schedule is proposed, and click Accept.',
         shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
       },
       {
@@ -471,7 +508,7 @@ export const GUIDES: Guide[] = [
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
       { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
-      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Proposal tab isn’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -487,7 +524,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Set the client’s weekly goals and when they can come on the Agreed schedule tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
+        text: 'Set the client’s weekly goals on the Agreed schedule tab and when they can come on the Availability tab first (see Set when a client can come). Then open the Proposal tab and click Start a proposal.',
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
@@ -507,12 +544,12 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Agreed schedule tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
+      { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Availability tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
       { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
       { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
       { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Proposal tab isn’t shown.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -524,7 +561,7 @@ export const GUIDES: Guide[] = [
     who: 'Scheduling team, admins and owners (Plan schedules)',
     steps: [
       {
-        text: 'Open the client’s profile and go to Agreed schedule. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Under When they can come, click Add.',
+        text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
@@ -532,27 +569,28 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
-        shot: { src: 'client-availability-list.png', caption: 'Three weekly times, and one preferred therapist with a note.' },
+        shot: { src: 'client-availability-list.png', caption: 'Four weekly times, with Time off beside them.' },
       },
       {
-        text: 'Under Preferred therapists, click Add, pick a therapist and, if useful, a short note for the team. Only therapists who offer one of the client’s services are listed. Someone on the client’s avoid list can’t be added.',
-        shot: { src: 'client-availability-preferred.png', caption: 'Adding a preferred therapist with a team note.' },
+        text: 'On the Agreed schedule tab, under Services at the top, click the pencil on a service and pick a therapist. You can write a short note for the team under their name. Only therapists who offer that service are listed. Someone on the client’s avoid list can’t be added. Click Save.',
+        shot: { src: 'client-availability-preferred.png', caption: 'A service’s therapists, with a note for each.' },
       },
       {
-        text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists come first in the Slot Finder.',
+        text: 'From now on, a time outside these windows is flagged everywhere a session is planned: the booking form, the session form, standing sessions, draft weeks, and the Slot Finder’s About the client note. Preferred therapists for the service come first in the Slot Finder.',
         shot: { src: 'client-availability-slot-finder.png', caption: 'A Tuesday slot: the Slot Finder says it’s outside when they can come.' },
       },
       {
-        text: 'When the family will be away, find Time off on the same Agreed schedule tab and click Add. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
+        text: 'When the family will be away, go back to the Availability tab and click Add under Time off. Those days show Away on the client’s Schedule tab and in the Calendar’s Client view.',
         shot: { src: 'client-away-schedule.png', caption: 'Three days of time off.' },
       },
     ],
     situations: [
+      { when: 'You add a time that’s already there', shows: '“This time is already on the list.” A different place or different dates is fine.' },
       { when: 'No times are set yet', shows: '“Not set yet”. Nothing is checked against availability until at least one time is added.' },
       { when: 'A session is on a day or time not listed', shows: '“Outside when the client can come”. It’s a warning only: you can still save, for example for a one-off make-up.' },
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
-      { when: 'The therapist you want isn’t in the Preferred list picker', shows: 'They’re already preferred, on the avoid list, not taking sessions, or don’t offer any service this client takes.' },
-      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule tab isn’t shown.' },
+      { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
+      { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
   {
@@ -575,7 +613,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'slot-finder-form.png', caption: 'Every Tuesday for 4 weeks, 4:30–6:30 PM, in-home ABA, for one client.' },
       },
       {
-        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal.',
+        text: 'Read the result. Fits lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see this client, those who want more hours, then the least booked. Almost fits shows the one thing in the way, in words. Each row shows their hours booked that week and their weekly goal. “Could be a dyad with …” means they’re booked with one client then, and both clients allow a dyad: it’s your call.',
         shot: { src: 'slot-finder-results.png', caption: 'One therapist fits all 4 weeks; one almost fits (works until 5 PM).' },
       },
       {
@@ -590,12 +628,155 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'No one fits', shows: '“No one is free with nothing in the way. Look at Almost fits.” Almost fits says what would have to change for each person.' },
+      { when: 'A therapist is booked then with one client, and that client and yours are both set to Yes for dyads', shows: '“Could be a dyad with …” and that client’s time, under Almost fits. Without a client picked, or if either isn’t Yes: “Already booked then”.' },
       { when: 'A weekly slot fits only some weeks', shows: '“Fits 3 of 4 weeks” and the reason with its dates, for example “Away: Tue, Dec 22”.' },
       { when: 'The client is away, outside when they can come, already booked then, or doesn’t take the service', shows: 'An About the client note above the results. It applies whoever takes the slot.' },
       { when: 'A therapist isn’t taking new clients', shows: '“Not taking new clients” when you’ve picked a client they’ve never seen. Their own clients are fine.' },
       { when: 'A therapist has no weekly hours set', shows: '“No hours set” under Almost fits: the app can’t tell if they’re free. Set their hours on their profile.' },
       { when: 'The week has no draft', shows: 'No Add to draft button. Start the draft from the Staff or Client view first, or use Book.' },
       { when: 'You don’t have Plan schedules', shows: 'Slot Finder isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'sick-day-cover',
+    area: 'Scheduling',
+    title: 'Cover a sick day',
+    summary:
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. It only looks: you make the change yourself.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [
+      { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: only people who work then and offer the service are suggested.' },
+    ],
+    steps: [
+      {
+        text: 'Open Sick-day cover in the sidebar and pick the therapist. The day starts as today; change it to plan ahead. The top line says how many sessions need cover, and Also off lists who else is away.',
+        shot: { src: 'cover-pick.png', caption: 'Who’s out, and who else is off that day.' },
+      },
+      {
+        text: 'Read each session. Can take it lists who is free with nothing in the way, best first: the client’s preferred therapists, those who already see the client, those who want more hours, then the least booked.',
+        shot: { src: 'cover-can-take.png', caption: 'One person can take the 9 AM session: the family asks for her.' },
+      },
+      {
+        text: 'When nobody is free, Dyad options suggests ways two clients could share one therapist, if both are set to Yes. Open Almost fits to see the one thing in each person’s way, or take the session yourself.',
+        shot: { src: 'cover-nobody.png', caption: 'Nobody is free in the afternoon: one dyad would cover it, and three almost fit.' },
+      },
+      {
+        text: 'Make the change where you usually do: ask the person, then book the session for them in Appointments or the Calendar, and have the sick therapist’s one removed (needs Delete sessions). A Draft session is changed in the Staff or Client view before publishing.',
+        shot: { src: 'cover-draft.png', caption: 'A day in next week’s draft, with the therapist’s time off.' },
+      },
+      { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
+    ],
+    situations: [
+      { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
+      { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists. If none can, cancel the session and tell the family.' },
+      { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
+      { when: 'Nobody is free and a dyad would work', shows: 'Dyad options: either a therapist takes this client together with theirs, or a therapist takes another’s client together with theirs, which frees that person for this session.' },
+      { when: 'The client isn’t set to Yes for dyads', shows: 'A line saying so. Nobody is asked to take them together with another client, though someone can still be freed by pairing two other clients.' },
+      { when: 'The client is away then', shows: 'A Client away badge. It isn’t counted as needing cover.' },
+      { when: 'The therapist is only off for part of the day', shows: 'Sessions outside those hours are marked Outside their time off and aren’t counted.' },
+      { when: 'A session was already cancelled', shows: 'It isn’t listed; the top says how many were left out. Its therapist counts as free.' },
+      { when: 'Standing sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Standing sessions. Book or draft the day to see them here.' },
+      { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
+      { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'dyads',
+    area: 'Scheduling',
+    title: 'Set who can be in a dyad',
+    summary:
+      'A dyad is one therapist with two clients at the same time. Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to the Preferences tab. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
+        shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card.' },
+      },
+      {
+        text: 'Book, draft or add standing sessions as usual. When a therapist has two clients at once and both are Yes, the session reads Dyad instead of double-booked.',
+        shot: { src: 'dyad-standing.png', caption: 'The Friday session is a dyad. The amber line is a separate warning about the therapist’s last day.' },
+      },
+      {
+        text: 'Looking for who can take a client, the Slot Finder (and a proposal’s therapist list) says when a booked therapist could take them as a dyad, and with whom. There’s no setting on the therapist: decide each time.',
+        shot: { src: 'dyad-slot-finder.png', caption: 'Booked with another client who can share: a dyad is possible.' },
+      },
+      { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
+    ],
+    situations: [
+      { when: 'Both clients are Yes, at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
+      { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
+      { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
+      { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
+      { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
+      { when: 'You look for who can take a client and a therapist is booked with a client who could share', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
+    ],
+  },
+  {
+    id: 'client-flags',
+    area: 'Scheduling',
+    title: 'Flag a client who needs notice or keeps their therapist',
+    summary:
+      'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, which rules everyone else out for that service: sick-day cover suggests nobody else.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to the Preferences tab. Under Flags, switch on Give notice before a change if the family wants to hear first. Nothing is saved yet: the card says “Not saved yet”.',
+      },
+      {
+        text: 'Click Save on the card to keep it, or Cancel to put back what was there.',
+      },
+      {
+        text: 'Go to the Agreed schedule tab. Under Services, click the pencil on a service and pick its therapists (only those who offer it are listed). Switch on Only them when nobody else should cover it. Click Save.',
+        shot: { src: 'flags-profile.png', caption: 'A service with two therapists and Only them switched on.' },
+      },
+      {
+        text: 'On a sick day, Sick-day cover suggests only the therapists you picked and reminds you to tell the family. If none of them can, cancel the session yourself.',
+        shot: { src: 'flags-cover.png', caption: 'A flagged client’s session on the Sick-day cover page.' },
+      },
+    ],
+    situations: [
+      { when: 'You move a session, or change a standing session’s day, time or therapist, for a client who needs notice', shows: '“Tell the family before changing this”.' },
+      { when: 'A week draft moves a client who needs notice off their standing session', shows: '“Moved from its standing session: tell the family first” on the draft session.' },
+      { when: 'You book, draft or add a standing session with someone who isn’t kept', shows: '“Client keeps their therapist” and their names. You can still save.' },
+      { when: 'The service has no therapist listed with Only them on, or it’s a therapist assistant session', shows: 'Nothing: it doesn’t apply to that service.' },
+    ],
+  },
+  {
+    id: 'client-grouping',
+    area: 'Scheduling',
+    title: 'Keep siblings and therapies together',
+    summary:
+      'Link brothers and sisters so they are picked up at the same time, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Siblings can have any services before the pick-up, and arrive at different times, so nobody waits. The app warns; it never moves or blocks a session.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and go to the Preferences tab. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister. Click Save (or Cancel to undo); once saved, the link shows on both profiles.',
+        shot: { src: 'grouping-profile.png', caption: 'Session days and linked brothers and sisters on the Flags card.' },
+      },
+      {
+        text: 'Open Standing sessions and pick To check. A session that breaks a setting says why when you open it.',
+        shot: { src: 'grouping-standing.png', caption: 'A session picked up at a different time from his linked brothers and sisters.' },
+      },
+      {
+        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off on the Settings page, under Keep siblings together.',
+        shot: { src: 'grouping-setting.png', caption: 'The sibling rule on the Settings page.' },
+      },
+      {
+        text: 'On a sick day, Sick-day cover says when a brother or sister also comes that day.',
+        shot: { src: 'grouping-cover.png', caption: 'A sibling’s session on the Sick-day cover page.' },
+      },
+      { text: 'For a new client, Recommend schedule tries times that fit these settings first. Week drafts show the same warnings as standing sessions.' },
+    ],
+    situations: [
+      { when: 'A sibling who comes on fewer days (or as many) has a different last end that day', shows: '“Different pick-up from …” (Sibling apart). The one who comes more often is fine on their extra days.' },
+      { when: 'One sibling is booked 10–11 and the other 11–12', shows: 'The same warning: back to back would leave a child waiting.' },
+      { when: 'One sibling is booked 1–5 and the other 4–5', shows: 'Nothing: they’re picked up together, and arriving at different times is fine.' },
+      { when: 'Stack is set and an OT or speech session stands alone', shows: '“Not next to another of their sessions” (Not stacked). A client with only one session that week is fine.' },
+      { when: 'Split is set and OT or speech is on an ABA day', shows: '“On an ABA day: OT and speech go on another day” (Day split).' },
+      { when: 'Split is set and OT and speech aren’t at the same time or back to back', shows: '“OT and speech aren’t in one visit” (Day split).' },
+      { when: 'Keep siblings together is off in Settings', shows: 'No sibling warnings. The links stay, and Sick-day cover still says when a sibling comes that day.' },
+      { when: 'You book or edit one session', shows: 'Nothing: these are checked on standing sessions and week drafts.' },
+      { when: 'You change a flag, Session days or Siblings and leave without saving', shows: 'Nothing is kept. The card says “Not saved yet” until you click Save or Cancel.' },
     ],
   },
   {
@@ -781,6 +962,38 @@ export const GUIDES: Guide[] = [
       { when: 'You approve hours with an end date inside current hours', shows: 'The current schedule is split: it stops the day before, and carries on the day after the new hours end.' },
       { when: 'You approve hours with no end date', shows: 'The current schedule ends the day before the new hours start. Later schedules inside the new dates are replaced.' },
       { when: 'A schedule is locked', shows: 'A lock icon on its chip on the Availability tab. Therapists can’t send new hours starting before the date; you can still change them.' },
+    ],
+  },
+  {
+    id: 'phone',
+    area: 'Getting started',
+    title: 'Use VitalHIS on your phone',
+    summary:
+      'Every page works on a phone, with the same information and the same buttons as on a computer. Wide tables turn into cards, and the calendar shows one day at a time.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Open VitalHIS in your phone’s browser and sign in as usual. Tap the three lines at the top left for the menu. Your account and Sign out are at the bottom of it.',
+        shot: { src: 'phone-menu.png', caption: 'The menu on a phone.' },
+      },
+      {
+        text: 'Tables show a card for each row. Tap a card to open it. Search and Filter stay on screen; tap More for sorting, grouping, columns, saved views and Export.',
+        shot: { src: 'phone-clients.png', caption: 'Clients as cards, with More open.' },
+      },
+      {
+        text: 'On the calendar, tap a day in the strip to see that day. A dot means the day has sessions. In Staff view, tap + under a person to book them. Options holds the other filters, and Key explains the colours.',
+        shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
+      },
+      {
+        text: 'A client or staff profile starts with the name, status and the tabs. Tap Details for what a computer shows in the top card: parents, last day and services for a client; experience, locations and Edit details for staff. Swipe the row of tabs sideways to reach the rest.',
+        shot: { src: 'phone-details.png', caption: 'A client’s Details tab on a phone.' },
+      },
+    ],
+    situations: [
+      { when: 'In Month view', shows: 'Dots for that day’s sessions. Tap a day to open it.' },
+      { when: 'In the Schedule’s Day view', shows: 'One column per therapist. Swipe sideways inside the calendar to see the others.' },
+      { when: 'On Roles & access', shows: 'A table you swipe sideways. The permission names stay in place.' },
+      { when: 'You turn the phone sideways', shows: 'Most phones are then wide enough for the computer layout.' },
     ],
   },
 ];

@@ -11,10 +11,10 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 | 11d | Accept: the schedule becomes standing sessions | Built |
 
 ### 11a: when the client can come
-On the client profile's **Agreed schedule** tab:
+On the client profile (**Availability** tab, and the services on **Agreed schedule**):
 
-- **When they can come**: weekly times the family offers: a weekday, from and to (quarter hours; *End of day* is allowed), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term).
-- **Preferred therapists**: therapists the family would like, each with an optional team note. The picker lists only active therapists who offer one of the client's services and are not on the client's avoid list.
+- **Client availability**: weekly times the family offers: a weekday, from and to (quarter hours; *End of day* is allowed), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term). The exact same time, place and dates can't be listed twice (409 `already_listed`).
+- **Preferred therapists**: set per service, in the service's pop-up (pencil, under **Services** at the top of the Agreed schedule tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
 - **Session shape** is the goal's session length, as before: the goal card reads "6 h a week · 2 h sessions (3 a week)", or adds "any length" when no length is set (no separate switch was added).
 
 Once a client has at least one time in effect on a date, any session that date not inside a time on that weekday is flagged **Outside when the client can come**:
@@ -23,12 +23,12 @@ Once a client has at least one time in effect on a date, any session that date n
 - standing sessions and draft-week sessions (a warning in their list of things to check);
 - the Slot Finder, in the *About the client* note.
 
-The Slot Finder also lists the client's preferred therapists first among those who fit.
+The Slot Finder also lists the client's preferred therapists for the chosen service first among those who fit.
 
 With no time set (or none in effect that date), nothing is flagged.
 
 ### 11b: recommend and adjust
-A **Proposal** tab on the client profile (`schedule.plan`). **Start a proposal** makes version 1, *Drafting*, planned from next Monday.
+A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **Start a proposal** makes version 1, *Drafting*, planned from next Monday.
 
 - **Recommend schedule** splits each weekly goal into sessions by its shape (session length; flexible hours goals use up to 2 h sessions, flexible session goals 1 h), and tries every half-hour slot inside the client's times whose setting matches the service.
   - Each slot is checked with the Slot Finder over **4 weeks** from the planning week, so time off, a last day or bookings in those weeks rule a therapist out.
@@ -47,13 +47,13 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
 - **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
-- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no standing sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's Proposal tab.
+- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no standing sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
 - **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the 4 weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the standing sessions afterwards.
 - Accepting, in one transaction: a **standing session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
 - Nothing goes to Clockify at acceptance: weekly drafts include the standing sessions from the start week and publish them with the week.
-- The Proposal tab then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have standing sessions).
+- The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have standing sessions).
 - Deviation: goals aren't changed by accepting. A proposal never edits goals (they're edited on the Agreed schedule tab), so there's nothing to copy back.
 
 Deviation: the plan's "notification before a hold ends" is the *Hold ends soon* badge on the page rather than a bell notification (the bell is owners/admins only and service reviews only).
@@ -62,7 +62,7 @@ Deviation: the plan's "notification before a hold ends" is the *Hold ends soon* 
 Migration `0037_client_availability.sql`:
 
 - `client_availability`: `client_id`, `weekday` (1 = Monday … 7), `start_time` < `end_time` (`24:00` allowed), `setting` (nullable = any), `location` (≤ 120), `starts_on` / `ends_on` (optional), `created_by` / `updated_by`, timestamps, `deleted_at`.
-- `client_preferred_staff`: `client_id`, `staff_id`, `note` (≤ 200), `created_by`, timestamps, `deleted_at`. At most one live row per client and therapist.
+- `client_service_staff` (migration 0057, replacing `client_preferred_staff`): `client_id`, `service_id`, `staff_id`, `keep`, `note` (≤ 200), timestamps, `deleted_at`. At most one live row per client, service and therapist.
 
 Both are ours only; Clockify isn't changed.
 
@@ -82,8 +82,7 @@ All need `schedule.plan`. Each write returns the client's whole agreed schedule 
 | POST | `/api/clients/:id/availability` | `{weekday, start, end, setting?, location?, startsOn?, endsOn?}` → 201 |
 | PUT | `/api/clients/:id/availability/:windowId` | Same body |
 | DELETE | `/api/clients/:id/availability/:windowId` | Soft delete |
-| POST | `/api/clients/:id/preferred-staff` | `{staffId, note?}` → 201. 404 if the therapist isn't active here; 409 `client_excluded` (avoid list) or `already_preferred` |
-| DELETE | `/api/clients/:id/preferred-staff/:staffId` | Soft delete |
+| PUT | `/api/clients/:id/service-staff` | `{rows:[{serviceId, staffId, keep, note?}]}` replaces the client's therapists per service. 400 `service_not_taken` / `bad_choice`; 409 `client_excluded` (avoid list) |
 
 Proposals (each returns `{ proposal }`, the open proposal with every session checked and the goal summary):
 
@@ -113,11 +112,10 @@ The checks add:
 - `client.outside` (dates) and `candidate.preferred` to the Slot Finder result.
 
 ## Access & audit
-- Permission: `schedule.plan` on every route; the UI section is shown on the Agreed schedule tab only.
+- Permission: `schedule.plan` on every route; the profile's Agreed schedule, Availability and Proposal tabs need it.
 - Audit (same transaction, ids only):
   - `client.availability_updated` `{change: created|updated|deleted, availabilityId}`;
-  - `client.preferred_staff_added` `{staffId, note: boolean}`;
-  - `client.preferred_staff_removed` `{staffId}`.
+  - `client.service_staff_updated` `{added, removed, changed, kept}`.
   - `proposal.viewed` `{version, sessions}`;
   - `proposal.created` `{version}`;
   - `proposal.recommended` `{version, sessions, goals, goalsMet}`;

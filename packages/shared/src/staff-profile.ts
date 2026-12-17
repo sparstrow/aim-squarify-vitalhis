@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 
 /**
@@ -626,9 +627,14 @@ export const availabilityCheckQuerySchema = z
     setting: z.enum(WORK_SETTINGS).nullish(),
     /** The form's client (Clockify project); left out = the session's own. */
     projectId: z.string().trim().min(1).max(64).nullish(),
+    /** The form's service name (for "keep this therapist"); left out = the session's own. */
+    service: z.string().trim().max(200).nullish(),
   })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
+
+/** 'ok': the overlap makes a dyad. Otherwise who said no to one, if anyone. */
+const dyadCheckSchema = z.union([z.literal('ok'), z.array(z.enum(DYAD_REFUSALS)).min(1)]).nullable();
 
 export const availabilityCheckSchema = z.object({
   /** Our staff record for the session, or null when Clockify's user isn't one of ours. */
@@ -651,6 +657,8 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
+  /** Those sessions as a dyad with this client: null when nothing overlaps. */
+  dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
   /** The new time is outside when the client can come (their availability is set and doesn't cover it). */
@@ -659,6 +667,10 @@ export const availabilityCheckSchema = z.object({
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
   excluded: z.boolean(),
+  /** The client keeps their therapist and this isn't them: who they keep. */
+  keep: z.array(z.string()).nullable(),
+  /** The time or client is changing for a family that wants notice. */
+  notice: z.boolean(),
 });
 export type AvailabilityCheck = z.infer<typeof availabilityCheckSchema>;
 
@@ -671,6 +683,8 @@ export const availabilityCheckManyQuerySchema = z.object({
   projectId: z.string().trim().min(1).max(64).nullish(),
   /** The form's setting (from its service and tags), to check against where they work. */
   setting: z.enum(WORK_SETTINGS).nullish(),
+  /** The form's service name, for "keep this therapist". */
+  service: z.string().trim().max(200).nullish(),
   sessions: z
     .array(
       z
@@ -691,6 +705,8 @@ export const availabilityCheckManySchema = z.object({
       hoursSet: z.boolean(),
       /** Sessions they already have that overlap this time (count only). */
       booked: z.number().int(),
+      /** Those sessions as a dyad with this client: null when nothing overlaps. */
+      dyad: dyadCheckSchema,
       /** The client (projectId sent) has time off then. */
       clientAway: z.boolean(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
@@ -710,5 +726,7 @@ export const availabilityCheckManySchema = z.object({
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and the client sent are on the clients-to-avoid list (booking is refused). */
   excluded: z.boolean(),
+  /** The client sent keeps their therapist and this isn't them: who they keep. */
+  keep: z.array(z.string()).nullable(),
 });
 export type AvailabilityCheckMany = z.infer<typeof availabilityCheckManySchema>;

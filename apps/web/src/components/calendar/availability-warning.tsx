@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarX2, CircleSlash, TriangleAlert } from 'lucide-react';
-import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting } from '@vitalhis/shared';
+import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
+import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -19,6 +19,7 @@ export function AvailabilityWarning({
   location,
   setting,
   projectId,
+  service,
   onConflict,
 }: {
   appointmentId: string;
@@ -29,11 +30,13 @@ export function AvailabilityWarning({
   setting?: WorkSetting | null;
   /** The form's client (Clockify project); undefined = the session's own. */
   projectId?: string | null;
+  /** The form's service name; null = the session's own. */
+  service?: string | null;
   onConflict: (c: boolean) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
-      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}) }
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}) }
       : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
@@ -43,13 +46,18 @@ export function AvailabilityWarning({
     staleTime: 30_000,
   });
   const conflict = body ? (check.data?.conflict ?? null) : null;
-  const booked = body ? (check.data?.booked ?? 0) : 0;
+  const sessions = body ? (check.data?.booked ?? 0) : 0;
+  const dyad = body ? (check.data?.dyad ?? null) : null;
+  // Sessions that make a dyad aren't a double-booking.
+  const booked = dyad === 'ok' ? 0 : sessions;
   const clientAway = body ? !!check.data?.clientAway : false;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || outside || !!wrongSetting || excluded), [conflict, booked, clientAway, outside, wrongSetting, excluded, onConflict]);
-  if (!conflict && !booked && !clientAway && !outside && !wrongSetting && !excluded) return null;
+  const keep = body ? (check.data?.keep ?? null) : null;
+  const notice = body ? !!check.data?.notice : false;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, outside, wrongSetting, excluded, keep, onConflict]);
+  if (!conflict && !sessions && !clientAway && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
   return (
     <div className="space-y-2">
       {excluded && (
@@ -57,6 +65,20 @@ export function AvailabilityWarning({
           <CircleSlash aria-hidden="true" />
           <AlertTitle>{CLIENT_EXCLUDED_TEXT}</AlertTitle>
           <AlertDescription>They’re on the avoid list. A session already booked can stay, but a session can’t be moved to this client.</AlertDescription>
+        </Alert>
+      )}
+      {notice && (
+        <Alert role="status" className="border-warning/40">
+          <Megaphone aria-hidden="true" className="text-warning" />
+          <AlertTitle>{NOTICE_TEXT}</AlertTitle>
+          <AlertDescription>This family wants to hear before a session is changed.</AlertDescription>
+        </Alert>
+      )}
+      {keep && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{keepTherapistText(keep)}</AlertTitle>
+          <AlertDescription>This therapist isn’t one of them. Check with the family before saving.</AlertDescription>
         </Alert>
       )}
       {conflict && (
@@ -84,12 +106,20 @@ export function AvailabilityWarning({
           </AlertDescription>
         </Alert>
       )}
+      {dyad === 'ok' && (
+        <Alert role="status">
+          <Users aria-hidden="true" />
+          <AlertTitle>{DYAD_TEXT}</AlertTitle>
+          <AlertDescription>Both clients are set as able to be in a dyad.</AlertDescription>
+        </Alert>
+      )}
       {booked > 0 && (
         <Alert role="status" className="border-warning/40">
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>Already has a session then</AlertTitle>
           <AlertDescription>
-            {booked === 1 ? 'The therapist has another session at this time.' : `The therapist has ${booked} other sessions at this time.`} Check before saving.
+            {booked === 1 ? 'The therapist has another session at this time.' : `The therapist has ${booked} other sessions at this time.`}{' '}
+            {Array.isArray(dyad) && `${dyadRefusedText(dyad)}. `}Check before saving.
           </AlertDescription>
         </Alert>
       )}

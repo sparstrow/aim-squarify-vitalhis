@@ -141,6 +141,8 @@ const STAFF: StaffSeed[] = [
   { name: 'Grace Kim', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - In home'], settings: ['in_home'], hours: [10, 20], week: clinicDays('14:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 1 },
   { name: 'Omar Haddad', title: 'Behaviour Therapist', location: null, services: ['ABA Direct - Online', 'ABA Direct - Clinic'], settings: ['online', 'clinic'], hours: [10, 20], week: clinicDays('15:00', '19:00', null, [1, 2, 3, 4]), startedYearsAgo: 5 },
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
+  // Mornings only, so sick-day cover has one session with someone free and one without.
+  { name: 'Tess Nolan', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('08:30', '13:00', 'Main Clinic'), startedYearsAgo: 1 },
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
@@ -174,6 +176,8 @@ const CLIENTS: [string, 'new' | 'active' | 'on_hold' | 'discharged'][] = [
   ['Nora Patel (NP)', 'discharged'], ['Owen Clarke (OC)', 'on_hold'],
   // New client waiting for a schedule (step 11): goals and availability, no sessions yet.
   ['Maya Singh (MS)', 'new'],
+  // Jade's brother (client grouping).
+  ['Liam Wilson (LW)', 'active'],
 ];
 const client: Record<string, { id: string; project: string; name: string }> = {};
 for (const [i, [name, care]] of CLIENTS.entries()) {
@@ -185,6 +189,9 @@ for (const [i, [name, care]] of CLIENTS.entries()) {
   client[name.slice(-3, -1)] = { id, project, name };
 }
 const C = (initials: string) => client[initials]!;
+// Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
+for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
+  await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);
 
 // Parents (made up, example addresses). Some clients have two, one has no email, some have none yet.
 const PARENTS: [client: string, name: string, relationship: string, email: string | null][] = [
@@ -222,7 +229,12 @@ const STANDING: Standing[] = [
   ['JW', 'Occupational Therapy - Clinic', 'Sam Okafor', [1, 3], '10:00', 60, 'Main Clinic', 'Gym'],
   ['JW', 'Speech Therapy - Clinic', 'Jordan Lee', [5], '11:00', 60, 'West Clinic', 'Speech Room'],
   ['KB', 'ABA Direct - Clinic', 'Nina Costa', [2, 4], '13:00', 180, 'West Clinic', 'Room A'],
-  ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:30', 120, 'Main Clinic', 'Room 1'],
+  // On Mondays Liam has ABA while his sister Jade has OT: same pick-up. On Thursdays she isn't there.
+  ['LW', 'ABA Direct - Clinic', 'Tess Nolan', [1], '10:00', 60, 'Main Clinic', 'Room 1'],
+  ['LW', 'Occupational Therapy - Clinic', 'Sam Okafor', [4], '11:00', 60, 'Main Clinic', 'Gym'],
+  ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
+  // Fridays Mason shares Leo with Hana: a dyad.
+  ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
 ];
 const clientServices = new Set<string>();
 const addClientService = async (c: string, s: string) => {
@@ -277,7 +289,7 @@ await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 1, 60, $3, $4, $4) RETURNING id`, [C('MS').id, svc['Speech Therapy - Clinic'], lastMonday, ownerId]);
 for (const [wd, from, to] of [[1, '15:00', '19:00'], [2, '15:00', '19:00'], [3, '15:00', '19:00'], [5, '14:00', '18:00']] as const)
   await q(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, created_by, updated_by) VALUES ($1, $2, $3, $4, 'clinic', $5, $5) RETURNING id`, [C('MS').id, wd, from, to, ownerId]);
-await q(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, 'Family met him at the intake', $3) RETURNING id`, [C('MS').id, staff['Leo Martin']!.id, ownerId]);
+await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, note, created_by) VALUES ($1, $2, $3, 'Family met him at the intake', $4) RETURNING id`, [C('MS').id, svc['ABA Direct - Clinic'], staff['Leo Martin']!.id, ownerId]);
 // Another new client, waiting for a schedule (Schedule Proposals: Needs a schedule).
 await addClientService('LC', 'Occupational Therapy - Clinic');
 await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on, created_by, updated_by) VALUES ($1, $2, 'sessions', 2, 60, $3, $4, $4) RETURNING id`, [C('LC').id, svc['Occupational Therapy - Clinic'], lastMonday, ownerId]);
@@ -327,6 +339,19 @@ for (const monday of [lastMonday, thisMonday]) {
 }
 // A one-off assessment this week, and older sessions for a client who has since stopped.
 await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym');
+// Tess has covered for Ava before; the family asks for her first.
+await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
+// Flags: Ava's family hears before a change, and only Alex or Tess may see her for ABA.
+await q(`UPDATE clients SET notice_before_change = true WHERE id = $1 RETURNING id`, [C('AT').id]);
+for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickly with her']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, true, $4, $5) RETURNING id`, [C('AT').id, svc['ABA Direct - Clinic'], staff[who]!.id, note, ownerId]);
+// Jade has a different therapist for each service: Sam is kept for OT, and Jordan is preferred for speech.
+for (const [service, who, keep, note] of [['Occupational Therapy - Clinic', 'Sam Okafor', true, null], ['Speech Therapy - Clinic', 'Jordan Lee', false, 'Settles well with her']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [C('JW').id, svc[service], staff[who]!.id, keep, note, ownerId]);
+// Grouping: Jade and Liam are siblings; Jade's OT and speech belong on one day.
+await q(`UPDATE clients SET sibling_group = gen_random_uuid() WHERE id = $1 RETURNING id`, [C('JW').id]);
+await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients WHERE id = $2) WHERE id = $1 RETURNING id`, [C('LW').id, C('JW').id]);
+await q(`UPDATE clients SET session_days = 'split' WHERE id = $1 RETURNING id`, [C('JW').id]);
 for (let w = 6; w <= 9; w++) await entry('NP', 'ABA Direct - Clinic', 'Leo Martin', dayOf(addDays(lastMonday, -7 * w), 2), '13:00', 120, 'Main Clinic', 'Room 2');
 for (let w = 2; w <= 5; w++) await entry('OC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(addDays(lastMonday, -7 * w), 3), '14:00', 60, 'West Clinic', 'Speech Room');
 await q(`UPDATE client_services cs SET session_count = x.n, last_session_at = x.last
@@ -353,6 +378,8 @@ await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday,
 await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
 await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
 await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+// A sick call today, for "Also off" on sick-day cover.
+await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
   [C('FW').id, dayOf(nextMonday, 2), dayOf(nextMonday, 4), ownerId]);
 

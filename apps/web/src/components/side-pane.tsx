@@ -35,7 +35,7 @@ export function SidePane(props: {
     <aside
       aria-label={props.label}
       className={cn(
-        'fixed inset-y-0 right-0 z-30 flex w-full max-w-sm flex-col border-l bg-card shadow-xl',
+        'fixed inset-y-0 right-0 z-30 flex w-full flex-col border-l bg-card shadow-xl sm:max-w-sm',
         'animate-in fade-in-0 slide-in-from-right-8 duration-(--dur-base) ease-(--ease-decelerate)',
         'lg:static lg:z-auto lg:w-[22rem] lg:max-w-none lg:shrink-0 lg:rounded-xl lg:border lg:shadow-sm',
         props.className,

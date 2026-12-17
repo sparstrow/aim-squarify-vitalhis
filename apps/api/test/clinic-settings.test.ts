@@ -39,7 +39,7 @@ afterAll(async () => t?.close());
 
 describe('clinic settings', () => {
   it('starts with Where they work off; anyone signed in reads it, only users.manage changes it', async () => {
-    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole' });
+    expect((await req('GET', '/api/settings', h.scheduler!)).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole', siblingsTogether: true });
     expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).statusCode).toBe(401);
     expect((await req('PUT', '/api/settings', h.scheduler!, { whereTheyWork: true })).statusCode).toBe(403);
     expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: 'yes' })).statusCode).toBe(400);
@@ -66,7 +66,7 @@ describe('clinic settings', () => {
     expect((await req('GET', `/api/staff/${ann}`, h.scheduler!)).json().workSettings).toEqual(['clinic']);
 
     const on = await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true });
-    expect(on.json()).toEqual({ whereTheyWork: true, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole' });
+    expect(on.json()).toEqual({ whereTheyWork: true, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole', siblingsTogether: true });
     expect((await checkMany()).wrongSetting).toBe('in_home');
     expect((await agreed()).staff[0]!.workSettings).toEqual(['clinic']);
     expect(await picker()).toEqual(['clinic']);
@@ -74,7 +74,7 @@ describe('clinic settings', () => {
 
   it('audits each change by name only, and nothing when unchanged', async () => {
     expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: true })).statusCode).toBe(200);
-    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: false })).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole' });
+    expect((await req('PUT', '/api/settings', h.admin!, { whereTheyWork: false })).json()).toEqual({ whereTheyWork: false, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole', siblingsTogether: true });
     expect(await audits()).toEqual([
       { changed: ['whereTheyWork'], whereTheyWork: true },
       { changed: ['whereTheyWork'], whereTheyWork: false },

@@ -182,7 +182,7 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
           </Badge>
         )}
       </div>
-      <div className="mt-3 flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-sm">
+      <div className="mt-3 flex items-center justify-between rounded-md bg-muted/60 px-3 py-2 text-sm max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1">
         <span className="flex items-center gap-2 font-medium tabular-nums">
           <Clock className="size-4 text-primary" aria-hidden="true" />
           {formatTimeRange(a.startAt, a.endAt)}
@@ -438,10 +438,10 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             <Label htmlFor={`${ids}-date`}>Date</Label>
             {start && <span className="text-xs font-medium text-primary">{longDate.format(start)}</span>}
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-md:flex-wrap">
             <Popover>
               <PopoverTrigger asChild>
-                <Button id={`${ids}-date`} variant="outline" className="flex-1 justify-start font-normal">
+                <Button id={`${ids}-date`} variant="outline" className="flex-1 justify-start font-normal max-md:min-w-40">
                   <CalendarDays className="text-muted-foreground" aria-hidden="true" />
                   {form.date}
                 </Button>
@@ -465,7 +465,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-start`}>Start</Label>
             <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
@@ -486,7 +486,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             />
             {end && start && end.getDate() !== start.getDate() && <p className="text-xs text-muted-foreground">Next day</p>}
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 max-md:col-span-2">
             <HelpTarget help={APPOINTMENTS_HELP.duration} label="Start, end and duration">
               <Label htmlFor={`${ids}-duration`}>Duration</Label>
             </HelpTarget>
@@ -521,6 +521,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           }
           // The form's client: moving the session to a client on the avoid list is refused.
           projectId={form.clientId || null}
+          service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
           onConflict={setUnavailable}
         />
 
@@ -559,15 +560,15 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <p className="text-xs text-muted-foreground">Staff and notes stay as they are in Clockify.</p>
       </div>
 
-      <SheetFooter className="flex-row items-center gap-2 border-t">
-        <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+      <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
+        <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
           <span className={cn('size-1.5 rounded-full', dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
           {!update ? 'Pick a client, date and time' : dirty ? 'Unsaved changes' : 'No changes'}
         </span>
-        <Button type="button" variant="outline" onClick={() => onDone()} disabled={save.isPending}>
+        <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>

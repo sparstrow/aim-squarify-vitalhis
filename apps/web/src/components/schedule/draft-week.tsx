@@ -27,6 +27,9 @@ import {
   type DraftPublishResult,
   CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
+  DYAD_TEXT,
+  dyadRefusedText, keepTherapistText, groupingText,
+  isWarningNote,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +74,18 @@ export function draftWarningText(w: DraftWarning): string {
   switch (w.kind) {
     case 'no_hours':
       return 'No hours set to check against';
+    case 'dyad':
+      return DYAD_TEXT;
+    case 'keep_therapist':
+      return keepTherapistText(w.names);
+    case 'tell_family':
+      return 'Moved from its standing session: tell the family first';
+    case 'sibling_apart':
+    case 'not_stacked':
+    case 'split_days':
+      return groupingText(w);
+    case 'dyad_refused':
+      return dyadRefusedText(w.by);
     case 'not_bookable':
       return 'Not taking sessions';
     case 'new_client':
@@ -98,10 +113,10 @@ export function draftWarningText(w: DraftWarning): string {
   }
 }
 
-/** The warnings that need a look (not the no-hours note), as text. */
+/** The warnings that need a look (not the notes), as text. */
 export const draftIssues = (d: DraftSession) => [
   ...(d.publishError ? [`Not published: ${publishErrorText(d.publishError)}`] : []),
-  ...d.warnings.filter((w) => w.kind !== 'no_hours').map(draftWarningText),
+  ...d.warnings.filter((w) => !isWarningNote(w)).map(draftWarningText),
 ];
 
 /** The draft sessions still to show as drafts: published ones are real sessions in Clockify now. */
@@ -251,11 +266,11 @@ export function DraftBar({
   if (query.isError) {
     body = <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
   } else if (!data) {
-    body = <Skeleton className="h-8 w-80" aria-label="Loading the draft" />;
+    body = <Skeleton className="h-8 w-80 max-w-full" aria-label="Loading the draft" />;
   } else if (!data.week) {
     body = (
       <>
-        <p className="text-sm text-muted-foreground">No draft for this week yet.</p>
+        <p className="min-w-0 text-sm text-muted-foreground">No draft for this week yet.</p>
         <Button size="sm" className="h-8" onClick={() => setCreating(true)}>
           <FilePen aria-hidden="true" />
           New draft
@@ -290,7 +305,7 @@ export function DraftBar({
             <span className="sr-only">Week status</span>
           </HelpTarget>
         </span>
-        <span className="text-sm tabular-nums">
+        <span className="min-w-0 text-sm tabular-nums">
           {st === 'published'
             ? `${done.toLocaleString()} published${n ? ` · ${count(n, 'not published yet', 'not published yet')}` : ''}`
             : count(n, 'draft session', 'draft sessions')}
@@ -324,7 +339,7 @@ export function DraftBar({
             </HelpTarget>
           </div>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 max-md:ml-0 max-md:w-full">
           {st !== 'ready' && (
             <Button size="sm" variant="outline" className="h-8" onClick={onAdd}>
               <Plus aria-hidden="true" />
@@ -357,16 +372,16 @@ export function DraftBar({
           )}
         </div>
         {st === 'ready' && !canPublish && (
-          <p className="basis-full text-xs text-muted-foreground">Ready for someone who can publish weeks to review and publish.</p>
+          <p className="min-w-0 basis-full text-xs text-muted-foreground">Ready for someone who can publish weeks to review and publish.</p>
         )}
         {result && (
-          <p className={cn('basis-full text-xs', result.failed ? 'text-destructive' : 'text-muted-foreground')} role="status">
+          <p className={cn('min-w-0 basis-full break-words text-xs', result.failed ? 'text-destructive' : 'text-muted-foreground')} role="status">
             Last publish: {result.text}
             {result.failed && ' Fix or remove the failed sessions, then publish again.'}
           </p>
         )}
         {cover.size > 0 && (
-          <p className="basis-full text-xs text-destructive" role="status">
+          <p className="min-w-0 basis-full break-words text-xs text-destructive" role="status">
             {[...cover].map(([name, c]) => `${name} off: ${sessionsText(c)} need${c === 1 ? 's' : ''} cover`).join(' · ')}
           </p>
         )}
@@ -377,7 +392,7 @@ export function DraftBar({
   const toPublish = open.length;
   const publishChecks = open.filter((d) => draftToCheck(d.warnings)).length;
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2" aria-live="polite">
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 max-md:gap-2" aria-live="polite">
       <span className="text-sm font-medium">
         <HelpTarget help={SCHEDULE_HELP.draftWeek}>Draft week</HelpTarget>
       </span>
@@ -690,7 +705,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </HelpTarget>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
               {s.warnings.map((w) => (
-                <li key={w.kind} className={w.kind === 'no_hours' ? 'text-muted-foreground' : undefined}>
+                <li key={w.kind} className={isWarningNote(w) ? 'text-muted-foreground' : undefined}>
                   {draftWarningText(w)}
                 </li>
               ))}
@@ -786,7 +801,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-day`}>Day</Label>
                 <Select value={date} onValueChange={setDate}>
@@ -886,7 +901,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
           </p>
         )}
       </div>
-      <div className="flex items-center gap-2 border-t p-4">
+      <div className="flex flex-wrap items-center gap-2 border-t p-4">
         {s && (
           <Button
             type="button"
@@ -902,11 +917,11 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             Remove
           </Button>
         )}
-        <div className="ml-auto flex gap-2">
-          <Button type="button" variant="outline" onClick={onDone} disabled={busy}>
+        <div className="ml-auto flex gap-2 max-md:ml-0 max-md:w-full">
+          <Button type="button" variant="outline" className="max-md:flex-1" onClick={onDone} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!check.success || busy}>
+          <Button type="submit" className="max-md:flex-1" disabled={!check.success || busy}>
             {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
             {s ? 'Save' : 'Add session'}
           </Button>

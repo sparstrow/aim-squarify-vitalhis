@@ -89,6 +89,21 @@ describe('when the client can come', () => {
     ]);
   });
 
+  it('refuses the same time twice, but not one that differs', async () => {
+    const same = { weekday: 1, start: '09:00', end: '12:00', setting: 'clinic', location: 'main clinic' };
+    const url = `/api/clients/${client}/availability`;
+    const twice = await req('POST', url, h.scheduler!, same);
+    expect(twice.statusCode).toBe(409);
+    expect(twice.json().error.code).toBe('already_listed');
+    // Saving one unchanged is fine; changing another into it isn't.
+    expect((await req('PUT', `${url}/${mon}`, h.scheduler!, { ...same, location: 'Main Clinic' })).statusCode).toBe(200);
+    const res = await req('POST', url, h.scheduler!, { ...same, startsOn: '2027-06-01' });
+    expect(res.statusCode).toBe(201);
+    const dated = (res.json() as AgreedSchedule).availability.find((x) => x.startsOn === '2027-06-01')!.id;
+    expect((await req('PUT', `${url}/${dated}`, h.scheduler!, same)).statusCode).toBe(409);
+    expect((await req('DELETE', `${url}/${dated}`, h.scheduler!)).statusCode).toBe(200);
+  });
+
   it('warns on standing and draft sessions outside it', async () => {
     let s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
     expect(s.standing.every((x) => !x.warnings.some((w) => w.kind === 'outside_availability'))).toBe(true);
@@ -132,22 +147,79 @@ describe('when the client can come', () => {
   });
 });
 
-describe('preferred therapists', () => {
-  it('adds and removes one; not someone on the avoid list, not twice', async () => {
-    expect((await req('POST', `/api/clients/${client}/preferred-staff`, h.staff!, { staffId: ann })).statusCode).toBe(403);
-    let res = await req('POST', `/api/clients/${client}/preferred-staff`, h.scheduler!, { staffId: ann, note: 'Family asked for her' });
-    expect(res.statusCode).toBe(201);
-    expect((res.json() as AgreedSchedule).preferred).toEqual([{ staffId: ann, note: 'Family asked for her' }]);
-    expect(await lastAudit('client.preferred_staff_added')).toEqual({ staffId: ann, note: true });
-    expect((await req('POST', `/api/clients/${client}/preferred-staff`, h.scheduler!, { staffId: ann })).statusCode).toBe(409);
+describe('therapists per service', () => {
+  const put = (headers: Record<string, string>, rows: unknown[]) => req('PUT', `/api/clients/${client}/service-staff`, headers, { rows });
+  let cy: string;
+  let speech: string;
 
+  beforeAll(async () => {
+    // Ann offers OT; Cy offers nothing; Speech is a service the client doesn't take.
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2), ($3, $2)`, [ann, service, bob]);
+    cy = (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, 'u-cy', 'Cy', now()) RETURNING id`, [WS])).rows[0]!.id;
+    speech = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'Speech - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [cy, speech]);
+  });
+
+  it('needs schedule.plan, and only real choices', async () => {
+    expect((await put(h.staff!, [])).statusCode).toBe(403);
+    const row = { serviceId: service, staffId: ann, keep: false, note: null };
+    // Not a service the client takes, not offered by that therapist, the same pair twice.
+    expect((await put(h.scheduler!, [{ ...row, serviceId: speech, staffId: cy }])).json().error.code).toBe('service_not_taken');
+    expect((await put(h.scheduler!, [{ ...row, staffId: cy }])).json().error.code).toBe('bad_choice');
+    expect((await put(h.scheduler!, [row, row])).statusCode).toBe(400);
+    expect((await put(h.scheduler!, [{ ...row, keep: 'yes' }])).statusCode).toBe(400);
+  });
+
+  it('saves the whole set, preferred and kept, and audits without a note', async () => {
+    let res = await put(h.scheduler!, [
+      { serviceId: service, staffId: ann, keep: true, note: 'Family asked for her' },
+      { serviceId: service, staffId: bob, keep: false, note: null },
+    ]);
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as AgreedSchedule).serviceStaff).toEqual([
+      { serviceId: service, staffId: ann, keep: true, note: 'Family asked for her' },
+      { serviceId: service, staffId: bob, keep: false, note: null },
+    ]);
+    expect(await lastAudit('client.service_staff_updated')).toEqual({ added: 2, removed: 0, changed: 0, kept: 1 });
+    const detail = (await req('GET', `/api/clients/${client}`, h.scheduler!)).json();
+    expect(detail.flags).toMatchObject({ keepTherapist: true, keptStaff: [{ id: ann, name: 'Ann' }] });
+
+    // Changing the keep switch and dropping Bob.
+    res = await put(h.scheduler!, [{ serviceId: service, staffId: ann, keep: false, note: null }]);
+    expect((res.json() as AgreedSchedule).serviceStaff).toEqual([{ serviceId: service, staffId: ann, keep: false, note: null }]);
+    expect(await lastAudit('client.service_staff_updated')).toEqual({ added: 0, removed: 1, changed: 1, kept: 0 });
+    expect((await req('GET', `/api/clients/${client}`, h.scheduler!)).json().flags).toMatchObject({ keepTherapist: false, keptStaff: [] });
+  });
+
+  it('refuses someone on the avoid list, but lets an existing one stay', async () => {
     await t.db.query(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason) VALUES ($1, $2, 'other')`, [bob, client]);
-    res = await req('POST', `/api/clients/${client}/preferred-staff`, h.scheduler!, { staffId: bob });
+    const res = await put(h.scheduler!, [
+      { serviceId: service, staffId: ann, keep: false, note: null },
+      { serviceId: service, staffId: bob, keep: false, note: null },
+    ]);
     expect(res.statusCode).toBe(409);
     expect(res.json().error.code).toBe('client_excluded');
+    expect((await put(h.scheduler!, [])).statusCode).toBe(200);
+  });
 
-    res = await req('DELETE', `/api/clients/${client}/preferred-staff/${ann}`, h.scheduler!);
-    expect((res.json() as AgreedSchedule).preferred).toEqual([]);
-    expect(await lastAudit('client.preferred_staff_removed')).toEqual({ staffId: ann });
+  it('lets someone listed stay after they stop offering it, and forgets a removed service', async () => {
+    const row = { serviceId: service, staffId: ann, keep: true, note: null };
+    expect((await put(h.scheduler!, [row])).statusCode).toBe(200);
+    await t.db.query(`UPDATE staff_services SET deleted_at = now() WHERE staff_id = $1`, [ann]);
+    expect((await put(h.scheduler!, [{ ...row, note: 'Still the one' }])).statusCode).toBe(200);
+    await t.db.query(`UPDATE staff_services SET deleted_at = NULL WHERE staff_id = $1`, [ann]);
+
+    // Without the service, nobody is kept for it any more.
+    await t.db.query(`UPDATE client_services SET deleted_at = now() WHERE client_id = $1`, [client]);
+    expect((await req('GET', `/api/clients/${client}`, h.scheduler!)).json().flags).toMatchObject({ keepTherapist: false, keptStaff: [] });
+    expect(((await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule).serviceStaff).toEqual([]);
+    await t.db.query(`UPDATE client_services SET deleted_at = NULL WHERE client_id = $1`, [client]);
+    expect((await put(h.scheduler!, [])).statusCode).toBe(200);
+  });
+
+  it('lists who offers each service, even one the client doesn’t take yet', async () => {
+    const s = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule;
+    expect(s.staff.find((x) => x.id === ann)!.serviceIds).toEqual([service]);
+    expect(s.staff.find((x) => x.id === cy)!.serviceIds).toEqual([speech]);
   });
 });

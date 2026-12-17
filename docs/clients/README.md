@@ -3,7 +3,7 @@
 ## Overview
 Clients are **created, renamed and archived in Clockify** (one Clockify project per client) and synced in with the sessions. What Clockify can't hold lives here. Today that is the **services each client takes**, picked from a multi-select and used later for scheduling, the client's **price group** (see [services](../services/README.md)), and the client's **status**: New, Active, On hold or Stopped service (stored as `discharged`). A client the Clockify sync creates starts as **New**, so staff can see whose details still need filling in; someone changes it by hand once done. New clients show in the Calendar's Client view and can be planned in schedule proposals, like Active ones. Status is set in the client panel and shown as a column; it is separate from *archived*, which follows the Clockify project.
 
-**Last day.** Under Status (details pane and profile Overview) a date can be entered for when a client is leaving. The day after it, a nightly job (00:05 clinic time, also once at start-up) sets the status to Stopped service and notifies owners and admins ("… has stopped service"). A date already past acts on save. It acts once per date, so setting the client back to Active by hand sticks until a new date is entered. A client already stopped gets no notification. The notification can be turned off in **Settings → Notifications → Clients**. Sessions already booked in Clockify are not touched.
+**Last day.** Under Status in the details pane, or in the card at the top of the profile, a date can be entered for when a client is leaving. The day after it, a nightly job (00:05 clinic time, also once at start-up) sets the status to Stopped service and notifies owners and admins ("… has stopped service"). A date already past acts on save. It acts once per date, so setting the client back to Active by hand sticks until a new date is entered. A client already stopped gets no notification. The notification can be turned off in **Settings → Notifications → Clients**. Sessions already booked in Clockify are not touched.
 
 Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table-toolkit/README.md).
 - **Toolbar:**
@@ -18,7 +18,7 @@ Screen: **Clients** (`/clients`), powered by the shared [table toolkit](../table
 
 Clicking a row opens the client's details pane beside the table. The pane holds:
 - **View profile**, which opens the client profile (below). Double-clicking a row does the same.
-- **Services taken:** a searchable multi-select of client services (internal ones aren't offered) with removable badges, plus **Reset** and **Save services**. Users without `clients.edit` see read-only badges instead.
+- **Services:** the same table as at the top of the profile's Agreed schedule tab: a row per client service (internal ones aren't offered), added and changed in a pop-up. Users without `clients.edit` see read-only badges instead.
 - **Price group:** a select (each template group, Custom rates, Not assigned) that saves on change. Below it, what their Clockify rates say ("match Brampton", "differ from every template", …) with a **Use <group>** shortcut when that differs from the group they're on. For Custom rates clients, their own Clockify rates are listed; for a template client, any rates that differ from the group are listed with the group's rate.
 - **Agreed schedule** (with `schedule.plan`): the client’s current weekly goals per service and how many standing weekly sessions they have, with **Edit** / **Add goal** opening the agreed schedule panel. See [scheduling-assistant](../scheduling-assistant/README.md).
 - Last and next session.
@@ -29,15 +29,18 @@ States: loading, no clients yet (they come from Clockify), no results (with Clea
 
 ### Client profile (`/clients/profile`)
 A full page per client, like the staff profile. It opens from the Clients page (double-click a row, or **View profile** in the details pane), or in a new tab from the icon beside a name in the Calendar's Client view.
-- **Header:** name, status badge, "Archived in Clockify" when it applies, sessions in the last 12 months, services, last and next session, and the price group (with `billing.read`).
-- **Tabs:**
-  - **Overview:** status (editable with `clients.edit`), the agreed schedule summary (with `schedule.plan`; **Edit** goes to its tab), and recent sessions with **Open schedule**.
+- **Header:** a card in two bands, on every tab. Top: back button, avatar, name, the status badge (with `clients.edit` it opens the choices), "Archived in Clockify" when it applies and sessions in the last 12 months; beside them, chips for what is switched on (**Notice first**, **Keeps** a therapist, **Dyad**, **siblings**; clicking one opens the Flags card), then the services (first three, then **+n**). Bottom, in cells: **Parents and contacts** (see [client-contacts](../client-contacts/README.md)), **Last day** (the pencil opens a pop-up to set or clear it), **Last session** and **Next session**. The cells wrap on narrower screens.
+- **Tabs** (the bar stays at the top while you scroll):
+  - **Overview:** the notes (sessions are on the Schedule tab). Above them, an amber strip appears only when something needs a look: standing sessions to check (goes to Agreed schedule) and services that need review (goes to the services table).
   - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
-  - **Agreed schedule:** the weekly goals and standing weekly sessions (`schedule.plan`; see [scheduling-assistant](../scheduling-assistant/README.md)).
-  - **Services:** services taken, with **Reset** / **Save services**.
-  - **Billing:** price group and rates (`billing.read`).
-  
-  Tabs the account can't use are left out.
+  - **Agreed schedule** (`schedule.plan`): the **Services** table (below), and weekly goals on the left, standing sessions on the right, in cards; goals, standing sessions and times are added and changed in a pop-up (see [scheduling-assistant](../scheduling-assistant/README.md)). An amber count shows standing sessions to check.
+  - **Availability** (`schedule.plan`): **Client availability**, the weekly times they can come, on the left (see [schedule-proposals](../schedule-proposals/README.md)); **Time off** on the right: the days the family is away; drafts leave those sessions out (see [client-time-off](../client-time-off/README.md)).
+  - **Preferences:** how the clinic schedules them. Left, the **Flags** card (notice, can be in a dyad, session days and siblings, saved together with **Save**/**Cancel**; see [client-flags](../client-flags/README.md)). Right, **Therapists to avoid** (see [clients-to-avoid](../clients-to-avoid/README.md)). Shown to everyone who can read clients.
+  - **Proposal** (`schedule.plan`): see [schedule-proposals](../schedule-proposals/README.md).
+  - **Billing** (`billing.read`): the price group and rates.
+  - **Services:** one table, a row per service. It is the first card on Agreed schedule; someone without `schedule.plan` gets it on a **Services** tab of its own. The rows are for reading. **Add service** and a row's pencil open a pop-up with, for `schedule.plan`, its **Location** (when **Different locations per service** is on; required), **Therapists** with a note each (**Only them** keeps the client to those for that service) and **Needs a therapist assistant**; the bin removes it after a confirm. Each pop-up saves by itself: the service first, then location, assistant and therapists. **Preferred assistants** show under the table once a service needs one. Needs-review services show **Keep** / **Remove** in their row.
+
+  Tabs the account can't use are left out. The side sheet from the Calendar's Client view keeps the single-column agreed schedule.
 - **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Opening in a new tab from the calendar uses a one-time hand-off: the calendar tab keeps the id in memory under a random token (60 s, single use) and opens `/clients/profile?open=<token>`; the new tab asks its opener (same origin) for the id, puts it in its own history state and drops the token from the URL. If the token is used up or the calendar tab is gone, it shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
 - **States:** loading skeleton, "Pick a client", "This client doesn't exist" (404), error with retry, and no access (`clients.read`).
 

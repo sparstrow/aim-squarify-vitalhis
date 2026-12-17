@@ -29,6 +29,7 @@ import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
+import { PhoneMore } from '@/components/phone-more';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
@@ -138,7 +139,7 @@ function ModeToggle({ value, onChange }: { value: StaffMode; onChange: (m: Staff
             title={`${opt.label} view (${opt.keyHint})`}
             onClick={() => onChange(opt.id)}
             className={cn(
-              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard)',
+              'h-7 rounded-md px-2.5 text-xs font-medium transition-colors duration-(--dur-fast) ease-(--ease-standard) pointer-coarse:h-9',
               'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
@@ -522,53 +523,57 @@ export function StaffViewPage() {
           searchPlaceholder="Search staff"
           searchRef={searchRef}
         >
-          {!isOwn && (
-            <div className="flex items-center gap-2 pr-1">
-              <Switch
-                id={onlyWithSessionsId}
-                size="sm"
-                checked={onlyWithSessions}
-                onCheckedChange={setOnlyWithSessions}
-              />
-              <HelpTarget help={CALENDAR_HELP.onlyStaff}>
-                <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
-                  Only staff with sessions
-                </Label>
+          <PhoneMore label="Options">
+            {!isOwn && (
+              <div className="flex items-center gap-2 pr-1">
+                <Switch
+                  id={onlyWithSessionsId}
+                  size="sm"
+                  checked={onlyWithSessions}
+                  onCheckedChange={setOnlyWithSessions}
+                />
+                <HelpTarget help={CALENDAR_HELP.onlyStaff}>
+                  <Label htmlFor={onlyWithSessionsId} className="cursor-pointer text-xs font-normal text-muted-foreground">
+                    Only staff with sessions
+                  </Label>
+                </HelpTarget>
+              </div>
+            )}
+            <div className="flex items-center gap-1 max-md:w-full md:contents">
+              <Select value={discipline} onValueChange={setDiscipline}>
+                <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Discipline">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All disciplines</SelectItem>
+                  {data?.disciplines.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={NONE}>No discipline</SelectItem>
+                </SelectContent>
+              </Select>
+              <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter">
+                <span className="sr-only">Discipline filter</span>
               </HelpTarget>
             </div>
-          )}
-          <Select value={discipline} onValueChange={setDiscipline}>
-            <SelectTrigger size="sm" className="h-8 w-40 text-xs" aria-label="Discipline">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All disciplines</SelectItem>
-              {data?.disciplines.map((d) => (
-                <SelectItem key={d.id} value={d.id}>
-                  {d.name}
-                </SelectItem>
-              ))}
-              <SelectItem value={NONE}>No discipline</SelectItem>
-            </SelectContent>
-          </Select>
-          <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter">
-            <span className="sr-only">Discipline filter</span>
-          </HelpTarget>
-          {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
-          {canPlan && !isOwn && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8"
-              onClick={() => {
-                setSlotFinderPrefill({ date: targetDayKey });
-                void navigate({ to: '/slot-finder' });
-              }}
-            >
-              <CalendarSearch aria-hidden="true" />
-              Find someone
-            </Button>
-          )}
+            {canPlan && !isOwn && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+            {canPlan && !isOwn && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8"
+                onClick={() => {
+                  setSlotFinderPrefill({ date: targetDayKey });
+                  void navigate({ to: '/slot-finder' });
+                }}
+              >
+                <CalendarSearch aria-hidden="true" />
+                Find someone
+              </Button>
+            )}
+          </PhoneMore>
           <ModeToggle value={mode} onChange={setMode} />
           {booking.button}
         </CalendarToolbar>
@@ -589,14 +594,16 @@ export function StaffViewPage() {
         {!unlinkedOwn && !query.isError && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
             {data ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
-                {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
-              </div>
+              <PhoneMore label="Key" className="max-md:order-last">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
+                  {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+                </div>
+              </PhoneMore>
             ) : (
-              <Skeleton className="h-3.5 w-56" />
+              <Skeleton className="h-3.5 w-56 max-md:hidden" />
             )}
-            <span className="ml-auto text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums max-md:order-first max-md:ml-0 md:whitespace-nowrap" aria-live="polite">
               {data ? (
                 <>
                   <HelpTarget help={CALENDAR_HELP.weekSummary}>
@@ -632,8 +639,8 @@ export function StaffViewPage() {
             Ask a clinic owner or admin to link your account to your name on the Staff page. Your sessions will show here after that.
           </EmptyState>
         ) : (
-          /* contain:size pins the grid to the remaining viewport height so only the matrix / time grid scrolls. */
-          <div className="flex min-h-80 flex-1 flex-col [contain:size]">
+          /* contain:size pins the grid to the remaining viewport height on md+ so only the matrix / time grid scrolls. */
+          <div className="flex flex-1 flex-col max-md:min-h-0 md:min-h-80 md:[contain:size]">
             <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
               <AvailabilityProvider data={data}>
               {query.isPending ? (

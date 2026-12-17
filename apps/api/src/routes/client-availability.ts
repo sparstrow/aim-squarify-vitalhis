@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, isAssistantService } from '@vitalhis/shared';
+import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -26,8 +26,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     tx: DbClient,
     action:
       | 'client.availability_updated'
-      | 'client.preferred_staff_added'
-      | 'client.preferred_staff_removed'
+      | 'client.service_staff_updated'
       | 'client.assistant_services_updated'
       | 'client.preferred_assistant_added'
       | 'client.preferred_assistant_removed'
@@ -36,11 +35,24 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     metadata: Record<string, unknown>,
   ) => writeAudit(tx, { ...auditContext(req), action, outcome: 'success', entityType: 'clients', entityId: clientId, metadata });
 
+  /** The same day, times, place and dates can't be listed twice (`except` = the one being changed). */
+  const refuseRepeat = async (tx: DbClient, clientId: string, w: z.output<typeof clientAvailabilityInputSchema>, except: string | null) => {
+    const { rowCount } = await tx.query(
+      `SELECT 1 FROM client_availability
+        WHERE client_id = $1 AND deleted_at IS NULL AND id IS DISTINCT FROM $2::uuid
+          AND weekday = $3 AND start_time = $4 AND end_time = $5 AND setting IS NOT DISTINCT FROM $6
+          AND lower(location) IS NOT DISTINCT FROM lower($7) AND starts_on IS NOT DISTINCT FROM $8::date AND ends_on IS NOT DISTINCT FROM $9::date`,
+      [clientId, except, w.weekday, w.start, w.end, w.setting, w.location, w.startsOn, w.endsOn],
+    );
+    if (rowCount) throw new HttpError(409, 'already_listed', 'This time is already on the list.');
+  };
+
   app.post('/api/clients/:id/availability', { preHandler: plan }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const w = clientAvailabilityInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
+      await refuseRepeat(tx, id, w, null);
       const { rows } = await tx.query<{ id: string }>(
         `INSERT INTO client_availability (client_id, weekday, start_time, end_time, setting, location, starts_on, ends_on, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
@@ -57,6 +69,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     const w = clientAvailabilityInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
+      await refuseRepeat(tx, id, w, windowId);
       const { rowCount } = await tx.query(
         `UPDATE client_availability
             SET weekday = $3, start_time = $4, end_time = $5, setting = $6, location = $7, starts_on = $8, ends_on = $9, updated_by = $10
@@ -83,34 +96,78 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     });
   });
 
-  /** A therapist the family prefers: active, in the client's workspace, not on their avoid list. */
-  app.post('/api/clients/:id/preferred-staff', { preHandler: plan }, async (req, reply) => {
+  /**
+   * A client's therapists per service, replaced as a whole: each row is a therapist preferred for a
+   * service the client takes (keep = nobody else should cover it). A new therapist must be active
+   * in the client's workspace, offer the service and not be on the client's avoid list; one already
+   * listed may stay.
+   */
+  app.put('/api/clients/:id/service-staff', { preHandler: plan }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const input = clientPreferredStaffInputSchema.parse(req.body);
-    const result = await withTransaction(db, async (tx) => {
-      const client = await findClient(tx, config, id, true);
-      const { rowCount: found } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND workspace_id = $2 AND active AND deleted_at IS NULL`, [
-        input.staffId,
-        client.workspace_id,
-      ]);
-      if (!found) throw new HttpError(404, 'not_found', 'This therapist isn’t available. Pick another.');
-      if (await isExcluded(tx, input.staffId, id)) throw new HttpError(409, 'client_excluded', 'This therapist is on the client’s avoid list.');
-      const { rowCount: had } = await tx.query(`SELECT 1 FROM client_preferred_staff WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [id, input.staffId]);
-      if (had) throw new HttpError(409, 'already_preferred', 'This therapist is already preferred.');
-      await tx.query(`INSERT INTO client_preferred_staff (client_id, staff_id, note, created_by) VALUES ($1, $2, $3, $4)`, [id, input.staffId, input.note, req.auth!.user.id]);
-      await audit(req, tx, 'client.preferred_staff_added', id, { staffId: input.staffId, note: input.note !== null });
-      return loadSchedule(tx, config, client);
-    });
-    return reply.code(201).send(result);
-  });
-
-  app.delete('/api/clients/:id/preferred-staff/:staffId', { preHandler: plan }, async (req) => {
-    const { id, staffId } = staffParams.parse(req.params);
+    const input = clientServiceStaffInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
-      const { rowCount } = await tx.query(`UPDATE client_preferred_staff SET deleted_at = now() WHERE client_id = $1 AND staff_id = $2 AND deleted_at IS NULL`, [id, staffId]);
-      if (!rowCount) throw new HttpError(404, 'not_found', 'This therapist is no longer preferred. Reload the page.');
-      await audit(req, tx, 'client.preferred_staff_removed', id, { staffId });
+      const { rows: taken } = await tx.query<{ id: string; name: string }>(
+        `SELECT sv.id, sv.name FROM client_services cs JOIN services sv ON sv.id = cs.service_id
+          WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND sv.kind = 'client'`,
+        [id],
+      );
+      const services = new Map(taken.map((s) => [s.id, s]));
+      for (const r of input.rows) {
+        const service = services.get(r.serviceId);
+        if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
+        if (isAssistantService(service.name)) throw new HttpError(400, 'assistant_service', 'Therapy Assistance goes where the session is, so it has no therapist of its own.');
+      }
+      const { rows: current } = await tx.query<{ id: string; service_id: string; staff_id: string; keep: boolean; note: string | null }>(
+        `SELECT id, service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      const have = new Map(current.map((r) => [`${r.service_id}|${r.staff_id}`, r]));
+      const want = new Map(input.rows.map((r) => [`${r.serviceId}|${r.staffId}`, r]));
+      const removed = current.filter((r) => !want.has(`${r.service_id}|${r.staff_id}`));
+      const added = input.rows.filter((r) => !have.has(`${r.serviceId}|${r.staffId}`));
+      const changed = input.rows.filter((r) => {
+        const h = have.get(`${r.serviceId}|${r.staffId}`);
+        return !!h && (h.keep !== r.keep || h.note !== r.note);
+      });
+      // Only new ones are checked: someone already listed may stay after they leave or stop offering it.
+      const staffIds = [...new Set(added.map((r) => r.staffId))];
+      if (staffIds.length) {
+        const { rows: ok } = await tx.query<{ id: string; service_id: string }>(
+          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL
+            WHERE st.id = ANY($1::uuid[]) AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
+          [staffIds, client.workspace_id],
+        );
+        const offers = new Set(ok.map((r) => `${r.id}|${r.service_id}`));
+        if (added.some((r) => !offers.has(`${r.staffId}|${r.serviceId}`))) throw new HttpError(400, 'bad_choice', 'Pick therapists who offer that service.');
+      }
+      for (const r of added) if (await isExcluded(tx, r.staffId, id)) throw new HttpError(409, 'client_excluded', 'This therapist is on the client’s avoid list.');
+      if (removed.length) await tx.query(`UPDATE client_service_staff SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [removed.map((r) => r.id)]);
+      for (const r of added)
+        await tx.query(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6)`, [
+          id,
+          r.serviceId,
+          r.staffId,
+          r.keep,
+          r.note,
+          req.auth!.user.id,
+        ]);
+      for (const r of changed)
+        await tx.query(`UPDATE client_service_staff SET keep = $4, note = $5 WHERE client_id = $1 AND service_id = $2 AND staff_id = $3 AND deleted_at IS NULL`, [
+          id,
+          r.serviceId,
+          r.staffId,
+          r.keep,
+          r.note,
+        ]);
+      if (added.length || removed.length || changed.length) {
+        await audit(req, tx, 'client.service_staff_updated', id, {
+          added: added.length,
+          removed: removed.length,
+          changed: changed.length,
+          kept: input.rows.filter((r) => r.keep).length,
+        });
+      }
       return loadSchedule(tx, config, client);
     });
   });
