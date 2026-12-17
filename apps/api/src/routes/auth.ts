@@ -21,7 +21,8 @@ export function sessionBody(config: Config, user: AuthedUser): SessionResponse {
 }
 
 interface UserRow extends Omit<AuthedUser, 'permissions'> {
-  password_hash: string;
+  /** Null until they choose a password with their set-up link. */
+  password_hash: string | null;
   is_active: boolean;
   locked: boolean;
 }
@@ -42,7 +43,7 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
       );
       const user = rows[0];
 
-      if (!user || !user.is_active) {
+      if (!user || !user.is_active || user.password_hash === null) {
         await burnPasswordCheck(password);
         // No email stored for unknown accounts: a mistyped password in the
         // email field must not end up in the log.
@@ -52,7 +53,7 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
           actorEmail: user?.email ?? null,
           action: 'auth.login.failed',
           outcome: 'failure',
-          metadata: { reason: user ? 'inactive' : 'unknown_account' },
+          metadata: { reason: !user ? 'unknown_account' : user.is_active ? 'not_set_up' : 'inactive' },
         });
         throw INVALID();
       }

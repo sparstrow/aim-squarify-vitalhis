@@ -153,6 +153,8 @@ interface BookingOutcome {
 }
 
 function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; onDone: () => void; onDirty: (dirty: boolean) => void }) {
+  // Without it the server books as billable, and the switch isn't shown.
+  const seesBillable = useCan('billing.status');
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => initialForm(defaults), [defaults]);
@@ -319,7 +321,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           staffId: form.staffId,
           projectId: form.clientId,
           taskId: form.serviceId,
-          billable: form.billable,
+          ...(seesBillable ? { billable: form.billable } : {}),
           tagIds: form.tagIds,
           location: form.location.trim() || null,
           room: form.room.trim() || null,
@@ -864,16 +866,18 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             )}
           </div>
 
-          <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
-            <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
-              <ReceiptText className="size-4" />
-            </span>
-            <span className="flex-1">
-              <span className="block text-sm font-medium">Billable</span>
-              <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
-            </span>
-            <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} disabled={locked} />
-          </label>
+          {seesBillable && (
+            <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
+              <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+                <ReceiptText className="size-4" />
+              </span>
+              <span className="flex-1">
+                <span className="block text-sm font-medium">Billable</span>
+                <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
+              </span>
+              <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} disabled={locked} />
+            </label>
+          )}
         </fieldset>
       </div>
 

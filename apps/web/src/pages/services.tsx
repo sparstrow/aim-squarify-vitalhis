@@ -1140,7 +1140,7 @@ export function ServicesPage() {
       <PageHeader
         help={SERVICES_HELP.services}
         title="Services"
-        description="Services are the task names in Clockify; prices come from the Clockify project templates. Set each service’s discipline and mark which are internal hours here."
+        description={`Services are the task names in Clockify${seesMoney ? '; prices come from the Clockify project templates' : ''}. Set each service’s discipline and mark which are internal hours here.`}
         actions={
           canEdit &&
           data && (

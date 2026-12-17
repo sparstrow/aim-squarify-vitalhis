@@ -1,4 +1,4 @@
-import { ALL_PERMISSIONS, LOCKED_ROLES, PERMISSIONS, type Permission, type Role } from '@vitalhis/shared';
+import { ALL_PERMISSIONS, LOCKED_ROLES, NEVER_GRANTED, PERMISSIONS, type Permission, type Role } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 
 /**
@@ -10,11 +10,11 @@ export function rolePermissionsSql(roleExpr: string): string {
   return `ARRAY(SELECT rp.permission FROM role_permissions rp WHERE rp.role = ${roleExpr} ORDER BY rp.permission)`;
 }
 
-/** Known permissions only; the owner always holds everything. */
+/** Known permissions only; the owner always holds everything, and some roles never hold some (NEVER_GRANTED). */
 export function effectivePermissions(role: Role, stored: readonly string[]): Permission[] {
   if (LOCKED_ROLES.includes(role)) return [...ALL_PERMISSIONS];
   const set = new Set(stored);
-  return PERMISSIONS.filter((p) => set.has(p));
+  return PERMISSIONS.filter((p) => set.has(p) && !NEVER_GRANTED[role]?.includes(p));
 }
 
 export async function loadPermissions(db: DbClient, role: Role): Promise<Permission[]> {

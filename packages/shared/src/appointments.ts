@@ -71,7 +71,8 @@ export const appointmentSchema = z.object({
   location: z.string().nullable(),
   room: z.string().nullable(),
   tags: z.array(z.string()),
-  billable: z.boolean(),
+  /** Null without billing.status. */
+  billable: z.boolean().nullable(),
   amountCents: z.number().int().nullable(),
   currency: z.string().nullable(),
   /** The client needs a therapist assistant for this service and no assistant session covers it. */
@@ -215,7 +216,8 @@ export const appointmentUpdateSchema = z
     taskId: clockifyId.nullable(),
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
-    billable: z.boolean(),
+    /** Left out to keep it as it is. Needs billing.status. */
+    billable: z.boolean().optional(),
     tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,
@@ -324,7 +326,8 @@ export const appointmentCreateSchema = z
     projectId: clockifyId,
     /** Required: the clinic's Clockify workspace requires a task (service) on every entry, and rates come from it. */
     taskId: clockifyId,
-    billable: z.boolean(),
+    /** Billable unless said otherwise. Needs billing.status. */
+    billable: z.boolean().optional(),
     tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,

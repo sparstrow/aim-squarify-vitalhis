@@ -82,13 +82,13 @@ export const ADMIN_HELP = {
   // ─── Roles & access ───
   roles: {
     title: 'Roles & access',
-    body: 'Each person who signs in has one role. This page sets what each role can do. Give someone a role from their staff profile.',
+    body: 'Each person who signs in has one role. This page sets what each role can do. Give someone a role on the Users page or their staff profile.',
     note: 'Changes apply to everyone from their next click. Only people who can manage accounts and access see this page.',
   },
   permissionColumn: {
     title: 'Permissions',
     body: 'One row per thing a person can do, grouped by area. Tick a box to give the role that permission, then Save changes. Some permissions include others: ticking Edit clients also ticks See clients.',
-    note: 'The Owner role always has everything, so someone can always fix the rest. You can’t take Manage accounts and access away from your own role.',
+    note: 'The Owner role always has everything, so someone can always fix the rest. You can’t take Manage accounts and access away from your own role. Admin (no billing) can never be given the Billing permissions, and you can’t change a Billing permission you don’t have yourself.',
   },
   crudSummary: {
     title: 'Create, read, update, delete',

@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
 import { api, ApiRequestError } from '@/lib/api';
 import { formatDate, formatTimeRange } from '@/lib/format';
+import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 type Field = 'billable' | 'client' | 'location' | 'room' | 'tags';
@@ -165,6 +166,7 @@ function Results({ result, rows }: { result: AppointmentBulkResult; rows: Appoin
  * on are changed; each session keeps everything else. Saved to Clockify one session at a time.
  */
 export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; open: boolean; onClose: (keepSelectedIds?: string[]) => void }) {
+  const seesBillable = useCan('billing.status');
   const queryClient = useQueryClient();
   const ids = useId();
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -257,22 +259,24 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                 </p>
               )}
 
-              <FieldBlock id={ids} field="billable" on={form.on.billable} onToggle={(on) => toggle('billable', on)}>
-                <div role="radiogroup" aria-label="Billable" className="grid grid-cols-2 gap-2">
-                  {[true, false].map((v) => (
-                    <Button
-                      key={String(v)}
-                      type="button"
-                      role="radio"
-                      aria-checked={form.billable === v}
-                      variant={form.billable === v ? 'default' : 'outline'}
-                      onClick={() => set({ billable: v })}
-                    >
-                      {v ? 'Billable' : 'Non-billable'}
-                    </Button>
-                  ))}
-                </div>
-              </FieldBlock>
+              {seesBillable && (
+                <FieldBlock id={ids} field="billable" on={form.on.billable} onToggle={(on) => toggle('billable', on)}>
+                  <div role="radiogroup" aria-label="Billable" className="grid grid-cols-2 gap-2">
+                    {[true, false].map((v) => (
+                      <Button
+                        key={String(v)}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.billable === v}
+                        variant={form.billable === v ? 'default' : 'outline'}
+                        onClick={() => set({ billable: v })}
+                      >
+                        {v ? 'Billable' : 'Non-billable'}
+                      </Button>
+                    ))}
+                  </div>
+                </FieldBlock>
+              )}
 
               <FieldBlock id={ids} field="client" on={form.on.client} onToggle={(on) => toggle('client', on)} disabledReason={wsReason}>
                 {options.isPending ? (

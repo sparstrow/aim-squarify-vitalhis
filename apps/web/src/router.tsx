@@ -11,6 +11,7 @@ import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
 import { TimeOffPage } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
+import { UsersPage } from '@/pages/users';
 import { SettingsPage } from '@/pages/settings';
 import { KnowledgePage } from '@/pages/knowledge';
 import { SlotFinderPage } from '@/pages/slot-finder';
@@ -128,6 +129,7 @@ const locationsRoute = createRoute({
   }),
   component: LocationsPage,
 });
+const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
 const rolesRoute = createRoute({ getParentRoute: () => appRoute, path: '/roles', component: RolesPage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 const knowledgeRoute = createRoute({
@@ -146,7 +148,7 @@ const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, usersRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

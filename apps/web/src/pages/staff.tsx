@@ -14,7 +14,7 @@ import {
   Stethoscope,
   UserCog,
   X,
-  ShieldCheck,
+  KeyRound,
   Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -689,9 +689,9 @@ export function StaffPage() {
         actions={
           canManageAccess ? (
             <Button variant="outline" size="sm" asChild>
-              <Link to="/roles">
-                <ShieldCheck aria-hidden="true" />
-                Roles & access
+              <Link to="/users">
+                <KeyRound aria-hidden="true" />
+                Users
               </Link>
             </Button>
           ) : undefined

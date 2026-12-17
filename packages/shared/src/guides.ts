@@ -368,6 +368,70 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'users',
+    area: 'Admin',
+    title: 'Add a user and choose their access',
+    summary:
+      'The Users page lists everyone who can sign in. Add someone, pick a role, and they choose their own password with a link. Then connect therapists to their staff profile so they see their own sessions.',
+    who: 'Owners and admins (Manage accounts and access)',
+    steps: [
+      {
+        text: 'Open Users in the sidebar and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
+      },
+      {
+        text: 'They get an email with a link to choose their own password. If the app couldn’t send it, copy the link shown and send it to them yourself. Only send it to them: anyone with the link can set up the account.',
+        shot: { src: 'users-link.png', caption: 'The link to copy when it couldn’t be emailed.' },
+      },
+      {
+        text: 'For a therapist, open Staff, click their name and pick the new account under App account. You can do this before they choose a password.',
+        shot: { src: 'users-connect.png', caption: 'The staff member, connected to the account.' },
+      },
+      {
+        text: 'Back on Users, check the list. Click a name to change the name or role, get a new link, or turn the account off.',
+        shot: { src: 'users-list.png', caption: 'A therapist still to connect shows “Connect on Staff”.' },
+      },
+    ],
+    situations: [
+      { when: 'They haven’t chosen a password yet', shows: 'Waiting, and the date their link stops working. They can’t sign in until they use it.' },
+      { when: 'Their link expired or got lost', shows: 'Click their name, then New set-up link. The old link stops working.' },
+      { when: 'You typed the wrong email', shows: 'Click their name, then Remove, and add them again. Remove is only there until they choose a password.' },
+      { when: 'Someone leaves', shows: 'Click their name, then Turn off account. They’re signed out right away and nothing is deleted.' },
+      { when: 'A therapist isn’t connected', shows: 'An amber “Connect on Staff” in the list. They can sign in but see no sessions.' },
+      { when: 'Someone was invited from their staff profile', shows: 'Invited. They’re connected on their own when they accept.' },
+      { when: 'You open your own account, or an admin opens an owner’s', shows: 'You can look but not change it.' },
+      { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
+      { when: 'You want one role to do more or less', shows: 'Change it on Roles & access. It changes for everyone with that role.' },
+    ],
+  },
+  {
+    id: 'admin-no-billing',
+    area: 'Admin',
+    title: 'Give someone admin access without dollar values',
+    summary:
+      'The Admin (no billing) role can run the office like an Admin, but never sees a rate, a session amount, a price group, or whether a session is billable.',
+    who: 'Owners and admins (Manage accounts and access)',
+    steps: [
+      {
+        text: 'Open Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
+        shot: { src: 'no-billing-add.png', caption: 'The box under the role lists everything it can do. Nothing about billing is there.' },
+      },
+      {
+        text: 'That’s all: it applies from their next click. On Appointments they see the sessions without Billable or Amount, and without the Billable and Non-billable tabs.',
+        shot: { src: 'no-billing-appointments.png', caption: 'Appointments as an Admin (no billing) sees it.' },
+      },
+    ],
+    situations: [
+      { when: 'They book a session', shows: 'No Billable switch. The session is booked as billable.' },
+      { when: 'They edit a session', shows: 'No Billable switch. It stays billable or non-billable, as it was.' },
+      { when: 'A tag says billable or non-billable', shows: 'The tag without those words, such as “Cancellation - 24hr Notice”. A tag that says nothing else isn’t shown.' },
+      { when: 'They open a client or the Services page', shows: 'No price group, rates or Billing tab.' },
+      { when: 'They export to Excel or ask Ask VitalHIS', shows: 'No amounts and nothing about billable.' },
+      { when: 'They try to give themselves more', shows: 'They can’t change their own role, tick the Billing boxes on Roles & access, or give or change a role that sees dollar values, such as Admin or Accountant.' },
+      { when: 'You want another role to stop seeing billable', shows: 'On Roles & access, untick See billable or non-billable for that role. Schedulers and therapists see it unless you do.' },
+    ],
+  },
+  {
     id: 'staff-email-invite',
     area: 'Staff',
     title: 'Save a staff email and invite later',

@@ -86,6 +86,11 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     },
   },
   {
+    key: 'billable',
+    label: 'Billable or non-billable',
+    ops: { read: { label: 'Whether a session is billable', any: ['billing.status'] } },
+  },
+  {
     key: 'billing',
     label: 'Dollar values',
     ops: {

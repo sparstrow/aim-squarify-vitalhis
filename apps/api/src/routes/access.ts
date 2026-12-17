@@ -1,10 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   accountUpdateSchema,
-  canAssignRole,
-  INVITE_TTL_DAYS,
   inviteAcceptSchema,
   inviteCreateSchema,
   inviteTokenSchema,
@@ -23,6 +20,7 @@ import { hashPassword } from '../auth/password.ts';
 import { createSession, hashToken, revokeSession } from '../auth/sessions.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
+import { changeAccount, issueInvite, needRole } from '../users/invites.ts';
 import { sessionBody } from './auth.ts';
 
 /**
@@ -85,34 +83,9 @@ async function loadAccess(db: DbClient, staffId: string, ws: string[]): Promise<
   };
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-
-/** The invite email: a link only, no names or PHI. */
-function inviteEmail(link: string) {
-  const text = [
-    'You have been invited to VitalHIS, the clinic app for Aim Pediatric Therapy.',
-    '',
-    'Open this link to set up your account and choose a password:',
-    link,
-    '',
-    `The link works once and expires in ${INVITE_TTL_DAYS} days. If you weren't expecting this email, you can ignore it.`,
-  ].join('\n');
-  const html = `<p>You have been invited to VitalHIS, the clinic app for Aim Pediatric Therapy.</p>
-<p><a href="${escapeHtml(link)}">Set up your account</a></p>
-<p>The link works once and expires in ${INVITE_TTL_DAYS} days. If you weren't expecting this email, you can ignore it.</p>`;
-  return { subject: 'Your VitalHIS invite', text, html };
-}
-
 export async function accessRoutes(app: FastifyInstance, { config, db, mailer }: { config: Config; db: Db; mailer: Mailer | null }) {
   const ws = config.clockify.workspaceIds;
   const manage = requirePermission(db, 'users.manage');
-
-  /** Refuse (and audit) giving or changing a role the actor may not touch. */
-  async function needRole(req: FastifyRequest, role: Role) {
-    if (canAssignRole(req.auth!.user, role)) return;
-    await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { permission: 'users.manage', role } });
-    throw new HttpError(403, 'owner_only', 'Only an owner can give or change Owner access.');
-  }
 
   app.get('/api/staff/:id/access', { preHandler: manage }, async (req) => {
     const { id } = idParams.parse(req.params);
@@ -139,11 +112,9 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
   app.post('/api/staff/:id/invite', { preHandler: manage }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const { email, role } = inviteCreateSchema.parse(req.body);
-    await needRole(req, role);
-    const token = randomBytes(32).toString('base64url');
-    const link = `${config.appUrl}/accept-invite#token=${token}`;
+    await needRole(db, req, role);
 
-    const emailSent = await withTransaction(db, async (tx) => {
+    const { link, emailSent } = await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{ user_id: string | null }>(
         `SELECT user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
@@ -153,38 +124,20 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
       const { rowCount: taken } = await tx.query(`SELECT 1 FROM users WHERE email = $1 AND deleted_at IS NULL`, [email]);
       if (taken) throw new HttpError(409, 'email_taken', 'That email already has an account. Link it in the Account column instead.');
 
-      const { rowCount: replaced } = await tx.query(
-        `UPDATE user_invites SET revoked_at = now() WHERE staff_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
-        [id],
-      );
-      const { rows: inv } = await tx.query<{ id: string }>(
-        `INSERT INTO user_invites (staff_id, email, role, token_hash, invited_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6)) RETURNING id`,
-        [id, email, role, hashToken(token), req.auth!.user.id, INVITE_TTL_DAYS],
-      );
+      const { inviteId, link, emailSent, replaced } = await issueInvite(tx, { config, mailer, req }, { staffId: id }, { email, role });
 
       // The invite's address becomes the saved one, so a later invite starts from it.
       await tx.query(`UPDATE staff SET email = $2, updated_at = now() WHERE id = $1`, [id, email]);
 
-      let sent = false;
-      if (mailer) {
-        try {
-          await mailer.send({ to: email, ...inviteEmail(link) });
-          sent = true;
-        } catch (err) {
-          // The error type only: messages can echo the address.
-          req.log.warn({ err: { type: (err as Error).name } }, 'invite email could not be sent');
-        }
-      }
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'invite.created',
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { inviteId: inv[0]!.id, role, emailSent: sent, replacedInvite: (replaced ?? 0) > 0 },
+        metadata: { inviteId, role, emailSent, replacedInvite: replaced },
       });
-      return sent;
+      return { link, emailSent };
     });
 
     const body: InviteCreateResult = { access: await loadAccess(db, id, ws), emailSent, link };
@@ -223,25 +176,10 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     const account = before.account;
     if (!account) throw new HttpError(404, 'not_found', 'This staff member has no account. Reload the page.');
     if (account.id === req.auth!.user.id) throw new HttpError(403, 'self', "You can't change your own access. Ask another owner or admin.");
-    await needRole(req, account.role);
-    if (change.role) await needRole(req, change.role);
+    await needRole(db, req, account.role);
+    if (change.role) await needRole(db, req, change.role);
 
-    await withTransaction(db, async (tx) => {
-      const ctx = { ...auditContext(req), outcome: 'success' as const, entityType: 'user', entityId: account.id };
-      if (change.role && change.role !== account.role) {
-        await tx.query(`UPDATE users SET role = $2 WHERE id = $1`, [account.id, change.role]);
-        await writeAudit(tx, { ...ctx, action: 'user.role_changed', metadata: { from: account.role, to: change.role, staffId: id } });
-      }
-      if (change.isActive !== undefined && change.isActive !== account.isActive) {
-        await tx.query(`UPDATE users SET is_active = $2 WHERE id = $1`, [account.id, change.isActive]);
-        if (change.isActive) {
-          await writeAudit(tx, { ...ctx, action: 'user.reactivated', metadata: { staffId: id } });
-        } else {
-          const { rowCount } = await tx.query(`UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, [account.id]);
-          await writeAudit(tx, { ...ctx, action: 'user.deactivated', metadata: { staffId: id, sessionsRevoked: rowCount ?? 0 } });
-        }
-      }
-    });
+    await withTransaction(db, (tx) => changeAccount(tx, req, account, change, { staffId: id }));
     return loadAccess(db, id, ws);
   });
 
@@ -250,15 +188,20 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
   const limit = { config: { rateLimit: { max: config.lockout.ratePerMinute * 2, timeWindow: '1 minute' } } };
 
   async function openInvite(tx: DbClient, req: FastifyRequest, token: string, lock: boolean) {
-    const { rows } = await tx.query<{ id: string; staff_id: string; email: string; role: Role; name: string; expires_at: Date; user_id: string | null }>(
-      `SELECT i.id, i.staff_id, i.email, i.role, s.name, i.expires_at, s.user_id
-         FROM user_invites i JOIN staff s ON s.id = i.staff_id AND s.deleted_at IS NULL
+    // A staff invite (no account yet), or the set-up link of an account that has no password yet.
+    const { rows } = await tx.query<{ id: string; staff_id: string | null; target_user_id: string | null; email: string; role: Role; name: string; expires_at: Date; used: boolean }>(
+      `SELECT i.id, i.staff_id, i.user_id AS target_user_id, i.email, COALESCE(u.role, i.role) AS role, COALESCE(u.name, s.name) AS name, i.expires_at,
+              (s.user_id IS NOT NULL OR u.password_hash IS NOT NULL) AS used
+         FROM user_invites i
+         LEFT JOIN staff s ON s.id = i.staff_id AND s.deleted_at IS NULL
+         LEFT JOIN users u ON u.id = i.user_id AND u.deleted_at IS NULL AND u.is_active
         WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
+          AND (s.id IS NOT NULL OR u.id IS NOT NULL)
         ${lock ? 'FOR UPDATE OF i' : ''}`,
       [hashToken(token)],
     );
     const inv = rows[0];
-    if (!inv || inv.user_id) {
+    if (!inv || inv.used) {
       await writeAudit(db, {
         ...auditContext(req),
         action: 'invite.rejected',
@@ -277,7 +220,7 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     return body;
   });
 
-  /** Create the account, link it to the staff member, and sign in. */
+  /** Create the account and link it to the staff member, or set the password of one made on the Users page; then sign in. */
   app.post('/api/invites/accept', limit, async (req, reply) => {
     const { token, name, password } = inviteAcceptSchema.parse(req.body);
     const passwordHash = await hashPassword(password);
@@ -285,29 +228,47 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
 
     const { user, sessionToken } = await withTransaction(db, async (tx) => {
       const inv = await openInvite(tx, req, token, true);
-      const { rowCount: taken } = await tx.query(`SELECT 1 FROM users WHERE email = $1 AND deleted_at IS NULL`, [inv.email]);
-      if (taken) throw new HttpError(409, 'email_taken', 'An account with this email already exists. Sign in instead.');
-
-      const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO users (email, name, role, password_hash, last_login_at) VALUES ($1, $2, $3, $4, now()) RETURNING id`,
-        [inv.email, name, inv.role, passwordHash],
-      );
-      const userId = rows[0]!.id;
-      await tx.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [inv.staff_id, userId]);
+      const who = { ...auditContext(req), actorEmail: inv.email, outcome: 'success' as const };
+      let userId: string;
+      if (inv.staff_id) {
+        const { rowCount: taken } = await tx.query(`SELECT 1 FROM users WHERE email = $1 AND deleted_at IS NULL`, [inv.email]);
+        if (taken) throw new HttpError(409, 'email_taken', 'An account with this email already exists. Sign in instead.');
+        const { rows } = await tx.query<{ id: string }>(
+          `INSERT INTO users (email, name, role, password_hash, last_login_at) VALUES ($1, $2, $3, $4, now()) RETURNING id`,
+          [inv.email, name, inv.role, passwordHash],
+        );
+        userId = rows[0]!.id;
+        await tx.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [inv.staff_id, userId]);
+        await writeAudit(tx, { ...who, actorUserId: userId, action: 'user.created', entityType: 'user', entityId: userId, metadata: { role: inv.role, via: 'invite' } });
+        await writeAudit(tx, {
+          ...who,
+          actorUserId: userId,
+          action: 'staff.updated',
+          entityType: 'staff',
+          entityId: inv.staff_id,
+          metadata: { changed: ['user'], userId, previousUserId: null, via: 'invite' },
+        });
+      } else {
+        userId = inv.target_user_id!;
+        // Checked again here: it may have been turned off or removed since the link was opened.
+        const { rowCount } = await tx.query(
+          `UPDATE users SET name = $2, password_hash = $3, failed_login_count = 0, locked_until = NULL, last_login_at = now()
+            WHERE id = $1 AND deleted_at IS NULL AND is_active AND password_hash IS NULL`,
+          [userId, name, passwordHash],
+        );
+        if (!rowCount) throw inviteInvalid();
+      }
       await tx.query(`UPDATE user_invites SET accepted_at = now(), accepted_user_id = $2 WHERE id = $1`, [inv.id, userId]);
-
-      const who = { ...auditContext(req), actorUserId: userId, actorEmail: inv.email, outcome: 'success' as const };
-      await writeAudit(tx, { ...who, action: 'user.created', entityType: 'user', entityId: userId, metadata: { role: inv.role, via: 'invite' } });
       await writeAudit(tx, {
         ...who,
-        action: 'staff.updated',
-        entityType: 'staff',
-        entityId: inv.staff_id,
-        metadata: { changed: ['user'], userId, previousUserId: null, via: 'invite' },
+        actorUserId: userId,
+        action: 'invite.accepted',
+        entityType: inv.staff_id ? 'staff' : 'user',
+        entityId: inv.staff_id ?? userId,
+        metadata: { inviteId: inv.id },
       });
-      await writeAudit(tx, { ...who, action: 'invite.accepted', entityType: 'staff', entityId: inv.staff_id, metadata: { inviteId: inv.id } });
       const t = await createSession(tx, config, userId, { ip: req.ip, userAgent: req.headers['user-agent'] ?? null });
-      await writeAudit(tx, { ...who, action: 'auth.login.succeeded', metadata: { via: 'invite' } });
+      await writeAudit(tx, { ...who, actorUserId: userId, action: 'auth.login.succeeded', metadata: { via: 'invite' } });
       return { user: { id: userId, email: inv.email, name, role: inv.role, permissions: await loadPermissions(tx, inv.role) }, sessionToken: t };
     });
 

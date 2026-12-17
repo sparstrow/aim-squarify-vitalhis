@@ -65,7 +65,8 @@ interface FormState {
   date: string; // yyyy-mm-dd
   startTime: string; // HH:mm
   durationMinutes: number;
-  billable: boolean;
+  /** Null without billing.status: not shown, and kept as it is. */
+  billable: boolean | null;
   tagIds: string[];
   location: string;
   room: string;
@@ -104,7 +105,7 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     taskId: f.serviceId,
     start: start.toISOString(),
     end: new Date(start.getTime() + f.durationMinutes * 60_000).toISOString(),
-    billable: f.billable,
+    ...(f.billable === null ? {} : { billable: f.billable }),
     tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
@@ -546,16 +547,18 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           {options.isPending ? <Skeleton className="h-9 w-full" /> : <TagPicker id={`${ids}-tags`} value={form.tagIds} options={options.data!.tags} onChange={(tagIds) => set({ tagIds })} />}
         </div>
 
-        <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
-          <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
-            <ReceiptText className="size-4" />
-          </span>
-          <span className="flex-1">
-            <span className="block text-sm font-medium">Billable</span>
-            <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
-          </span>
-          <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} />
-        </label>
+        {form.billable !== null && (
+          <label htmlFor={`${ids}-billable`} className="flex cursor-pointer items-center gap-3 rounded-lg border p-3">
+            <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+              <ReceiptText className="size-4" />
+            </span>
+            <span className="flex-1">
+              <span className="block text-sm font-medium">Billable</span>
+              <span className="block text-xs text-muted-foreground">Counts toward invoices</span>
+            </span>
+            <Switch id={`${ids}-billable`} checked={form.billable} onCheckedChange={(billable) => set({ billable })} />
+          </label>
+        )}
 
         <p className="text-xs text-muted-foreground">Staff and notes stay as they are in Clockify.</p>
       </div>
@@ -665,20 +668,22 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
             </DetailRow>
-            <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>
-              {a.billable ? (
-                <span className="flex items-center gap-2">
-                  <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
-                    Billable
+            {a.billable !== null && (
+              <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>
+                {a.billable ? (
+                  <span className="flex items-center gap-2">
+                    <Badge variant="outline" className="border-transparent bg-primary/10 font-normal text-primary">
+                      Billable
+                    </Badge>
+                    {a.amountCents !== null && <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>}
+                  </span>
+                ) : (
+                  <Badge variant="outline" className="font-normal text-muted-foreground">
+                    Non-billable
                   </Badge>
-                  {a.amountCents !== null && <span className="tabular-nums">{formatMoney(a.amountCents, a.currency)}</span>}
-                </span>
-              ) : (
-                <Badge variant="outline" className="font-normal text-muted-foreground">
-                  Non-billable
-                </Badge>
-              )}
-            </DetailRow>
+                )}
+              </DetailRow>
+            )}
             <DetailRow icon={<Tag />} label="Tags">
               {a.tags.length ? (
                 <span className="flex flex-wrap gap-1">

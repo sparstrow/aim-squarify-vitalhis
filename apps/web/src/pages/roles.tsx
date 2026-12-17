@@ -6,6 +6,7 @@ import {
   ACCESS_AREAS,
   ACCESS_OPS,
   accessLevel,
+  grantBlocked,
   normalizePermissions,
   PERMISSION_GROUPS,
   PERMISSION_INFO,
@@ -61,7 +62,8 @@ function withoutPermission(current: readonly Permission[], p: Permission): Permi
 export function RolesPage() {
   const allowed = useCan('users.manage');
   const canExport = useCan('data.export');
-  const myRole = useSession().data?.user.role;
+  const me = useSession().data?.user;
+  const myRole = me?.role;
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: rolesKey, queryFn: () => api<RolesResponse>('/roles'), enabled: allowed });
   const [draft, setDraft] = useState<Grants>({});
@@ -108,7 +110,12 @@ export function RolesPage() {
     onError: (err) => toast.error(err.message),
   });
 
-  const setRole = (r: RoleAccess, next: Permission[]) => {
+  /** Billing ticks this person can't change stay as saved, whatever else a click adds, removes or resets. */
+  const allowedOnly = (r: RoleAccess, next: readonly Permission[]) =>
+    PERMISSIONS.filter((p) => (me && grantBlocked(me, r.role, p) ? r.permissions : next).includes(p));
+
+  const setRole = (r: RoleAccess, wanted: Permission[]) => {
+    const next = allowedOnly(r, wanted);
     setDraft((d) => {
       const copy = { ...d };
       if (sameSet(next, r.permissions)) delete copy[r.role];
@@ -174,7 +181,7 @@ export function RolesPage() {
       <PageHeader
         help={ADMIN_HELP.roles}
         title="Roles & access"
-        description="What each role can do. Give people a role from their staff profile. Changes apply from everyone’s next click."
+        description="What each role can do. Give people a role on the Users page or their staff profile. Changes apply from everyone’s next click."
         actions={actions}
       />
       {query.isError ? (
@@ -205,7 +212,7 @@ export function RolesPage() {
                         <span className="block text-xs font-normal text-muted-foreground">
                           {r.accounts === 1 ? '1 account' : `${r.accounts} accounts`}
                         </span>
-                        {!r.locked && !sameSet(cur, r.defaults) && (
+                        {!r.locked && !sameSet(cur, allowedOnly(r, r.defaults)) && (
                           <Button
                             variant="link"
                             size="sm"
@@ -246,8 +253,13 @@ export function RolesPage() {
                           const was = r.permissions.includes(p);
                           const selfLock = r.role === myRole && on && KEEP_FOR_SELF.includes(p);
                           const dependents = on ? permissionDependents(p).filter((d) => cur.includes(d)) : [];
+                          const blocked = me ? grantBlocked(me, r.role, p) : null;
                           const reason = r.locked
                             ? `${r.label} always has full access.`
+                            : blocked === 'never'
+                              ? `${r.label} never sees billing.`
+                              : blocked === 'not_held'
+                                ? 'You can’t change this because you don’t have it yourself.'
                             : selfLock
                               ? 'Your own role: you can’t take this away from yourself.'
                               : dependents.length
@@ -257,7 +269,7 @@ export function RolesPage() {
                             <TableCell key={r.role} className={cn('text-center max-md:px-1', on !== was && 'bg-primary/10')} title={reason}>
                               <Checkbox
                                 checked={on}
-                                disabled={r.locked || selfLock || save.isPending}
+                                disabled={r.locked || !!blocked || selfLock || save.isPending}
                                 onCheckedChange={(v) => toggle(r, p, v === true)}
                                 aria-label={`${r.label}: ${nameOf(p)}`}
                                 className="align-middle"

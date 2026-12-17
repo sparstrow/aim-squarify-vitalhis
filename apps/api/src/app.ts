@@ -34,6 +34,7 @@ import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
 import { createClockifyClient, type ClockifyClient } from './clockify/client.ts';
 import { accessRoutes } from './routes/access.ts';
+import { userRoutes } from './routes/users.ts';
 import { rolesRoutes } from './routes/roles.ts';
 import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
@@ -174,7 +175,9 @@ export async function buildApp({
   await app.register(scheduleProposalRoutes, { config, db });
   await app.register(notesRoutes, { config, db });
   await app.register(aiChatRoutes, { config, db, ai: ai !== undefined ? ai : createAi(config) });
-  await app.register(accessRoutes, { config, db, mailer: mailer !== undefined ? mailer : createMailer(config) });
+  const inviteMailer = mailer !== undefined ? mailer : createMailer(config);
+  await app.register(accessRoutes, { config, db, mailer: inviteMailer });
+  await app.register(userRoutes, { config, db, mailer: inviteMailer });
 
   return app;
 }
