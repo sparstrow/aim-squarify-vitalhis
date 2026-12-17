@@ -155,6 +155,38 @@ describe('Ask VitalHIS', () => {
     await t.db.query(`DELETE FROM schedule_weeks WHERE id = $1`, [week]);
   });
 
+  it('gives a staff profile by full name: working hours, and time off without the reason', async () => {
+    const ann = (await t.db.query<{ id: string }>(`UPDATE staff SET full_name = 'Annabel Quill' WHERE name = 'Ann Able' RETURNING id`)).rows[0]!.id;
+    const schedule = async (label: string, from: string | null, to: string | null, start: string) => {
+      const { rows } = await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on) VALUES ($1, $2, $3, $4) RETURNING id`, [ann, label, from, to]);
+      await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time) VALUES ($1, $2, 'Main', 1, $3, '18:00')`, [ann, rows[0]!.id, start]);
+    };
+    await schedule('Old term', null, '2020-01-31', '06:15');
+    await schedule('Now', '2020-02-01', '2098-12-31', '10:00');
+    await schedule('Later', '2099-01-01', null, '13:00');
+    await t.db.query(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on, note) VALUES ($1, 'sick', 'approved', '2098-03-02', '2098-03-03', 'private reason')`, [ann]);
+
+    script.calls = [{ tool: 'staff_profile', input: { name: 'annabel quill' } }];
+    const res = await ask('scheduler');
+    expect((res.json() as AiChatAnswer).sources).toEqual([{ label: 'Staff profile: Ann Able', to: '/staff/$staffId', staffId: ann }]);
+    expect(seen()).toContain('"schedule":"Now","status":"current"');
+    expect(seen()).toContain('"hoursAWeek":8,"hours":[{"day":"Mon","from":"10:00 AM","to":"6:00 PM","location":"Main"}]');
+    expect(seen()).toContain('"schedule":"Later","status":"starts later"');
+    expect(seen()).not.toContain('Old term');
+    expect(seen()).toContain('2098');
+    expect(seen()).not.toContain('private reason');
+    expect(seen()).not.toContain('"sick"');
+
+    // A therapist can't open staff profiles, so neither can the AI for them.
+    prompts = [];
+    await ask('staff');
+    expect(prompts[0]!.tools).not.toContain('staff_profile');
+    expect(seen()).not.toContain('Annabel');
+    await t.db.query(`DELETE FROM staff_time_off WHERE staff_id = $1`, [ann]);
+    await t.db.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [ann]);
+    await t.db.query(`DELETE FROM staff_availability_schedules WHERE staff_id = $1`, [ann]);
+  });
+
   it('leaves cancelled sessions out of the hours', async () => {
     await t.db.query(`UPDATE clockify_time_entries SET tags = '{Cancellation - 24hr Notice}' WHERE clockify_id = 'e2'`);
     script.calls = [{ tool: 'find_sessions', input: { ...week, groupBy: 'staff' } }];
