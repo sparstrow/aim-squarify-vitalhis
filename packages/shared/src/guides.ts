@@ -969,7 +969,7 @@ export const GUIDES: Guide[] = [
     area: 'Getting started',
     title: 'Ask VitalHIS a question',
     summary:
-      'Type a question in your own words and get an answer from the app: sessions, who is free, sick-day cover, who is away, or how to do something. It only tells you what you can already see, and it can’t change anything.',
+      'Type a question in your own words and get an answer from the app: sessions, a therapist’s working hours, who is free, sick-day cover, who is away, or how to do something. It only tells you what you can already see, and it can’t change anything.',
     who: 'Everyone, once an owner or admin turns it on',
     steps: [
       {
@@ -988,6 +988,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You ask about dollar values without access to them', shows: 'It says your access doesn’t include them.' },
+      { when: 'You ask for someone’s availability', shows: 'The hours they can work each day and where, now and in later schedules, with a link to their profile. It never says why someone is off.' },
       { when: 'You’re a therapist', shows: 'It answers about your own sessions only.' },
       { when: 'You ask it to book, change or cancel something', shows: 'It says it can’t, and where in the app to do it.' },
       { when: 'You ask about a week that isn’t booked yet', shows: 'It gives the booked sessions and says to check the Calendar’s draft week for the rest.' },

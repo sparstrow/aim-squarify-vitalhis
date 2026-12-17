@@ -47,8 +47,10 @@ export type AiChatAsk = z.infer<typeof aiChatAskSchema>;
 /** Where an answer's facts came from: the page that shows them. */
 export const aiChatSourceSchema = z.object({
   label: z.string(),
-  to: z.enum(['/appointments', '/calendar/staff', '/slot-finder', '/cover', '/knowledge']),
+  to: z.enum(['/appointments', '/calendar/staff', '/slot-finder', '/cover', '/knowledge', '/staff/$staffId']),
   guide: z.string().optional(),
+  /** Whose profile, for /staff/$staffId. A staff id is workforce data, not PHI. */
+  staffId: z.string().optional(),
 });
 export type AiChatSource = z.infer<typeof aiChatSourceSchema>;
 

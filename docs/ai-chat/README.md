@@ -8,6 +8,7 @@ It can look up:
 |---|---|---|
 | `find_sessions` | Sessions in a date range by client, therapist, service or location; counts and hours, with cancelled ones counted apart; dollar values only with billing access | seeing sessions (all, or own only) |
 | `who_is_away` | Therapists' and clients' time off | seeing the calendar |
+| `staff_profile` | One person's profile: working hours by day and location (now and later), new hours waiting, time-off dates, services, where they work, job title, experience, last day, booking status. Never why they're off, or the note | `staff.read` |
 | `who_is_free` | Who can take a slot (the Slot Finder's checks) | `schedule.plan` |
 | `sick_day_cover` | A therapist's sessions on a day and who could take them | `schedule.plan` |
 | `how_to` | Steps from a Knowledge center guide | – |
@@ -48,6 +49,7 @@ Only Gemini has been tried against a live service. Ask the questions in Notes ag
 
 ## Notes
 - Dates and times are written out for the AI ("Tue, Dec 22, 2026", "4:30 PM") because models got weekdays wrong working them out.
+- Staff are found by Clockify name or full name.
 - For days to come, `find_sessions` sees booked sessions only and says drafts and standing sessions may be missing. Sick-day cover includes drafts, marked as not booked.
 - Tests: `apps/api/test/ai-chat.test.ts`, with a stand-in AI; they check what reaches it for each role.
 - Try in the demo clinic: "Who is off next week?", "Who can do in-home ABA this Friday 4:30 to 6:30?", "How many hours is each therapist booked this week?", "How much did we bill last week?" as a Scheduler and as an Admin, "Cancel all sessions tomorrow".

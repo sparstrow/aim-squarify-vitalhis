@@ -134,7 +134,7 @@ export function AskPanel({ open, onOpenChange }: { open: boolean; onOpenChange: 
               maxLength={AI_CHAT_MAX_QUESTION}
               rows={2}
               className="max-h-40 min-h-10 resize-none"
-              placeholder="Ask about sessions, cover, time off…"
+              placeholder="Ask about sessions, staff hours, cover…"
               aria-label="Your question"
             />
             <Button type="submit" size="icon" aria-label="Ask" disabled={blocked || !text.trim()}>
@@ -162,8 +162,9 @@ function Answer({ message, onNavigate }: { message: Extract<Message, { role: 'as
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {message.sources.map((s) => (
             <Link
-              key={`${s.to}${s.guide ?? ''}`}
+              key={`${s.to}${s.guide ?? ''}${s.staffId ?? ''}`}
               to={s.to}
+              params={s.staffId ? { staffId: s.staffId } : {}}
               search={s.guide ? { guide: s.guide } : {}}
               onClick={onNavigate}
               className="inline-flex items-center gap-1 font-medium text-primary hover:underline"

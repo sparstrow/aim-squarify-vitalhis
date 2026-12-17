@@ -4,17 +4,26 @@ import { z } from 'zod';
 import {
   allowedTo,
   APPOINTMENT_READ_PERMISSIONS,
+  BOOKING_STATUS_LABELS,
   can,
   GUIDES,
+  toMinutes,
+  WEEKDAY_LABELS,
+  WORK_SETTING_LABELS,
   type AiChatSource,
   type AppointmentsResponse,
+  type Availability,
+  type AvailabilityBlock,
   type CalendarResponse,
   type CoverResult,
   type CoverStaff,
   type SlotCandidate,
   type SlotFinderOptions,
   type SlotFinderResult,
+  type StaffListResponse,
   type SyncStatus,
+  type TimeOffList,
+  type Weekday,
 } from '@vitalhis/shared';
 import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso } from './agreed-schedule.ts';
@@ -34,6 +43,9 @@ type ReadRoute =
   | 'POST /api/calendar/query'
   | 'GET /api/slot-finder/options'
   | 'POST /api/slot-finder'
+  | 'GET /api/staff'
+  | `GET /api/staff/${string}/availability`
+  | `GET /api/staff/${string}/time-off`
   | 'GET /api/cover/staff'
   | 'POST /api/cover';
 
@@ -52,14 +64,14 @@ const name = (what: string) => z.string().trim().min(1).max(100).nullish().descr
 
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** The one item a name means: the exact name, or the only one with every word of it ("in-home ABA" is "ABA Direct - In home"). */
-function pick<T extends { name: string }>(items: readonly T[], text: string, what: string, listAll = false): T {
+/** The one item a name (or its `aka`, a full name beside the Clockify one) means: the exact name, or the only one with every word of it ("in-home ABA" is "ABA Direct - In home"). */
+function pick<T extends { name: string; aka?: string | null }>(items: readonly T[], text: string, what: string, listAll = false): T {
   const t = words(text);
-  const exact = items.filter((i) => words(i.name).join(' ') === t.join(' '));
+  const exact = items.filter((i) => [i.name, i.aka ?? ''].some((n) => words(n).join(' ') === t.join(' ')));
   const hits = exact.length
     ? exact
     : items.filter((i) => {
-        const has = words(i.name);
+        const has = words(`${i.name} ${i.aka ?? ''}`);
         return t.length > 0 && t.every((w) => has.some((h) => h.startsWith(w)));
       });
   if (hits.length === 1) return hits[0]!;
@@ -125,7 +137,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         used.names.push(id);
         try {
           const { data, source } = await run(inputSchema.parse(input));
-          if (!used.sources.some((s) => s.to === source.to && s.guide === source.guide)) used.sources.push(source);
+          if (!used.sources.some((s) => s.to === source.to && s.guide === source.guide && s.staffId === source.staffId)) used.sources.push(source);
           return readable(data);
         } catch (e) {
           if (e instanceof LookupError) return { lookupFailed: e.message };
@@ -237,6 +249,68 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
       },
     );
   } else unavailable.push('sessions, and who is away');
+
+  if (can(granted, 'staff.read')) {
+    add(
+      'staff_profile',
+      'One staff member’s profile: the weekly hours they can work (their availability, by day and location, now and in later schedules), new hours waiting for approval, time off, services, where they work, job title, experience, last day and booking status. Use it for "X’s availability", "when does X work", "what does X do". Needs only the name. These are working hours, not free time: use who_is_free for whether a slot is open, find_sessions for what is booked. Sessions are listed under nameOnSessions, so use that name in the other lookups.',
+      z.object({ name: z.string().trim().min(1).max(100).describe('All or part of their name') }),
+      async (i) => {
+        const { staff } = await read<StaffListResponse>('GET /api/staff');
+        const named = staff.map((s) => ({ ...s, aka: s.fullName }));
+        // Someone who left only gets in the way of a first name that is otherwise clear.
+        const hit = (list: typeof named) => pick(list, i.name, 'staff member');
+        let s: (typeof named)[number];
+        try {
+          s = hit(named.filter((m) => m.active));
+        } catch (e) {
+          if (e instanceof LookupError && e.message.startsWith('No ')) s = hit(named);
+          else throw e;
+        }
+        const [a, off] = await Promise.all([read<Availability>(`GET /api/staff/${s.id}/availability`), read<TimeOffList>(`GET /api/staff/${s.id}/time-off`)]);
+        const now = clinicToday(timeZone);
+        const week = (blocks: AvailabilityBlock[]) => ({
+          hoursAWeek: blocks.reduce((n, b) => n + toMinutes(b.end) - toMinutes(b.start), 0) / 60,
+          hours: [...blocks]
+            .sort((x, y) => x.weekday - y.weekday || x.start.localeCompare(y.start))
+            .map((b) => ({ day: WEEKDAY_LABELS[b.weekday as Weekday], from: b.start, to: b.end, location: b.location ?? 'any location' })),
+        });
+        return {
+          source: { label: `Staff profile: ${s.name}`, to: '/staff/$staffId', staffId: s.id },
+          data: {
+            name: s.fullName ?? s.name,
+            nameOnSessions: s.name,
+            active: s.active,
+            jobTitle: s.jobTitle,
+            startedAtClinic: s.clinicStartOn,
+            workingInTheFieldSince: s.careerStart?.year ?? null,
+            lastDay: s.lastDay,
+            bookingStatus: BOOKING_STATUS_LABELS[s.bookingStatus],
+            statusNote: s.statusNote,
+            weeklyHoursGoal: { min: s.minWeekHours, max: s.maxWeekHours },
+            worksIn: s.workSettings.map((w) => WORK_SETTING_LABELS[w]),
+            services: s.services.map((v) => v.name),
+            primaryLocation: a.primaryLocation,
+            // Ended schedules are history: left out so they're never read as current.
+            availability: a.schedules
+              .filter((h) => h.endsOn === null || h.endsOn >= now)
+              .map((h) => ({
+                schedule: h.label,
+                status: h.startsOn === null || h.startsOn <= now ? 'current' : 'starts later',
+                from: h.startsOn,
+                until: h.endsOn ?? 'ongoing',
+                ...week(h.blocks),
+              })),
+            newHoursWaitingForApproval: a.requests.filter((r) => r.status === 'pending').map((r) => ({ from: r.startsOn, until: r.endsOn ?? 'ongoing', ...week(r.blocks) })),
+            // Dates only: the reason and the note can be about someone's health.
+            timeOff: off.timeOff
+              .filter((t) => t.status !== 'declined' && t.endsOn >= now)
+              .map((t) => ({ from: t.startsOn, to: t.endsOn, hours: t.hours.length ? t.hours : 'whole day', status: t.status })),
+          },
+        };
+      },
+    );
+  } else unavailable.push('other people’s staff profiles and working hours');
 
   /** A candidate without ids, so the AI only sees what it can say. */
   const candidate = (c: SlotCandidate) => ({
