@@ -186,12 +186,16 @@ const linkableUsersQuery = {
 
 /** The app account that sees this staff member's sessions. Owners and admins pick it here. */
 export function AccountCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+  const queryClient = useQueryClient();
   const replaceMember = useReplaceMember();
   const users = useQuery({ ...linkableUsersQuery, enabled: canEdit });
   const save = useMutation({
     mutationFn: (userId: string | null) => api<StaffMember>(`/staff/${member.id}/user`, { method: 'PUT', body: { userId } }),
     onSuccess: (updated) => {
       replaceMember(updated);
+      // The Access section below and the Users page show the same link.
+      void queryClient.invalidateQueries({ queryKey: ['staff', 'access', member.id] });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
       toast.success(updated.user ? `Linked ${member.name} to ${updated.user.name}` : `Unlinked ${member.name}`);
     },
     onError: (err) => toast.error(err.message),

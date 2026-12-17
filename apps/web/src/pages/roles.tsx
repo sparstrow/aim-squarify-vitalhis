@@ -174,7 +174,7 @@ export function RolesPage() {
       <PageHeader
         help={ADMIN_HELP.roles}
         title="Roles & access"
-        description="What each role can do. Give people a role from their staff profile. Changes apply from everyone’s next click."
+        description="What each role can do. Give people a role on the Users page or their staff profile. Changes apply from everyone’s next click."
         actions={actions}
       />
       {query.isError ? (

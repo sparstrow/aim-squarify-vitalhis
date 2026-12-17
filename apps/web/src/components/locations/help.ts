@@ -82,7 +82,7 @@ export const ADMIN_HELP = {
   // ─── Roles & access ───
   roles: {
     title: 'Roles & access',
-    body: 'Each person who signs in has one role. This page sets what each role can do. Give someone a role from their staff profile.',
+    body: 'Each person who signs in has one role. This page sets what each role can do. Give someone a role on the Users page or their staff profile.',
     note: 'Changes apply to everyone from their next click. Only people who can manage accounts and access see this page.',
   },
   permissionColumn: {

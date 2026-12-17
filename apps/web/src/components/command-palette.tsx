@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Keyboard, LogOut, Moon, NotebookPen, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, UserRoundX, Users, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
+import { CalendarCheck2, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Keyboard, LogOut, Moon, NotebookPen, PanelLeft, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, UserCog, UserRoundX, Users, KeyRound, Bell, TreePalm, type LucideIcon, BookOpen } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -19,7 +19,7 @@ import { useTheme } from '@/lib/theme';
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface PageEntry {
-  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/notifications' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/calendar/staff' | '/calendar/clients' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/notifications' | '/users' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
   label: string;
   icon: LucideIcon;
   permission?: Permission | readonly Permission[];
@@ -42,6 +42,7 @@ const PAGES: PageEntry[] = [
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
   { to: '/notes', label: 'Notes', icon: NotebookPen, permission: NOTE_READ_PERMISSIONS },
   { to: '/notifications', label: 'Notifications', icon: Bell, permission: ['clients.read', 'staff.read'] },
+  { to: '/users', label: 'Users', icon: KeyRound, permission: 'users.manage' },
   { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
   { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
   { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },

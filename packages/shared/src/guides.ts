@@ -368,6 +368,42 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'users',
+    area: 'Admin',
+    title: 'Add a user and choose their access',
+    summary:
+      'The Users page lists everyone who can sign in. Add someone, pick a role, and they choose their own password with a link. Then connect therapists to their staff profile so they see their own sessions.',
+    who: 'Owners and admins (Manage accounts and access)',
+    steps: [
+      {
+        text: 'Open Users in the sidebar and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
+      },
+      {
+        text: 'They get an email with a link to choose their own password. If the app couldn’t send it, copy the link shown and send it to them yourself. Only send it to them: anyone with the link can set up the account.',
+        shot: { src: 'users-link.png', caption: 'The link to copy when it couldn’t be emailed.' },
+      },
+      {
+        text: 'For a therapist, open Staff, click their name and pick the new account under App account. You can do this before they choose a password.',
+        shot: { src: 'users-connect.png', caption: 'The staff member, connected to the account.' },
+      },
+      {
+        text: 'Back on Users, check the list. Click a name to change the name or role, get a new link, or turn the account off.',
+        shot: { src: 'users-list.png', caption: 'A therapist still to connect shows “Connect on Staff”.' },
+      },
+    ],
+    situations: [
+      { when: 'They haven’t chosen a password yet', shows: 'Waiting, and the date their link stops working. They can’t sign in until they use it.' },
+      { when: 'Their link expired or got lost', shows: 'Click their name, then New set-up link. The old link stops working.' },
+      { when: 'You typed the wrong email', shows: 'Click their name, then Remove, and add them again. Remove is only there until they choose a password.' },
+      { when: 'Someone leaves', shows: 'Click their name, then Turn off account. They’re signed out right away and nothing is deleted.' },
+      { when: 'A therapist isn’t connected', shows: 'An amber “Connect on Staff” in the list. They can sign in but see no sessions.' },
+      { when: 'Someone was invited from their staff profile', shows: 'Invited. They’re connected on their own when they accept.' },
+      { when: 'You open your own account, or an admin opens an owner’s', shows: 'You can look but not change it.' },
+      { when: 'You want one role to do more or less', shows: 'Change it on Roles & access. It changes for everyone with that role.' },
+    ],
+  },
+  {
     id: 'staff-email-invite',
     area: 'Staff',
     title: 'Save a staff email and invite later',

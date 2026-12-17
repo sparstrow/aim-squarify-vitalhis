@@ -1,14 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { AtSign, Check, Copy, Loader2, Mail, Pencil, ShieldCheck, UserRound } from 'lucide-react';
+import { AtSign, Loader2, Mail, Pencil, ShieldCheck, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  canAssignRole,
-  INVITE_TTL_DAYS,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
-  ROLES,
   type AccountUpdate,
   type InviteCreateResult,
   type Role,
@@ -21,7 +18,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
@@ -29,6 +25,7 @@ import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
+import { looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles } from '@/components/users/account-bits';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /**
@@ -37,31 +34,6 @@ import { STAFF_HELP } from '@/components/staff-profile/help';
  */
 
 const accessKey = (staffId: string) => ['staff', 'access', staffId] as const;
-
-/** Roles the signed-in owner/admin may give, most access first. */
-function useAssignableRoles(): Role[] {
-  const me = useSession().data?.user;
-  return me ? ROLES.filter((r) => canAssignRole(me, r)) : [];
-}
-
-function RoleSelect({ id, value, onChange, roles, disabled }: { id?: string; value: Role; onChange: (r: Role) => void; roles: Role[]; disabled?: boolean }) {
-  // Show the current role even if this user may not give it (an admin looking at an owner).
-  const options = roles.includes(value) ? roles : [value, ...roles];
-  return (
-    <Select value={value} onValueChange={(v) => onChange(v as Role)} disabled={disabled}>
-      <SelectTrigger id={id} size="sm" className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((r) => (
-          <SelectItem key={r} value={r} disabled={!roles.includes(r)}>
-            {ROLE_LABELS[r]}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
 
 // ─── Invite ───
 
@@ -82,12 +54,12 @@ function InviteDialog({
   const [role, setRole] = useState<Role>(initial?.role ?? 'staff');
   // Only when email isn't set up (or failed): the link to share by hand. Kept in memory only.
   const [link, setLink] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const send = useMutation({
     mutationFn: () => api<InviteCreateResult>(`/staff/${member.id}/invite`, { method: 'POST', body: { email, role } }),
     onSuccess: (res) => {
       queryClient.setQueryData(accessKey(member.id), res.access);
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
       if (res.emailSent) {
         toast.success(`Invite sent to ${res.access.invite?.email ?? email}`);
         onOpenChange(false);
@@ -97,18 +69,7 @@ function InviteDialog({
     },
   });
 
-  const copy = async () => {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      toast.success('Invite link copied');
-    } catch {
-      toast.error('Couldn’t copy. Select the link and copy it.');
-    }
-  };
-
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const validEmail = looksLikeEmail(email);
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (validEmail && !send.isPending) send.mutate();
@@ -128,16 +89,7 @@ function InviteDialog({
 
         {link ? (
           <div className="space-y-2">
-            <div className="flex gap-2">
-              <Input readOnly value={link} aria-label="Invite link" onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
-              <Button type="button" variant="outline" onClick={() => void copy()} aria-label="Copy invite link">
-                {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                {copied ? 'Copied' : 'Copy'}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Anyone with this link can create the account, so send it only to them. It works once and expires in {INVITE_TTL_DAYS} days.
-            </p>
+            <ShareLink link={link} />
             <DialogFooter>
               <Button onClick={() => onOpenChange(false)}>Done</Button>
             </DialogFooter>
@@ -185,8 +137,6 @@ function InviteDialog({
 }
 
 // ─── Saved email (invite later) ───
-
-const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
 /** Their email, kept on the staff member so they can be invited later. Saving sends nothing. */
 function SavedEmail({ staffId, saved, onSaved }: { staffId: string; saved: string | null; onSaved: (next: StaffAccess) => void }) {
@@ -281,6 +231,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
   const onSaved = (next: StaffAccess) => {
     queryClient.setQueryData(accessKey(member.id), next);
     void queryClient.invalidateQueries({ queryKey: ['staff'], exact: true });
+    void queryClient.invalidateQueries({ queryKey: ['users'] });
   };
 
   const update = useMutation({

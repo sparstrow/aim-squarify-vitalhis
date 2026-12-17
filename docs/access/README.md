@@ -1,7 +1,7 @@
 # Access: roles, invites and dollar values
 
 ## Overview
-Each person who signs in has one **role**. Owners and admins give roles from a staff member's profile on the **Staff** page, and decide what each role can do on the **Roles & access** page (`/roles`).
+Each person who signs in has one **role**. Owners and admins add people and give roles on the **Users** page (`/users`) or from a staff member's profile on the **Staff** page, and decide what each role can do on the **Roles & access** page (`/roles`).
 
 ### Roles (defaults; editable on Roles & access)
 | Role | For | Can by default |
@@ -13,7 +13,7 @@ Each person who signs in has one **role**. Owners and admins give roles from a s
 | **Therapist** (`staff`) | Therapists | Only their own sessions (via the staff member their account is linked to), without amounts. |
 
 ### Roles & access page (`/roles`; owner and admin only)
-Open it from the sidebar, the **Roles & access** button on the Staff page, or **What each role can do** in a profile's Access section.
+Open it from the sidebar, the **Roles & access** button on the Users page, or **What each role can do** in a profile's Access section.
 - A grid of permissions (rows, grouped by area) by role (columns). Tick or untick, then **Save changes**; **Discard** drops unsaved ticks. Changed cells are highlighted, and closing the tab with unsaved ticks asks first.
 - Each column shows how many active accounts have the role, and **Default** when it differs from the defaults below.
 - Some permissions need others: ticking **Edit clients** also ticks **See clients**, and unticking **See clients** also unticks **Edit clients**. The same for sessions, services, staff and dollar values, and **Manage accounts and access** needs **See staff** (the Access section is on staff profiles). The server applies the same rule.
@@ -53,6 +53,16 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | Audit log | R see the audit log | ✓ | ✓ | – | – | – |
 
 Sessions and clients come from Clockify, so nobody creates them in the app.
+
+### Users page (`/users`; owner and admin only)
+Everyone who can sign in, connected to a staff member or not, with search and the tabs All, Active, Waiting and Turned off. Open it from the sidebar or the **Users** button on the Staff page.
+- **Add user** asks for a name, email and role, and lists what the role can do now. The account is made right away, without a password, so it can be connected to a staff member at once (the **App account** column and pane on the Staff page, unchanged).
+- The person chooses their own password with a one-time link, good for 7 days. It's emailed, or shown once to copy if email isn't set up or failed.
+- **Statuses:** Active; Waiting (no password yet, with the link's end date); Turned off; Invited (an open invite from a staff profile, with no account until it's accepted).
+- A therapist who isn't connected shows an amber **Connect on Staff**.
+- Click a name to change the name or role (Save / Cancel), get a **New set-up link** (the old one stops), **Turn off account** / turn it back on, or **Remove**. Remove is only for accounts without a password yet: it stops the link, disconnects staff and frees the email.
+- Your own account, and Owner accounts for an admin, are view only.
+- Email can't be changed here: remove and re-add someone who is waiting, or use `pnpm user:update`.
 
 ### Access section (staff profile; owner and admin only)
 - **No account:** **Invite to VitalHIS** asks for an email and a role, then sends the invite.
@@ -99,6 +109,7 @@ Without `billing.read` (by default Schedulers and Therapists), the API leaves do
 - `user_invites`: `staff_id`, `email` (lower-case), `role`, `token_hash` (SHA-256 of the link's token; the token itself isn't stored), `invited_by`, `expires_at` (7 days), `accepted_at` / `accepted_user_id`, `revoked_at`, timestamps.
   - A staff member has at most one open invite.
 - Accepting an invite inserts into `users` and sets `staff.user_id`.
+- `0059_users_page.sql`: `users.password_hash` may be null (no password chosen yet; sign-in is refused like a wrong password). `user_invites` points at either `staff_id` (an invite) or `user_id` (the set-up link of an account), never both, with at most one open link per account.
 - `staff.email` (`0040_staff_email.sql`, lower-case, nullable): the saved email to invite later. Workforce contact data, not PHI.
 - `role_permissions`: (`role`, `permission`) pairs, plus `granted_by` and `created_at`. Seeded with the defaults. Rows for `owner` are ignored: the owner always has everything.
 
@@ -112,10 +123,15 @@ The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISS
 | PUT | `/api/staff/:id/email` | `users.manage` | Body `{ email }` (`''` or null clears it). Saves the email without inviting; returns the access. 400 for a bad address, 404 unknown staff. |
 | DELETE | `/api/staff/:id/invite` | `users.manage` | Cancels the open invite. 404 if there is none. |
 | PATCH | `/api/staff/:id/account` | `users.manage` | Body `{ role?, isActive? }`. 403 `self` for your own account, 403 `owner_only`. Turning an account off revokes its sessions. |
+| GET | `/api/users` | `users.manage` | `{ users: [{ id, name, email, role, status, lastLoginAt, staff, linkExpiresAt }], invites: [{ id, email, role, expiresAt, staff }] }`. `status` is `active`, `waiting` or `off`; `invites` are open staff invites. |
+| POST | `/api/users` | `users.manage` | Body `{ name, email, role }`. Returns 201 `{ user, emailSent, link }`. 409 `email_taken` / `already_invited`; 403 `owner_only`. |
+| POST | `/api/users/:id/link` | `users.manage` | A new set-up link; the old one stops. 201 like above. 409 `already_set_up` / `turned_off`. |
+| PATCH | `/api/users/:id` | `users.manage` | Body `{ name?, role?, isActive? }`. Returns the user. 403 `self` / `owner_only`. |
+| DELETE | `/api/users/:id` | `users.manage` | Remove an account with no password yet (soft delete). 204; 409 `already_set_up`. |
 | GET | `/api/roles` | `users.manage` | `{ roles: [{ role, label, description, permissions, defaults, locked, accounts }] }`. |
 | PUT | `/api/roles` | `users.manage` | Body `{ grants: { scheduler?: [...], ... } }` replaces those roles' permissions (required ones are added). 403 `role_locked` for Owner, 403 `self_lockout` for removing `users.manage` from your own role. Returns the roles. |
 | POST | `/api/invites/inspect` | public, rate limited | Body `{ token }`. Returns `{ email, name, expiresAt }`, or 404 `invite_invalid`. |
-| POST | `/api/invites/accept` | public, rate limited | Body `{ token, name, password }`. Creates the account, links it, signs in (sets the session cookie) and returns the session. 404 `invite_invalid`, 409 `email_taken`. |
+| POST | `/api/invites/accept` | public, rate limited | Body `{ token, name, password }`. Creates the account and links it (or, for a set-up link, sets the password of the account), signs in (sets the session cookie) and returns the session. 404 `invite_invalid`, 409 `email_taken`. |
 
 The token travels only in POST bodies, never in a URL path or query. Error messages never repeat what was sent.
 
@@ -128,13 +144,14 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
   - `staff.email_saved` `{ cleared }` (never the address).
   - `invite.accepted`, together with `user.created` `{ role, via: 'invite' }`, `staff.updated` `{ changed: ['user'], via: 'invite' }` and `auth.login.succeeded` `{ via: 'invite' }`.
   - `invite.rejected` `{ reason }` for bad or expired links.
-  - `user.role_changed` `{ from, to, staffId }`.
+  - `user.role_changed` `{ from, to, staffId }` (no `staffId` from the Users page; the same for turning off and on).
+  - `user.updated` `{ changed: ['name'] }` and `user.removed` `{ unlinkedStaffIds }`. Users page accounts also write `user.created` `{ role, via: 'app' }`, and `invite.created` / `invite.accepted` on the user.
   - `user.deactivated` `{ staffId, sessionsRevoked }`.
   - `user.reactivated`.
   - `role.permissions_changed` `{ role, added, removed }` (permission keys), one per changed role.
 - Refused role changes and refused Roles & access edits write `access.denied`.
 - Account emails and roles are workforce data, not PHI, so reading the Access section isn't audited.
-- Tests: `apps/api/test/access.test.ts`, `apps/api/test/roles.test.ts`.
+- Tests: `apps/api/test/users.test.ts`, `apps/api/test/access.test.ts`, `apps/api/test/roles.test.ts`.
 
 ## Notes
 - By default Therapists see only their own sessions. To let them see everyone's, tick **See all sessions** for Therapist on Roles & access.
