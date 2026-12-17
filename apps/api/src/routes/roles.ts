@@ -4,6 +4,7 @@ import {
   ACCESS_OPS,
   accessLevel,
   DEFAULT_GRANTS,
+  grantBlocked,
   LOCKED_ROLES,
   normalizePermissions,
   PERMISSION_GROUPS,
@@ -194,6 +195,11 @@ export async function rolesRoutes(app: FastifyInstance, { config, db }: { config
         const current = new Set(rows.map((r) => r.permission));
         const added = next.filter((p) => !current.has(p));
         const removed = [...current].filter((p) => !(next as string[]).includes(p)).sort();
+        for (const p of [...added, ...removed] as Permission[]) {
+          const why = grantBlocked(me, role, p);
+          if (why === 'never') await refuse(req, role, 'never_granted', `${ROLE_LABELS[role]} can never have "${PERMISSION_INFO[p].label}".`);
+          if (why === 'not_held') await refuse(req, role, 'billing_only', `You can't change "${PERMISSION_INFO[p].label}" because you don't have it yourself.`);
+        }
         if (added.length === 0 && removed.length === 0) continue;
 
         await tx.query(`DELETE FROM role_permissions WHERE role = $1 AND permission <> ALL($2::text[])`, [role, next]);

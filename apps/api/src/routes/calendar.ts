@@ -32,7 +32,6 @@ interface SessionRow {
   location: string | null;
   room: string | null;
   tags: string[] | null;
-  billable: boolean;
   excluded: boolean;
 }
 
@@ -58,7 +57,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               NULLIF(e.task_name, '') AS task_name, sv.discipline_id,
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${excludedSql('st.id', 'c.id')}) AS excluded,
-              e.location, e.room, e.tags, e.billable
+              e.location, e.room, e.tags
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -194,7 +193,6 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         setting: sessionSetting(s.task_name, s.tags ?? []),
         // Clients to avoid: only for those who may see the list (staff.read and clients.read).
         excluded: seesExclusions && s.excluded,
-        billable: s.billable,
       })),
       staff,
       clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id, lastDay: c.last_day })),

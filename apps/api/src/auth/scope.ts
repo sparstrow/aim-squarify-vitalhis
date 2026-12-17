@@ -28,3 +28,11 @@ export function ownSessionsSql(param: number, alias = ''): string {
 export function seesMoney(req: FastifyRequest): boolean {
   return can(req.auth!.user.permissions, 'billing.read');
 }
+
+/**
+ * Whether a session is billable needs billing.status. Without it, routes leave it out, refuse to filter,
+ * group or change by it, and drop it from tag names (lib/billing-tags.ts).
+ */
+export function seesBillable(req: FastifyRequest): boolean {
+  return can(req.auth!.user.permissions, 'billing.status');
+}

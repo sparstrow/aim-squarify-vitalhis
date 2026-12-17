@@ -402,6 +402,15 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
   }
 }
 
+/** Conditions this person may not filter by (from a saved view made with more access); the server refuses them. */
+function withoutFields(tree: AppointmentFilterTree, hidden: ReadonlySet<string>): AppointmentFilterTree {
+  const keep = (c: { field: string }) => !hidden.has(c.field);
+  const items = tree.items
+    .map((it) => ('conditions' in it ? { ...it, conditions: it.conditions.filter(keep) } : it))
+    .filter((it) => ('conditions' in it ? it.conditions.length > 0 : keep(it)));
+  return { ...tree, items };
+}
+
 const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`);
 
 // ─── Page ───
@@ -412,6 +421,8 @@ export function AppointmentsPage() {
   const seesAll = useCan('appointments.read');
   // Session amounts are dollar values: billing.read only (the server leaves them out otherwise).
   const seesMoney = useCan('billing.read');
+  // Whether a session is billable: billing.status only (left out by the server the same way).
+  const seesBillable = useCan('billing.status');
   const canSync = useCan('clockify.sync');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
@@ -422,8 +433,13 @@ export function AppointmentsPage() {
   const status = useSyncStatus();
   const initial = useMemo(() => loadInitialRangePrefs(), []);
   const [rangePrefs, setRangePrefs] = useState<RangePrefs>(initial.prefs);
-  const [tab, setTab] = useState<AppointmentTab>('all');
-  const [filterTree, setFilterTree] = useState<AppointmentFilterTree>(initial.legacyFilter);
+  const [pickedTab, setTab] = useState<AppointmentTab>('all');
+  const tab = seesBillable ? pickedTab : 'all';
+  const [rawFilterTree, setFilterTree] = useState<AppointmentFilterTree>(initial.legacyFilter);
+  const filterTree = useMemo(
+    () => withoutFields(rawFilterTree, new Set([...(seesMoney ? [] : ['amount']), ...(seesBillable ? [] : ['billable'])])),
+    [rawFilterTree, seesMoney, seesBillable],
+  );
   const [sort, setSort] = useState<AppointmentSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
@@ -497,21 +513,21 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', width: 156, sortKey: 'staff' },
       ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
       ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
-      { key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' },
+      ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
       { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
       ...(seesMoney ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
-    [locationsOn, roomsOn, seesMoney],
+    [locationsOn, roomsOn, seesMoney, seesBillable],
   );
 
   const groupByOptions = useMemo<GroupByOption<AppointmentGroupBy>[]>(
     () =>
-      APPOINTMENT_GROUP_BY.filter((g) => (g !== 'location' || locationsOn) && (g !== 'room' || roomsOn)).map((key) => ({
+      APPOINTMENT_GROUP_BY.filter((g) => (g !== 'location' || locationsOn) && (g !== 'room' || roomsOn) && (g !== 'billable' || seesBillable)).map((key) => ({
         key,
         label: GROUP_BY_LABELS[key],
       })),
-    [locationsOn, roomsOn],
+    [locationsOn, roomsOn, seesBillable],
   );
 
   const prefs = useTablePrefs<AppointmentGroupBy>({
@@ -585,16 +601,20 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', kind: 'enum', icon: Users, options: toOptions(facets.data?.staff) },
       ...(locationsOn ? [{ key: 'location' as const, label: 'Location', kind: 'enum' as const, icon: MapPin, options: toOptions(facets.data?.location) }] : []),
       ...(roomsOn ? [{ key: 'room' as const, label: 'Room', kind: 'enum' as const, icon: DoorOpen, options: toOptions(facets.data?.room, true) }] : []),
-      {
-        key: 'billable',
-        label: 'Billable',
-        kind: 'boolean',
-        icon: ReceiptText,
-        options: [
-          { value: 'true', label: 'Billable' },
-          { value: 'false', label: 'Non-billable' },
-        ],
-      },
+      ...(seesBillable
+        ? [
+            {
+              key: 'billable' as const,
+              label: 'Billable',
+              kind: 'boolean' as const,
+              icon: ReceiptText,
+              options: [
+                { value: 'true', label: 'Billable' },
+                { value: 'false', label: 'Non-billable' },
+              ],
+            },
+          ]
+        : []),
       { key: 'tags', label: 'Tags', kind: 'enum', icon: Tag, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toOptions(facets.data?.tags) },
       { key: 'startTime', label: 'Start time', kind: 'enum', icon: Clock, ops: ['is', 'is_not'], options: toTimeOptions(facets.data?.startTime) },
       { key: 'endTime', label: 'End time', kind: 'enum', icon: Clock, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: toTimeOptions(facets.data?.endTime) },
@@ -602,10 +622,10 @@ export function AppointmentsPage() {
       ...(seesMoney ? [{ key: 'amount' as const, label: 'Amount', kind: 'number' as const, icon: CircleDollarSign, unit: '$' }] : []),
       { key: 'date', label: 'Date', kind: 'date', icon: Calendar },
     ];
-  }, [facets.data, locationsOn, roomsOn, seesMoney]);
+  }, [facets.data, locationsOn, roomsOn, seesMoney, seesBillable]);
 
   const effectiveGroupBy =
-    (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) ? 'none' : prefs.groupBy;
+    (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) || (prefs.groupBy === 'billable' && !seesBillable) ? 'none' : prefs.groupBy;
 
   const hasFilter = countFilterConditions(filterTree) > 0;
   const filterKey = JSON.stringify([fromIso, toIso, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
@@ -945,7 +965,7 @@ export function AppointmentsPage() {
       case 'room':
         return <NotSetBadge value={a.room} />;
       case 'billable':
-        return <BillableBadge billable={a.billable} />;
+        return a.billable === null ? null : <BillableBadge billable={a.billable} />;
       case 'tags':
         return <Tags tags={a.tags} />;
       case 'duration':
@@ -1078,14 +1098,17 @@ export function AppointmentsPage() {
           {/* Primary table toolbar: tabs -> search -> date range -> Filter -> Advanced | results -> ? -> Group by -> Collapse/Expand -> Display -> Views */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex max-w-full min-w-0 items-center gap-1 md:contents">
-            <StatusTabs
-              items={tabItems}
-              value={tab}
-              onChange={(next) => {
-                setTab(next);
-                setActiveViewId(null);
-              }}
-            />
+            {/* All / Billable / Non-billable: nothing to choose between without billing.status. */}
+            {seesBillable && (
+              <StatusTabs
+                items={tabItems}
+                value={tab}
+                onChange={(next) => {
+                  setTab(next);
+                  setActiveViewId(null);
+                }}
+              />
+            )}
             </div>
 
             <div className="flex w-full items-center gap-1 md:contents">
@@ -1380,7 +1403,7 @@ export function AppointmentsPage() {
                     }))}
                     columns={cardColumns}
                     titleKey="client"
-                    badgeKey="billable"
+                    badgeKey={seesBillable ? 'billable' : undefined}
                     wideKeys={['when', 'service', 'tags']}
                     renderCell={renderCardCell}
                     rowId={(a) => a.id}

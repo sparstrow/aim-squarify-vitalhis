@@ -144,7 +144,6 @@ export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   location: d.location,
   room: d.room,
   setting: sessionSetting(d.serviceName),
-  billable: false,
   draft: true,
   warnings: draftIssues(d),
 });

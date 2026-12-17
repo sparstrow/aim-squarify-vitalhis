@@ -23,7 +23,8 @@ import type { Db } from '../db/pool.ts';
 import { withTransaction } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesBillable, seesMoney } from '../auth/scope.ts';
+import { tagWithoutBilling } from '../lib/billing-tags.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
@@ -156,8 +157,26 @@ export async function appointmentEditRoutes(
     return rows[0];
   }
 
-  const toDetail = (r: EntryRow, assistantMissing = false): AppointmentDetail => {
-    const t = rawTags(r.raw);
+  /** Tags as this person sees them: without billing.status, names lose "billable" and tags that say only that are dropped. */
+  const shownTags = <T extends { name: string }>(req: FastifyRequest, list: T[]): T[] =>
+    seesBillable(req)
+      ? list
+      : list.flatMap((t) => {
+          const name = tagWithoutBilling(t.name);
+          return name === null ? [] : [{ ...t, name }];
+        });
+  /** Tags on the session this person can't see. They stay on it whatever they pick. */
+  const hiddenTagIds = (req: FastifyRequest, row: EntryRow) => {
+    const all = rawTags(row.raw);
+    const shown = new Set(shownTags(req, all).map((t) => t.id));
+    return all.filter((t) => !shown.has(t.id)).map((t) => t.id);
+  };
+  const needBillable = (req: FastifyRequest, value: boolean | undefined) => {
+    if (value !== undefined && !seesBillable(req)) throw new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
+  };
+
+  const toDetail = (req: FastifyRequest, r: EntryRow, assistantMissing = false): AppointmentDetail => {
+    const t = shownTags(req, rawTags(r.raw));
     return {
       id: r.id,
       workspaceId: r.workspace_id,
@@ -170,8 +189,8 @@ export async function appointmentEditRoutes(
       location: r.location,
       room: r.room,
       tags: t.map((x) => x.name),
-      billable: r.billable,
-      amountCents: r.amount_cents === null ? null : Number(r.amount_cents),
+      billable: seesBillable(req) ? r.billable : null,
+      amountCents: !seesMoney(req) || r.amount_cents === null ? null : Number(r.amount_cents),
       currency: r.currency,
       projectId: r.clockify_project_id,
       taskId: r.clockify_task_id,
@@ -195,8 +214,7 @@ export async function appointmentEditRoutes(
       entityId: id,
       ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
     });
-    const detail = toDetail(row, missingAssistant.has(row.id));
-    return seesMoney(req) ? detail : { ...detail, amountCents: null };
+    return toDetail(req, row, missingAssistant.has(row.id));
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.
@@ -212,7 +230,7 @@ export async function appointmentEditRoutes(
       entityId: workspaceId,
       metadata: { clients: clients.length, tags: tagList.length },
     });
-    const body: EditOptions = { clients, tags: tagList };
+    const body: EditOptions = { clients, tags: shownTags(req, tagList) };
     return body;
   });
 
@@ -473,14 +491,20 @@ export async function appointmentEditRoutes(
   app.patch('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const u = appointmentUpdateSchema.parse(req.body);
+    needBillable(req, u.billable);
     needClockify();
     const row = await loadRow(id);
     try {
-      const { status, row: saved } = await applyEdit(req, row, { ...u, location: u.location ?? null, room: u.room ?? null });
+      const { status, row: saved } = await applyEdit(req, row, {
+        ...u,
+        billable: u.billable ?? row.billable,
+        tagIds: [...new Set([...u.tagIds, ...hiddenTagIds(req, row)])],
+        location: u.location ?? null,
+        room: u.room ?? null,
+      });
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
-      const detail = toDetail(saved, missingAssistant.has(saved.id));
-      return seesMoney(req) ? detail : { ...detail, amountCents: null };
+      return toDetail(req, saved, missingAssistant.has(saved.id));
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
       throw err;
@@ -491,6 +515,7 @@ export async function appointmentEditRoutes(
 
   app.post('/api/appointments/bulk-update', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const { ids: rawIds, changes: c } = appointmentBulkUpdateSchema.parse(req.body);
+    needBillable(req, c.billable);
     needClockify();
     const ids = [...new Set(rawIds)];
     const byId = await loadRows(ids);
@@ -511,7 +536,7 @@ export async function appointmentEditRoutes(
     const targetFor = (row: EntryRow): Target => {
       const now = rawTags(row.raw).map((x) => x.id);
       let tagIds = now;
-      if (c.tags?.mode === 'replace') tagIds = c.tags.tagIds;
+      if (c.tags?.mode === 'replace') tagIds = [...new Set([...c.tags.tagIds, ...hiddenTagIds(req, row)])];
       else if (c.tags?.mode === 'add') tagIds = [...new Set([...now, ...c.tags.tagIds])];
       else if (c.tags?.mode === 'remove') tagIds = now.filter((x) => !c.tags!.tagIds.includes(x));
       return {
@@ -667,6 +692,8 @@ export async function appointmentEditRoutes(
 
   app.post('/api/appointments', { preHandler: requirePermission(db, 'appointments.create') }, async (req) => {
     const c = appointmentCreateSchema.parse(req.body);
+    needBillable(req, c.billable);
+    const billable = c.billable ?? true;
     const api = needClockify();
 
     const {
@@ -753,7 +780,7 @@ export async function appointmentEditRoutes(
           created = await api.createEntry(ws, staff.clockify_user_id, {
             start: start.toISOString(),
             end: end.toISOString(),
-            billable: c.billable,
+            billable,
             description: '',
             projectId: project.id,
             taskId: task.id,
@@ -776,7 +803,7 @@ export async function appointmentEditRoutes(
             project,
             task,
             tags: tagList,
-            billable: c.billable,
+            billable,
             end: end.toISOString(),
             customFields,
             location,

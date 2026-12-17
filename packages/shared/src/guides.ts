@@ -400,7 +400,35 @@ export const GUIDES: Guide[] = [
       { when: 'A therapist isn’t connected', shows: 'An amber “Connect on Staff” in the list. They can sign in but see no sessions.' },
       { when: 'Someone was invited from their staff profile', shows: 'Invited. They’re connected on their own when they accept.' },
       { when: 'You open your own account, or an admin opens an owner’s', shows: 'You can look but not change it.' },
+      { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
       { when: 'You want one role to do more or less', shows: 'Change it on Roles & access. It changes for everyone with that role.' },
+    ],
+  },
+  {
+    id: 'admin-no-billing',
+    area: 'Admin',
+    title: 'Give someone admin access without dollar values',
+    summary:
+      'The Admin (no billing) role can run the office like an Admin, but never sees a rate, a session amount, a price group, or whether a session is billable.',
+    who: 'Owners and admins (Manage accounts and access)',
+    steps: [
+      {
+        text: 'Open Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
+        shot: { src: 'no-billing-add.png', caption: 'The box under the role lists everything it can do. Nothing about billing is there.' },
+      },
+      {
+        text: 'That’s all: it applies from their next click. On Appointments they see the sessions without Billable or Amount, and without the Billable and Non-billable tabs.',
+        shot: { src: 'no-billing-appointments.png', caption: 'Appointments as an Admin (no billing) sees it.' },
+      },
+    ],
+    situations: [
+      { when: 'They book a session', shows: 'No Billable switch. The session is booked as billable.' },
+      { when: 'They edit a session', shows: 'No Billable switch. It stays billable or non-billable, as it was.' },
+      { when: 'A tag says billable or non-billable', shows: 'The tag without those words, such as “Cancellation - 24hr Notice”. A tag that says nothing else isn’t shown.' },
+      { when: 'They open a client or the Services page', shows: 'No price group, rates or Billing tab.' },
+      { when: 'They export to Excel or ask Ask VitalHIS', shows: 'No amounts and nothing about billable.' },
+      { when: 'They try to give themselves more', shows: 'They can’t change their own role, tick the Billing boxes on Roles & access, or give or change a role that sees dollar values, such as Admin or Accountant.' },
+      { when: 'You want another role to stop seeing billable', shows: 'On Roles & access, untick See billable or non-billable for that role. Schedulers and therapists see it unless you do.' },
     ],
   },
   {

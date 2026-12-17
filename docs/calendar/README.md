@@ -69,7 +69,7 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
   - `view` is `schedule`, `staff` or `clients`. It is recorded in the audit event only.
   - It's a POST, so the dates stay out of URLs and logs.
 - **Response:** `{ sessions, staff, clients, disciplines, truncated, own? }`.
-  - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room, billable }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
+  - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
   - `staff`: active staff (if the account has `staff.read`), plus anyone with a session in the range.
   - `clients` (`{ id, name, careStatus, projectId }`, `projectId` being the Clockify project id the booking form uses): clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
   - `own: { linkedStaff }`: only present for a Staff-role account.

@@ -9,12 +9,13 @@ import { z } from 'zod';
  * Add a permission here when a feature needs one, describe it in PERMISSION_INFO, and grant it in a
  * migration (and DEFAULT_GRANTS).
  */
-export const ROLES = ['owner', 'admin', 'accountant', 'scheduler', 'staff'] as const;
+export const ROLES = ['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: 'Owner',
   admin: 'Admin',
+  admin_no_billing: 'Admin (no billing)',
   accountant: 'Accountant',
   scheduler: 'Scheduler',
   staff: 'Therapist',
@@ -24,6 +25,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   owner: 'Clinic owners. Always has full access.',
   admin: 'Office managers.',
+  admin_no_billing: 'Office managers who don’t handle billing. Never sees dollar values or which sessions are billable.',
   accountant: 'Billing.',
   scheduler: 'Front desk and scheduling coordinator.',
   staff: 'Therapists.',
@@ -54,6 +56,8 @@ export const PERMISSIONS = [
   'schedule.plan',
   /** Publish a reviewed week of draft sessions to Clockify. */
   'schedule.publish',
+  /** Whether a session is billable: see it, filter by it, and set it when booking or editing. */
+  'billing.status',
   /** Dollar values: session amounts, service and client rates, price groups. */
   'billing.read',
   /** Change which price group a client is on. */
@@ -75,7 +79,7 @@ export const PERMISSION_GROUPS = [
   { key: 'locations', label: 'Locations' },
   { key: 'time_off', label: 'Time off' },
   { key: 'scheduling', label: 'Scheduling' },
-  { key: 'billing', label: 'Dollar values' },
+  { key: 'billing', label: 'Billing' },
   { key: 'ai', label: 'Ask VitalHIS' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -113,6 +117,11 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'Clients’ agreed schedules (weekly goals), standing sessions and weekly drafts. Drafts are never shown to therapists.',
   },
   'schedule.publish': { group: 'scheduling', label: 'Publish weeks to Clockify', hint: 'Creates a reviewed week’s draft sessions in Clockify.' },
+  'billing.status': {
+    group: 'billing',
+    label: 'See billable or non-billable',
+    hint: 'On sessions and their tags. Setting it also needs Book or Edit sessions. Without it, it’s left out.',
+  },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
   'users.manage': {
@@ -138,7 +147,8 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
   'locations.edit': ['locations.read'],
-  'billing.edit': ['billing.read'],
+  'billing.read': ['billing.status'],
+  'billing.edit': ['billing.read', 'billing.status'],
   'time_off.approve': ['staff.read'],
   'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
   'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
@@ -168,19 +178,27 @@ const SCHEDULER: readonly Permission[] = [
   'staff.read',
   'locations.read',
   'clockify.sync',
+  'billing.status',
 ];
 
 /** Everything (seeing all sessions makes appointments.read_own moot). The owner always holds this. */
 export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
 
+/** Billing: whether sessions are billable, and dollar values. */
+export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
+
+/** What a role can never be given, whatever is ticked. */
+export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = { admin_no_billing: BILLING_PERMISSIONS };
+
 /** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
 export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
+  admin_no_billing: ALL_PERMISSIONS.filter((p) => !BILLING_PERMISSIONS.includes(p)),
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use'],
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own', 'time_off.request', 'ai_chat.use'],
+  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */
@@ -203,9 +221,29 @@ export function allowedTo(granted: readonly Permission[], permission: Permission
 /** Seeing sessions at all: every session, or only one's own. */
 export const APPOINTMENT_READ_PERMISSIONS = ['appointments.read', 'appointments.read_own'] as const satisfies readonly Permission[];
 
-/** Only an owner may give the Owner role or change an owner's account. */
-export function canAssignRole(actor: { role: Role; permissions: readonly Permission[] }, target: Role): boolean {
-  return can(actor.permissions, 'users.manage') && (target !== 'owner' || actor.role === 'owner');
+interface Actor {
+  role: Role;
+  permissions: readonly Permission[];
+}
+
+/**
+ * Only an owner may give the Owner role or change an owner's account; and only someone who sees
+ * dollar values may do so for a role that sees them, so nobody can hand themselves that access
+ * through another account. `targetPermissions` is what the role holds now.
+ */
+export function canAssignRole(actor: Actor, target: Role, targetPermissions: readonly Permission[]): boolean {
+  if (!can(actor.permissions, 'users.manage')) return false;
+  if (target === 'owner') return actor.role === 'owner';
+  return can(actor.permissions, 'billing.read') || !can(targetPermissions, 'billing.read');
+}
+
+/**
+ * Why this person can't tick or untick a permission for a role: the role may never have it, or it is
+ * a billing permission they don't hold themselves. Null when they can.
+ */
+export function grantBlocked(actor: Actor, role: Role, permission: Permission): 'never' | 'not_held' | null {
+  if (NEVER_GRANTED[role]?.includes(permission)) return 'never';
+  return BILLING_PERMISSIONS.includes(permission) && !can(actor.permissions, permission) ? 'not_held' : null;
 }
 
 // ─── Roles & access page ───
@@ -231,7 +269,7 @@ const grantList = z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).optional(
 /** Replace what one or more roles can do. Missing roles are left alone. */
 export const rolesUpdateSchema = z.object({
   grants: z
-    .object({ owner: grantList, admin: grantList, accountant: grantList, scheduler: grantList, staff: grantList } satisfies Record<Role, unknown>)
+    .object({ owner: grantList, admin: grantList, admin_no_billing: grantList, accountant: grantList, scheduler: grantList, staff: grantList } satisfies Record<Role, unknown>)
     .strict(),
 });
 export type RolesUpdate = z.infer<typeof rolesUpdateSchema>;

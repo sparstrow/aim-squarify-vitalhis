@@ -88,7 +88,7 @@ export const ADMIN_HELP = {
   permissionColumn: {
     title: 'Permissions',
     body: 'One row per thing a person can do, grouped by area. Tick a box to give the role that permission, then Save changes. Some permissions include others: ticking Edit clients also ticks See clients.',
-    note: 'The Owner role always has everything, so someone can always fix the rest. You can’t take Manage accounts and access away from your own role.',
+    note: 'The Owner role always has everything, so someone can always fix the rest. You can’t take Manage accounts and access away from your own role. Admin (no billing) can never be given the Billing permissions, and you can’t change a Billing permission you don’t have yourself.',
   },
   crudSummary: {
     title: 'Create, read, update, delete',

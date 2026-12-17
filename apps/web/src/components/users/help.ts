@@ -10,7 +10,7 @@ export const USERS_HELP = {
   role: {
     title: 'Role',
     body: 'Decides what this person can see and change. What each role can do is set on Roles & access.',
-    note: 'Only an owner can give or change the Owner role, and you can’t change your own.',
+    note: 'Only an owner can give or change the Owner role, and you can’t change your own. If you don’t see dollar values, you can’t give a role that does.',
   },
   status: {
     title: 'Status',

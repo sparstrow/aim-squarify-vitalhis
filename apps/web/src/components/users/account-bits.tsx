@@ -1,21 +1,31 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
-import { canAssignRole, INVITE_TTL_DAYS, ROLE_LABELS, ROLES, type Role } from '@vitalhis/shared';
+import { canAssignRole, INVITE_TTL_DAYS, ROLE_LABELS, type Role, type RolesResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { api } from '@/lib/api';
 import { useSession } from '@/lib/session';
 
 /** Pieces shared by the Users page and the Access section of a staff profile. */
 
 export const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
-/** Roles the signed-in owner/admin may give, most access first. */
-export function useAssignableRoles(): Role[] {
+/** What every role can do right now, from Roles & access. Needs users.manage. */
+export const useRoles = (enabled = true) => useQuery({ queryKey: ['roles'], queryFn: () => api<RolesResponse>('/roles'), enabled });
+
+/** Roles the signed-in person may give, most access first. Empty while loading. */
+export function useAssignableRoles(enabled = true): Role[] {
   const me = useSession().data?.user;
-  return me ? ROLES.filter((r) => canAssignRole(me, r)) : [];
+  const roles = useRoles(enabled).data?.roles;
+  return me && roles ? roles.filter((r) => canAssignRole(me, r.role, r.permissions)).map((r) => r.role) : [];
 }
+
+/** Why someone else's account can't be changed, given its role isn't one this person may give. */
+export const lockedRoleReason = (role: Role) =>
+  role === 'owner' ? 'Only an owner can change an Owner account.' : 'This role sees dollar values, so only someone who sees them too can change this account.';
 
 export function RoleSelect({ id, value, onChange, roles, disabled }: { id?: string; value: Role; onChange: (r: Role) => void; roles: Role[]; disabled?: boolean }) {
   // Show the current role even if this user may not give it (an admin looking at an owner).

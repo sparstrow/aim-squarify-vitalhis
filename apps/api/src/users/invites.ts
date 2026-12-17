@@ -4,6 +4,7 @@ import { canAssignRole, INVITE_TTL_DAYS, type Role } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
+import { loadPermissions } from '../auth/permissions.ts';
 import { hashToken } from '../auth/sessions.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
@@ -12,9 +13,10 @@ import type { Mailer } from '../mail/mailer.ts';
 
 /** Refuse (and audit) giving or changing a role the actor may not touch. */
 export async function needRole(db: Db, req: FastifyRequest, role: Role) {
-  if (canAssignRole(req.auth!.user, role)) return;
+  if (canAssignRole(req.auth!.user, role, await loadPermissions(db, role))) return;
   await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { permission: 'users.manage', role } });
-  throw new HttpError(403, 'owner_only', 'Only an owner can give or change Owner access.');
+  if (role === 'owner') throw new HttpError(403, 'owner_only', 'Only an owner can give or change Owner access.');
+  throw new HttpError(403, 'billing_only', 'This role sees dollar values, so only someone who sees them too can give it or change its accounts.');
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

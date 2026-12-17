@@ -24,7 +24,8 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId, seesMoney } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesBillable, seesMoney } from '../auth/scope.ts';
+import { tagsFor, tagsSql } from '../lib/billing-tags.ts';
 import { missingAssistantIds } from '../lib/assistant.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -56,15 +57,15 @@ const filterKind = (v: string | null | undefined) => (v === undefined ? 'all' : 
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /** Tags are a list per session: "is" means it has any of them; the empty value means no tags. */
-const tagsFilter: SqlCustomBuilder = (op, values, bind, field) => {
-  const none = 'cardinality(tags) = 0';
+const tagsFilter = (tags: string): SqlCustomBuilder => (op, values, bind, field) => {
+  const none = `cardinality(${tags}) = 0`;
   if (op === 'is_empty') return `(${none})`;
-  if (op === 'is_not_empty') return `(cardinality(tags) > 0)`;
+  if (op === 'is_not_empty') return `(cardinality(${tags}) > 0)`;
   if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
   if (values.length === 0) return null;
   const names = values.filter((v) => v !== '').map((v) => v.toLowerCase());
   const any = [
-    ...(names.length ? [`EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE lower(tag) = ANY(${bind(names)}::text[]))`] : []),
+    ...(names.length ? [`EXISTS (SELECT 1 FROM unnest(${tags}) AS tag WHERE lower(tag) = ANY(${bind(names)}::text[]))`] : []),
     ...(values.includes('') ? [none] : []),
   ].join(' OR ');
   return op === 'is' ? `(${any})` : `(NOT (${any}))`;
@@ -73,9 +74,9 @@ const tagsFilter: SqlCustomBuilder = (op, values, bind, field) => {
 /** A column's clinic clock time, "HH:MM". */
 const clockSql = (column: 'start_at' | 'end_at', timeZoneParam: string) => `to_char(${column} AT TIME ZONE ${timeZoneParam}, 'HH24:MI')`;
 
-function appointmentFieldMap(timeZone: string): SqlFieldMap<AppointmentFilterField> {
+function appointmentFieldMap(timeZone: string, billable: boolean): SqlFieldMap<AppointmentFilterField> {
   return {
-    tags: { kind: 'custom', build: tagsFilter },
+    tags: { kind: 'custom', build: tagsFilter(tagsSql(billable)) },
     startTime: { kind: 'text', expr: (bind) => clockSql('start_at', bind(timeZone)) },
     endTime: { kind: 'text', expr: (bind) => clockSql('end_at', bind(timeZone)) },
     // Only reached with billing access: buildAppointmentsQuery refuses it otherwise.
@@ -85,6 +86,7 @@ function appointmentFieldMap(timeZone: string): SqlFieldMap<AppointmentFilterFie
     staff: { kind: 'text', expr: 'user_name' },
     location: { kind: 'text', expr: 'location' },
     room: { kind: 'text', expr: 'room' },
+    // Needs billing.status, checked the same way.
     billable: { kind: 'boolean', expr: 'billable' },
     duration: { kind: 'number', expr: '(duration_seconds / 60.0)' },
     date: { kind: 'date', expr: (bind) => `(start_at AT TIME ZONE ${bind(timeZone)})::date` },
@@ -115,7 +117,7 @@ function groupSql(groupBy: Exclude<AppointmentGroupBy, 'none'>, tzParamIdx: numb
 }
 
 /** `tz` is the placeholder of the clinic time zone, for the two clock-time sorts. */
-function sortSql(sort: AppointmentSort | undefined, tz: string): string {
+function sortSql(sort: AppointmentSort | undefined, tz: string, tags: string): string {
   if (!sort) return 'start_at DESC, id DESC';
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
@@ -139,7 +141,7 @@ function sortSql(sort: AppointmentSort | undefined, tz: string): string {
       // Ascending reads alphabetically: Billable, then Non-billable.
       return `(NOT billable) ${dir}, start_at DESC, id DESC`;
     case 'tags':
-      return `NULLIF(lower(array_to_string(tags, ', ')), '') ${dir} NULLS LAST, start_at DESC, id DESC`;
+      return `NULLIF(lower(array_to_string(${tags}, ', ')), '') ${dir} NULLS LAST, start_at DESC, id DESC`;
     case 'duration':
       return `duration_seconds ${dir} NULLS LAST, start_at DESC, id DESC`;
     case 'amount':
@@ -151,6 +153,7 @@ const APPOINTMENT_SELECT_COLUMNS = `id, workspace_id, start_at, end_at, duration
               billable, amount_cents, currency, location, room, tags`;
 
 const billingOnly = () => new HttpError(403, 'billing_only', 'Session amounts need billing access.');
+const billableOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
 
 /** Shared WHERE / ORDER BY builder for both /api/appointments/query and /api/appointments/export ('all'). */
 function buildAppointmentsQuery(
@@ -158,13 +161,16 @@ function buildAppointmentsQuery(
   config: Config,
   ownUserId: string | null,
   money: boolean,
+  billable: boolean,
 ) {
   const search = q.search ? likePattern(q.search) : null;
   // location / room: undefined = all, null = not set, a name = that one.
   const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
   // Filtering by amount would reveal amounts, so it needs billing access like the column does.
   if (!money && filterFieldNames(q.filter).includes('amount')) throw billingOnly();
-  const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone), baseParams.length + 1);
+  // The same for whether a session is billable.
+  if (!billable && (q.tab !== 'all' || q.groupBy === 'billable' || filterFieldNames(q.filter).includes('billable'))) throw billableOnly();
+  const compiled = compileFilterTree(q.filter, appointmentFieldMap(config.timeZone, billable), baseParams.length + 1);
   const filterParams = [...baseParams, ...compiled.params];
 
   // Only workspaces that are still configured: dropping one from the config hides its data.
@@ -186,17 +192,17 @@ function buildAppointmentsQuery(
   const groupParams = needsTz ? [...filterParams, config.timeZone] : filterParams;
   const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy, tzParamIdx) : null;
   // Sorting by amount would reveal amounts: without billing.read it falls back to the default order.
-  const sort = q.sort?.key === 'amount' && !money ? undefined : q.sort;
+  const sort = (q.sort?.key === 'amount' && !money) || (q.sort?.key === 'billable' && !billable) ? undefined : q.sort;
   const clockSort = sort?.key === 'startTime' || sort?.key === 'endTime';
   // The group queries don't sort, so they mustn't get a time zone only the sort uses.
   const orderParams = clockSort && !needsTz ? [...groupParams, config.timeZone] : groupParams;
-  const sorted = sortSql(sort, `$${tzParamIdx}`);
+  const sorted = sortSql(sort, `$${tzParamIdx}`, tagsSql(billable));
   const orderBy = groupDef ? `${groupDef.orderExpr}, ${sorted}` : sorted;
 
   return { filterParams, baseWhere, tabWhere, groupParams, orderParams, groupDef, orderBy, filterFields: filterFieldNames(q.filter) };
 }
 
-function appointmentExportColumns(keys: readonly AppointmentExportColumn[], timeZone: string): XlsxColumn<Row>[] {
+function appointmentExportColumns(keys: readonly AppointmentExportColumn[], timeZone: string, billable: boolean): XlsxColumn<Row>[] {
   const cols: XlsxColumn<Row>[] = [];
   for (const key of keys) {
     switch (key) {
@@ -236,7 +242,7 @@ function appointmentExportColumns(keys: readonly AppointmentExportColumn[], time
         cols.push({ header: 'Billable', width: 14, cell: (r) => textCell(r.billable ? 'Billable' : 'Non-billable') });
         break;
       case 'tags':
-        cols.push({ header: 'Tags', width: 24, cell: (r) => textCell(r.tags?.length ? r.tags.join(', ') : null) });
+        cols.push({ header: 'Tags', width: 24, cell: (r) => textCell(tagsFor(r.tags ?? [], billable).join(', ') || null) });
         break;
       case 'duration':
         cols.push({
@@ -276,7 +282,8 @@ export async function appointmentRoutes(
     const own = ownUserId !== null;
     // Amounts need billing.read (Staff-role accounts never have it).
     const money = seesMoney(req);
-    const built = buildAppointmentsQuery(q, config, ownUserId, money);
+    const billable = seesBillable(req);
+    const built = buildAppointmentsQuery(q, config, ownUserId, money, billable);
 
     const rowParams = [...built.orderParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
@@ -308,7 +315,7 @@ export async function appointmentRoutes(
          FROM clockify_time_entries WHERE ${built.baseWhere}`,
       built.filterParams,
     );
-    const tabCounts = tabRows[0]!;
+    const tabCounts = billable ? tabRows[0]! : { all: tabRows[0]!.all, billable: 0, non_billable: 0 };
 
     let groups: AppointmentGroupSummary[] | undefined;
     if (built.groupDef) {
@@ -364,12 +371,12 @@ export async function appointmentRoutes(
         clientName: r.project_name,
         serviceName: r.task_name,
         staffName: r.user_name,
-        billable: r.billable,
+        billable: billable ? r.billable : null,
         amountCents: !money || r.amount_cents === null ? null : Number(r.amount_cents),
         currency: r.currency,
         location: r.location,
         room: r.room,
-        tags: r.tags ?? [],
+        tags: tagsFor(r.tags ?? [], billable),
         ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
       })),
       page: q.page,
@@ -389,6 +396,8 @@ export async function appointmentRoutes(
       const body = appointmentsExportSchema.parse(req.body);
       const ownUserId = ownSessionsUserId(req);
       const money = seesMoney(req);
+      const billable = seesBillable(req);
+      if (!billable && body.columns.includes('billable')) throw billableOnly();
       if (!money && (body.columns.includes('amount') || (body.scope === 'all' && body.query.sort?.key === 'amount'))) {
         throw billingOnly();
       }
@@ -397,7 +406,7 @@ export async function appointmentRoutes(
       let extraMetadata: Record<string, unknown> = {};
 
       if (body.scope === 'all') {
-        const built = buildAppointmentsQuery(body.query, config, ownUserId, money);
+        const built = buildAppointmentsQuery(body.query, config, ownUserId, money, billable);
         const params = [...built.orderParams, EXPORT_MAX_ROWS + 1];
         const limitIdx = params.length;
         const result = await db.query<Row>(
@@ -442,7 +451,7 @@ export async function appointmentRoutes(
         rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
       }
 
-      const columns = appointmentExportColumns(body.columns, config.timeZone);
+      const columns = appointmentExportColumns(body.columns, config.timeZone, billable);
       const buffer = await buildWorkbook('Appointments', columns, rows);
 
       // Audit before sending (fail closed). Never names, search text or filter values.
@@ -507,7 +516,7 @@ export async function appointmentRoutes(
       facet('location'),
       facet('room'),
       // A session without tags counts under the empty value ("Not set").
-      derived("LEFT JOIN LATERAL unnest(tags) AS tag ON true", 'tag', '(tag IS NULL), count(*) DESC, 1'),
+      derived(`LEFT JOIN LATERAL unnest(${tagsSql(seesBillable(req))}) AS tag ON true`, 'tag', '(tag IS NULL), count(*) DESC, 1'),
       derived('', clockSql('start_at', '$5'), '1', [config.timeZone]),
       derived('', clockSql('end_at', '$5'), '1', [config.timeZone]),
     ]);

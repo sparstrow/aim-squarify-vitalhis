@@ -25,7 +25,7 @@ import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
-import { looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles, useRoles } from '@/components/users/account-bits';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /**
@@ -218,7 +218,8 @@ function SavedEmail({ staffId, saved, onSaved }: { staffId: string; saved: strin
 export function AccessSection({ member }: { member: StaffMember }) {
   const canManage = useCan('users.manage');
   const me = useSession().data?.user;
-  const roles = useAssignableRoles();
+  const roles = useAssignableRoles(canManage);
+  const rolesLoaded = useRoles(canManage).isSuccess;
   const queryClient = useQueryClient();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -310,7 +311,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
               onChange={(role) => role !== account.role && update.mutate({ role })}
             />
             <p className="text-xs text-muted-foreground">
-              {self ? 'This is your account: another owner or admin has to change it.' : locked ? 'Only an owner can change an Owner account.' : ROLE_DESCRIPTIONS[account.role]}
+              {self ? 'This is your account: another owner or admin has to change it.' : locked && rolesLoaded ? lockedRoleReason(account.role) : ROLE_DESCRIPTIONS[account.role]}
             </p>
           </div>
           {!locked &&

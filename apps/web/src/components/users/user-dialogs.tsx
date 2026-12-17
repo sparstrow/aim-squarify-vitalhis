@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Loader2, Mail, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { PERMISSION_INFO, type Role, type RolesResponse, type UserAccount, type UserCreate, type UserLinkResult, type UserUpdate } from '@vitalhis/shared';
+import { PERMISSION_INFO, type Role, type UserAccount, type UserCreate, type UserLinkResult, type UserUpdate } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HelpTarget } from '@/components/help/help-target';
-import { looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles, useRoles } from '@/components/users/account-bits';
 import { USERS_HELP } from '@/components/users/help';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -25,7 +25,7 @@ function useRefresh() {
 
 /** What the picked role can do right now, from Roles & access. */
 function RoleSummary({ role }: { role: Role }) {
-  const roles = useQuery({ queryKey: ['roles'], queryFn: () => api<RolesResponse>('/roles') });
+  const roles = useRoles();
   const permissions = roles.data?.roles.find((r) => r.role === role)?.permissions;
   const text = () => {
     if (role === 'owner') return 'Can see and change everything.';
@@ -170,6 +170,7 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
   const [confirm, setConfirm] = useState<keyof typeof CONFIRM | null>(null);
 
   const self = user.id === me?.id;
+  const rolesLoaded = useRoles().isSuccess;
   const locked = self || !roles.includes(user.role);
 
   const done = (message: string) => {
@@ -242,8 +243,8 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
           <DialogTitle>{user.name}</DialogTitle>
           <DialogDescription className="break-words">{user.email}</DialogDescription>
         </DialogHeader>
-        {locked && (
-          <p className="text-sm text-muted-foreground">{self ? 'This is your account: another owner or admin has to change it.' : 'Only an owner can change an Owner account.'}</p>
+        {(self || (locked && rolesLoaded)) && (
+          <p className="text-sm text-muted-foreground">{self ? 'This is your account: another owner or admin has to change it.' : lockedRoleReason(user.role)}</p>
         )}
         <div className="space-y-2">
           <Label htmlFor="user-name">Name</Label>
