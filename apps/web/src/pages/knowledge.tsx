@@ -8,15 +8,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { EmptyState, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
-import { GUIDES } from '@/components/knowledge/guides';
 import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
-import { GUIDE_AREAS, type Guide, type GuideShot } from '@/components/knowledge/types';
+import { GUIDE_AREAS, GUIDES, type Guide, type GuideShot } from '@vitalhis/shared';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
 /**
  * Knowledge center: how-to guides for each part of the app, with screenshots from the demo clinic.
- * Static content in the web bundle (components/knowledge/guides.ts, public/knowledge/): no PHI.
+ * Static content in the web bundle (packages/shared/src/guides.ts, public/knowledge/): no PHI.
  */
 export function KnowledgePage() {
   const { guide: selected } = useSearch({ from: '/app/knowledge' });

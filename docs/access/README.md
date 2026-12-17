@@ -22,7 +22,7 @@ Open it from the sidebar, the **Roles & access** button on the Staff page, or **
 - Changes apply on everyone's next request: permissions are read with the session on every request, so nobody has to sign out.
 - Below the grid, **What that means: create, read, update, delete** turns the ticks (unsaved ones included) into a C/R/U/D table per area. It is built from `ACCESS_AREAS` in `packages/shared/src/access.ts`.
 
-The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015, with 0017 and 0018 adding locations and time off, 0022 booking, 0024 scheduling, and 0047 data export):
+The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migration 0015, with 0017 and 0018 adding locations and time off, 0022 booking, 0024 scheduling, 0047 data export, and 0058 Ask VitalHIS):
 
 | Area | Action | Owner | Admin | Accountant | Scheduler | Therapist |
 |---|---|---|---|---|---|---|
@@ -49,6 +49,7 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 | | R who has which access | ✓ | ✓ | – | – | – |
 | | U change roles | ✓ | ✓ | – | – | – |
 | | D turn accounts off, cancel invites | ✓ | ✓ | – | – | – |
+| Ask VitalHIS | R ask questions (`ai_chat.use`; answers follow the role's other permissions) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Audit log | R see the audit log | ✓ | ✓ | – | – | – |
 
 Sessions and clients come from Clockify, so nobody creates them in the app.

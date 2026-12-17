@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { AI_PROVIDERS } from '@vitalhis/shared';
 
 const bool = z
   .enum(['true', 'false'])
@@ -39,6 +40,14 @@ const envSchema = z.object({
   // Invite emails. Without SMTP_URL nothing is sent and the invite link is shown to the owner to share.
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().max(200).optional(),
+  // Ask VitalHIS (AI chat). One key, from any provider; empty = the chat isn't available.
+  AI_PROVIDER: z.union([z.literal(''), z.enum(AI_PROVIDERS)]).optional(),
+  AI_MODEL: z.string().max(100).optional(),
+  AI_API_KEY: z.string().optional(),
+  /** Only for AI_PROVIDER=custom: where its OpenAI-style API is. */
+  AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional(),
+  /** Questions each person can ask per day (clinic time). */
+  AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(50),
   /** Where the web app is served, for links in emails. Defaults to the first WEB_ORIGIN. */
   APP_URL: z.union([z.literal(''), z.string().url()]).optional(),
 });
@@ -55,6 +64,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   if (e.NODE_ENV === 'production') {
     if (!e.COOKIE_SECURE) throw new Error('COOKIE_SECURE must be true in production.');
     if (e.DATABASE_SSL !== 'verify') throw new Error('DATABASE_SSL must be "verify" in production.');
+  }
+  const ai = { provider: e.AI_PROVIDER || null, model: e.AI_MODEL?.trim() || null, apiKey: e.AI_API_KEY?.trim() || null, baseUrl: e.AI_BASE_URL?.replace(/\/+$/, '') || null };
+  if ((ai.provider || ai.model || ai.apiKey) && !(ai.provider && ai.model && ai.apiKey)) {
+    throw new Error('Set AI_PROVIDER, AI_MODEL and AI_API_KEY together, or leave all three empty.');
+  }
+  if ((ai.provider === 'custom') !== !!ai.baseUrl) throw new Error('AI_BASE_URL goes with AI_PROVIDER=custom, and custom needs it.');
+  // Client names travel in these requests: never in the clear, except to a model on this machine.
+  if (ai.baseUrl && !ai.baseUrl.startsWith('https://') && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(ai.baseUrl).hostname)) {
+    throw new Error('AI_BASE_URL must use https.');
   }
   return {
     env: e.NODE_ENV,
@@ -104,6 +122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       smtpUrl: e.SMTP_URL?.trim() || null,
       from: e.MAIL_FROM?.trim() || 'VitalHIS <no-reply@localhost>',
     },
+    ai: { ...ai, dailyLimit: e.AI_DAILY_LIMIT },
     webDist: e.WEB_DIST?.trim() || null,
     appUrl: (e.APP_URL || e.WEB_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, ''),
   };

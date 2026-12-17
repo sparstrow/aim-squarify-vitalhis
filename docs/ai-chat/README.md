@@ -1,0 +1,53 @@
+# Ask VitalHIS (AI chat)
+
+## Overview
+A chat panel (sidebar; top bar on a phone) that answers staff questions from the app, so people don't have to ask whoever holds the schedule in their head. It only reads, and only what the person could already see. **Off by default**: an owner or admin turns it on in Settings once an AI provider is set up on the server.
+
+It can look up:
+| Lookup | Answers | Needs |
+|---|---|---|
+| `find_sessions` | Sessions in a date range by client, therapist, service or location; counts and hours, with cancelled ones counted apart; dollar values only with billing access | seeing sessions (all, or own only) |
+| `who_is_away` | Therapists' and clients' time off | seeing the calendar |
+| `who_is_free` | Who can take a slot (the Slot Finder's checks) | `schedule.plan` |
+| `sick_day_cover` | A therapist's sessions on a day and who could take them | `schedule.plan` |
+| `how_to` | Steps from a Knowledge center guide | – |
+
+Under each answer: links to the pages it used and when Clockify last synced, or "No clinic records were looked up for this answer". Answers are shown as plain text, so nothing in one can become a link, image or markup.
+
+It says so when asked for something the app doesn't hold: when a family told the clinic, whether they were called, a waiting list, or what a family owes (the app has the value of sessions, not invoices or payments).
+
+States: example questions when empty, "Looking it up…", an error with Try again, and the daily limit reached. The button is hidden when the chat is off, not set up, or the person lacks the permission.
+
+## How access is kept
+Each lookup calls one of the app's own read-only routes (the `ReadRoute` list in `apps/api/src/lib/ai-lookups.ts`) **with the person's own session**. So the permission check, own-sessions scope, dollar-value rule and audit event are the page's own, not a copy. The AI never gets data the person can't see, so no wording of a question can get it out. It has no database access and no route that changes anything.
+
+## Data model
+- `clinic_settings.ai_chat` (migration 0058), default `false`.
+- Permission `ai_chat.use`, given to every role by 0058; change it on Roles & access.
+- **Conversations aren't stored.** They live in the browser's memory, are sent with each question (the last 13 messages) and go when the page is reloaded or the person signs out.
+
+## API
+| Route | Permission | Does |
+|---|---|---|
+| `GET /api/ai-chat` | `ai_chat.use` | `{ enabled, configured, provider, remaining }` |
+| `POST /api/ai-chat` | `ai_chat.use` | `{ messages: [{ role, text }] }` → `{ answer, sources, syncedAt, remaining }`. |
+
+Provider problems come back as `502` with `ai_key`, `ai_model`, `ai_busy` or `ai_failed`, never with the provider's own message (it can quote the request).
+
+## Setting up a provider
+Server env vars; any provider works, one at a time:
+- `AI_PROVIDER`: `anthropic`, `openai`, `google`, `xai`, `mistral`, `deepseek`, `groq`, `together`, `cohere`, `openrouter` (one key, hundreds of models) or `custom` (anything with an OpenAI-style API, with `AI_BASE_URL`).
+- `AI_MODEL`: that provider's model id. It must support tool calling.
+- `AI_API_KEY`: secret. `AI_DAILY_LIMIT`: questions per person per day (default 50).
+
+Only Gemini has been tried against a live service. Ask the questions in Notes again after changing model: small models differ in how well they use the lookups.
+
+## Access & audit
+- **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data.
+- `ai_chat.asked` is written before anything is sent; `ai_chat.answered` after, with the provider, lookup names, steps, tokens, and a code on failure. Never the question, answer or names. Each lookup also writes the page's usual event.
+
+## Notes
+- Dates and times are written out for the AI ("Tue, Dec 22, 2026", "4:30 PM") because models got weekdays wrong working them out.
+- For days to come, `find_sessions` sees booked sessions only and says drafts and standing sessions may be missing. Sick-day cover includes drafts, marked as not booked.
+- Tests: `apps/api/test/ai-chat.test.ts`, with a stand-in AI; they check what reaches it for each role.
+- Try in the demo clinic: "Who is off next week?", "Who can do in-home ABA this Friday 4:30 to 6:30?", "How many hours is each therapist booked this week?", "How much did we bill last week?" as a Scheduler and as an Admin, "Cancel all sessions tomorrow".

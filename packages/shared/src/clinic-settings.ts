@@ -16,6 +16,8 @@ export const clinicSettingsSchema = z.object({
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */
   siblingsTogether: z.boolean(),
+  /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
+  aiChat: z.boolean(),
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 

@@ -21,10 +21,12 @@ import { HOURS_HELP } from '@/components/hours/help';
 import { useState } from 'react';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
 import { api } from '@/lib/api';
+import { useAiChatStatus } from '@/lib/ai-chat';
 import { clinicSettingsKey, useClinicSettings } from '@/lib/clinic-settings';
 import { useCan } from '@/lib/session';
 
@@ -36,6 +38,7 @@ export function SettingsPage() {
   const allowed = useCan('users.manage');
   const queryClient = useQueryClient();
   const settings = useClinicSettings();
+  const ai = useAiChatStatus().data;
   const save = useMutation({
     mutationFn: (body: ClinicSettingsUpdate) => api<ClinicSettings>('/settings', { method: 'PUT', body }),
     onSuccess: (next) => {
@@ -166,6 +169,40 @@ export function SettingsPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={AI_CHAT_HELP.setting}>Ask VitalHIS</HelpTarget>
+          </CardTitle>
+          <CardDescription>An AI chat that answers questions from what each person can already see. It can’t change anything.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isError ? (
+            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+          ) : !settings.data ? (
+            <Skeleton className="h-12 w-full" />
+          ) : (
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
+                <Label htmlFor="setting-ai-chat" className="text-foreground">
+                  Let staff ask questions
+                </Label>
+                <p>
+                  Questions, and the client names and sessions needed to answer them, are sent to {ai?.provider ?? 'the AI provider'}. Turn this on only once the clinic has a
+                  signed health-privacy agreement with them.
+                </p>
+                {ai && !ai.configured && <p>Not set up yet: the AI provider, model and key are set on the server first.</p>}
+              </div>
+              <Switch
+                id="setting-ai-chat"
+                checked={settings.data.aiChat}
+                disabled={save.isPending || (!settings.data.aiChat && !ai?.configured)}
+                onCheckedChange={(aiChat) => save.mutate({ aiChat })}
+              />
             </div>
           )}
         </CardContent>

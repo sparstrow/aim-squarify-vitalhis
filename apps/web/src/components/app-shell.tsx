@@ -14,10 +14,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { AskIcon, AskPanel } from '@/components/ai-chat/ask-panel';
 import { NotificationBell } from '@/components/notification-bell';
 import { CommandPalette } from '@/components/command-palette';
 import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
+import { useAiChatStatus } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
 import { useIdleLogout } from '@/lib/idle';
 import { useCan, useSession } from '@/lib/session';
@@ -181,6 +183,9 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pinned, setPinned] = useState(() => localStorage.getItem(PINNED_KEY) !== '0');
   const [peek, setPeek] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const ai = useAiChatStatus().data;
+  const canAsk = !!ai?.enabled && ai.configured;
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
@@ -252,6 +257,7 @@ export function AppShell() {
           onFocusOut={hidePeek}
           onSignOut={() => void signOut('signed-out')}
           onNavigate={() => setPeek(false)}
+          onAsk={canAsk ? () => { setPeek(false); setAsking(true); } : undefined}
         />
       </div>
       {/* Mobile drawer. */}
@@ -265,6 +271,7 @@ export function AppShell() {
         onClose={() => setMobileOpen(false)}
         onSignOut={() => void signOut('signed-out')}
         onNavigate={() => setMobileOpen(false)}
+        onAsk={canAsk ? () => { setMobileOpen(false); setAsking(true); } : undefined}
       />
 
       <div className="flex h-svh min-w-0 flex-1 flex-col">
@@ -273,7 +280,12 @@ export function AppShell() {
             <Menu />
           </Button>
           <Logo />
-          <span className="ml-auto">
+          <span className="ml-auto flex items-center">
+            {canAsk && (
+              <Button variant="ghost" size="icon" onClick={() => setAsking(true)} aria-label="Ask VitalHIS">
+                <AskIcon />
+              </Button>
+            )}
             <NotificationBell variant="icon" />
           </span>
         </header>
@@ -286,6 +298,7 @@ export function AppShell() {
       </div>
       <CommandPalette onSignOut={() => void signOut('signed-out')} />
       <ShortcutsDialog />
+      {canAsk && <AskPanel open={asking} onOpenChange={setAsking} />}
     </div>
   );
 }
@@ -305,6 +318,8 @@ function SidebarPanel(props: {
   onFocusOut?: () => void;
   onSignOut: () => void;
   onNavigate: () => void;
+  /** Opens Ask VitalHIS; left out when it's off. */
+  onAsk?: () => void;
 }) {
   const { collapsed } = props;
   return (
@@ -355,6 +370,17 @@ function SidebarPanel(props: {
         ))}
       </nav>
       <div className="space-y-0.5 border-t border-sidebar-border p-2">
+        {props.onAsk && (
+          <button
+            type="button"
+            onClick={props.onAsk}
+            title={collapsed ? 'Ask VitalHIS' : undefined}
+            className="flex h-9 w-full items-center gap-3 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <AskIcon className="size-4 shrink-0" aria-hidden="true" />
+            <span className={fade(collapsed)}>Ask VitalHIS</span>
+          </button>
+        )}
         <NotificationBell collapsed={collapsed} onNavigate={props.onNavigate} />
         <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />
       </div>

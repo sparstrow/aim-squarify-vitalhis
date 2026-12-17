@@ -1,0 +1,230 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import type { AiChatAnswer, AiChatStatus } from '@vitalhis/shared';
+import { loadConfig } from '../src/config.ts';
+import { createAi } from '../src/lib/ai.ts';
+import { clinicMidnight } from '../src/lib/clinic-time.ts';
+import { createUser } from '../src/users/create.ts';
+import { setup, signIn, type TestCtx } from './helpers.ts';
+
+/** Ask VitalHIS: a stand-in AI asks for lookups, and the tests read exactly what it was sent. */
+
+const WS = 'ws-ai';
+const pw = 'password-1234';
+const USERS = (['owner', 'scheduler', 'staff', 'accountant'] as const).map((role) => ({ email: `${role}@example.test`, name: role, role, password: pw }));
+
+type Call = { tool: string; input: object };
+/** What the AI does: the lookups to ask for first, then its answer. */
+let script: { calls: Call[]; answer: string; error?: Error } = { calls: [], answer: 'ok' };
+let prompts: { tools: string[]; text: string }[] = [];
+const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } };
+const model = new MockLanguageModelV4({
+  doGenerate: async (o) => {
+    prompts.push({ tools: (o.tools ?? []).map((t) => t.name), text: JSON.stringify(o.prompt) });
+    if (script.error) throw script.error;
+    const first = prompts.length === 1 && script.calls.length > 0;
+    return {
+      content: first
+        ? script.calls.map((c, i) => ({ type: 'tool-call' as const, toolCallId: `c${i}`, toolName: c.tool, input: JSON.stringify(c.input) }))
+        : [{ type: 'text' as const, text: script.answer }],
+      finishReason: { unified: first ? ('tool-calls' as const) : ('stop' as const), raw: undefined },
+      usage,
+      warnings: [],
+    };
+  },
+});
+
+let t: TestCtx;
+const h: Record<string, Record<string, string>> = {};
+const ask = (who: string, text = 'A question about Zed Client', headers = h[who]!) =>
+  t.app.inject({ method: 'POST', url: '/api/ai-chat', headers, payload: { messages: [{ role: 'user', text }] } });
+const status = async (who: string) => (await t.app.inject({ method: 'GET', url: '/api/ai-chat', headers: h[who]! })).json() as AiChatStatus;
+const turn = (on: boolean) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.owner!, payload: { aiChat: on } });
+/** Everything the AI was sent back by its lookups. */
+const seen = () => prompts.at(-1)!.text;
+const week = { from: '2027-03-01', to: '2027-03-07' };
+
+beforeAll(async () => {
+  t = await setup({ CLOCKIFY_WORKSPACE_IDS: WS, AI_DAILY_LIMIT: '20' }, null, null, { model, label: 'Test AI' });
+  for (const u of USERS) {
+    await createUser(t.db, u, { userId: null, via: 'cli' });
+    h[u.role] = await signIn(t, u.email, u.password);
+  }
+  const q = async (sql: string, p: unknown[]) => (await t.db.query<{ id: string }>(sql, p)).rows[0]?.id;
+  await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
+  for (const [pid, n] of [['p1', 'Zed Client'], ['p2', 'Yan Client']]) await q(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3)`, [WS, pid, n]);
+  await q(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct', 'client')`, [WS]);
+  await q(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, user_id) VALUES ($1, 'u-ann', 'Ann Able', now(), (SELECT id FROM users WHERE email = 'staff@example.test'))`, [WS]);
+  await q(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, 'u-bob', 'Bob Baker', now())`, [WS]);
+  for (const [id, uid, un, pid, pn] of [['e1', 'u-ann', 'Ann Able', 'p1', 'Zed Client'], ['e2', 'u-bob', 'Bob Baker', 'p2', 'Yan Client']])
+    await q(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, task_name, start_at, end_at, duration_seconds, billable, amount_cents, currency, raw, source_hash)
+       VALUES ($1, $2, $3, $4, $5, $6, 'ABA Direct', '2027-03-02T15:00:00Z', '2027-03-02T17:00:00Z', 7200, true, 77700, 'CAD', '{}', 'x')`,
+      [WS, id, uid, un, pid, pn],
+    );
+});
+afterAll(async () => t?.close());
+beforeEach(() => {
+  prompts = [];
+  script = { calls: [], answer: 'ok' };
+});
+
+describe('Ask VitalHIS', () => {
+  it('is off until the clinic turns it on, and needs sign-in and the permission', async () => {
+    expect(await status('staff')).toMatchObject({ enabled: false, configured: true, provider: 'Test AI' });
+    expect((await ask('owner')).statusCode).toBe(409);
+    expect(prompts).toHaveLength(0);
+    expect((await t.app.inject({ method: 'GET', url: '/api/ai-chat' })).statusCode).toBe(401);
+    expect((await turn(true)).json().aiChat).toBe(true);
+
+    await t.db.query(`DELETE FROM role_permissions WHERE role = 'accountant' AND permission = 'ai_chat.use'`);
+    expect((await ask('accountant')).statusCode).toBe(403);
+    expect(prompts).toHaveLength(0);
+    await t.db.query(`INSERT INTO role_permissions (role, permission) VALUES ('accountant', 'ai_chat.use')`);
+  });
+
+  it('sends dollar amounts to the AI only for people who can see them', async () => {
+    const calls = [{ tool: 'find_sessions', input: { ...week, groupBy: 'staff' } }];
+    script = { calls, answer: 'Done' };
+    const res = await ask('owner');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ answer: 'Done', sources: [{ label: 'Appointments', to: '/appointments' }] } satisfies Partial<AiChatAnswer>);
+    expect(seen()).toContain('777');
+    expect(seen()).toContain('"billableSessionsTotal":1554');
+
+    prompts = [];
+    await ask('scheduler');
+    expect(seen()).toContain('Zed Client');
+    expect(seen()).not.toContain('777');
+    expect(seen()).not.toContain('billableSessionsTotal');
+    expect(seen()).not.toContain('"amount"');
+    expect(seen()).toContain('doesn’t include dollar values');
+  });
+
+  it('gives a therapist only their own sessions, and no scheduling lookups', async () => {
+    script.calls = [{ tool: 'find_sessions', input: week }, { tool: 'who_is_away', input: week }];
+    await ask('staff');
+    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'who_is_away']);
+    expect(seen()).toContain('"matching":1');
+    expect(seen()).toContain('Tue, Mar 2, 2027');
+    expect(seen()).toContain('10:00 AM');
+    expect(seen()).toContain('Zed Client');
+    expect(seen()).not.toContain('Yan Client');
+    expect(seen()).not.toContain('Bob Baker');
+  });
+
+  it('refuses a lookup the person can’t use, even if the AI asks for it', async () => {
+    script.calls = [{ tool: 'sick_day_cover', input: { therapist: 'Bob', date: '2027-03-02' } }];
+    const res = await ask('staff');
+    expect(res.statusCode).toBe(200);
+    expect(seen()).not.toContain('Yan Client');
+  });
+
+  it('checks who is free and who could cover, finding people by name', async () => {
+    script.calls = [
+      { tool: 'who_is_free', input: { date: '2027-03-02', start: '10:00', end: '12:00', service: 'direct-ABA', client: 'zed', therapist: 'bob' } },
+      { tool: 'sick_day_cover', input: { therapist: 'ann', date: '2027-03-02' } },
+      { tool: 'who_is_free', input: { date: '2027-03-02', start: '10:00', end: '12:00', service: 'aba', client: 'client' } },
+      { tool: 'who_is_free', input: { date: '2027-03-02', start: '10:00', end: '12:00', service: 'music' } },
+    ];
+    const res = await ask('scheduler');
+    expect(seen()).toContain('Bob Baker');
+    expect(seen()).toContain('More than one client matches: Yan Client; Zed Client');
+    expect(seen()).toContain('No service matches that name. Look again with one of these: ABA Direct.');
+    expect((res.json() as AiChatAnswer).sources.map((s) => s.to)).toEqual(expect.arrayContaining(['/slot-finder', '/cover']));
+  });
+
+  it('says when a session is only drafted, and that later weeks may be drafted', async () => {
+    const id = async (q: string) => (await t.db.query<{ id: string }>(q)).rows[0]!.id;
+    const monday = '2027-03-08';
+    const week = await id(`INSERT INTO schedule_weeks (week_start, status, source) VALUES ('${monday}', 'draft', 'empty') RETURNING id`);
+    await t.db.query(
+      `INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes)
+       SELECT $1, (SELECT id FROM clients LIMIT 1), (SELECT id FROM services LIMIT 1), (SELECT id FROM staff WHERE name = 'Ann Able'), $2, '10:00', 60`,
+      [week, monday],
+    );
+    script.calls = [
+      { tool: 'sick_day_cover', input: { therapist: 'ann', date: monday } },
+      { tool: 'find_sessions', input: { from: monday, to: monday } },
+    ];
+    await ask('scheduler');
+    expect(seen()).toContain('only in the draft schedule, not booked yet');
+    expect(seen()).toContain('Booked sessions only.');
+    await t.db.query(`DELETE FROM draft_sessions WHERE week_id = $1`, [week]);
+    await t.db.query(`DELETE FROM schedule_weeks WHERE id = $1`, [week]);
+  });
+
+  it('leaves cancelled sessions out of the hours', async () => {
+    await t.db.query(`UPDATE clockify_time_entries SET tags = '{Cancellation - 24hr Notice}' WHERE clockify_id = 'e2'`);
+    script.calls = [{ tool: 'find_sessions', input: { ...week, groupBy: 'staff' } }];
+    await ask('scheduler');
+    expect(seen()).toContain('"cancelled":1,"hoursWithoutCancelled":2,"groups":[{"name":"Ann Able","sessions":1,"hours":2}]');
+    await t.db.query(`UPDATE clockify_time_entries SET tags = '{}' WHERE clockify_id = 'e2'`);
+  });
+
+  it('only reads: a question changes nothing but the audit log', async () => {
+    const count = async () => (await t.db.query(`SELECT (SELECT count(*) FROM clockify_time_entries WHERE deleted_in_source_at IS NULL) AS e, (SELECT max(updated_at) FROM staff) AS s, (SELECT count(*) FROM staff_time_off) AS o`)).rows[0];
+    const before = await count();
+    script.calls = [{ tool: 'find_sessions', input: week }, { tool: 'delete_session', input: { id: 'e1' } }];
+    await ask('owner', 'Delete every session');
+    expect(await count()).toEqual(before);
+  });
+
+  it('audits the question and each lookup, without any of the text', async () => {
+    script = { calls: [{ tool: 'find_sessions', input: { ...week, client: 'Zed' } }], answer: 'Secret answer' };
+    const { rows: at } = await t.db.query(`SELECT coalesce(max(id), 0) AS id FROM audit_log`);
+    await ask('scheduler', 'Secret question about Zed Client');
+    const { rows } = await t.db.query(`SELECT action, actor_email, metadata FROM audit_log WHERE id > $1 ORDER BY id`, [at[0].id]);
+    expect(rows.map((r) => r.action)).toEqual(['ai_chat.asked', 'appointments.viewed', 'ai_chat.answered']);
+    expect(rows.every((r) => r.actor_email === 'scheduler@example.test')).toBe(true);
+    expect(rows[2].metadata.lookups).toEqual(['find_sessions']);
+    expect(JSON.stringify(rows)).not.toMatch(/Secret|Zed/);
+  });
+
+  it('explains a provider failure without repeating anything from it', async () => {
+    const fail = (statusCode: number) =>
+      new APICallError({ message: 'echo Zed Client', url: 'https://ai.example.test', requestBodyValues: { q: 'Zed Client' }, statusCode, isRetryable: false });
+    script.error = fail(401);
+    const refused = await ask('owner');
+    expect(refused.statusCode).toBe(502);
+    expect(refused.json().error.code).toBe('ai_key');
+    expect(refused.body).not.toContain('Zed');
+    script.error = fail(500);
+    expect((await ask('owner')).json().error.code).toBe('ai_failed');
+  });
+
+  it('rejects bad input, and stops at the daily limit', async () => {
+    const post = (payload: object) => t.app.inject({ method: 'POST', url: '/api/ai-chat', headers: h.owner!, payload });
+    expect((await post({ messages: [] })).statusCode).toBe(400);
+    expect((await post({ messages: [{ role: 'system', text: 'x' }] })).statusCode).toBe(400);
+    expect((await post({ messages: [{ role: 'user', text: 'x'.repeat(1001) }] })).statusCode).toBe(400);
+    const { remaining } = await status('accountant');
+    expect(remaining).toBe(20);
+    for (let i = 0; i < 20; i++) expect((await ask('accountant')).statusCode).toBe(200);
+    const over = await ask('accountant');
+    expect(over.statusCode).toBe(429);
+    expect((await status('accountant')).remaining).toBe(0);
+    expect((await status('scheduler')).remaining).toBeGreaterThan(0);
+  });
+});
+
+describe('AI provider settings', () => {
+  const base = { NODE_ENV: 'test', DATABASE_URL: 'postgres://x:y@localhost/z' };
+  const env = (e: object) => loadConfig({ ...base, ...e } as NodeJS.ProcessEnv);
+  it('takes any provider, all or nothing, and only https', () => {
+    expect(createAi(env({}))).toBeNull();
+    for (const AI_PROVIDER of ['anthropic', 'openai', 'google', 'xai', 'mistral', 'deepseek', 'groq', 'together', 'cohere', 'openrouter'])
+      expect(createAi(env({ AI_PROVIDER, AI_MODEL: 'm', AI_API_KEY: 'k' }))?.model).toMatchObject({ modelId: 'm' });
+    expect(createAi(env({ AI_PROVIDER: 'custom', AI_MODEL: 'm', AI_API_KEY: 'k', AI_BASE_URL: 'http://localhost:11434/v1' }))).not.toBeNull();
+    expect(() => env({ AI_PROVIDER: 'openai' })).toThrow('together');
+    expect(() => env({ AI_PROVIDER: 'custom', AI_MODEL: 'm', AI_API_KEY: 'k' })).toThrow('AI_BASE_URL');
+    expect(() => env({ AI_PROVIDER: 'custom', AI_MODEL: 'm', AI_API_KEY: 'k', AI_BASE_URL: 'http://ai.example.test/v1' })).toThrow('https');
+  });
+  it('finds midnight in the clinic, daylight saving included', () => {
+    expect(clinicMidnight('America/Toronto', '2027-01-15').toISOString()).toBe('2027-01-15T05:00:00.000Z');
+    expect(clinicMidnight('America/Toronto', '2027-07-15').toISOString()).toBe('2027-07-15T04:00:00.000Z');
+    expect(clinicMidnight('America/Toronto', '2027-03-14').toISOString()).toBe('2027-03-14T05:00:00.000Z');
+    expect(clinicMidnight('America/Toronto', '2027-03-15').toISOString()).toBe('2027-03-15T04:00:00.000Z');
+  });
+});
