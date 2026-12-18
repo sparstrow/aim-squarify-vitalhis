@@ -71,10 +71,21 @@ import {
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { PhoneMore } from '@/components/phone-more';
+import {
+  CardSort,
+  formatCardDate,
+  LayoutToggle,
+  ProfileCardGrid,
+  ProfileCardGridSkeleton,
+  useProfileLayout,
+  type ProfileCardItem,
+  type ProfileLayout,
+} from '@/components/profile-card-grid';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api, apiBlob } from '@/lib/api';
+import { formatDate, formatRelative } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -115,10 +126,15 @@ export function StaffPage() {
   const canExport = useCan('data.export');
   const canManageAccess = useCan('users.manage');
   const phone = usePhone();
+  const [layout, setLayout] = useProfileLayout('vitalhis.staff.layout');
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const openProfile = (id: string) => void navigate({ to: '/staff/$staffId', params: { staffId: id } });
+  const handleLayoutChange = (next: ProfileLayout) => {
+    setLayout(next);
+    if (next === 'cards') setOpenId(null);
+  };
 
   // `/staff?services=review` (from notifications) opens on staff with services to review.
   const linkedServices = (useSearch({ strict: false }) as { services?: string }).services;
@@ -414,12 +430,12 @@ export function StaffPage() {
 
   const exportScopes = useMemo<ExportScopeOption[]>(() => {
     const opts: ExportScopeOption[] = [];
-    if (canEdit) {
+    if (canEdit && layout === 'list') {
       opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
     }
     opts.push({ id: 'all', label: 'All rows in this view', count: rows.length });
     return opts;
-  }, [canEdit, picked.length, rows.length]);
+  }, [canEdit, layout, picked.length, rows.length]);
 
   const handleExport = useCallback(
     (scope: ExportScope) => {
@@ -476,7 +492,7 @@ export function StaffPage() {
 
   const { focusedId, setFocusIndex } = useTableKeyboard({
     rows: navigableRows,
-    enabled: allowed && !!data,
+    enabled: layout === 'list' && allowed && !!data,
     headerHeight: densityMetrics.headerHeight,
     scrollContainerRef,
     searchInputRef,
@@ -678,6 +694,43 @@ export function StaffPage() {
     );
   };
 
+  const toStaffCard = (s: StaffMember): ProfileCardItem => {
+    const servicesText = s.services.map((x) => x.name).join(', ');
+    const footerRight = s.nextSessionAt
+      ? {
+          label: 'Next session',
+          value: formatCardDate(s.nextSessionAt),
+          title: `${formatDate(s.nextSessionAt)} · ${formatRelative(s.nextSessionAt)}`,
+        }
+      : s.lastSessionAt
+        ? {
+            label: 'Last session',
+            value: formatCardDate(s.lastSessionAt),
+            title: `${formatDate(s.lastSessionAt)} · ${formatRelative(s.lastSessionAt)}`,
+          }
+        : {
+            label: 'Next session',
+            value: 'None booked',
+            muted: true,
+          };
+    return {
+      id: s.id,
+      name: s.name,
+      subtitle: s.fullName && s.fullName !== s.name ? s.fullName : undefined,
+      status: <StatusBadge active={s.active} />,
+      secondary: servicesText || 'No services',
+      secondaryMuted: !servicesText,
+      footerLeft: {
+        label: `Last ${STAFF_RECENT_DAYS} d`,
+        value: `${s.recentSessions.toLocaleString()} · ${hoursOf(s).toFixed(1)} h`,
+        muted: s.recentSessions === 0,
+        title: `${s.recentSessions.toLocaleString()} ${s.recentSessions === 1 ? 'session' : 'sessions'}, ${hoursOf(s).toFixed(1)} h in the last ${STAFF_RECENT_DAYS} days`,
+      },
+      footerRight,
+      onOpen: () => openProfile(s.id),
+    };
+  };
+
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
@@ -702,11 +755,15 @@ export function StaffPage() {
       ) : !data ? (
         <div className="space-y-3">
           <Skeleton className="h-8 w-80" />
-          <div className="space-y-2">
-            {Array.from({ length: 8 }, (_, i) => (
-              <Skeleton key={i} className="h-11" />
-            ))}
-          </div>
+          {layout === 'cards' ? (
+            <ProfileCardGridSkeleton count={8} label="Loading staff" />
+          ) : (
+            <div className="space-y-2">
+              {Array.from({ length: 8 }, (_, i) => (
+                <Skeleton key={i} className="h-11" />
+              ))}
+            </div>
+          )}
         </div>
       ) : data.staff.length === 0 ? (
         <EmptyState icon={<UserCog />} title="No staff yet">
@@ -785,30 +842,43 @@ export function StaffPage() {
             />
 
             <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
-              <PhoneSort
-                columns={frozen.ordered}
-                sort={sort}
-                onSort={(next) => {
-                  setSort(next);
-                  setActiveViewId(null);
-                }}
-              />
+              {layout === 'cards' ? (
+                <CardSort
+                  columns={allColumns}
+                  sort={sort}
+                  onSort={(next) => {
+                    setSort(next);
+                    setActiveViewId(null);
+                  }}
+                />
+              ) : (
+                <PhoneSort
+                  columns={frozen.ordered}
+                  sort={sort}
+                  onSort={(next) => {
+                    setSort(next);
+                    setActiveViewId(null);
+                  }}
+                />
+              )}
               <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
                 {rows.length.toLocaleString()} {rows.length === 1 ? 'result' : 'results'}
               </span>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-                onClick={openShortcutsDialog}
-                title="Keyboard shortcuts (?)"
-                aria-label="Keyboard shortcuts"
-              >
-                <CommandIcon className="size-3.5" aria-hidden="true" />
-                <span className="font-mono font-semibold">?</span>
-              </Button>
+              {layout === 'list' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
+                  onClick={openShortcutsDialog}
+                  title="Keyboard shortcuts (?)"
+                  aria-label="Keyboard shortcuts"
+                >
+                  <CommandIcon className="size-3.5" aria-hidden="true" />
+                  <span className="font-mono font-semibold">?</span>
+                </Button>
+              )}
 
               <GroupByMenu
                 options={GROUP_BY_OPTIONS}
@@ -841,29 +911,38 @@ export function StaffPage() {
                 </Button>
               )}
 
-              <DisplayMenu
-                density={prefs.density}
-                onChangeDensity={(d) => {
-                  prefs.setDensity(d);
-                  setActiveViewId(null);
-                }}
-                allColumns={allColumns}
-                columns={prefs.columns}
-                defaultColumns={prefs.defaultColumns}
-                onChangeColumns={(cols) => {
-                  prefs.setColumns(cols);
-                  setActiveViewId(null);
-                }}
-                pinned={prefs.pinned}
-                onTogglePin={(k, side) => {
-                  prefs.togglePin(k, side);
-                  setActiveViewId(null);
-                }}
-                onResetColumns={() => {
-                  prefs.resetColumns();
-                  setActiveViewId(null);
-                }}
-              />
+              <span className="inline-flex items-center">
+                <LayoutToggle value={layout} onChange={handleLayoutChange} />
+                <HelpTarget help={STAFF_HELP.layoutView} label="Cards or List view">
+                  {null}
+                </HelpTarget>
+              </span>
+
+              {layout === 'list' && (
+                <DisplayMenu
+                  density={prefs.density}
+                  onChangeDensity={(d) => {
+                    prefs.setDensity(d);
+                    setActiveViewId(null);
+                  }}
+                  allColumns={allColumns}
+                  columns={prefs.columns}
+                  defaultColumns={prefs.defaultColumns}
+                  onChangeColumns={(cols) => {
+                    prefs.setColumns(cols);
+                    setActiveViewId(null);
+                  }}
+                  pinned={prefs.pinned}
+                  onTogglePin={(k, side) => {
+                    prefs.togglePin(k, side);
+                    setActiveViewId(null);
+                  }}
+                  onResetColumns={() => {
+                    prefs.resetColumns();
+                    setActiveViewId(null);
+                  }}
+                />
+              )}
 
               <ViewsMenu
                 table="staff"
@@ -917,7 +996,7 @@ export function StaffPage() {
             }}
           />
 
-          {canEdit && picked.length > 0 && (
+          {layout === 'list' && canEdit && picked.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected staff">
               <span className="text-xs font-medium tabular-nums" aria-live="polite">
                 {picked.length.toLocaleString()} selected
@@ -936,7 +1015,37 @@ export function StaffPage() {
             </div>
           )}
 
-          {/* contain:size: the table takes the space left on screen instead of growing the page. */}
+          {layout === 'cards' ? (
+            <div className="space-y-3">
+              {rows.length === 0 ? (
+                <div className="rounded-xl border border-dashed bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+                  No staff match these filters.{' '}
+                  <button type="button" className="font-medium text-primary hover:underline" onClick={clearAllFilters}>
+                    <X className="mr-0.5 inline size-3" aria-hidden="true" />
+                    Clear filters
+                  </button>
+                </div>
+              ) : (
+                <ProfileCardGrid
+                  label="Staff"
+                  items={rows.map(toStaffCard)}
+                  groups={renderedGroups?.map((g) => ({
+                    id: g.id,
+                    label: g.key === 'active' ? 'Active' : 'Inactive',
+                    swatch: <StatusBadge active={g.key === 'active'} />,
+                    count: g.rows.length,
+                    collapsed: prefs.collapsedGroups.has(g.id),
+                    onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                    items: g.rows.map(toStaffCard),
+                  }))}
+                />
+              )}
+              <p className="px-1 text-xs text-muted-foreground">
+                {rows.length.toLocaleString()} of {data.staff.length.toLocaleString()} staff. Sessions and hours count the last {STAFF_RECENT_DAYS} days of synced sessions.
+              </p>
+            </div>
+          ) : (
+          /* contain:size: the table takes the space left on screen instead of growing the page. */
           <div className="flex min-h-64 flex-1 gap-3 md:[contain:size]">
             <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
               {phone ? (
@@ -1069,6 +1178,7 @@ export function StaffPage() {
             </Card>
             {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openMember.id)} />}
           </div>
+          )}
         </section>
       )}
 

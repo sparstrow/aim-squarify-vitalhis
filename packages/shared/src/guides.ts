@@ -15,7 +15,7 @@ export const GUIDES: Guide[] = [
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
-        text: 'Open Clients and double-click a client, or click a row and choose View profile. The card at the top has their status (click it to change it), parents and contacts, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
+        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
@@ -287,6 +287,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'You’re on Staff or Clients', shows: 'Cards is the default view; switch to List in the toolbar to see the full table with sortable column headers, column picking and bulk edit.' },
       { when: 'A column’s name has an ⓘ', shows: 'Click the name to sort. The ⓘ beside it appears when you point at the header and explains the column.' },
       { when: 'Nothing matches', shows: 'The table says so, with a button to clear the filters.' },
       { when: 'You can’t find a client on Clients', shows: 'Look at the tab. Active shows only clients set to Active; New, On hold and Stopped service have their own tabs, and All has everyone.' },
@@ -358,7 +359,7 @@ export const GUIDES: Guide[] = [
       'Staff show with the name Clockify gives them (often a first name or a short name). Add their full name on the profile: it heads the profile and shows under the Clockify name on the Staff page.',
     who: 'Owners, admins and anyone who can edit staff',
     steps: [
-      { text: 'On Staff, double-click the staff member to open their profile, then click Edit details.' },
+      { text: 'On Staff (Cards is the default view; switch to List in the toolbar for the table), click the staff member’s card to open their profile (or double-click their row in List view), then click Edit details.' },
       { text: 'Type their full name in Full name and click Save. The Clockify name stays as it is: it can only be changed in Clockify.' },
     ],
     situations: [
