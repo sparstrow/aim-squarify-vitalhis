@@ -94,6 +94,16 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
 import { PhoneMore } from '@/components/phone-more';
+import {
+  CardSort,
+  formatCardDate,
+  LayoutToggle,
+  ProfileCardGrid,
+  ProfileCardGridSkeleton,
+  useProfileLayout,
+  type ProfileCardItem,
+  type ProfileLayout,
+} from '@/components/profile-card-grid';
 import type { HelpEntry } from '@/components/help/types';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { api, apiBlob } from '@/lib/api';
@@ -312,12 +322,13 @@ function Pagination(props: {
   total: number;
   onPage: (p: number) => void;
   onPageSize: (s: PageSize) => void;
+  className?: string;
 }) {
   const pages = Math.max(1, Math.ceil(props.total / props.pageSize));
   const first = props.total === 0 ? 0 : (props.page - 1) * props.pageSize + 1;
   const last = Math.min(props.page * props.pageSize, props.total);
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs">
+    <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-card px-4 py-2 text-xs', props.className)}>
       <p className="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
         <span className="font-medium text-foreground">
           {first.toLocaleString()}–{last.toLocaleString()}
@@ -393,6 +404,7 @@ export function ClientsPage() {
   const allowed = useCan('clients.read');
   const canEdit = useCan('clients.edit');
   const phone = usePhone();
+  const [layout, setLayout] = useProfileLayout('vitalhis.clients.layout');
   const canExport = useCan('data.export');
   const seesMoney = useCan('billing.read');
   const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
@@ -414,6 +426,13 @@ export function ClientsPage() {
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const handleLayoutChange = (next: ProfileLayout) => {
+    setLayout(next);
+    if (next === 'cards') {
+      setOpenId(null);
+      setBulkOpen(false);
+    }
+  };
 
   // Popover/sheet controlled open states (for keyboard shortcuts F / Shift+F / G / V)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -689,7 +708,7 @@ export function ClientsPage() {
 
   const exportScopes = useMemo<ExportScopeOption[]>(() => {
     const opts: ExportScopeOption[] = [];
-    if (canEdit) {
+    if (canEdit && layout === 'list') {
       opts.push({ id: 'selected', label: 'Selected rows', count: picked.length });
     }
     opts.push(
@@ -697,7 +716,7 @@ export function ClientsPage() {
       { id: 'all', label: 'All rows in this view', count: total },
     );
     return opts;
-  }, [canEdit, picked.length, rows.length, total]);
+  }, [canEdit, layout, picked.length, rows.length, total]);
 
   const handleExport = useCallback(
     (scope: ExportScope) => {
@@ -749,7 +768,7 @@ export function ClientsPage() {
 
   const { focusedId, setFocusIndex } = useTableKeyboard({
     rows: navigableRows,
-    enabled: allowed && !query.isPending,
+    enabled: layout === 'list' && allowed && !query.isPending,
     headerHeight: densityMetrics.headerHeight,
     scrollContainerRef,
     searchInputRef,
@@ -959,6 +978,40 @@ export function ClientsPage() {
     }
   };
 
+  const toClientCard = (c: ClientListRow): ProfileCardItem => {
+    const servicesText = c.services.map((s) => s.name).join(', ');
+    const secondaryParts = [servicesText, seesMoney && c.priceGroup ? c.priceGroup.name : null].filter(Boolean);
+    return {
+      id: c.id,
+      name: c.name,
+      status: (
+        <>
+          <CareStatusBadge status={c.careStatus} />
+          {c.archived && (
+            <Badge variant="outline" className="font-normal text-muted-foreground">
+              Archived
+            </Badge>
+          )}
+        </>
+      ),
+      secondary: secondaryParts.join(' · ') || 'No services',
+      secondaryMuted: secondaryParts.length === 0,
+      footerLeft: {
+        label: 'Next session',
+        value: c.nextSessionAt ? formatCardDate(c.nextSessionAt) : 'None booked',
+        muted: !c.nextSessionAt,
+        title: c.nextSessionAt ? `${formatDate(c.nextSessionAt)} · ${formatRelative(c.nextSessionAt)}` : undefined,
+      },
+      footerRight: {
+        label: 'Last session',
+        value: c.lastSessionAt ? formatCardDate(c.lastSessionAt) : 'None yet',
+        muted: !c.lastSessionAt,
+        title: c.lastSessionAt ? `${formatDate(c.lastSessionAt)} · ${formatRelative(c.lastSessionAt)}` : undefined,
+      },
+      onOpen: () => openProfile(c.id),
+    };
+  };
+
   const totalColSpan = frozen.ordered.length + (canEdit ? 1 : 0);
 
   return (
@@ -1044,30 +1097,43 @@ export function ClientsPage() {
           />
 
           <div className="contents flex-wrap items-center gap-2 md:ml-auto md:flex">
-            <PhoneSort
-              columns={frozen.ordered}
-              sort={sort}
-              onSort={(next) => {
-                setSort(next);
-                setActiveViewId(null);
-              }}
-            />
+            {layout === 'cards' ? (
+              <CardSort
+                columns={allColumns}
+                sort={sort}
+                onSort={(next) => {
+                  setSort(next);
+                  setActiveViewId(null);
+                }}
+              />
+            ) : (
+              <PhoneSort
+                columns={frozen.ordered}
+                sort={sort}
+                onSort={(next) => {
+                  setSort(next);
+                  setActiveViewId(null);
+                }}
+              />
+            )}
             <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap" aria-live="polite">
               {query.data ? `${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}` : <Skeleton className="inline-block h-3.5 w-16 align-middle" />}
             </span>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
-              onClick={openShortcutsDialog}
-              title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-            >
-              <CommandIcon className="size-3.5" aria-hidden="true" />
-              <span className="font-mono font-semibold">?</span>
-            </Button>
+            {layout === 'list' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground max-md:hidden"
+                onClick={openShortcutsDialog}
+                title="Keyboard shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+              >
+                <CommandIcon className="size-3.5" aria-hidden="true" />
+                <span className="font-mono font-semibold">?</span>
+              </Button>
+            )}
 
             <GroupByMenu
               options={seesMoney ? GROUP_BY_OPTIONS : NO_MONEY_GROUP_BY_OPTIONS}
@@ -1104,29 +1170,38 @@ export function ClientsPage() {
               </Button>
             )}
 
-            <DisplayMenu
-              density={prefs.density}
-              onChangeDensity={(d) => {
-                prefs.setDensity(d);
-                setActiveViewId(null);
-              }}
-              allColumns={allColumns}
-              columns={prefs.columns}
-              defaultColumns={prefs.defaultColumns}
-              onChangeColumns={(cols) => {
-                prefs.setColumns(cols);
-                setActiveViewId(null);
-              }}
-              pinned={prefs.pinned}
-              onTogglePin={(k, side) => {
-                prefs.togglePin(k, side);
-                setActiveViewId(null);
-              }}
-              onResetColumns={() => {
-                prefs.resetColumns();
-                setActiveViewId(null);
-              }}
-            />
+            <span className="inline-flex items-center">
+              <LayoutToggle value={layout} onChange={handleLayoutChange} />
+              <HelpTarget help={CLIENTS_HELP.layoutView} label="Cards or List view">
+                {null}
+              </HelpTarget>
+            </span>
+
+            {layout === 'list' && (
+              <DisplayMenu
+                density={prefs.density}
+                onChangeDensity={(d) => {
+                  prefs.setDensity(d);
+                  setActiveViewId(null);
+                }}
+                allColumns={allColumns}
+                columns={prefs.columns}
+                defaultColumns={prefs.defaultColumns}
+                onChangeColumns={(cols) => {
+                  prefs.setColumns(cols);
+                  setActiveViewId(null);
+                }}
+                pinned={prefs.pinned}
+                onTogglePin={(k, side) => {
+                  prefs.togglePin(k, side);
+                  setActiveViewId(null);
+                }}
+                onResetColumns={() => {
+                  prefs.resetColumns();
+                  setActiveViewId(null);
+                }}
+              />
+            )}
 
             <ViewsMenu
               table="clients"
@@ -1182,7 +1257,7 @@ export function ClientsPage() {
         />
 
         {/* Selection action bar */}
-        {canEdit && picked.length > 0 && (
+        {layout === 'list' && canEdit && picked.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected clients">
             <span className="text-xs font-medium tabular-nums" aria-live="polite">
               {picked.length.toLocaleString()} selected
@@ -1220,6 +1295,40 @@ export function ClientsPage() {
               Clients come from projects in Clockify. Add one there; it appears here after the next sync.
             </EmptyState>
           )
+        ) : layout === 'cards' ? (
+          <div className="space-y-3">
+            {query.isPending ? (
+              <ProfileCardGridSkeleton count={12} label="Loading clients" />
+            ) : (
+              <ProfileCardGrid
+                label="Clients"
+                items={rows.map(toClientCard)}
+                dimmed={query.isPlaceholderData}
+                groups={renderedGroups?.map((g) => {
+                  const badgeGroup = (prefs.groupBy === 'archived' || prefs.groupBy === 'careStatus') && g.key !== null;
+                  const groupSwatch = !badgeGroup ? undefined : prefs.groupBy === 'archived' ? (
+                    <StatusGroupBadge archived={g.key === 'true'} />
+                  ) : (
+                    <CareStatusBadge status={g.key as CareStatus} />
+                  );
+                  return {
+                    id: g.id,
+                    label: groupHeading(g.key),
+                    swatch: groupSwatch,
+                    count: g.count,
+                    collapsed: prefs.collapsedGroups.has(g.id),
+                    onToggle: () => prefs.toggleGroupCollapsed(g.id),
+                    items: g.rows.map(toClientCard),
+                  };
+                })}
+              />
+            )}
+            {query.data && (
+              <div className="overflow-hidden rounded-xl border bg-card">
+                <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage} onPageSize={setPageSize} className="border-t-0" />
+              </div>
+            )}
+          </div>
         ) : (
           /* contain:size pins the table card to remaining viewport height so only the rows scroll. On a phone the page scrolls. */
           <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
