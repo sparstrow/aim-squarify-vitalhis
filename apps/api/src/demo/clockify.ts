@@ -10,6 +10,14 @@ import { DEMO_WORKSPACE } from './env.ts';
 export function demoClockify(db: Db): ClockifyClient {
   // Like Clockify's own, ids are letters and numbers only: booking and room checks refuse dashes.
   const taskId = (serviceId: string) => `demotask${serviceId.replaceAll('-', '')}`;
+  const feeTasks = [
+    { id: 'demofeetaskabaclinic', name: 'Cancellation Fee - ABA Clinic' },
+    { id: 'demofeetaskabainhome', name: 'Cancellation Fee - ABA In home' },
+    { id: 'demofeetaskabaonline', name: 'Cancellation Fee - ABA Online' },
+    { id: 'demofeetasksupervision', name: 'Cancellation Fee - Supervision' },
+    { id: 'demofeetaskot', name: 'Cancellation Fee - OT' },
+    { id: 'demofeetaskslp', name: 'Cancellation Fee - SLP' },
+  ];
   const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
   const toApi = (raw: Record<string, any>, id: string): ApiEntry => ({
     id,
@@ -41,6 +49,8 @@ export function demoClockify(db: Db): ClockifyClient {
             'Cancellation - More than 24hr Notice (Non-Billable)',
             'Cancellation - Less than 24hr Notice (Billable)',
             'Free Emergency Cancellation',
+            'Holiday',
+            'Therapist Cancellation',
             'To Be Confirmed',
           ],
           defaultValue: 'Completed',
@@ -80,7 +90,12 @@ export function demoClockify(db: Db): ClockifyClient {
           WHERE c.clockify_project_id = $1 ORDER BY s.name`,
         [projectId],
       );
-      return rows.map((r) => ({ id: taskId(r.id), name: r.name }));
+      const list = rows.map((r) => ({ id: taskId(r.id), name: r.name }));
+      const have = new Set(list.map((t) => t.name.trim().toLowerCase()));
+      for (const fee of feeTasks) {
+        if (!have.has(fee.name.toLowerCase())) list.push(fee);
+      }
+      return list.sort((a, b) => a.name.localeCompare(b.name));
     },
     async listTags() {
       return tags;

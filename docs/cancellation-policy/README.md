@@ -1,0 +1,62 @@
+# Cancellation policy
+
+## Overview
+When the cancellation policy is turned on (**Settings → Cancellations**), changing a session's [Session Status](../session-status/README.md) **in this app** also sets whether the session is billable and switches its service when a fee applies. **Off by default** (`enabled: false`): while it is off, changing a status changes only the status.
+
+| Picked status | Condition | Saved status | Billable | Service | Outcome |
+|---|---|---|---|---|---|
+| Normal status (e.g. `Completed`, `To Be Confirmed`) | No prior policy change on the session (or manual edit since) | Picked status | Unchanged | Unchanged | `none` |
+| Normal status | Session still matches the prior policy change (`status_undo`) | Picked status | Restored to before | Restored to before | `restored` |
+| `notBilled` (e.g. `Cancellation - More than 24hr Notice`, `Therapist Cancellation`, `Holiday`) | Any | Picked status | `false` | Unchanged | `not_billed` |
+| `freeStatus` (`Free Emergency Cancellation`), picked by hand | Client has a free one left this month | `freeStatus` | `false` | Unchanged | `free` |
+| `freeStatus`, picked by hand | Client has none left this month | `freeStatus` | `false` | Unchanged | `free_over_limit` (warning) |
+| `lateFee` (`Cancellation - Less than 24hr Notice`, `No Show`) | Session wasn't billed anyway (`!billable`) | Picked status | `false` | Unchanged | `was_not_billed` |
+| `lateFee` | Client has a free one left this month | `freeStatus` | `false` | Unchanged | `free` |
+| `lateFee` | No free one left; matching `Cancellation Fee - …` task exists for client | Picked status | `true` | Matching fee service (50% rate lives on that service in Clockify) | `fee` |
+| `lateFee` | No free one left; original service is already a fee service | Picked status | `true` | Unchanged | `fee` |
+| `lateFee` | No free one left; no matching fee rule or no matching Clockify task on client | Picked status | Unchanged | Unchanged | `no_fee_service` |
+
+Name matching follows [name rules](../name-rules/README.md): case and punctuation are ignored (`normName`), and `notBilled`, `lateFee`, and `fees[].service` match the start of the name (`startsWithAny`). When multiple `fees` entries match a service, the longest normalized `service` prefix wins (`feeServiceFor`).
+
+### Free cancellations per calendar month
+- **Limit & scope:** `freePerMonth` (`0`–`31`, default `1`; `0` disables free cancellations) and `freeCovers`:
+  - `day` (default): one free cancellation covers every late cancellation for that client on the same calendar day (`freeLeft` allows another on a day already in `usedDays`, or when distinct `usedDays` is below `freePerMonth`).
+  - `session`: each free cancellation covers one session (`usedDays.length < freePerMonth`).
+- **Calendar month and day:** Evaluated in the **clinic time zone** (`CLINIC_TIME_ZONE`).
+- **What counts as used:** Existing sessions for the same client in that calendar month whose `session_status` matches `freeStatus`, or (for older sessions from before Session Status existed) that carry a matching tag. Sessions that weren't billed (`was_not_billed`) do not consume a free one.
+
+### Undo and manual choice
+- **Undo:** When the policy changes a session, it saves `status_undo` (`before` and `after` `{ taskId, billable }`). Changing the status back to a normal status restores `before.taskId` and `before.billable` and clears `status_undo` (`restored`).
+- **Manual choice wins:** If someone changes the service or `billable` manually (in the same edit, in a later edit in this app, or in Clockify) so the session no longer matches `status_undo.after`, `before` is ignored and `status_undo` is cleared — the manual choice is kept.
+
+### What does NOT trigger the policy
+- **Booking new sessions** (`POST /api/appointments`) does not run the cancellation policy.
+- **Changes made in Clockify:** The Clockify sync never triggers the policy.
+
+## Data model
+- `apps/api/migrations/0063_status_billing.sql`:
+  - Adds `clinic_settings.status_billing jsonb NOT NULL` (default `enabled: false`, `freePerMonth: 1`, `freeCovers: 'day'`, `freeStatus: 'Free Emergency Cancellation'`, `notBilled`, `lateFee`, and the 7 default `fees` mappings), `CHECK (jsonb_typeof(status_billing) = 'object')`.
+  - Adds `clockify_time_entries.status_undo jsonb` (`{"before": {"taskId", "billable"}, "after": {"taskId", "billable"}}`, or `null` when there is nothing to undo).
+- Shared (`packages/shared/src/status-billing.ts`, `packages/shared/src/clinic-settings.ts`):
+  - `statusBillingSchema`, `DEFAULT_STATUS_BILLING`, `FREE_COVERS` (`'day' | 'session'`), `FEE_RULES_MAX` (`40`).
+  - `feeServiceFor(service, fees)`, `freeLeft(usedDays, day, rules)`, `decideStatusBilling(...)`, `STATUS_OUTCOMES`, `statusPreviewSchema`, `statusPreviewResponseSchema`.
+  - `clinicSettingsSchema.statusBilling` and `clinicSettingsUpdateSchema`.
+
+## API
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/api/settings` | signed in | Includes `statusBilling`. |
+| `PUT` | `/api/settings` | `users.manage` | `{ statusBilling }` replaces the cancellation policy as a whole; validated by `statusBillingSchema` (`400` on invalid shape or unknown key). |
+| `POST` | `/api/appointments/status-preview` | `appointments.edit` | Body `{ ids, status }` (`1`–`500` UUIDs). Returns `{ enabled, sessions: [{ id, outcome, status, service }] }` so the UI can show what saving will do before applying. |
+| `PATCH` | `/api/appointments/:id` | `appointments.edit` | Runs the policy when `statusBilling.enabled` is `true` and `status` changes (unless the caller's manual `taskId`/`billable` choice applies). |
+| `POST` | `/api/appointments/bulk-update` | `appointments.edit` | Runs the same per-session policy when `changes.status` is set. |
+
+## Access & audit
+- Policy rules (`statusBilling`) contain only status and service names — not PHI.
+- Updating `statusBilling` writes `settings.updated` with `{ changed: ['statusBilling'] }` (never the rule values). Saving unchanged rules writes nothing.
+- Appointment edits triggered by the policy still write `appointment.updated` with changed field names only (no PHI values).
+- Billing-word stripping (`billing.status`) still applies to statuses and previews returned to users without billing access.
+
+## Notes
+- **Per-API-instance queue:** Status-billing updates serialize per client through an in-process queue on the API instance so concurrent edits (or bulk updates) for the same client cannot double-spend the monthly free cancellation. This queue is per API instance, not distributed across multiple replicas.
+- **No fee service:** If a client has no matching active fee task in Clockify (or no rule in `fees` matches the session's service), the policy leaves `billable` and the service unchanged (`no_fee_service`).

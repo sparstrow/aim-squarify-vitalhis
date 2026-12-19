@@ -27,8 +27,10 @@ import {
   type EditOptions,
   type NamedOption,
   type ServiceOptions,
+  type StatusPreview,
+  type StatusPreviewResponse,
 } from '@vitalhis/shared';
-import { useNameRules } from '@/lib/clinic-settings';
+import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,7 +52,7 @@ import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
-import { SessionStatusBadge, StatusSelect } from '@/components/session-status';
+import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -322,6 +324,8 @@ export function TagPicker(props: {
 
 function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
   const rules = useNameRules();
+  const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
+  const seesBilling = useCan('billing.status') && a.billable !== null;
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => toForm(a), [a]);
@@ -347,6 +351,17 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
+  const statusPreview = useQuery({
+    queryKey: ['appointments', 'status-preview', [a.id], form.status],
+    queryFn: () =>
+      api<StatusPreviewResponse>('/appointments/status-preview', {
+        method: 'POST',
+        body: { ids: [a.id], status: form.status! } satisfies StatusPreview,
+      }),
+    enabled: form.status !== null,
+    retry: false,
+  });
+
   const save = useMutation({
     mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
     onSuccess: (saved) => {
@@ -362,6 +377,19 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
   const statuses = options.data?.statuses ?? [];
   const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
+  const manualBillingChange =
+    form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
+  const statusPreviewNote =
+    form.status !== null
+      ? statusPreviewMessage({
+          data: statusPreview.data,
+          isLoading: statusPreview.isPending,
+          isError: statusPreview.isError,
+          seesBilling,
+          manualOverride: manualBillingChange,
+          policyEnabled,
+        })
+      : null;
   const update = toUpdate(form);
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
@@ -562,6 +590,19 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
               options={statuses}
               onChange={(v) => set({ status: v === baseStatus ? null : v })}
             />
+            <p
+              aria-live="polite"
+              className={cn(
+                'text-xs',
+                statusPreviewNote
+                  ? statusPreviewNote.tone === 'warning'
+                    ? 'text-amber-700 dark:text-warning'
+                    : 'text-muted-foreground'
+                  : 'sr-only',
+              )}
+            >
+              {statusPreviewNote?.text ?? ''}
+            </p>
           </div>
         )}
 

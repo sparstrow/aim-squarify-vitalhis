@@ -28,7 +28,7 @@ const word = z
   .refine((s) => normName(s) !== '', 'Use letters or numbers.');
 
 /** A list of words, each once (compared as normName). */
-const wordList = z
+export const wordList = z
   .array(word)
   .max(NAME_RULE_LIST_MAX)
   .transform((v) => v.filter((w, i) => v.findIndex((x) => normName(x) === normName(w)) === i));
@@ -52,7 +52,7 @@ export const nameRulesSchema = z
     /** The Session Status that means "went as planned" (exact name). Upcoming sessions with it show as Scheduled. */
     completedStatus: word.default('Completed'),
     /** A session whose Session Status starts with one of these was cancelled. */
-    cancelledStatuses: wordList.default(['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation']),
+    cancelledStatuses: wordList.default(['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday']),
     /** A session whose Session Status starts with one of these still needs a yes from the family or therapist. */
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
   })
@@ -68,11 +68,12 @@ export const DEFAULT_NAME_RULES: NameRules = {
   settingWords: { clinic: ['Clinic'], in_home: ['In-home', 'Inhome'], online: ['Online'], community: [], school: [] },
   settingTags: { clinic: [], in_home: [], online: [], community: ['Community'], school: ['School'] },
   completedStatus: 'Completed',
-  cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation'],
+  cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
 };
 
-const startsWithAny = (name: string | null | undefined, prefixes: readonly string[]) => {
+/** Does a name start with any of these, as the rules compare them? */
+export const startsWithAny = (name: string | null | undefined, prefixes: readonly string[]) => {
   const n = normName(name);
   return n !== '' && prefixes.some((p) => {
     const q = normName(p);

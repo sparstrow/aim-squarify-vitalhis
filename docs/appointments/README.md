@@ -29,7 +29,7 @@ Users with `appointments.edit` get a checkbox column. Tick rows (Shift-click tic
 - **Billable:** billable or non-billable. Everything about billable (here, in the list, when booking or editing, and in tag names) needs `billing.status`; see [access](../access/README.md#billable-or-non-billable).
 - **Client & service:** moves every selected session to that client (and service, or none).
 - **Location / Room:** sets a value, or clears it when left empty.
-- **Status:** sets the Session Status (hidden when `CLOCKIFY_STATUS_FIELD_ID` is not configured). Changes only the status.
+- **Status:** sets the Session Status (hidden when `CLOCKIFY_STATUS_FIELD_ID` is not configured). Changes only the status unless the [cancellation policy](../cancellation-policy/README.md) is on.
 - **Tags:** add these tags, remove these tags, or replace all tags with these (none = remove all).
 
 **Update N sessions** sends `POST /api/appointments/bulk-update`. Each session goes through exactly the single-edit path above (fresh read, locked and changed-in-Clockify checks, full write, local update, its own `appointment.updated` audit event marked `bulk: true`), four at a time. One session failing doesn't stop the rest. The panel then shows how many were updated, already set, or not changed, with the reason for each failure; failed sessions stay ticked so they can be retried. Sessions still running in Clockify are skipped. Selection clears when the page or filters change. One sync is queued after the batch.

@@ -24,16 +24,16 @@ export async function clinicSettingsRoutes(app: FastifyInstance, { db }: { db: D
       const changed = (Object.keys(next) as (keyof ClinicSettings)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(cur[k]));
       if (changed.length === 0) return cur;
       await tx.query(
-        `UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, proposal_hold_days = $3, assistant_coverage = $4, siblings_together = $5, ai_chat = $6, name_rules = $8, updated_at = now(), updated_by = $7 WHERE id`,
-        [next.whereTheyWork, next.noticeDays, next.proposalHoldDays, next.assistantCoverage, next.siblingsTogether, next.aiChat, req.auth!.user.id, JSON.stringify(next.nameRules)],
+        `UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, proposal_hold_days = $3, assistant_coverage = $4, siblings_together = $5, ai_chat = $6, name_rules = $8, status_billing = $9, updated_at = now(), updated_by = $7 WHERE id`,
+        [next.whereTheyWork, next.noticeDays, next.proposalHoldDays, next.assistantCoverage, next.siblingsTogether, next.aiChat, req.auth!.user.id, JSON.stringify(next.nameRules), JSON.stringify(next.statusBilling)],
       );
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'settings.updated',
         outcome: 'success',
         entityType: 'clinic_settings',
-        // Name rules are service and tag names (not PHI), but only the switch values are kept here.
-        metadata: { changed, ...Object.fromEntries(changed.filter((k) => k !== 'nameRules').map((k) => [k, next[k]])) },
+        // Name rules and cancellation policy are service/status names (not PHI), but only the switch values are kept here.
+        metadata: { changed, ...Object.fromEntries(changed.filter((k) => k !== 'nameRules' && k !== 'statusBilling').map((k) => [k, next[k]])) },
       });
       return next;
     });

@@ -23,6 +23,7 @@ import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
@@ -221,6 +222,24 @@ export function AskSettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Scheduling → Cancellations. */
+export function CancellationsSettingsPage() {
+  const allowed = useCan('users.manage');
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cancellations"
+        description="Whether changing a session’s status in VitalHIS updates billing and its cancellation fee service."
+        help={SETTINGS_HELP.cancellations}
+      />
+      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
     </div>
   );
 }

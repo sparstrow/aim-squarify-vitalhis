@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   page: {
@@ -59,7 +59,7 @@ export const SETTINGS_HELP = {
   statusRules: {
     title: 'Session status',
     body: 'How the app reads Clockify’s Session Status field to tell which sessions went as planned, were cancelled, or still need confirming. Change these if your status names in Clockify are different.',
-    note: 'Capitals and punctuation don’t matter. Separate prefixes with commas.',
+    note: 'Capitals and punctuation don’t matter. Put each name on its own line.',
   },
   completedStatus: {
     title: 'Completed status',
@@ -94,5 +94,55 @@ export const SETTINGS_HELP = {
   staffLeft: {
     title: 'A therapist’s last day has passed',
     body: 'The day after a therapist’s last day, the app sets them to inactive and turns their app account off. With this on, owners and admins get a notification when that happens.',
+  },
+  cancellations: {
+    title: 'Cancellations',
+    body: 'Controls whether changing a session’s status in VitalHIS automatically updates billing and switches to a cancellation fee service. Off by default.',
+    note: 'Only applies to status changes made in VitalHIS. Changes made directly in Clockify never trigger it, and booking a new session never applies it.',
+  },
+  statusBillingEnabled: {
+    title: 'Set billing from the session status',
+    body: 'When turned on, changing a session’s status in the edit or bulk-edit form applies the rules below to whether the session is billed and which service it uses.',
+    note: 'While off, you can still edit and save the rules below, but nothing runs until you switch this on. Changes made directly in Clockify never trigger it.',
+  },
+  cancellationStatuses: {
+    title: 'What each status does',
+    body: 'Groups Clockify Session Status names by what they do to billing. Matching checks the start of the status name and ignores capitals and punctuation.',
+    note: 'Put each name on its own line. Changing back to a normal status restores the original service and billing.',
+  },
+  notBilledStatuses: {
+    title: 'Not billed: statuses starting with',
+    body: 'Sessions changed to one of these statuses are marked non-billable while keeping their original service (for example, more than 24 hours’ notice or therapist cancellation).',
+  },
+  lateFeeStatuses: {
+    title: 'Late cancellation: statuses starting with',
+    body: 'Sessions changed to one of these statuses (such as less than 24 hours’ notice or No Show) are saved as free if the client has one left this month; otherwise they are billed with the matching cancellation fee service.',
+    note: 'A session that wasn’t billed to begin with stays non-billable and doesn’t use a free cancellation.',
+  },
+  freeCancellations: {
+    title: 'Free cancellations',
+    body: 'How many late cancellations each client gets without charge per calendar month (in the clinic’s time zone), and which status they are saved under.',
+  },
+  freePerMonth: {
+    title: 'Free cancellations per month',
+    body: 'How many free late cancellations a client gets in a calendar month (0 to 31). Set to 0 to apply the cancellation fee on every late cancellation.',
+  },
+  freeCovers: {
+    title: 'One free cancellation covers',
+    body: 'Whether one free cancellation covers every late cancellation for that client on the same day, or only one session.',
+    options: [
+      { value: 'day', label: 'The whole day', desc: 'All late cancellations for the client on the same day count as one free cancellation.' },
+      { value: 'session', label: 'One session', desc: 'Each free late cancellation counts toward the monthly limit on its own.' },
+    ],
+  },
+  freeStatus: {
+    title: 'Free cancellation status',
+    body: 'The exact Clockify Session Status name saved when a late cancellation is covered as free (for example, “Free Emergency Cancellation”).',
+    note: 'Must match a choice in Clockify’s Session Status field. Picking this status by hand still saves it as not billed, and warns if the client has already used their free cancellations for the month.',
+  },
+  cancellationFees: {
+    title: 'Cancellation fee services',
+    body: 'Maps each therapy service to the cancellation fee service that replaces it when a late cancellation is billed. The 50% rate lives on that fee service in Clockify.',
+    note: 'Matches the start of the service name (longest match wins; capitals and punctuation don’t matter). If a client has no matching fee service, billing stays as it is.',
   },
 } satisfies HelpMap;

@@ -9,6 +9,8 @@ import type {
   AppointmentFilterOptions,
   EditOptions,
   ServiceOptions,
+  StatusPreview,
+  StatusPreviewResponse,
 } from '@vitalhis/shared';
 import { TAG_MODES } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -23,8 +25,9 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
-import { StatusSelect } from '@/components/session-status';
+import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { api, ApiRequestError } from '@/lib/api';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -175,6 +178,7 @@ function Results({ result, rows }: { result: AppointmentBulkResult; rows: Appoin
  */
 export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; open: boolean; onClose: (keepSelectedIds?: string[]) => void }) {
   const seesBillable = useCan('billing.status');
+  const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
   const queryClient = useQueryClient();
   const ids = useId();
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -199,6 +203,30 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
     staleTime: 5 * 60_000,
   });
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
+
+  const rowIds = rows.map((r) => r.id);
+  const previewEnabled = open && form.on.status && form.status !== '' && rowIds.length > 0 && rowIds.length <= 500;
+  const statusPreview = useQuery({
+    queryKey: ['appointments', 'status-preview', rowIds, form.status],
+    queryFn: () =>
+      api<StatusPreviewResponse>('/appointments/status-preview', {
+        method: 'POST',
+        body: { ids: rowIds, status: form.status } satisfies StatusPreview,
+      }),
+    enabled: previewEnabled,
+    retry: false,
+  });
+  const statusPreviewNote = previewEnabled
+    ? statusPreviewMessage({
+        data: statusPreview.data,
+        isLoading: statusPreview.isPending,
+        isError: statusPreview.isError,
+        seesBilling: seesBillable,
+        manualOverride: form.on.client || form.on.billable,
+        bulk: true,
+        policyEnabled,
+      })
+    : null;
 
   const save = useMutation({
     mutationFn: (changes: AppointmentBulkChanges) =>
@@ -361,6 +389,19 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                     options={options.data!.statuses}
                     onChange={(status) => set({ status })}
                   />
+                  <p
+                    aria-live="polite"
+                    className={cn(
+                      'text-xs',
+                      statusPreviewNote
+                        ? statusPreviewNote.tone === 'warning'
+                          ? 'text-amber-700 dark:text-warning'
+                          : 'text-muted-foreground'
+                        : 'sr-only',
+                    )}
+                  >
+                    {statusPreviewNote?.text ?? ''}
+                  </p>
                 </FieldBlock>
               )}
 

@@ -3,6 +3,7 @@ import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, WORK_SETTIN
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/states';
@@ -87,8 +88,8 @@ export function NameRulesCard({
                     ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
                   ] as const
                 ).map(([key, label, description]) => (
-                  <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={description}>
-                    <ListField id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
+                  <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>
+                    <ListField lines id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
                   </Row>
                 ))}
               </div>
@@ -141,22 +142,25 @@ function SettingRow({ setting, rules, disabled, onSave }: { setting: WorkSetting
   );
 }
 
-function Row({ id, label, help, description, children }: { id: string; label: string; help: HelpEntry; description: string; children: React.ReactNode }) {
+/** `wide`: the field under its label at full width, for long names. */
+export function Row({ id, label, help, helpCurrent, description, wide, children }: { id: string; label: string; help: HelpEntry; helpCurrent?: string; description: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 max-md:flex-col">
-      <div className="min-w-0 space-y-0.5">
-        <HelpTarget help={help}>
-          <Label htmlFor={id}>{label}</Label>
-        </HelpTarget>
-        <p className="text-sm text-muted-foreground">{description}</p>
+    <div className="@container">
+      <div className={wide ? 'space-y-2' : 'flex items-start justify-between gap-4 @max-md:flex-col'}>
+        <div className="min-w-0 space-y-0.5">
+          <HelpTarget help={help} current={helpCurrent}>
+            <Label htmlFor={id}>{label}</Label>
+          </HelpTarget>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </div>
+        <div className={wide ? undefined : 'w-64 shrink-0 @max-md:w-full'}>{children}</div>
       </div>
-      <div className="w-64 shrink-0 max-md:w-full">{children}</div>
     </div>
   );
 }
 
 /** One name, saved on blur or Enter; an empty or unchanged value goes back to the saved one. */
-function TextField({ id, value, disabled, maxLength, onSave }: { id: string; value: string; disabled: boolean; maxLength: number; onSave: (v: string) => void }) {
+export function TextField({ id, value, disabled, maxLength, onSave }: { id: string; value: string; disabled: boolean; maxLength: number; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
   const [shown, setShown] = useState(value);
   if (value !== shown) {
@@ -185,13 +189,14 @@ function TextField({ id, value, disabled, maxLength, onSave }: { id: string; val
 
 const splitList = (text: string) =>
   text
-    .split(',')
+    .split(/[\n,]/)
     .map((w) => w.trim())
     .filter(Boolean);
 
 /** A comma-separated list of names, saved on blur or Enter. */
-function ListField({ id, ariaLabel, value, disabled, onSave }: { id: string; ariaLabel?: string; value: readonly string[]; disabled: boolean; onSave: (v: string[]) => void }) {
-  const joined = value.join(', ');
+/** `lines`: one name per line, for long names; otherwise separated by commas. */
+export function ListField({ id, ariaLabel, value, disabled, lines, onSave }: { id: string; ariaLabel?: string; value: readonly string[]; disabled: boolean; lines?: boolean; onSave: (v: string[]) => void }) {
+  const joined = value.join(lines ? '\n' : ', ');
   const [text, setText] = useState(joined);
   const [shown, setShown] = useState(joined);
   if (joined !== shown) {
@@ -202,8 +207,24 @@ function ListField({ id, ariaLabel, value, disabled, onSave }: { id: string; ari
   const valid = items.length <= NAME_RULE_LIST_MAX && items.every((w) => w.length <= NAME_RULE_WORD_MAX && normName(w) !== '');
   const commit = () => {
     if (!valid) setText(joined);
-    else if (items.join(', ') !== joined) onSave(items);
+    else if (items.join() !== value.join()) onSave(items);
+    else setText(joined);
   };
+  if (lines)
+    return (
+      <Textarea
+        id={id}
+        aria-label={ariaLabel}
+        value={text}
+        rows={2}
+        placeholder="None"
+        disabled={disabled}
+        aria-invalid={!valid}
+        className="field-sizing-content min-h-9"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+      />
+    );
   return (
     <Input
       id={id}

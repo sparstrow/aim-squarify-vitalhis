@@ -29,22 +29,22 @@ export const APPOINTMENTS_HELP = {
   status: {
     title: 'Status',
     body: 'What happened with the session, from Clockify’s Session Status field. Completed is the default: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
-    note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates this field — it doesn’t change billing, the service, tags or times.',
+    note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; tags and times never change.',
   },
   statusEdit: {
     title: 'Status',
     body: 'What happened with the session in Clockify. Completed is the default (upcoming sessions show as Scheduled), so you only need to change it when a session was cancelled, missed, or still needs confirming.',
-    note: 'Changing the status only updates this field — it doesn’t change whether the session is billable, the service, tags or times.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service (unless you change them yourself). Tags and times never change.',
   },
   statusCreate: {
     title: 'Status',
     body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
-    note: 'Choosing a status only sets this field — it doesn’t change billing, the service, tags or times.',
+    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times.',
   },
   statusBulk: {
     title: 'Status',
     body: 'Sets Clockify’s Session Status on every selected session. Completed is the default, and upcoming sessions with it show as Scheduled.',
-    note: 'Only changes the status — it doesn’t change billing, the service, tags or times.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service on each session (unless you change them yourself). Tags and times never change.',
   },
   newSession: {
     title: 'New session',

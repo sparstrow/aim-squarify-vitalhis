@@ -1025,7 +1025,63 @@ export const GUIDES: Guide[] = [
       },
       {
         when: 'You change a session’s status to a cancellation',
-        shows: 'Only the status changes. Billable and the service stay as they are—change them by hand if the clinic’s policy requires it.',
+        shows: 'Only the status changes when the cancellation policy is off. When the policy is on, billing and the service update automatically.',
+      },
+    ],
+  },
+  {
+    id: 'cancellation-policy',
+    area: 'Calendar and sessions',
+    title: 'Let the session status set the billing',
+    summary:
+      'When the cancellation policy is on, picking a Session Status in this app also sets whether the session is billed and switches to the matching cancellation fee service when needed. It is off by default, and changes made in Clockify never trigger it.',
+    who: 'Owners and admins for the settings; owners, admins and schedulers for picking a status',
+    prereqs: [{ text: 'Know how to set a session’s status in Appointments or on the calendar.', guide: 'session-status' }],
+    steps: [
+      {
+        text: 'Open Settings → Cancellations and check the two status lists: the ones that are never billed (such as more than 24 hours’ notice, free emergency, or therapist cancellations) and the late ones that charge a fee (such as less than 24 hours’ notice or No Show).',
+        shot: { src: 'cancellation-settings.png', caption: 'Settings → Cancellations: the policy switch and status lists.' },
+      },
+      {
+        text: 'Set how many free emergency cancellations each client gets per calendar month (and whether one free cancellation covers the whole day or one session), and check which Cancellation Fee service replaces each regular service.',
+        shot: { src: 'cancellation-fees.png', caption: 'Free monthly allowance and the fee service mapping.' },
+      },
+      {
+        text: 'Switch the cancellation policy on.',
+      },
+      {
+        text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
+        shot: { src: 'cancellation-preview.png', caption: 'The preview line under Status before saving.' },
+      },
+    ],
+    situations: [
+      {
+        when: 'A client has their first late cancellation or no-show this month',
+        shows: 'The status is saved as Free Emergency Cancellation, the session is marked not billed, and the service stays as it was.',
+      },
+      {
+        when: 'The client has none left this month',
+        shows: 'The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
+      },
+      {
+        when: 'A client has two late cancellations on the same day',
+        shows: 'When free cancellations cover the day, both are covered by that one free cancellation; when set to one session, the second one uses the fee service.',
+      },
+      {
+        when: 'You picked a cancellation status by mistake and change it back',
+        shows: 'Picking a normal status (such as Completed) restores the original service and billing from before the cancellation.',
+      },
+      {
+        when: 'You changed the service or billing yourself',
+        shows: 'Your manual choice wins—the policy will not overwrite it, and changing the status later will not undo your manual edit.',
+      },
+      {
+        when: 'A fee is due, but there is no matching fee service for that client',
+        shows: 'The preview warns you, and billing and the service stay as they were.',
+      },
+      {
+        when: 'A session’s status is changed in Clockify instead of this app',
+        shows: 'Clockify sync brings in the status only; the cancellation policy never runs on Clockify changes.',
       },
     ],
   },
@@ -1048,7 +1104,7 @@ export const GUIDES: Guide[] = [
         text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
       },
       {
-        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation or Therapist Cancellation), and the prefixes that mean To Be Confirmed.',
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed.',
       },
       {
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',

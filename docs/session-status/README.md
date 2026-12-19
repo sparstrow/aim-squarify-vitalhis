@@ -16,15 +16,11 @@ How the status is shown (`{ label, kind } | null`):
 - The label and kind (`scheduled`, `completed`, `cancelled`, `unconfirmed`, `other`) always come from the server; the web app never matches status names itself.
 - **Upcoming sessions** with `Completed` or a blank status show **Scheduled**.
 - **Past sessions** with a blank status and **no tags** show **Completed**; past sessions with a blank status and **tags** (before the field existed, tags recorded what happened) show `null` (displayed as a dash `—`), unless a cancellation tag or cancellation fee service is present, in which case they show **Cancelled**.
-- Choosing a status changes **only** the status. It does not change `billable`, service, tags, or session times.
+- Unless the [cancellation policy](../cancellation-policy/README.md) is on (off by default), choosing a status changes **only** the status — it does not change `billable`, service, tags, or session times.
 - When `CLOCKIFY_STATUS_FIELD_ID` is not configured on the server, status editing controls are hidden.
 
-### Cancellation policy (reference, not automated)
-The app only records the status today; `billable` and the service are changed by hand:
-- **Client cancels under 24 h:** 50% of the rate, billable, service switched to the matching "Cancellation Fee" service.
-- **More than 24 h notice:** not billed, service unchanged.
-- **Free emergency cancellation:** one per client per month, not billed.
-- **Therapist cancels:** client not billed, cover is booked as a new session.
+### Cancellation policy
+When turned on under **Settings → Cancellations**, changing a session's status in this app also sets `billable` and the service (non-billable notices, one free emergency cancellation per client per calendar month, matching cancellation fee services, and restoring billing if changed back). Off by default, and never applied to changes made in Clockify. See [cancellation-policy](../cancellation-policy/README.md).
 
 ## Data model
 - `apps/api/migrations/0062_session_status.sql`:
