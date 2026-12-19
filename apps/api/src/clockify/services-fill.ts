@@ -1,3 +1,5 @@
+import { isFeeService } from '@vitalhis/shared';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { DbClient } from '../db/pool.ts';
 import { writeAudit } from '../audit/audit.ts';
 
@@ -8,14 +10,14 @@ export interface ServiceSighting {
   task_name: string | null;
 }
 
-/** Fees and charges are tasks too, but not a service anyone takes or offers. */
-export const NOT_A_SERVICE = /^\s*(cancellation fee|late pick[\s-]?up)/i;
+// Fees and charges are tasks too, but not a service anyone takes or offers.
+// Fees (cancellation fee, late pick-up…) aren't therapy services: the clinic's name rules (Settings) say which.
 
 export interface ServicesFillResult {
   entries: number;
   /** Entries whose task matched an offered client service. */
   matched: number;
-  /** Entries skipped as fees (NOT_A_SERVICE). */
+  /** Entries skipped as fees (isFeeService). */
   fees: number;
   /** Distinct task names with no live client service of that name (renamed or deleted tasks, internal time). */
   unmatchedNames: number;
@@ -35,11 +37,12 @@ export async function fillServicesFromReport(
   sightings: Iterable<ServiceSighting>,
   via: 'cli' | 'sync' | 'test' = 'cli',
 ): Promise<ServicesFillResult> {
+  const rules = await loadNameRules(tx);
   const { rows: services } = await tx.query<{ id: string; name: string }>(
     `SELECT id, name FROM services WHERE workspace_id = $1 AND kind = 'client' AND active`,
     [workspaceId],
   );
-  const serviceByName = new Map(services.filter((s) => !NOT_A_SERVICE.test(s.name)).map((s) => [s.name.trim().toLowerCase(), s.id]));
+  const serviceByName = new Map(services.filter((s) => !isFeeService(s.name, rules)).map((s) => [s.name.trim().toLowerCase(), s.id]));
   const { rows: clients } = await tx.query<{ id: string; clockify_project_id: string }>(
     `SELECT id, clockify_project_id FROM clients WHERE workspace_id = $1 AND deleted_at IS NULL`,
     [workspaceId],
@@ -61,7 +64,7 @@ export async function fillServicesFromReport(
     entries++;
     const name = e.task_name?.trim().toLowerCase();
     if (!name) continue;
-    if (NOT_A_SERVICE.test(name)) {
+    if (isFeeService(name, rules)) {
       fees++;
       continue;
     }

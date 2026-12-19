@@ -31,10 +31,13 @@ export function NotificationBell({ collapsed = false, variant = 'nav', onNavigat
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         {variant === 'icon' ? (
-          <Button variant="ghost" size="icon" className="relative" aria-label={label}>
-            <Bell />
+          <Button variant="ghost" size="icon" className="relative" aria-label={label} title={label}>
+            <Bell aria-hidden="true" />
             {count > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white">
+              <span
+                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-white"
+                aria-hidden="true"
+              >
                 {countText}
               </span>
             )}

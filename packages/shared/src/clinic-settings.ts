@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_COVERAGE } from './assistant.ts';
+import { nameRulesSchema } from './name-rules.ts';
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -18,9 +19,11 @@ export const clinicSettingsSchema = z.object({
   siblingsTogether: z.boolean(),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
+  /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
+  nameRules: nameRulesSchema,
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
-/** Change one or more switches; left out = unchanged. */
+/** Change one or more switches; left out = unchanged. nameRules is replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;

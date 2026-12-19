@@ -1,22 +1,44 @@
 # Settings
 
 ## Overview
-A **Settings** page (sidebar, below Roles & access) with clinic-wide switches that turn features on or off for everyone. Owners and admins (`users.manage`) see and change it; others don't see the page.
+**Settings** sits at the foot of the sidebar. Clicking it opens a menu of **areas**; each area opens with its own **settings menu** beside the page (the prototype's layout: area → groups → pages). Only pages that exist are listed:
 
+| Area | Group | Page | URL | Permission |
+|---|---|---|---|---|
+| Organization | People & access | Users | `/settings/users` | `users.manage` |
+| Organization | People & access | Roles & access | `/settings/roles` | `users.manage` |
+| Organization | Security & data | Audit log | `/settings/audit-log` | `audit.read` |
+| Configuration | Scheduling | Scheduling rules | `/settings/scheduling` | `users.manage` |
+| Configuration | Communications | Notifications | `/settings/notifications` | `users.manage` |
+| Configuration | Integrations | Clockify names | `/settings/name-rules` | `users.manage` |
+| Configuration | Integrations | Ask VitalHIS | `/settings/ask-vitalhis` | `users.manage` |
+
+- The menu shows only pages the role can open; an area with none is dropped, and Settings leaves the sidebar if there are none. `/settings` opens the first allowed page.
+- The area name at the top of the settings menu switches area. **Search settings** matches page names and what's on them (e.g. "notice", "cancel") across both areas, showing each result's area and group; Esc clears it.
+- Below `md` the settings menu is one dropdown above the page.
+- The old addresses `/users`, `/roles` and `/audit-log` redirect to their `/settings/…` page. The command palette lists every settings page.
+- The map lives in one place: `apps/web/src/components/settings/nav.ts` (`SETTINGS_AREAS`). The layout is `settings-layout.tsx`; routes are children of `/settings` in `router.tsx`. A new settings page is a row in `SETTINGS_AREAS` plus a child route. Only add an area or group when a real page needs it.
+
+### Scheduling rules
 Under **Features**:
 - **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, standing and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
 - **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
 
-Also there: **Notice days**, **Proposal hold days** and how therapist assistants attend.
+Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
-Under **Ask VitalHIS** (off by default): whether staff can use the AI chat. It can't be turned on until a provider is set up on the server. See [ai-chat](../ai-chat/README.md).
+### Ask VitalHIS
+Off by default: whether staff can use the AI chat. It can't be turned on until a provider is set up on the server. See [ai-chat](../ai-chat/README.md).
 
-Under **Notifications**: which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
+### Clockify names
+How the app reads Clockify service and tag names (the therapist assistant's service, which services and tags mean a cancelled session, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md).
+
+### Notifications
+Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
 
 States: loading skeleton, error with retry, no-access for roles without `users.manage`. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 
@@ -29,8 +51,9 @@ Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/s
 The server applies the switches itself, not just the UI: with Where they work off, every query that reads a therapist's settings for a check sees none (`workSettingsSql` in `apps/api/src/lib/clinic-settings.ts`).
 
 ## Access & audit
-- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`). Saving the same values writes nothing.
+- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules only the name (`{ changed: ['nameRules'] }`). Saving the same values writes nothing.
 
 ## Notes
 - Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit).
-- Add a switch only when a feature needs one: a column in a new migration, a key in the schema, a row on the page.
+- Add a switch only when a feature needs one: a column in a new migration, a key in the schema, a row on the right settings page.
+- Knowledge guide: "Find your way around Settings" (`find-settings`).

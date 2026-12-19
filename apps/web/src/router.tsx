@@ -12,7 +12,8 @@ import { AuditLogPage } from '@/pages/audit-log';
 import { TimeOffPage, TIME_OFF_TABS } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { UsersPage } from '@/pages/users';
-import { SettingsPage } from '@/pages/settings';
+import { AskSettingsPage, NameRulesSettingsPage, NotificationSettingsPage, SchedulingSettingsPage } from '@/pages/settings';
+import { SettingsIndex, SettingsLayout } from '@/components/settings/settings-layout';
 import { KnowledgePage } from '@/pages/knowledge';
 import { SlotFinderPage } from '@/pages/slot-finder';
 import { CoverPage } from '@/pages/cover';
@@ -71,7 +72,6 @@ const appRoute = createRoute({
 });
 
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
-const auditLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/audit-log', component: AuditLogPage });
 const appointmentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/appointments', component: AppointmentsPage });
 const standingRoute = createRoute({ getParentRoute: () => appRoute, path: '/standing-sessions', component: StandingSessionsPage });
 const clientsRoute = createRoute({
@@ -129,9 +129,28 @@ const locationsRoute = createRoute({
   }),
   component: LocationsPage,
 });
-const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
-const rolesRoute = createRoute({ getParentRoute: () => appRoute, path: '/roles', component: RolesPage });
-const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
+// Settings: a second menu (areas → groups → pages, components/settings/nav.ts) around its pages.
+const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsLayout });
+const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/', component: SettingsIndex });
+const usersRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/users', component: UsersPage });
+const rolesRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/roles', component: RolesPage });
+const auditLogRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/audit-log', component: AuditLogPage });
+const schedulingSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/scheduling', component: SchedulingSettingsPage });
+const notificationSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/notifications', component: NotificationSettingsPage });
+const nameRulesRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/name-rules', component: NameRulesSettingsPage });
+const askSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/ask-vitalhis', component: AskSettingsPage });
+// The pages' old addresses (bookmarks, links in older notes) open them in Settings.
+const movedRoute = (from: '/users' | '/roles' | '/audit-log', to: '/settings/users' | '/settings/roles' | '/settings/audit-log') =>
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: from,
+    beforeLoad: () => {
+      throw redirect({ to, replace: true });
+    },
+  });
+const oldUsersRoute = movedRoute('/users', '/settings/users');
+const oldRolesRoute = movedRoute('/roles', '/settings/roles');
+const oldAuditLogRoute = movedRoute('/audit-log', '/settings/audit-log');
 const knowledgeRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/knowledge',
@@ -153,7 +172,7 @@ const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, usersRoute, rolesRoute, settingsRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute, auditLogRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

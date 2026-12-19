@@ -1,10 +1,15 @@
 import type { HelpMap } from '@/components/help/types';
 
-/** ⓘ help for the Settings page. */
+/** ⓘ help for Settings and its pages. */
 export const SETTINGS_HELP = {
-  page: {
+  areas: {
     title: 'Settings',
-    body: 'Clinic-wide switches that turn features on or off for everyone.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    note: 'You only see the pages your role can open.',
+  },
+  page: {
+    title: 'Scheduling rules',
+    body: 'Clinic-wide rules for booking, standing sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
     note: 'Owners and admins can change them. Every change is in the audit log.',
   },
   features: {
@@ -27,10 +32,37 @@ export const SETTINGS_HELP = {
   },
   assistantCoverage: {
     title: 'Therapist assistant attends',
-    body: 'How much of a therapy session the therapist assistant covers. A Therapy Assistance session must cover that span for the warning to clear.',
+    body: 'How much of a therapy session the therapist assistant covers. A therapist assistant session must cover that span for the warning to clear.',
     options: [
       { value: 'whole', label: 'Whole session', desc: 'The assistant attends from the start of the session to the end.' },
     ],
+  },
+  nameRules: {
+    title: 'Name rules',
+    body: 'Clockify has no field for “this is the assistant’s service”, “this session was cancelled” or “this session is in-home”, so the app reads them from service and tag names. These rules say which names mean what. Change them if your names in Clockify are different.',
+    note: 'Capitals and punctuation don’t matter: “In-home” and “in home” are the same. Changes apply straight away, everywhere.',
+  },
+  assistantService: {
+    title: 'Therapist assistant service',
+    body: 'The exact name of the service a therapist assistant’s own session is booked as. The app uses it to tell assistant sessions apart from therapy sessions, and to warn when a client who needs an assistant has none.',
+    note: 'If you rename this service in Clockify, change it here too.',
+  },
+  cancellationServices: {
+    title: 'Cancelled: services starting with',
+    body: 'A session booked as a service whose name starts with one of these is a cancellation fee: the session was cancelled. Cancelled sessions don’t need cover, don’t count as booked time, and leave the therapist free.',
+  },
+  cancellationTags: {
+    title: 'Cancelled: tags starting with',
+    body: 'A session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+  },
+  feeServices: {
+    title: 'Other fees: services starting with',
+    body: 'Fees that aren’t therapy (late pick-up…). They aren’t added to anyone’s services and have no setting to check. Cancellation fees count as fees too.',
+  },
+  settingRules: {
+    title: 'Session settings',
+    body: 'How the app knows where a session is (Clinic, In-home, Online, Community, School), for the Where they work warnings. A tag in the Tags column decides first; otherwise a whole word in the service name (“ABA Direct - In home” is In-home).',
+    note: 'Separate words with commas. A session that matches nothing has no setting and isn’t checked.',
   },
   notifications: {
     title: 'Notifications',

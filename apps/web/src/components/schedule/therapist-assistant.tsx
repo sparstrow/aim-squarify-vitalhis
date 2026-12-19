@@ -3,10 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  ASSISTANT_SERVICE_NAME,
   PREFERRED_NOTE_MAX,
   type AgreedSchedule,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,7 @@ export function PreferredAssistants({
   schedule: AgreedSchedule;
   onSaved: (next: AgreedSchedule) => void;
 }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -100,7 +101,7 @@ export function PreferredAssistants({
         {schedule.assistant.preferred.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {schedule.assistant.providerStaffIds.length === 0
-              ? `No staff currently provide ${ASSISTANT_SERVICE_NAME}.`
+              ? `No staff currently provide ${rules.assistantService}.`
               : 'None. Add a preferred assistant to prefill when booking.'}
           </p>
         ) : (

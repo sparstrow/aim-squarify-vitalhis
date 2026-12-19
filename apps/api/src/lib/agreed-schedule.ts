@@ -1,9 +1,9 @@
 import {
-  ASSISTANT_SERVICE_NAME,
   availabilityConflict,
   clientAvailableAt,
   clientAwayAt,
   isAssistantService,
+  normName,
   isOtherLocation,
   sessionSetting,
   settingMismatch,
@@ -28,7 +28,7 @@ import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
-import { workSettingsSql } from './clinic-settings.ts';
+import { loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 
 /**
@@ -147,6 +147,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   if (!clients.length) return [];
   const clientIds = clients.map((c) => c.id);
   const today = clinicToday(config.timeZone);
+  const rules = await loadNameRules(q);
   const { rows } = await q.query<StandingRow>(
     `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
@@ -170,7 +171,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             (SELECT count(*)::int FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
-                AND (lower(btrim(sv.name)) = lower($3)) = (lower(btrim(osv.name)) = lower($3))
+                AND (${normNameSql('sv.name')} = $3) = (${normNameSql('osv.name')} = $3)
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
@@ -180,7 +181,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
        JOIN staff st ON st.id = ss.staff_id
       WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL
       ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
-    [clientIds, today, ASSISTANT_SERVICE_NAME],
+    [clientIds, today, normName(rules.assistantService)],
   );
   if (!rows.length) return [];
 
@@ -247,14 +248,14 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
         warnings.push({ kind: 'last_day', date: r.last_day });
-      const wrongSetting = settingMismatch(sessionSetting(r.service_name), r.work_settings);
+      const wrongSetting = settingMismatch(sessionSetting(r.service_name, [], rules), r.work_settings);
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
-      const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name });
+      const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules);
       if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
       const side = (client: string, dyad: DyadSetting | null, service: string, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
-        client, dyad, assistant: isAssistantService(service), start, end: start + minutes, location, from, to,
+        client, dyad, assistant: isAssistantService(service, rules), start, end: start + minutes, location, from, to,
       });
       const pair = pairing(
         side(r.client_id, r.dyad, r.service_name, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
@@ -267,13 +268,13 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       }
       warnings.push(...(grouped.get(r.id) ?? []));
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
-      if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name)) {
+      if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name, rules)) {
         const covered = rows.some(
           (a) =>
             a.id !== r.id &&
             a.client_id === r.client_id &&
             a.staff_id !== r.staff_id &&
-            isAssistantService(a.service_name) &&
+            isAssistantService(a.service_name, rules) &&
             a.weekday === r.weekday &&
             toMin(a.start) <= span.startMin &&
             toMin(a.start) + a.minutes >= span.endMin &&
@@ -283,7 +284,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         );
         if (!covered) warnings.push({ kind: 'needs_assistant' });
       }
-      const home = isAssistantService(r.service_name) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
+      const home = isAssistantService(r.service_name, rules) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
@@ -311,6 +312,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
 
 export async function loadSchedule(q: DbClient, config: Config, client: AgreedClient): Promise<AgreedSchedule> {
   // One query at a time: q may be a transaction's client.
+  const rules = await loadNameRules(q);
   const services = await q.query<{ id: string; name: string }>(
     `SELECT s.id, s.name FROM client_services cs JOIN services s ON s.id = cs.service_id
         WHERE cs.client_id = $1 AND cs.deleted_at IS NULL AND s.kind = 'client'
@@ -323,9 +325,9 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
        JOIN client_services cs ON cs.client_id = cas.client_id AND cs.service_id = cas.service_id AND cs.deleted_at IS NULL
        JOIN services sv ON sv.id = cas.service_id
       WHERE cas.client_id = $1 AND cas.deleted_at IS NULL AND sv.kind = 'client'
-        AND lower(btrim(sv.name)) <> lower($2)
+        AND ${normNameSql('sv.name')} <> $2
       ORDER BY lower(sv.name)`,
-    [client.id, ASSISTANT_SERVICE_NAME],
+    [client.id, normName(rules.assistantService)],
   );
   const assistantServiceIds = assistantServices.rows.map((r) => r.service_id);
   const goals = await q.query<GoalRow>(`${GOAL_SELECT} WHERE g.client_id = $1 AND g.deleted_at IS NULL ORDER BY lower(s.name), g.starts_on DESC`, [client.id]);

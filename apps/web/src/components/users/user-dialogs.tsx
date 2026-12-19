@@ -35,7 +35,7 @@ function RoleSummary({ role }: { role: Role }) {
   return (
     <div className="space-y-1 rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
       <p>{text()}</p>
-      <Link to="/roles" className="text-primary underline-offset-4 hover:underline">
+      <Link to="/settings/roles" className="text-primary underline-offset-4 hover:underline">
         Change what each role can do
       </Link>
     </div>

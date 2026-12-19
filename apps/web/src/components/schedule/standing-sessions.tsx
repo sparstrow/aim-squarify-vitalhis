@@ -4,7 +4,6 @@ import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  ASSISTANT_SERVICE_NAME,
   CLIENT_AWAY_REASON_LABELS,
   GOAL_SESSION_LENGTHS,
   NEEDS_ASSISTANT_TEXT,
@@ -29,6 +28,7 @@ import {
   isWarningNote,
   NOTICE_TEXT, groupingText,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -116,7 +116,7 @@ export function warningText(w: StandingWarning): string {
     case 'other_location':
       return usualLocationText(w.location);
     case 'needs_assistant':
-      return `${NEEDS_ASSISTANT_TEXT}: add a standing ${ASSISTANT_SERVICE_NAME} session at the same time`;
+      return `${NEEDS_ASSISTANT_TEXT}: add a standing therapist assistant session at the same time`;
     default:
       return conflictText(w as AvailabilityConflict);
   }
@@ -265,6 +265,7 @@ export function StandingForm({
   onSaved: (next: AgreedSchedule) => void;
   onDone: () => void;
 }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   // A row's service or therapist may no longer be on offer; keep it selectable while editing that row.
@@ -291,7 +292,7 @@ export function StandingForm({
   /** Where the client has a service (locations per service). */
   const usualFor = (id: string) => {
     const { enabled, services: set, options } = schedule.serviceLocations;
-    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name)) return null;
+    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name, rules)) return null;
     return options.find((o) => o.id === set.find((x) => x.serviceId === id)?.locationId) ?? null;
   };
   const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usualFor(serviceId)?.clockifyValue ?? ''));

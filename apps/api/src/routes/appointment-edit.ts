@@ -2,8 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
-  ASSISTANT_SERVICE_NAME,
   appointmentBulkDeleteSchema,
+  normName,
   appointmentBulkUpdateSchema,
   appointmentCreateSchema,
   appointmentUpdateSchema,
@@ -31,7 +31,7 @@ import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
-import { loadClinicSettings, workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 
@@ -602,6 +602,7 @@ export async function appointmentEditRoutes(
 
   /** Booking form: which services need a therapist assistant for this client, who can assist, and rates (with billing.read). */
   app.get('/api/appointments/assistant-options', { preHandler: requirePermission(db, 'appointments.create') }, async (req) => {
+    const rules = await loadNameRules(db);
     const q = z.object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
 
@@ -627,9 +628,9 @@ export async function appointmentEditRoutes(
              JOIN client_services cs ON cs.client_id = cas.client_id AND cs.service_id = cas.service_id AND cs.deleted_at IS NULL
              JOIN services sv ON sv.id = cas.service_id
             WHERE cas.client_id = $1 AND cas.deleted_at IS NULL AND sv.kind = 'client'
-              AND lower(btrim(sv.name)) <> lower($2)
+              AND ${normNameSql('sv.name')} <> $2
             ORDER BY lower(sv.name)`,
-          [client.id, ASSISTANT_SERVICE_NAME],
+          [client.id, normName(rules.assistantService)],
         ),
         db.query<{ id: string; name: string }>(
           `SELECT st.id, st.name
@@ -670,8 +671,8 @@ export async function appointmentEditRoutes(
              FROM client_rates cr
              JOIN services sv ON sv.id = cr.service_id
             WHERE cr.client_id = $1 AND cr.deleted_at IS NULL AND sv.kind = 'client'
-              AND (cr.service_id = ANY($2::uuid[]) OR lower(btrim(sv.name)) = lower($3))`,
-          [client.id, flaggedIds, ASSISTANT_SERVICE_NAME],
+              AND (cr.service_id = ANY($2::uuid[]) OR ${normNameSql('sv.name')} = $3)`,
+          [client.id, flaggedIds, normName(rules.assistantService)],
         );
         for (const r of rateRows) rates[r.name] = r.rate_cents;
       }

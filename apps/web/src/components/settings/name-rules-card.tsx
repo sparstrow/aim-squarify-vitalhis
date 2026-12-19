@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ErrorState } from '@/components/states';
+import { HelpTarget } from '@/components/help/help-target';
+import type { HelpEntry } from '@/components/help/types';
+import { SETTINGS_HELP } from './help';
+
+type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices';
+
+/**
+ * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
+ * cancellations, fees, session settings). Each field saves when it loses focus.
+ */
+export function NameRulesCard({
+  settings,
+  disabled,
+  onSave,
+}: {
+  settings: { data?: ClinicSettings; isError: boolean; error: Error | null; refetch: () => unknown };
+  disabled: boolean;
+  onSave: (nameRules: NameRules) => void;
+}) {
+  const rules = settings.data?.nameRules;
+  const isDefault = !!rules && JSON.stringify(rules) === JSON.stringify(DEFAULT_NAME_RULES);
+  return (
+    <Card className="max-w-2xl">
+      <CardHeader>
+        <CardTitle>
+          <HelpTarget help={SETTINGS_HELP.nameRules}>Name rules</HelpTarget>
+        </CardTitle>
+        <CardDescription>How the app reads Clockify service and tag names. Change them if your names in Clockify are different.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {settings.isError ? (
+          <ErrorState message={settings.error?.message ?? 'Couldn’t load settings.'} onRetry={() => void settings.refetch()} />
+        ) : !rules ? (
+          <Skeleton className="h-40 w-full" />
+        ) : (
+          <div className="space-y-5">
+            <Row id="rule-assistant-service" label="Therapist assistant service" help={SETTINGS_HELP.assistantService} description="The exact name of the assistant’s own service.">
+              <TextField
+                id="rule-assistant-service"
+                value={rules.assistantService}
+                disabled={disabled}
+                maxLength={120}
+                onSave={(assistantService) => onSave({ ...rules, assistantService })}
+              />
+            </Row>
+            {(
+              [
+                ['cancellationServices', 'Cancelled: services starting with', 'Cancellation fees: the session was cancelled.'],
+                ['cancellationTags', 'Cancelled: tags starting with', 'A session with one of these tags was cancelled.'],
+                ['feeServices', 'Other fees: services starting with', 'Fees that aren’t a therapy service.'],
+              ] as const
+            ).map(([key, label, description]) => (
+              <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={description}>
+                <ListField id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
+              </Row>
+            ))}
+            <section className="space-y-3 border-t pt-5">
+              <HelpTarget help={SETTINGS_HELP.settingRules}>
+                <h3 className="text-sm font-medium">Session settings</h3>
+              </HelpTarget>
+              <div className="grid grid-cols-[6rem_1fr_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
+                <span className="max-sm:hidden" />
+                <span className="text-xs text-muted-foreground max-sm:hidden">Words in the service name</span>
+                <span className="text-xs text-muted-foreground max-sm:hidden">Tags</span>
+                {WORK_SETTINGS.map((s: WorkSetting) => (
+                  <SettingRow key={s} setting={s} rules={rules} disabled={disabled} onSave={onSave} />
+                ))}
+              </div>
+            </section>
+            <div className="flex justify-end border-t pt-4">
+              <Button variant="outline" size="sm" disabled={disabled || isDefault} onClick={() => onSave(DEFAULT_NAME_RULES)}>
+                Restore defaults
+              </Button>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SettingRow({ setting, rules, disabled, onSave }: { setting: WorkSetting; rules: NameRules; disabled: boolean; onSave: (r: NameRules) => void }) {
+  const label = WORK_SETTING_LABELS[setting];
+  return (
+    <>
+      <span className="font-medium">{label}</span>
+      <ListField
+        id={`rule-words-${setting}`}
+        ariaLabel={`${label}: words in the service name`}
+        value={rules.settingWords[setting]}
+        disabled={disabled}
+        onSave={(v) => onSave({ ...rules, settingWords: { ...rules.settingWords, [setting]: v } })}
+      />
+      <ListField
+        id={`rule-tags-${setting}`}
+        ariaLabel={`${label}: tags`}
+        value={rules.settingTags[setting]}
+        disabled={disabled}
+        onSave={(v) => onSave({ ...rules, settingTags: { ...rules.settingTags, [setting]: v } })}
+      />
+    </>
+  );
+}
+
+function Row({ id, label, help, description, children }: { id: string; label: string; help: HelpEntry; description: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 max-md:flex-col">
+      <div className="min-w-0 space-y-0.5">
+        <HelpTarget help={help}>
+          <Label htmlFor={id}>{label}</Label>
+        </HelpTarget>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <div className="w-64 shrink-0 max-md:w-full">{children}</div>
+    </div>
+  );
+}
+
+/** One name, saved on blur or Enter; an empty or unchanged value goes back to the saved one. */
+function TextField({ id, value, disabled, maxLength, onSave }: { id: string; value: string; disabled: boolean; maxLength: number; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    // Saved elsewhere (or restored): show the new value.
+    setShown(value);
+    setText(value);
+  }
+  const valid = normName(text) !== '' && text.trim().length <= maxLength;
+  const commit = () => {
+    if (!valid) setText(value);
+    else if (text.trim() !== value) onSave(text.trim());
+  };
+  return (
+    <Input
+      id={id}
+      value={text}
+      maxLength={maxLength}
+      disabled={disabled}
+      aria-invalid={!valid}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+    />
+  );
+}
+
+const splitList = (text: string) =>
+  text
+    .split(',')
+    .map((w) => w.trim())
+    .filter(Boolean);
+
+/** A comma-separated list of names, saved on blur or Enter. */
+function ListField({ id, ariaLabel, value, disabled, onSave }: { id: string; ariaLabel?: string; value: readonly string[]; disabled: boolean; onSave: (v: string[]) => void }) {
+  const joined = value.join(', ');
+  const [text, setText] = useState(joined);
+  const [shown, setShown] = useState(joined);
+  if (joined !== shown) {
+    setShown(joined);
+    setText(joined);
+  }
+  const items = splitList(text);
+  const valid = items.length <= NAME_RULE_LIST_MAX && items.every((w) => w.length <= NAME_RULE_WORD_MAX && normName(w) !== '');
+  const commit = () => {
+    if (!valid) setText(joined);
+    else if (items.join(', ') !== joined) onSave(items);
+  };
+  return (
+    <Input
+      id={id}
+      aria-label={ariaLabel}
+      value={text}
+      placeholder="None"
+      disabled={disabled}
+      aria-invalid={!valid}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+    />
+  );
+}

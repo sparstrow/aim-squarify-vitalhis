@@ -16,7 +16,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
-import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { excludedSql } from '../lib/exclusions.ts';
 
 interface SessionRow {
@@ -44,6 +44,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
   const ws = config.clockify.workspaceIds;
 
   app.post('/api/calendar/query', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
+    const rules = await loadNameRules(db);
     const q = calendarQuerySchema.parse(req.body);
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
@@ -190,7 +191,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         staffName: s.staff_name,
         location: s.location,
         room: s.room,
-        setting: sessionSetting(s.task_name, s.tags ?? []),
+        setting: sessionSetting(s.task_name, s.tags ?? [], rules),
         // Clients to avoid: only for those who may see the list (staff.read and clients.read).
         excluded: seesExclusions && s.excluded,
       })),

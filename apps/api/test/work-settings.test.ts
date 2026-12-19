@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sessionSetting, settingMismatch, type AgreedSchedule, type AvailabilityCheck, type AvailabilityCheckMany, type CalendarResponse, type DraftWeek, type StaffMember } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES as R, sessionSetting, settingMismatch, type AgreedSchedule, type AvailabilityCheck, type AvailabilityCheckMany, type CalendarResponse, type DraftWeek, type StaffMember } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -58,16 +58,16 @@ afterAll(async () => t?.close());
 
 describe('session setting', () => {
   it('reads the setting from tags first, then the service name', () => {
-    expect(sessionSetting('ABA Direct - Clinic')).toBe('clinic');
-    expect(sessionSetting('Speech Therapy - In home')).toBe('in_home');
-    expect(sessionSetting('OT - In-Home')).toBe('in_home');
-    expect(sessionSetting('ABA Direct - Online')).toBe('online');
-    expect(sessionSetting('ABA Direct - In home', ['Unit 411', 'community'])).toBe('community');
-    expect(sessionSetting('ABA Direct - Clinic', ['School'])).toBe('school');
+    expect(sessionSetting('ABA Direct - Clinic', [], R)).toBe('clinic');
+    expect(sessionSetting('Speech Therapy - In home', [], R)).toBe('in_home');
+    expect(sessionSetting('OT - In-Home', [], R)).toBe('in_home');
+    expect(sessionSetting('ABA Direct - Online', [], R)).toBe('online');
+    expect(sessionSetting('ABA Direct - In home', ['Unit 411', 'community'], R)).toBe('community');
+    expect(sessionSetting('ABA Direct - Clinic', ['School'], R)).toBe('school');
     // Cancellation fees and services that name no setting aren't checked.
-    expect(sessionSetting('Cancellation Fee - ABA Clinic')).toBeNull();
-    expect(sessionSetting('ABA Supervision')).toBeNull();
-    expect(sessionSetting(null)).toBeNull();
+    expect(sessionSetting('Cancellation Fee - ABA Clinic', [], R)).toBeNull();
+    expect(sessionSetting('ABA Supervision', [], R)).toBeNull();
+    expect(sessionSetting(null, [], R)).toBeNull();
     expect(settingMismatch('in_home', ['clinic'])).toBe('in_home');
     expect(settingMismatch('clinic', ['clinic'])).toBeNull();
     expect(settingMismatch('in_home', [])).toBeNull();

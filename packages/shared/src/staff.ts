@@ -21,28 +21,11 @@ export const STATUS_NOTE_MAX = 200;
 
 /**
  * Where they work (scheduling plan step 5): the settings a therapist works in. None set = not
- * checked. A session's setting comes from its service name and tags (`sessionSetting`).
+ * checked. A session's setting comes from its service name and tags (`sessionSetting`, name-rules.ts).
  */
 export const WORK_SETTINGS = ['clinic', 'in_home', 'online', 'community', 'school'] as const;
 export type WorkSetting = (typeof WORK_SETTINGS)[number];
 export const WORK_SETTING_LABELS: Record<WorkSetting, string> = { clinic: 'Clinic', in_home: 'In-home', online: 'Online', community: 'Community', school: 'School' };
-
-/**
- * The setting of a session: a Community or School tag first, then the service name ("ABA Direct -
- * In home", "Speech Therapy - Clinic", "ABA Direct - Online"). Cancellation fees and services
- * that name no setting give null (nothing to check).
- */
-export function sessionSetting(serviceName: string | null | undefined, tagNames: readonly string[] = []): WorkSetting | null {
-  const tags = tagNames.map((t) => t.trim().toLowerCase());
-  if (tags.includes('community')) return 'community';
-  if (tags.includes('school')) return 'school';
-  const name = serviceName?.trim().toLowerCase() ?? '';
-  if (!name || name.startsWith('cancellation')) return null;
-  if (/\bin[\s-]?home\b/.test(name)) return 'in_home';
-  if (/\bonline\b/.test(name)) return 'online';
-  if (/\bclinic\b/.test(name)) return 'clinic';
-  return null;
-}
 
 /** The session's setting when they have settings set and it isn't one of them, else null. */
 export function settingMismatch(setting: WorkSetting | null, works: readonly WorkSetting[] | null | undefined): WorkSetting | null {

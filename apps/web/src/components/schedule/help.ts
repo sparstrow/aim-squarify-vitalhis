@@ -88,12 +88,12 @@ export const SCHEDULE_HELP = {
   },
   therapistAssistant: {
     title: 'Therapist assistant',
-    body: 'Switch it on for any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a Therapy Assistance session at the same time, and standing sessions or appointments without one show a warning.',
+    body: 'Switch it on for any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a therapist assistant session at the same time, and standing sessions or appointments without one show a warning.',
     note: 'Warnings never block saving or booking.',
   },
   preferredAssistants: {
     title: 'Preferred assistants',
-    body: 'Therapist assistants the team prefers for this client. Listed first and prefilled in the booking form. Only active staff who provide Therapy Assistance and aren’t on the client’s avoid list can be added.',
+    body: 'Therapist assistants the team prefers for this client. Listed first and prefilled in the booking form. Only active staff who provide the therapist assistant service and aren’t on the client’s avoid list can be added.',
     note: 'The note is for the team only. Never clinical details.',
   },
   clientPartDay: {

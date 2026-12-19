@@ -742,7 +742,7 @@ export function StaffPage() {
         actions={
           canManageAccess ? (
             <Button variant="outline" size="sm" asChild>
-              <Link to="/users">
+              <Link to="/settings/users">
                 <KeyRound aria-hidden="true" />
                 Users
               </Link>

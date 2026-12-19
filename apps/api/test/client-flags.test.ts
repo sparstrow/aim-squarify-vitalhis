@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AgreedSchedule, AvailabilityCheck, AvailabilityCheckMany, ClientDetail, CoverResult, DraftWeek, SlotFinderResult } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES as R, type AgreedSchedule, type AvailabilityCheck, type AvailabilityCheckMany, type ClientDetail, type CoverResult, type DraftWeek, type SlotFinderResult } from '@vitalhis/shared';
 import { keptFor, keptInstead, type FlagSet } from '../src/lib/client-flags.ts';
 import { createUser } from '../src/users/create.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
@@ -79,14 +79,14 @@ describe('who a client keeps', () => {
   const set: FlagSet = { notice: false, kept: [{ id: '1', name: 'Leo', services: [{ id: 's-aba', name: 'ABA Direct - Clinic' }] }] };
 
   it('applies only to the services they are kept for, and never to assistants', () => {
-    expect(keptInstead(set, '2', { id: 's-aba' })).toEqual(['Leo']);
-    expect(keptInstead(set, '2', { name: 'aba direct -  clinic' })).toEqual(['Leo']);
-    expect(keptInstead(set, '1', { id: 's-aba' })).toBeNull();
-    expect(keptFor(set, { id: 's-speech', name: 'Speech' })).toBeNull();
-    expect(keptFor(set, { name: 'Therapist Assistant' })).toBeNull();
+    expect(keptInstead(set, '2', { id: 's-aba' }, R)).toEqual(['Leo']);
+    expect(keptInstead(set, '2', { name: 'aba direct -  clinic' }, R)).toEqual(['Leo']);
+    expect(keptInstead(set, '1', { id: 's-aba' }, R)).toBeNull();
+    expect(keptFor(set, { id: 's-speech', name: 'Speech' }, R)).toBeNull();
+    expect(keptFor(set, { name: 'Therapist Assistant' }, R)).toBeNull();
     // Nothing known about the service: warn.
-    expect(keptInstead(set, '2', {})).toEqual(['Leo']);
-    expect(keptFor(undefined, { id: 's-aba' })).toBeNull();
+    expect(keptInstead(set, '2', {}, R)).toEqual(['Leo']);
+    expect(keptFor(undefined, { id: 's-aba' }, R)).toBeNull();
   });
 });
 
