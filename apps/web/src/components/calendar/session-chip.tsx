@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import { CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
@@ -12,12 +12,14 @@ export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room';
 
 /** Full description for the tooltip and screen readers. */
 export function describeSession(s: CalendarSession): string {
+  const statusLabel = s.status && s.status.kind !== 'scheduled' && s.status.kind !== 'completed' ? s.status.label : null;
   return [
     formatTimeRange(s.startAt, s.endAt),
     s.clientName ?? 'No client',
     s.serviceName ?? 'No service',
     s.staffName ? `with ${s.staffName}` : null,
     [s.location, s.room].filter(Boolean).join(' · ') || null,
+    statusLabel,
   ]
     .filter(Boolean)
     .join(', ');
@@ -71,6 +73,27 @@ export function SessionChip({
       ];
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
+  const statusKind = s.status?.kind ?? null;
+  const cancelled = statusKind === 'cancelled';
+  const unconfirmed = statusKind === 'unconfirmed';
+  const other = statusKind === 'other';
+  const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
+  const primaryField = fields.find((f) => f !== 'time');
+  const markBadge = statusMark ? (
+    <span
+      className={cn(
+        compact ? 'max-w-[55%] shrink-0' : 'max-w-full',
+        'truncate rounded px-1 text-[9.5px] leading-tight font-semibold',
+        cancelled
+          ? 'bg-destructive/15 text-destructive'
+          : unconfirmed
+            ? 'bg-warning/20 text-amber-800 dark:text-warning'
+            : 'bg-warning/15 text-amber-800 dark:text-warning',
+      )}
+    >
+      {statusMark}
+    </span>
+  ) : null;
   return (
     <button
       type="button"
@@ -87,6 +110,7 @@ export function SessionChip({
         'transition-[box-shadow,transform,filter] duration-(--dur-instant) ease-(--ease-standard) hover:brightness-[0.97] active:scale-[0.98] dark:hover:brightness-110',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
+        cancelled && 'opacity-60',
         !s.endAt && 'border-dashed',
         s.draft && 'border-2 border-dashed border-primary/70',
         issues.length > 0 && 'border-destructive ring-1 ring-destructive',
@@ -95,20 +119,33 @@ export function SessionChip({
       )}
     >
       {compact ? (
-        <span className="block truncate">
-          {parts.map((p, i) => (
-            <span key={p.f} className={cn(p.f === 'time' && 'font-semibold tabular-nums')}>
-              {i > 0 && ' · '}
-              {p.v}
-            </span>
-          ))}
+        <span className="flex items-center gap-1">
+          <span className={cn('min-w-0 truncate', cancelled && 'line-through')}>
+            {parts.map((p, i) => (
+              <span key={p.f} className={cn(p.f === 'time' && 'font-semibold tabular-nums')}>
+                {i > 0 && ' · '}
+                {p.v}
+              </span>
+            ))}
+          </span>
+          {markBadge}
         </span>
       ) : (
-        parts.map((p) => (
-          <span key={p.f} className={cn('block truncate', p.f === 'time' ? 'font-semibold tabular-nums' : p.f === fields.find((f) => f !== 'time') ? 'font-medium' : 'opacity-80')}>
-            {p.v}
-          </span>
-        ))
+        parts.map((p, i) => {
+          const isPrimary = p.f === primaryField;
+          const struck = cancelled && (p.f === 'time' || isPrimary);
+          const lineClass = cn(
+            p.f === 'time' ? 'font-semibold tabular-nums' : isPrimary ? 'font-medium' : 'opacity-80',
+            struck && 'line-through',
+          );
+          return (
+            <Fragment key={p.f}>
+              <span className={cn('block truncate', lineClass)}>{p.v}</span>
+              {/* On its own line, so it never squeezes out the time in a narrow column. */}
+              {i === Math.min(1, parts.length - 1) && markBadge && <span className="flex">{markBadge}</span>}
+            </Fragment>
+          );
+        })
       )}
     </button>
   );

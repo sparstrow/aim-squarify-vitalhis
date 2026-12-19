@@ -27,7 +27,7 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 
 Within a group, best first: already sees this client, wants more hours (under their weekly minimum), fits more days, fewer problems, least booked against their maximum, then by name. Each row shows the hours booked that week and the weekly goal.
 
-**About the client** (when one is chosen): a note above the groups when the client is away at that time, already has a session then, or doesn't take this service.
+**About the client** (when one is chosen): a note above the groups when the client is away at that time, already has a session then, or doesn't take this service. Days when the clinic or chosen location is closed for a [holiday](../holidays/README.md) are left out of the days checked and listed in `closed`.
 
 **Actions:** **Book** opens the booking form with the therapist, client, service (matched by name once the client's services load), day, start, length and (for a weekly slot) a weekly series of that many sessions filled in. **Add to draft** (when a client is chosen and the first day's week has a draft) puts the session in that week's draft. Nothing is booked from the finder itself.
 

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  closedAt,
   DRAFT_SCOPES,
   draftToCheck,
   draftSessionCreateSchema,
@@ -30,6 +31,7 @@ import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockif
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
 import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
 
 /**
@@ -316,40 +318,84 @@ export async function draftWeekRoutes(
       let created = 0;
       let linked = 0;
       let away = 0;
+      let closed = 0;
       if (input.source !== 'empty') {
+        const closedDays = await loadClosedDays(tx, input.weekStart, addDaysIso(input.weekStart, 6));
         const params: unknown[] = [input.weekStart, config.timeZone, ws, ...(input.source === 'draft' ? [input.copyFrom] : [])];
-        const n = params.length;
-        const { rows: counts } = await tx.query<{ created: number; linked: number; away: number }>(
-          `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room) AS (${sourceSql(input.source)}),
-           chk AS (
-             SELECT cand.*, EXISTS (
-                      SELECT 1 FROM clockify_time_entries e
-                        JOIN clients c ON c.id = cand.client_id
-                        JOIN staff st ON st.id = cand.staff_id
-                        JOIN services sv ON sv.id = cand.service_id
-                       WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = c.workspace_id
-                         AND e.clockify_project_id = c.clockify_project_id AND e.clockify_user_id = st.clockify_user_id
-                         AND e.task_name = sv.name AND e.start_at = ((cand.on_date + cand.start_time) AT TIME ZONE $2)
-                    ) AS linked,
-                    EXISTS (
-                      SELECT 1 FROM client_time_off t
-                       WHERE t.client_id = cand.client_id AND t.deleted_at IS NULL AND cand.on_date BETWEEN t.starts_on AND t.ends_on
-                         AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
-                              AND cand.start_time::interval < t.end_time::interval))
-                    ) AS away
-               FROM cand),
-           ins AS (
-             INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by)
-             SELECT $${n + 1}::uuid, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, $${n + 2}::uuid, $${n + 2}::uuid
-               FROM chk WHERE NOT linked AND NOT away
-             RETURNING 1)
-           SELECT (SELECT count(*) FROM ins)::int AS created, (SELECT count(*) FROM chk WHERE linked)::int AS linked,
-                  (SELECT count(*) FROM chk WHERE away AND NOT linked)::int AS away`,
-          [...params, weekId, req.auth!.user.id],
+        const { rows: cands } = await tx.query<{
+          standing_session_id: string | null;
+          client_id: string;
+          service_id: string;
+          staff_id: string;
+          date: string;
+          start: string;
+          minutes: number;
+          location: string | null;
+          room: string | null;
+          linked: boolean;
+          away: boolean;
+        }>(
+          `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room) AS (${sourceSql(input.source)})
+           SELECT cand.standing_session_id, cand.client_id, cand.service_id, cand.staff_id,
+                  to_char(cand.on_date, 'YYYY-MM-DD') AS date, left(cand.start_time::text, 5) AS start,
+                  cand.minutes, cand.location, cand.room,
+                  EXISTS (
+                    SELECT 1 FROM clockify_time_entries e
+                      JOIN clients c ON c.id = cand.client_id
+                      JOIN staff st ON st.id = cand.staff_id
+                      JOIN services sv ON sv.id = cand.service_id
+                     WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = c.workspace_id
+                       AND e.clockify_project_id = c.clockify_project_id AND e.clockify_user_id = st.clockify_user_id
+                       AND e.task_name = sv.name AND e.start_at = ((cand.on_date + cand.start_time) AT TIME ZONE $2)
+                  ) AS linked,
+                  EXISTS (
+                    SELECT 1 FROM client_time_off t
+                     WHERE t.client_id = cand.client_id AND t.deleted_at IS NULL AND cand.on_date BETWEEN t.starts_on AND t.ends_on
+                       AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
+                            AND cand.start_time::interval < t.end_time::interval))
+                  ) AS away
+             FROM cand`,
+          params,
         );
-        created = counts[0]!.created;
-        linked = counts[0]!.linked;
-        away = counts[0]!.away;
+        const toInsert: typeof cands = [];
+        for (const r of cands) {
+          if (r.linked) {
+            linked++;
+            continue;
+          }
+          if (r.away) {
+            away++;
+            continue;
+          }
+          const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
+          if (closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location)) {
+            closed++;
+            continue;
+          }
+          toInsert.push(r);
+        }
+        if (toInsert.length) {
+          await tx.query(
+            `INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, created_by, updated_by)
+             SELECT $1::uuid, u.standing_session_id, u.client_id, u.service_id, u.staff_id, u.on_date::date, u.start_time::time, u.minutes, u.location, u.room, $2::uuid, $2::uuid
+               FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::uuid[], $7::text[], $8::text[], $9::int[], $10::text[], $11::text[])
+                 AS u(standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room)`,
+            [
+              weekId,
+              req.auth!.user.id,
+              toInsert.map((r) => r.standing_session_id),
+              toInsert.map((r) => r.client_id),
+              toInsert.map((r) => r.service_id),
+              toInsert.map((r) => r.staff_id),
+              toInsert.map((r) => r.date),
+              toInsert.map((r) => `${r.start}:00`),
+              toInsert.map((r) => r.minutes),
+              toInsert.map((r) => r.location),
+              toInsert.map((r) => r.room),
+            ],
+          );
+          created = toInsert.length;
+        }
       }
       await audit(req, tx, 'schedule.week_created', weekId, {
         weekStart: input.weekStart,
@@ -358,9 +404,10 @@ export async function draftWeekRoutes(
         sessions: created,
         linked,
         away,
+        closed,
       });
       const { payload } = await loadWeek(tx, config, input.weekStart);
-      return { ...payload, linked, away };
+      return { ...payload, linked, away, closed };
     });
     return reply.code(201).send(result);
   });
@@ -612,6 +659,9 @@ export async function draftWeekRoutes(
 
   interface PublishRow {
     id: string;
+    date: string;
+    start: string;
+    minutes: number;
     start_at: Date;
     end_at: Date;
     location: string | null;
@@ -651,8 +701,10 @@ export async function draftWeekRoutes(
     let matched = 0;
     const errors = new Map<PublishError, number>();
     try {
+      const closedDays = await loadClosedDays(db, weekStart, addDaysIso(weekStart, 6));
       const { rows } = await db.query<PublishRow>(
-        `SELECT d.id, (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
+        `SELECT d.id, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
+                (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
                 ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
                 d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
                 c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
@@ -668,8 +720,22 @@ export async function draftWeekRoutes(
       // Clockify's lists, once per workspace / project for this publish.
       const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
       const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const defaultStatuses = new Map<string, Promise<string | null>>();
       const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
       const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
+      const defaultStatusOf = (w: string) => {
+        const fieldId = config.clockify.statusFieldId;
+        if (!fieldId) return Promise.resolve(null);
+        let p = defaultStatuses.get(w);
+        if (!p) {
+          p = api
+            .listCustomFields(w)
+            .then((fs) => fs.find((f) => f.id === fieldId)?.defaultValue ?? null)
+            .catch(() => null);
+          defaultStatuses.set(w, p);
+        }
+        return p;
+      };
 
       const fail = async (id: string, code: PublishError) => {
         errors.set(code, (errors.get(code) ?? 0) + 1);
@@ -712,9 +778,16 @@ export async function draftWeekRoutes(
           return;
         }
 
+        const startMin = Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5));
+        if (closedAt(closedDays, { date: r.date, startMin, endMin: startMin + r.minutes }, r.location)) {
+          return fail(r.id, 'clinic_closed');
+        }
+
+        const status = await defaultStatusOf(r.workspace_id);
         const customFields: EntryUpdate['customFields'] = [];
         if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
         if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
+        if (status && config.clockify.statusFieldId) customFields.push({ customFieldId: config.clockify.statusFieldId, value: status });
         let entry;
         try {
           entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
@@ -749,6 +822,7 @@ export async function draftWeekRoutes(
             customFields,
             location: r.location,
             room: r.room,
+            status,
           });
           await writeAudit(tx, {
             ...auditContext(req),

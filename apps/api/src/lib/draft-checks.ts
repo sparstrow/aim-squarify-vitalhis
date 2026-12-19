@@ -1,4 +1,4 @@
-import { availabilityConflict, clientAvailableAt, clientAwayAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -8,6 +8,7 @@ import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-gro
 import { cancelledSql, loadNameRules } from './clinic-settings.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
+import { loadClosedDays } from './holidays.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -132,6 +133,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
+  const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
   const dyads = await loadDyads(
@@ -196,6 +198,8 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
+    const closed = closedAt(closedDays, span, d.location);
+    if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
     if (clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
 
     const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);

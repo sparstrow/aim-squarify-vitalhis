@@ -28,7 +28,7 @@ class FakeClockify implements ClockifyClient {
     return [{ id: WS, name: 'Clinic' }];
   }
   async listCustomFields() {
-    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE' }];
+    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE', allowedValues: [], defaultValue: null }];
   }
   async detailedReport() {
     return entries;
@@ -496,7 +496,7 @@ describe('availability on the calendar and in the session form', () => {
       hours: [],
     });
     // Mon Jan 14, 10:00–11:00 Toronto: inside 09:00–17:00 (two touching blocks).
-    expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null, booked: 0, dyad: null, clientAway: false, outsideAvailability: false, wrongSetting: null, excluded: false, keep: null, notice: false });
+    expect(await check('2030-01-14T15:00:00Z', '2030-01-14T16:00:00Z')).toEqual({ staffId: anaId, hoursSet: true, conflict: null, booked: 0, dyad: null, clientAway: false, closed: null, outsideAvailability: false, wrongSetting: null, excluded: false, keep: null, notice: false });
     // 11:30–12:30 spans the two blocks: still fine.
     expect((await check('2030-01-14T16:30:00Z', '2030-01-14T17:30:00Z')).conflict).toBeNull();
     // 16:30–17:30 runs past 17:00.

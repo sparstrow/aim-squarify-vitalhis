@@ -138,6 +138,13 @@ function SessionCard({ s }: { s: CoverSession }) {
               <Badge variant="outline">Client away</Badge>
             </HelpTarget>
           )}
+          {s.closed && (
+            <HelpTarget help={COVER_HELP.clinicClosed}>
+              <Badge variant="outline" title={s.closed}>
+                Clinic closed
+              </Badge>
+            </HelpTarget>
+          )}
           {s.outsideTimeOff && (
             <HelpTarget help={COVER_HELP.outsideTimeOff}>
               <Badge variant="outline">Outside their time off</Badge>
@@ -148,7 +155,11 @@ function SessionCard({ s }: { s: CoverSession }) {
         <FlagNotes s={s} />
       </CardHeader>
       <CardContent className="p-0">
-        {!s.serviceId ? (
+        {s.closed && !s.candidates.length && !s.dyads.length ? (
+          <p className="px-4 py-4 text-sm text-muted-foreground">
+            The clinic is closed then ({s.closed}), so there is nothing to cover.
+          </p>
+        ) : !s.serviceId ? (
           <p className="px-4 py-4 text-sm text-muted-foreground">
             This session’s service isn’t one of ours, so nobody can be checked. Set its service in Appointments.
           </p>
@@ -164,7 +175,7 @@ function SessionCard({ s }: { s: CoverSession }) {
                 ))}
               </ul>
             ) : (
-              <p className="px-4 pt-1 pb-3 text-sm">{s.clientAway ? 'Nobody is free.' : nobodyText(s, almost.length)}</p>
+              <p className="px-4 pt-1 pb-3 text-sm">{s.closed ? `The clinic is closed then (${s.closed}).` : s.clientAway ? 'Nobody is free.' : nobodyText(s, almost.length)}</p>
             )}
             {s.dyads.length > 0 && (
               <div className="border-t">
@@ -226,7 +237,7 @@ export function CoverPage() {
   if (!allowed) return <NoAccess />;
 
   const result = cover.data;
-  const toCover = result?.sessions.filter((s) => !s.clientAway && !s.outsideTimeOff) ?? [];
+  const toCover = result?.sessions.filter((s) => !s.clientAway && !s.closed && !s.outsideTimeOff) ?? [];
   const nobody = toCover.filter((s) => !s.candidates.some((c) => c.group === 'fits')).length;
 
   return (

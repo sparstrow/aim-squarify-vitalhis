@@ -104,7 +104,10 @@ export const slotCandidateSchema = z.object({
 export type SlotCandidate = z.infer<typeof slotCandidateSchema>;
 
 export const slotFinderResultSchema = z.object({
+  /** The days looked at: closed ones are left out. */
   dates: z.array(z.string()),
+  /** Days asked for that the clinic is closed at that time, with the holiday's name. */
+  closed: z.array(z.object({ date: z.string(), name: z.string() })),
   service: z.object({ id: z.uuid(), name: z.string(), setting: z.enum(WORK_SETTINGS).nullable() }),
   /** Notes about the client at this slot, when one was chosen. */
   client: z

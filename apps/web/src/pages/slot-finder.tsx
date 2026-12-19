@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, CalendarSearch, ChevronDown, ChevronRight, ClipboardPlus, SearchX } from 'lucide-react';
+import { CalendarOff, CalendarPlus, CalendarSearch, ChevronDown, ChevronRight, ClipboardPlus, SearchX } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CLIENT_AWAY_REASON_LABELS,
@@ -104,9 +104,14 @@ export function SlotFinderPage() {
     });
 
   const client = options.data?.clients.find((c) => c.id === asked?.clientId);
-  const draftWeek = asked ? weekOf(new Date(`${asked.date}T00:00:00`)) : null;
+  const firstOpenDate = result?.dates[0] ?? asked?.date;
+  const draftWeek = firstOpenDate ? weekOf(new Date(`${firstOpenDate}T00:00:00`)) : null;
   const canDraft = !!client && !!draftWeek && !!options.data?.draftWeeks.includes(draftWeek);
   const minutes = asked ? toMin(asked.end) - toMin(asked.start) : 0;
+  const closedLine =
+    result && result.closed.length > 0
+      ? `Closed on ${result.closed.map((c) => `${day(c.date)} (${c.name})`).join(', ')}, so ${result.closed.length === 1 ? 'it isn’t' : 'they aren’t'} offered.`
+      : null;
   const groups: { group: SlotGroup; title: string; help: (typeof SLOT_FINDER_HELP)[keyof typeof SLOT_FINDER_HELP]; list: SlotCandidate[] }[] = result
     ? [
         { group: 'fits', title: 'Fits', help: SLOT_FINDER_HELP.fits, list: result.candidates.filter((c) => c.group === 'fits') },
@@ -128,7 +133,7 @@ export function SlotFinderPage() {
               booking.openAt!({
                 staffId: c.staffId,
                 ...(client ? { clientId: client.projectId } : {}),
-                date: asked.date,
+                date: firstOpenDate ?? asked.date,
                 startTime: asked.start,
                 durationMinutes: minutes,
                 repeatWeeks: asked.weeks,
@@ -153,7 +158,7 @@ export function SlotFinderPage() {
                   clientId: client!.id,
                   serviceId: asked.serviceId,
                   staffId: c.staffId,
-                  date: asked.date,
+                  date: firstOpenDate ?? asked.date,
                   start: asked.start,
                   minutes,
                   location: asked.location ?? null,
@@ -330,13 +335,20 @@ export function SlotFinderPage() {
         <EmptyState icon={<CalendarSearch />} title="Pick a slot to start">
           Choose a day, a time and a service, then press Find. Add a client to check their therapists to avoid and their own time off.
         </EmptyState>
+      ) : result.dates.length === 0 ? (
+        <EmptyState icon={<CalendarOff />} title={result.closed.length === 1 ? 'The clinic is closed that day' : 'The clinic is closed on every day asked'}>
+          {closedLine ?? 'There are no open days left in the range asked.'} Pick another day or time.
+        </EmptyState>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {result.service.name}, {formatHm(asked!.start)}–{formatHm(asked!.end)},{' '}
-            {result.dates.length > 1 ? `every ${weekdayFmt.format(new Date(`${result.dates[0]}T00:00:00`))} for ${result.dates.length} weeks from ${day(result.dates[0]!)}` : longDate.format(new Date(`${result.dates[0]}T00:00:00`))}
-            {result.client ? ` · ${result.client.name}` : ''}
-          </p>
+          <div className="space-y-1">
+            <p className="text-sm text-muted-foreground">
+              {result.service.name}, {formatHm(asked!.start)}–{formatHm(asked!.end)},{' '}
+              {result.dates.length > 1 ? `every ${weekdayFmt.format(new Date(`${result.dates[0]}T00:00:00`))} for ${result.dates.length} weeks from ${day(result.dates[0]!)}` : longDate.format(new Date(`${result.dates[0]}T00:00:00`))}
+              {result.client ? ` · ${result.client.name}` : ''}
+            </p>
+            {closedLine && <p className="text-sm text-muted-foreground">{closedLine}</p>}
+          </div>
 
           {result.client && (!result.client.takesService || result.client.away.length > 0 || result.client.booked.length > 0 || result.client.outside.length > 0) && (
             <Alert>

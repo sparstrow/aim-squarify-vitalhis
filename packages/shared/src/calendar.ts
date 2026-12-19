@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { CARE_STATUSES } from './clients.ts';
+import { closedDaySchema } from './holidays.ts';
+import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { clientAwaySchema } from './schedule.ts';
 import { WORK_SETTINGS } from './staff.ts';
 
@@ -55,6 +57,8 @@ export const calendarSessionSchema = z.object({
   staffName: z.string().nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** What to show (`shownStatus`), without "(Billable)" words for people without billing.status. Null: not known. */
+  status: z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) }).nullable(),
   /** Clinic, In-home, Online, Community or School, from the service and tags (null = not known). */
   setting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (shown to those who may see it). */
@@ -116,6 +120,8 @@ export const calendarResponseSchema = z.object({
   ),
   /** Time off of the clients shown, in the range (dates and times only, no reason): "Away" in the Client view. */
   clientAway: z.array(clientAwaySchema),
+  /** Days in the range the clinic or a location is closed (Settings → Holidays), by date. */
+  closed: z.array(closedDaySchema),
   /** First and last day (YYYY-MM-DD) of the people shown who have either set: days outside are marked. */
   employment: z.array(z.object({ staffId: z.string().uuid(), startsOn: z.string().nullable(), lastDay: z.string().nullable() })),
   /** Settings the people shown work in, for those who have any set: a session in another gets the red outline. */

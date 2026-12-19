@@ -32,7 +32,7 @@ import { HttpError } from '../lib/errors.ts';
 import { buildWorkbook, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
- * Locations, units and rooms, with opening hours and holidays (see packages/shared/src/locations.ts).
+ * Locations, units and rooms, with opening hours (see packages/shared/src/locations.ts).
  * Settings, not PHI: reads of them aren't audited, changes are. Usage counts sessions from synced
  * entries; it returns counts only, and the read is audited.
  */
@@ -89,10 +89,10 @@ const toRoom = (r: RoomRow): Room => ({
 });
 const ROOM_COLUMNS = 'id, location_id, unit_id, name, clockify_value, capacity, discipline_ids';
 
-/** Every location that isn't deleted (or just one), with its units, rooms, hours and holidays. */
+/** Every location that isn't deleted (or just one), with its units, rooms and hours. */
 export async function loadLocations(db: DbClient, onlyId?: string): Promise<Location[]> {
   const id = onlyId ?? null;
-  const [locs, units, rooms, hours, holidays] = await Promise.all([
+  const [locs, units, rooms, hours] = await Promise.all([
     db.query<{ id: string; name: string; clockify_value: string; address: string | null }>(
       `SELECT id, name, clockify_value, address FROM locations
         WHERE deleted_at IS NULL AND ($1::uuid IS NULL OR id = $1) ORDER BY lower(name), id`,
@@ -115,11 +115,6 @@ export async function loadLocations(db: DbClient, onlyId?: string): Promise<Loca
          FROM location_hours WHERE ($1::uuid IS NULL OR location_id = $1) ORDER BY weekday`,
       [id],
     ),
-    db.query<{ location_id: string; date: string; name: string; repeats_yearly: boolean }>(
-      `SELECT location_id, to_char(on_date, 'YYYY-MM-DD') AS date, name, repeats_yearly
-         FROM location_holidays WHERE ($1::uuid IS NULL OR location_id = $1) ORDER BY on_date`,
-      [id],
-    ),
   ]);
   return locs.rows.map((l) => ({
     id: l.id,
@@ -129,9 +124,6 @@ export async function loadLocations(db: DbClient, onlyId?: string): Promise<Loca
     units: units.rows.filter((u) => u.location_id === l.id).map<Unit>((u) => ({ id: u.id, locationId: u.location_id, name: u.name })),
     rooms: rooms.rows.filter((r) => r.location_id === l.id).map(toRoom),
     hours: hours.rows.filter((h) => h.location_id === l.id).map(({ weekday, opens, closes }) => ({ weekday, opens, closes })),
-    holidays: holidays.rows
-      .filter((h) => h.location_id === l.id)
-      .map(({ date, name, repeats_yearly }) => ({ date, name, repeatsYearly: repeats_yearly })),
   }));
 }
 
@@ -322,20 +314,14 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
 
   app.put('/api/locations/:id/hours', { preHandler: requirePermission(db, 'locations.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const { hours, holidays } = locationHoursUpdateSchema.parse(req.body);
+    const { hours } = locationHoursUpdateSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
       await lockLocation(tx, id);
       await tx.query(`DELETE FROM location_hours WHERE location_id = $1`, [id]);
-      await tx.query(`DELETE FROM location_holidays WHERE location_id = $1`, [id]);
       await tx.query(
         `INSERT INTO location_hours (location_id, weekday, opens, closes)
          SELECT $1, u.weekday, u.opens::time, u.closes::time FROM unnest($2::smallint[], $3::text[], $4::text[]) AS u(weekday, opens, closes)`,
         [id, hours.map((h) => h.weekday), hours.map((h) => `${h.opens}:00`), hours.map((h) => `${h.closes}:00`)],
-      );
-      await tx.query(
-        `INSERT INTO location_holidays (location_id, on_date, name, repeats_yearly)
-         SELECT $1, u.on_date::date, u.name, u.repeats FROM unnest($2::text[], $3::text[], $4::boolean[]) AS u(on_date, name, repeats)`,
-        [id, holidays.map((h) => h.date), holidays.map((h) => h.name), holidays.map((h) => h.repeatsYearly)],
       );
       await writeAudit(tx, {
         ...auditContext(req),
@@ -343,7 +329,7 @@ export async function locationRoutes(app: FastifyInstance, { config, db }: { con
         outcome: 'success',
         entityType: 'location',
         entityId: id,
-        metadata: { openDays: hours.length, holidays: holidays.length },
+        metadata: { openDays: hours.length },
       });
     });
     return loadLocation(db, id);

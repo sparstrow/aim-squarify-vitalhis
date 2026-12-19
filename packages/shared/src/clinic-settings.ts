@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ASSISTANT_COVERAGE } from './assistant.ts';
 import { nameRulesSchema } from './name-rules.ts';
+import { statusBillingSchema } from './status-billing.ts';
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -21,9 +22,11 @@ export const clinicSettingsSchema = z.object({
   aiChat: z.boolean(),
   /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
   nameRules: nameRulesSchema,
+  /** Cancellation policy: what picking a Session Status does to billing. */
+  statusBilling: statusBillingSchema,
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
-/** Change one or more switches; left out = unchanged. nameRules is replaced as a whole. */
+/** Change one or more switches; left out = unchanged. nameRules and statusBilling are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;

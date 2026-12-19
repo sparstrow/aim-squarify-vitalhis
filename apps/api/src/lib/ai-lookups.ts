@@ -192,9 +192,10 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         const sync = await read<SyncStatus>('GET /api/clockify/sync-status');
         used.syncedAt = sync.workspaces.map((w) => w.lastSuccessAt).filter((d) => d !== null).sort()[0] ?? null;
         const all = r.summary.count <= r.appointments.length;
-        // The clinic's name rules (Settings): which services and tags mean a cancelled session.
+        // The clinic's name rules (Settings): which statuses, services and tags mean a cancelled session.
         const { nameRules } = await read<ClinicSettings>('GET /api/settings');
-        const cancelled = (a: { tags: string[]; serviceName: string | null }) => isCancelledSession(a.serviceName, a.tags, nameRules);
+        const cancelled = (a: AppointmentsResponse['appointments'][number]) =>
+          a.status?.kind === 'cancelled' || isCancelledSession(a.serviceName, a.tags, nameRules);
         const on = r.appointments.filter((a) => !cancelled(a));
         const groups = new Map<string | null, { sessions: number; seconds: number }>();
         const key = { client: 'clientName', staff: 'staffName', service: 'serviceName', location: 'location' } as const;
@@ -225,6 +226,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               therapist: a.staffName,
               location: a.location,
               room: a.room,
+              ...(a.status ? { status: a.status.label } : {}),
               ...(cancelled(a) ? { cancelled: true } : {}),
               tags: a.tags,
               ...(money && a.amountCents !== null ? { amount: a.amountCents / 100 } : {}),
@@ -236,7 +238,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
 
     add(
       'who_is_away',
-      'Therapists’ time off (approved, or pending the owner’s OK), clients’ time away, and therapists’ last days, between two dates (up to 42 days). Never says why someone is away: that isn’t shared here.',
+      'Therapists’ time off (approved, or pending the owner’s OK), clients’ time away, clinic holidays (closed days), and therapists’ last days, between two dates (up to 42 days). Never says why someone is away: that isn’t shared here.',
       z.object({ from: date, to: date }),
       async (i) => {
         const r = await read<CalendarResponse>('POST /api/calendar/query', { ...range(i.from, i.to, 42), view: 'staff' });
@@ -247,6 +249,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
           data: {
             therapistsAway: r.timeOff.map((t) => ({ therapist: staff.get(t.staffId), from: t.startsOn, to: t.endsOn, hours: t.hours.length ? t.hours : 'whole day', status: t.status })),
             clientsAway: r.clientAway.map((c) => ({ client: clients.get(c.clientId), from: c.startsOn, to: c.endsOn, hours: c.start ? { start: c.start, end: c.end } : 'whole day' })),
+            closed: r.closed.map((c) => ({ date: c.date, name: c.name, where: c.locationName ?? 'whole clinic', hours: c.start ? { start: c.start, end: c.end } : 'whole day' })),
             lastDays: r.employment.flatMap((e) => (e.lastDay && e.lastDay >= i.from && e.lastDay <= i.to ? [{ therapist: staff.get(e.staffId), lastDay: e.lastDay }] : [])),
           },
         };
@@ -354,12 +357,17 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
           location: i.location ? pick(options.locations, i.location, 'location', true).value : null,
         });
         const { client } = r;
-        const shown = i.therapist ? [pick(r.candidates, i.therapist, 'active therapist')] : r.candidates.filter((c) => c.group !== 'cant').slice(0, MAX_CANDIDATES);
+        const shown = !r.dates.length
+          ? []
+          : i.therapist
+            ? [pick(r.candidates, i.therapist, 'active therapist')]
+            : r.candidates.filter((c) => c.group !== 'cant').slice(0, MAX_CANDIDATES);
         return {
           source: { label: 'Slot Finder', to: '/slot-finder' },
           data: {
             service: service.name,
             dates: r.dates,
+            closed: r.closed,
             ...(client ? { client: { name: client.name, takesService: client.takesService, awayOn: client.away.map((a) => a.date), alreadyBookedOn: client.booked, outsideTheirTimesOn: client.outside } } : {}),
             fitCount: r.candidates.filter((c) => c.group === 'fits').length,
             therapists: shown.map(candidate),
@@ -390,6 +398,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               service: s.serviceName,
               location: s.location,
               clientAway: s.clientAway,
+              closed: s.closed,
               tellFamilyBeforeAChange: s.notice,
               clientKeepsOnly: s.keptOnly,
               couldTakeIt: s.candidates.slice(0, 6).map(candidate),

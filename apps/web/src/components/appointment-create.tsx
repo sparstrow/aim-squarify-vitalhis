@@ -40,6 +40,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
+import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api, ApiRequestError } from '@/lib/api';
@@ -91,6 +92,8 @@ interface Form {
   until: string;
   location: string;
   room: string;
+  /** Non-null only when the person picked a status different from defaultStatus. */
+  status: string | null;
   tagIds: string[];
   billable: boolean;
 }
@@ -116,6 +119,7 @@ function initialForm(d: CreateDefaults): Form {
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
     location: '',
     room: '',
+    status: null,
     tagIds: [],
     billable: true,
   };
@@ -212,8 +216,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 
   const all = occurrences(form);
   const tooMany = all.length > APPOINTMENT_CREATE_MAX;
-  const starts = all.slice(0, APPOINTMENT_CREATE_MAX).filter((d) => !skipped.has(key(d)));
-  const sessions = starts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + form.durationMinutes * 60_000).toISOString() }));
+  const unskippedStarts = all.slice(0, APPOINTMENT_CREATE_MAX).filter((d) => !skipped.has(key(d)));
+  const checkedSessions = unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + form.durationMinutes * 60_000).toISOString() }));
   const first = all[0] ?? null;
   const firstEnd = first ? new Date(first.getTime() + form.durationMinutes * 60_000) : null;
 
@@ -260,16 +264,22 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
 
   const check = useQuery({
-    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, serviceName, sessions],
+    queryKey: ['staff-availability', 'check-many', form.staffId, location, form.clientId, setting, serviceName, checkedSessions],
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, service: serviceName, sessions },
+        body: { staffId: form.staffId, location, projectId: form.clientId || null, setting, service: serviceName, sessions: checkedSessions },
       }),
-    enabled: !!form.staffId && sessions.length > 0 && !bookingOutcome,
+    enabled: !!form.staffId && checkedSessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
+  const checks = new Map(check.data && check.data.results.length === checkedSessions.length ? checkedSessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
+  // Sessions on a clinic holiday can't be booked: left out of the count and not sent.
+  const closedStarts = new Set([...checks.entries()].filter(([, c]) => !!c.closed).map(([k]) => k));
+  const sessions = checkedSessions.filter((s) => !closedStarts.has(s.start));
+  const singleClosed = !form.repeat && first ? (checks.get(key(first))?.closed ?? null) : null;
+
   const assistantCheck = useQuery({
     queryKey: ['staff-availability', 'check-many', assistantStaffId, location, form.clientId, setting, sessions],
     queryFn: () =>
@@ -281,13 +291,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
-  const checks = new Map(check.data && check.data.results.length === sessions.length ? sessions.map((s, i) => [s.start, check.data!.results[i]!]) : []);
   const assistantChecks = new Map(
     alsoBookAssistant && assistantStaffId && assistantCheck.data && assistantCheck.data.results.length === sessions.length
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -316,6 +325,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
   const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
+  const statuses = lists.data?.statuses ?? [];
+  const defaultStatus = lists.data?.defaultStatus ?? null;
+
   const body: AppointmentCreate | null =
     form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
       ? {
@@ -326,6 +338,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           tagIds: form.tagIds,
           location: form.location.trim() || null,
           room: form.room.trim() || null,
+          ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
           sessions,
         }
       : null;
@@ -357,6 +370,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         tagIds: b.tagIds,
         location: b.location,
         room: b.room,
+        ...(b.status ? { status: b.status } : {}),
         sessions: assistantSessions,
       };
       try {
@@ -449,7 +463,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
                   // Clients and tags belong to a workspace: keep them only within the same one.
                   if (ws !== workspaceId) {
-                    set({ staffId, clientId: '', serviceId: null, tagIds: [] });
+                    set({ staffId, clientId: '', serviceId: null, status: null, tagIds: [] });
                     setAssistantStaffId('');
                     setAssistantTouched(false);
                     setBookAssistant(true);
@@ -852,6 +866,21 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             </p>
           )}
 
+          {statuses.length > 0 && (
+            <div className="space-y-1.5">
+              <HelpTarget help={APPOINTMENTS_HELP.statusCreate}>
+                <Label htmlFor={`${ids}-status`}>Status</Label>
+              </HelpTarget>
+              <StatusSelect
+                id={`${ids}-status`}
+                value={form.status ?? defaultStatus ?? ''}
+                options={statuses}
+                onChange={(v) => set({ status: v === defaultStatus ? null : v })}
+                disabled={locked}
+              />
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <HelpTarget help={APPOINTMENTS_HELP.tags}>
               <Label htmlFor={`${ids}-tags`}>Tags</Label>
@@ -894,31 +923,35 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 ? 'Pick a therapist, client and service'
                 : tooMany
                   ? `At most ${APPOINTMENT_CREATE_MAX} sessions at once`
-                  : !sessions.length
-                    ? 'No sessions to book'
-                    : excluded
-                      ? 'Can’t be booked with this client'
-                      : assistantMissingPick
-                        ? assistantChoices.length
-                          ? 'Pick a therapist assistant'
-                          : 'No assistant available — untick to book without one'
-                        : assistantExcluded
-                          ? 'Assistant can’t be booked with this client'
-                          : totalWarnings
-                            ? `${totalWarnings} with a warning`
-                            : hasAnyNote
-                              ? otherLocation
-                                ? 'Check the location'
-                                : bookingNote || wrongSetting
-                                ? 'Check the therapist note'
-                                : 'Check the assistant note'
-                              : alsoBookAssistant
-                                ? sessions.length === 1
-                                  ? 'Therapist and assistant, saved to Clockify'
-                                  : `${sessions.length} sessions (+ assistant), saved to Clockify`
-                                : sessions.length === 1
-                                  ? 'Saved to Clockify'
-                                  : `${sessions.length} sessions, saved to Clockify`}
+                  : singleClosed
+                    ? `The clinic is closed then: ${singleClosed}.`
+                    : !sessions.length
+                      ? closedStarts.size > 0
+                        ? 'The clinic is closed on every date'
+                        : 'No sessions to book'
+                      : excluded
+                        ? 'Can’t be booked with this client'
+                        : assistantMissingPick
+                          ? assistantChoices.length
+                            ? 'Pick a therapist assistant'
+                            : 'No assistant available. Untick to book without one'
+                          : assistantExcluded
+                            ? 'Assistant can’t be booked with this client'
+                            : totalWarnings
+                              ? `${totalWarnings} with a warning`
+                              : hasAnyNote
+                                ? otherLocation
+                                  ? 'Check the location'
+                                  : bookingNote || wrongSetting
+                                  ? 'Check the therapist note'
+                                  : 'Check the assistant note'
+                                : alsoBookAssistant
+                                  ? sessions.length === 1
+                                    ? 'Therapist and assistant, saved to Clockify'
+                                    : `${sessions.length} sessions (+ assistant), saved to Clockify`
+                                  : sessions.length === 1
+                                    ? 'Saved to Clockify'
+                                    : `${sessions.length} sessions, saved to Clockify`}
             </span>
             <Button type="button" variant="outline" className="max-md:flex-1" onClick={onDone} disabled={save.isPending}>
               Cancel
@@ -939,6 +972,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 function BookingOutcomeAlert({ outcome }: { outcome: BookingOutcome }) {
   const t = outcome.therapist;
   const a = outcome.assistant;
+  const tSkippedClosed = t.results.filter((r) => r.status === 'skipped' && r.code === 'clinic_closed').length;
+  const tSkippedDup = t.results.filter((r) => r.status === 'skipped' && r.code !== 'clinic_closed').length;
   if (!a) {
     return (
       <Alert variant={t.created ? 'default' : 'destructive'} role="status">
@@ -947,15 +982,23 @@ function BookingOutcomeAlert({ outcome }: { outcome: BookingOutcome }) {
           Booked {t.created} of {t.results.length}
         </AlertTitle>
         <AlertDescription>
-          {[t.skipped && `${t.skipped} already booked, so skipped`, t.failed && `${t.failed} not booked`].filter(Boolean).join('; ')}. Each one is marked below.
+          {[
+            tSkippedDup && `${tSkippedDup} already booked, so skipped`,
+            tSkippedClosed && `${tSkippedClosed} skipped (clinic closed)`,
+            t.failed && `${t.failed} not booked`,
+          ]
+            .filter(Boolean)
+            .join('; ')}
+          . Each one is marked below.
         </AlertDescription>
       </Alert>
     );
   }
-  const therapistBookedCount = t.created + t.skipped;
+  const therapistBookedCount = t.created + tSkippedDup;
   const assistantCreated = a.result?.created ?? 0;
   const assistantFailed = a.error ? a.requested.length : (a.result?.failed ?? 0);
-  const assistantSkipped = a.result?.skipped ?? 0;
+  const aSkippedClosed = a.result?.results.filter((r) => r.status === 'skipped' && r.code === 'clinic_closed').length ?? 0;
+  const aSkippedDup = a.result?.results.filter((r) => r.status === 'skipped' && r.code !== 'clinic_closed').length ?? 0;
   const assistantHasProblem = !!a.error || assistantFailed > 0;
   const title =
     assistantHasProblem && therapistBookedCount > 0
@@ -965,7 +1008,8 @@ function BookingOutcomeAlert({ outcome }: { outcome: BookingOutcome }) {
       : `Therapist: ${t.created} of ${t.results.length} booked · Assistant: ${assistantCreated} of ${a.requested.length} booked`;
   const therapistParts = [
     t.created && `${t.created} booked`,
-    t.skipped && `${t.skipped} already booked`,
+    tSkippedDup && `${tSkippedDup} already booked`,
+    tSkippedClosed && `${tSkippedClosed} skipped (clinic closed)`,
     t.failed && `${t.failed} not booked`,
   ]
     .filter(Boolean)
@@ -974,7 +1018,8 @@ function BookingOutcomeAlert({ outcome }: { outcome: BookingOutcome }) {
     ? a.error
     : [
         assistantCreated && `${assistantCreated} booked`,
-        assistantSkipped && `${assistantSkipped} already booked`,
+        aSkippedDup && `${aSkippedDup} already booked`,
+        aSkippedClosed && `${aSkippedClosed} skipped (clinic closed)`,
         assistantFailed && `${assistantFailed} not booked`,
       ]
         .filter(Boolean)
@@ -1020,6 +1065,7 @@ function SessionList(p: {
     return (
       p.outcome.has(k) ||
       p.assistantRequested.has(k) ||
+      !!c?.closed ||
       !!c?.conflict ||
       !!c?.booked ||
       c?.dyad === 'ok' ||
@@ -1035,7 +1081,7 @@ function SessionList(p: {
   };
   const rows = p.showAll ? p.starts : p.starts.filter(shown);
   if (!rows.length) return null;
-  const included = p.starts.length - p.starts.filter((d) => p.skipped.has(key(d))).length;
+  const included = p.starts.filter((d) => !p.skipped.has(key(d)) && !p.checks.get(key(d))?.closed).length;
   return (
     <section aria-label="Sessions to book" className="space-y-1.5">
       {p.showAll && (
@@ -1058,12 +1104,17 @@ function SessionList(p: {
           const r = p.outcome.get(k);
           const ar = p.assistantOutcome.get(k);
           const aWasRequested = p.assistantRequested.has(k);
+          const closed = !r ? (c?.closed ?? null) : null;
           const end = new Date(d.getTime() + p.durationMinutes * 60_000);
           const note = r
             ? r.status === 'created'
               ? null
-              : r.message
-            : c?.conflict
+              : (r.message ?? (r.code === 'clinic_closed' ? 'The clinic is closed then.' : r.status === 'failed' ? 'Not booked' : 'Skipped'))
+            : closed
+              ? p.showAll
+                ? `Clinic closed: ${closed}`
+                : `The clinic is closed then: ${closed}.`
+              : c?.conflict
               ? conflictText(c.conflict)
               : c && doubleBooked(c)
                 ? `${c.booked === 1 ? 'Already has a session then' : `Already has ${c.booked} sessions then`}${Array.isArray(c.dyad) ? `. ${dyadRefusedText(c.dyad)}` : ''}`
@@ -1080,7 +1131,7 @@ function SessionList(p: {
           const assistantNote = ar
             ? ar.status === 'created'
               ? null
-              : (ar.message ?? (ar.status === 'failed' ? 'Not booked' : 'Skipped'))
+              : (ar.message ?? (ar.code === 'clinic_closed' ? 'The clinic is closed then.' : ar.status === 'failed' ? 'Not booked' : 'Skipped'))
             : aWasRequested && p.assistantError
               ? `Not booked (${p.assistantError})`
               : !r && ac?.conflict
@@ -1094,8 +1145,9 @@ function SessionList(p: {
                     : null;
           const assistantNoHours = !r && !aWasRequested && !assistantNote && ac && !ac.hoursSet;
           const assistantFailedRow = (aWasRequested && !!p.assistantError) || ar?.status === 'failed';
+          const struckOut = off || (!!closed && p.showAll);
           return (
-            <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', off && 'text-muted-foreground')}>
+            <li key={k} className={cn('flex items-center gap-2 px-3 py-2 text-sm', struckOut && 'text-muted-foreground')}>
               <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
                 {r?.status === 'created' && !assistantFailedRow ? (
                   <CircleCheck className="size-4 text-success" />
@@ -1103,6 +1155,8 @@ function SessionList(p: {
                   <AlertTriangle className="size-4 text-warning" />
                 ) : r ? (
                   <CircleSlash className={cn('size-4', r.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')} />
+                ) : closed ? (
+                  <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
                 ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
@@ -1112,14 +1166,20 @@ function SessionList(p: {
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span className={cn('block tabular-nums', off && 'line-through')}>
+                <span className={cn('block tabular-nums', struckOut && 'line-through')}>
                   {rowDate.format(d)} · {timeFmt.format(d)}–{timeFmt.format(end)}
                 </span>
                 {r?.status === 'created' && (
                   <span className="block text-xs text-success">{hasAssistantOutcome ? 'Therapist: Booked' : 'Booked'}</span>
                 )}
                 {note && !off && (
-                  <span className={cn('block text-xs', r?.status === 'skipped' ? 'text-muted-foreground' : !r && !c?.conflict ? 'text-warning' : 'text-destructive')}>
+                  <span
+                    role={closed && !p.showAll ? 'alert' : undefined}
+                    className={cn(
+                      'block text-xs',
+                      r?.status === 'skipped' ? 'text-muted-foreground' : !r && !closed && !c?.conflict ? 'text-warning' : 'text-destructive',
+                    )}
+                  >
                     {hasAssistantOutcome && r ? `Therapist: ${note}` : note}
                   </span>
                 )}
@@ -1143,7 +1203,7 @@ function SessionList(p: {
                 {assistantNoHours && !off && <span className="block text-xs text-muted-foreground">Assistant: No hours set for this day</span>}
                 {off && <span className="block text-xs">Won’t be booked</span>}
               </span>
-              {p.onToggle && (
+              {p.onToggle && !closed && (
                 <Button
                   type="button"
                   variant="ghost"

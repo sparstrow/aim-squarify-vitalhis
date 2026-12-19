@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { CalendarX2, Link2Off, SearchX, TriangleAlert } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,6 +12,7 @@ import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { ClientDaysLegend, type ClientDays } from '@/components/calendar/client-days';
+import { ClosedDayBadges, ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
@@ -71,7 +72,7 @@ function rangeFor(view: ScheduleView, date: Date): { from: Date; to: Date } {
  * Day view: one column per staff member with sessions that day (a clinic runs many sessions at once,
  * so a single day column would be unreadable). Unknown staff share one column.
  */
-function staffColumns(day: Date, sessions: CalendarSession[]): TimeColumn[] {
+function staffColumns(day: Date, sessions: CalendarSession[], dayClosed: readonly ClosedDay[]): TimeColumn[] {
   const byStaff = new Map<string, { name: string; sessions: CalendarSession[] }>();
   for (const s of sessions) {
     const key = s.staffId ?? 'unknown';
@@ -81,7 +82,22 @@ function staffColumns(day: Date, sessions: CalendarSession[]): TimeColumn[] {
   }
   const cols = [...byStaff].sort(([ak, a], [bk, b]) => (ak === 'unknown' ? 1 : bk === 'unknown' ? -1 : a.name.localeCompare(b.name)));
   if (!cols.length) {
-    return [{ key: dayKey(day), label: format(day, 'EEEE, MMM d'), header: <span className="text-sm font-medium">{format(day, 'EEEE, MMM d')}</span>, sessions: [], highlight: isToday(day), day }];
+    return [
+      {
+        key: dayKey(day),
+        label: format(day, 'EEEE, MMM d'),
+        header: (
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="text-sm font-medium">{format(day, 'EEEE, MMM d')}</span>
+            <ClosedDayBadges closed={dayClosed} />
+          </span>
+        ),
+        sessions: [],
+        highlight: isToday(day),
+        day,
+        closed: dayClosed,
+      },
+    ];
   }
   return cols.map(([key, c]) => ({
     key,
@@ -100,6 +116,7 @@ function staffColumns(day: Date, sessions: CalendarSession[]): TimeColumn[] {
     sessions: c.sessions,
     highlight: isToday(day),
     day,
+    closed: dayClosed,
   }));
 }
 
@@ -225,21 +242,30 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
 
   if (!allowed) return <NoAccess />;
 
-  const dayColumn = (d: Date): TimeColumn => ({
-    key: dayKey(d),
-    label: format(d, 'EEEE, MMM d'),
-    header: (
-      <span className="flex flex-col items-center leading-tight">
-        <span className="text-[11px] text-muted-foreground">{format(d, 'EEE')}</span>
-        <span className={cn('text-sm font-medium', isToday(d) && 'text-primary')}>{format(d, 'MMM d')}</span>
-      </span>
-    ),
-    sessions: byDay.get(dayKey(d)) ?? [],
-    highlight: isToday(d),
-    day: d,
-    staffId,
-    client,
-  });
+  const closed = data?.closed ?? [];
+  const dayColumn = (d: Date): TimeColumn => {
+    const dayClosed = closedOnDay(closed, d);
+    return {
+      key: dayKey(d),
+      label: format(d, 'EEEE, MMM d'),
+      header: (
+        <span className="flex min-w-0 flex-col items-center leading-tight">
+          <span className="text-[11px] text-muted-foreground">{format(d, 'EEE')}</span>
+          <span className={cn('text-sm font-medium', isToday(d) && 'text-primary')}>{format(d, 'MMM d')}</span>
+          <ClosedDayBadges closed={dayClosed} align="center" />
+        </span>
+      ),
+      sessions: byDay.get(dayKey(d)) ?? [],
+      highlight: isToday(d),
+      day: d,
+      staffId,
+      client,
+      closed: dayClosed,
+    };
+  };
+  const dateClosed = closedOnDay(closed, date);
+  const dateSessions = byDay.get(dayKey(date)) ?? [];
+  const showDayBanner = view === 'day' && !single && dateSessions.length > 0 && dateClosed.length > 0;
   const columns: TimeColumn[] =
     view !== 'day'
       ? phone
@@ -247,8 +273,14 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         : week.map(dayColumn)
       : single
         ? [dayColumn(date)]
-        : staffColumns(date, byDay.get(dayKey(date)) ?? []);
-  const agendaGroups = [...byDay].map(([k, list]) => ({ day: new Date(`${k}T00:00:00`), sessions: list }));
+        : staffColumns(date, dateSessions, dateClosed);
+  const agendaKeys = new Set(byDay.keys());
+  if (!narrowed) {
+    for (const c of closed) agendaKeys.add(c.date);
+  }
+  const agendaGroups = [...agendaKeys]
+    .sort()
+    .map((k) => ({ day: new Date(`${k}T00:00:00`), sessions: byDay.get(k) ?? [] }));
 
   let body;
   if (query.isError) body = <ErrorState message="The calendar could not be loaded." onRetry={() => void query.refetch()} />;
@@ -265,9 +297,9 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         Nothing in this range matches the search or filters.
       </EmptyState>
     );
-  else if (view === 'agenda' && sessions.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
-  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} />;
-  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} />;
+  else if (view === 'agenda' && agendaGroups.length === 0) body = <EmptyState icon={<CalendarX2 />} title={EMPTY_TITLE[view]}>Try another month.</EmptyState>;
+  else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} />;
+  else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} closed={closed} />;
   else {
     const timeGrid = (
       <TimeColumns
@@ -291,7 +323,12 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
     body =
       phone && view === 'week' ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <DayStrip days={week} selected={selectedDay} onSelect={setSelectedDay} hasSessions={new Set(byDay.keys())} />
+          <DayStrip days={week} selected={selectedDay} onSelect={setSelectedDay} hasSessions={new Set(byDay.keys())} closed={closed} />
+          {timeGrid}
+        </div>
+      ) : showDayBanner ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <ClosedDayBanner closed={dateClosed} />
           {timeGrid}
         </div>
       ) : (
@@ -344,6 +381,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
                 <DisciplineLegend disciplines={disciplines} />
                 {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
                 {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
+                {closed.length > 0 && <ClosedDaysLegend />}
               </div>
             </PhoneMore>
           </div>

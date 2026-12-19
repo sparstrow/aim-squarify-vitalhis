@@ -86,19 +86,25 @@ describe('name rules (shared helpers)', () => {
 });
 
 describe('name rules in SQL', () => {
-  const rows: [string | null, string[]][] = [
-    ['Cancellation Fee - ABA', []],
-    ['ABA Direct', ['Cancellation - 24hr Notice (Non-Billable)']],
-    ['ABA Direct', ['No-Show']],
-    ['ABA Direct', ['Unit 411']],
-    [null, []],
-    ["O'Brien’s fee", ["Parent's request"]],
+  const rows: [string | null, string[], string | null][] = [
+    ['Cancellation Fee - ABA', [], null],
+    ['ABA Direct', ['Cancellation - 24hr Notice (Non-Billable)'], null],
+    ['ABA Direct', ['No-Show'], null],
+    ['ABA Direct', ['Unit 411'], null],
+    [null, [], null],
+    ["O'Brien’s fee", ["Parent's request"], null],
+    ['ABA Direct', [], 'Cancellation - More than 24hr Notice (Non-Billable)'],
+    ['ABA Direct', [], 'Free Emergency Cancellation'],
+    ['ABA Direct', [], 'No Show'],
   ];
   it('cancelledSql agrees with isCancelledSession, for the defaults and for custom rules', async () => {
     for (const rules of [R, custom]) {
-      for (const [task, tags] of rows) {
-        const { rows: out } = await t.db.query<{ c: boolean }>(`SELECT ${cancelledSql('e', rules)} AS c FROM (VALUES ($1::text, $2::text[])) AS e(task_name, tags)`, [task, tags]);
-        expect(out[0]!.c, `${task} ${tags.join('|')}`).toBe(isCancelledSession(task, tags, rules));
+      for (const [task, tags, status] of rows) {
+        const { rows: out } = await t.db.query<{ c: boolean }>(
+          `SELECT ${cancelledSql('e', rules)} AS c FROM (VALUES ($1::text, $2::text[], $3::text)) AS e(task_name, tags, session_status)`,
+          [task, tags, status],
+        );
+        expect(out[0]!.c, `${task} ${tags.join('|')} ${status}`).toBe(isCancelledSession(task, tags, rules, status));
       }
     }
   });

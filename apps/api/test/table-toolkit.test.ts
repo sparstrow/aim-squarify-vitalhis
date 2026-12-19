@@ -66,8 +66,8 @@ class FakeClockify implements ClockifyClient {
   }
   async listCustomFields() {
     return [
-      { id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE' },
-      { id: ROOM, name: 'Room', type: 'TXT', status: 'VISIBLE' },
+      { id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE', allowedValues: [], defaultValue: null },
+      { id: ROOM, name: 'Room', type: 'TXT', status: 'VISIBLE', allowedValues: [], defaultValue: null },
     ];
   }
   async detailedReport() {
