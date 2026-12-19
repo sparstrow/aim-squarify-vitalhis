@@ -5,7 +5,7 @@ import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
 import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-grouping.ts';
-import { cancelledSql } from './slot-finder.ts';
+import { cancelledSql, loadNameRules } from './clinic-settings.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 
@@ -67,6 +67,7 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
   const out = new Map<string, DraftWarning[]>();
   const grouping = await loadGrouping(q, [...new Set(drafts.map((d) => d.clientId))]);
   if (!grouping.size) return out;
+  const rules = await loadNameRules(q);
   const first = drafts.map((d) => d.date).sort()[0]!;
   const { rows: booked } = await q.query<{ client_id: string; day: string; start: number; minutes: number; location: string | null; task_name: string | null }>(
     `SELECT c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day,
@@ -75,14 +76,14 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
        FROM clockify_time_entries e
        JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
       WHERE c.id = ANY($1::uuid[]) AND e.workspace_id = ANY($2::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
-        AND NOT ${cancelledSql('e')}
+        AND NOT ${cancelledSql('e', rules)}
         AND e.start_at >= date_trunc('week', $4::date)::timestamp AT TIME ZONE $3
         AND e.start_at < (date_trunc('week', $4::date) + interval '7 days') AT TIME ZONE $3`,
     [groupedIds(grouping), ws, timeZone, first],
   );
   const sessions = [
-    ...booked.map((b) => ({ id: null, client: b.client_id, session: groupSession(b.day, b.start, b.start + b.minutes, b.location, b.task_name) })),
-    ...drafts.map((d) => ({ id: d.id, client: d.clientId, session: groupSession(d.date, toMin(d.start), toMin(d.start) + d.minutes, d.location, d.serviceName, d.discipline) })),
+    ...booked.map((b) => ({ id: null, client: b.client_id, session: groupSession(rules, b.day, b.start, b.start + b.minutes, b.location, b.task_name) })),
+    ...drafts.map((d) => ({ id: d.id, client: d.clientId, session: groupSession(rules, d.date, toMin(d.start), toMin(d.start) + d.minutes, d.location, d.serviceName, d.discipline) })),
   ];
   const of = (client: string) => sessions.filter((s) => s.client === client).map((s) => s.session);
   for (const s of sessions) if (s.id) out.set(s.id, groupingOf(grouping, s.client, s.session, of));
@@ -93,6 +94,7 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
 export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[]): Promise<Map<string, DraftWarning[]>> {
   const out = new Map<string, DraftWarning[]>();
   if (!drafts.length) return out;
+  const rules = await loadNameRules(q);
   const staffIds = [...new Set(drafts.map((d) => d.staffId))];
   const dates = drafts.map((d) => d.date).sort();
   const from = new Date(Math.min(...drafts.map((d) => d.startAt.getTime())));
@@ -155,7 +157,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
   const draftSide = (d: DraftToCheck): DyadSide => ({
     client: `${d.workspaceId}|${d.projectId}`,
     dyad: dyads.of(d.clientId),
-    assistant: isAssistantService(d.serviceName),
+    assistant: isAssistantService(d.serviceName, rules),
     start: d.startAt.getTime(),
     end: d.endAt.getTime(),
     location: d.location,
@@ -163,7 +165,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
   const entrySide = (x: EntryRow): DyadSide => ({
     client: x.clockify_project_id ? `${x.workspace_id}|${x.clockify_project_id}` : null,
     dyad: dyads.ofProject(x.workspace_id, x.clockify_project_id),
-    assistant: isAssistantService(x.task_name),
+    assistant: isAssistantService(x.task_name, rules),
     start: x.start_at.getTime(),
     end: entryEnd(x),
     location: x.location,
@@ -187,7 +189,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
 
     const flag = flags.of(d.clientId);
-    const keep = keptInstead(flag, d.staffId, { name: d.serviceName });
+    const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules);
     if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
     if (flag?.notice && changed.has(d.id)) warnings.push({ kind: 'tell_family' });
     warnings.push(...(grouped.get(d.id) ?? []));
@@ -196,7 +198,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
     if (clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
 
-    const wrongSetting = settingMismatch(sessionSetting(d.serviceName), d.workSettings);
+    const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
 
     if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
@@ -215,14 +217,14 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
       warnings.push({ kind: 'staff_booked', drafts: mineDrafts.length, clockify: mineClockify.length });
       if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
     }
-    const dAssist = isAssistantService(d.serviceName);
-    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName) === dAssist).length;
+    const dAssist = isAssistantService(d.serviceName, rules);
+    const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName, rules) === dAssist).length;
     const clientClockify = live.filter(
       (x) =>
         x.workspace_id === d.workspaceId &&
         x.clockify_project_id === d.projectId &&
         x.clockify_user_id !== d.clockifyUserId &&
-        isAssistantService(x.task_name) === dAssist,
+        isAssistantService(x.task_name, rules) === dAssist,
     ).length;
     if (clientDrafts || clientClockify) warnings.push({ kind: 'client_booked', drafts: clientDrafts, clockify: clientClockify });
 

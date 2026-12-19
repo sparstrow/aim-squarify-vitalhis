@@ -27,6 +27,7 @@ import {
   type NamedOption,
   type ServiceOptions,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -314,6 +315,7 @@ export function TagPicker(props: {
 // ─── Edit form ───
 
 function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
+  const rules = useNameRules();
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => toForm(a), [a]);
@@ -517,6 +519,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
               ? sessionSetting(
                   services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null),
                   options.data.tags.filter((t) => form.tagIds.includes(t.id)).map((t) => t.name),
+                  rules,
                 )
               : undefined
           }

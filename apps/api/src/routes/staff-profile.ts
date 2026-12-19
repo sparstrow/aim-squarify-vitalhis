@@ -44,7 +44,7 @@ import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
-import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
 import { loadDyads } from '../lib/dyad.ts';
 import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
@@ -279,6 +279,7 @@ async function dyadAtSpans(
   overlaps: OverlapRow[][],
   times: { start: string; end: string; assistant: boolean; location: string | null }[],
 ): Promise<('ok' | DyadRefusal[] | null)[]> {
+  const rules = await loadNameRules(q);
   if (!overlaps.some((o) => o.length)) return times.map(() => null);
   const dyads = await loadDyads(q, [workspace], [], [...overlaps.flat().flatMap((r) => (r.clockify_project_id ? [r.clockify_project_id] : [])), ...(projectId ? [projectId] : [])]);
   return times.map((t, i) => {
@@ -287,7 +288,7 @@ async function dyadAtSpans(
       overlaps[i]!.map((r) => ({
         client: r.clockify_project_id,
         dyad: dyads.ofProject(workspace, r.clockify_project_id),
-        assistant: isAssistantService(r.task_name),
+        assistant: isAssistantService(r.task_name, rules),
         start: r.start_at.getTime(),
         end: (r.end_at ?? r.start_at).getTime(),
         location: r.location,
@@ -452,6 +453,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    * names, notes or client data (a count only).
    */
   app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
+    const rules = await loadNameRules(db);
     const q = availabilityCheckQuerySchema.parse(req.body);
     const { rows } = await db.query<{
       staff_id: string | null;
@@ -489,11 +491,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
-    const mine = { start: q.start, end: q.end, projectId, assistant: isAssistantService(rows[0].task_name), location: q.location ?? null };
+    const mine = { start: q.start, end: q.end, projectId, assistant: isAssistantService(rows[0].task_name, rules), location: q.location ?? null };
     const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
     const own = rows[0].clockify_project_id;
     const flags = await loadClientFlags(db, [rows[0].workspace_id], [], [own, projectId].filter((p): p is string => !!p));
-    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: q.service ?? rows[0].task_name });
+    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: q.service ?? rows[0].task_name }, rules);
     // The family whose session is being changed is the session's own, not one picked in the form.
     // To the minute: the form drops the seconds a timer records.
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
@@ -501,7 +503,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
     if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
-    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? []);
+    const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
     const [schedules, off] = await Promise.all([
       loadScheduleHours(db, [staffId]),
@@ -541,6 +543,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    * put them? Counts only; no names or client data.
    */
   app.post('/api/staff-availability/check-many', { preHandler: requirePermission(db, ['appointments.create', 'appointments.edit']) }, async (req) => {
+    const rules = await loadNameRules(db);
     const q = availabilityCheckManyQuerySchema.parse(req.body);
     const {
       rows: [staff],
@@ -605,7 +608,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       q.sessions.map((s) => ({ ...s, assistant: false, location: q.location ?? null })),
     );
     const flags = q.projectId ? await loadClientFlags(db, [staff.workspace_id], [], [q.projectId]) : null;
-    const keep = keptInstead(flags?.ofProject(staff.workspace_id, q.projectId), q.staffId, { name: q.service });
+    const keep = keptInstead(flags?.ofProject(staff.workspace_id, q.projectId), q.staffId, { name: q.service }, rules);
     const body: AvailabilityCheckMany = {
       bookingNote,
       keep,

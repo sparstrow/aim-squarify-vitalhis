@@ -24,6 +24,8 @@ import {
   type SyncStatus,
   type TimeOffList,
   type Weekday,
+  isCancelledSession,
+  type ClinicSettings,
 } from '@vitalhis/shared';
 import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso } from './agreed-schedule.ts';
@@ -47,7 +49,8 @@ type ReadRoute =
   | `GET /api/staff/${string}/availability`
   | `GET /api/staff/${string}/time-off`
   | 'GET /api/cover/staff'
-  | 'POST /api/cover';
+  | 'POST /api/cover'
+  | 'GET /api/settings';
 
 /** A lookup's problem, in words the AI can pass on. */
 class LookupError extends Error {}
@@ -57,8 +60,6 @@ const MAX_CANDIDATES = 15;
 /** The route's largest page: up to this many, hours are added up here without the cancelled ones. */
 const PAGE = 500;
 const hours = (seconds: number) => Math.round(seconds / 36) / 100;
-/** Same rule as `cancelledSql`: a tag starting "Cancel", or a cancellation fee. */
-const cancelled = (a: { tags: string[]; serviceName: string | null }) => [...a.tags, a.serviceName ?? ''].some((s) => /^\s*cancel/i.test(s));
 const date = z.iso.date().describe('YYYY-MM-DD');
 const name = (what: string) => z.string().trim().min(1).max(100).nullish().describe(what);
 
@@ -191,6 +192,9 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         const sync = await read<SyncStatus>('GET /api/clockify/sync-status');
         used.syncedAt = sync.workspaces.map((w) => w.lastSuccessAt).filter((d) => d !== null).sort()[0] ?? null;
         const all = r.summary.count <= r.appointments.length;
+        // The clinic's name rules (Settings): which services and tags mean a cancelled session.
+        const { nameRules } = await read<ClinicSettings>('GET /api/settings');
+        const cancelled = (a: { tags: string[]; serviceName: string | null }) => isCancelledSession(a.serviceName, a.tags, nameRules);
         const on = r.appointments.filter((a) => !cancelled(a));
         const groups = new Map<string | null, { sessions: number; seconds: number }>();
         const key = { client: 'clientName', staff: 'staffName', service: 'serviceName', location: 'location' } as const;

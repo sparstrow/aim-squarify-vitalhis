@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { clientAvailableAt, clientAwayAt, isAssistantService, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -52,6 +53,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
   });
 
   app.post('/api/slot-finder', { preHandler: plan }, async (req): Promise<SlotFinderResult> => {
+    const rules = await loadNameRules(db);
     const q = slotFinderQuerySchema.parse(req.body);
     const dates = Array.from({ length: q.weeks }, (_, i) => addDaysIso(q.date, 7 * i));
     const startMin = toMin(q.start);
@@ -79,7 +81,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
       const windows = await loadClientAvailability(db, [client.id]);
-      const searchAssist = isAssistantService(service.name);
+      const searchAssist = isAssistantService(service.name, rules);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -95,7 +97,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
               b.d === d &&
               b.workspace_id === client!.workspace_id &&
               b.clockify_project_id === client!.clockify_project_id &&
-              isAssistantService(b.task_name) === searchAssist,
+              isAssistantService(b.task_name, rules) === searchAssist,
           ),
         ),
       };

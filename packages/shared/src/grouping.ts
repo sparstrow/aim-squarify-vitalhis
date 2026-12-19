@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { sessionSetting, type WorkSetting } from './staff.ts';
+import type { WorkSetting } from './staff.ts';
 
 /**
  * Grouping a client's week: siblings who should come together, and whether their therapies share a

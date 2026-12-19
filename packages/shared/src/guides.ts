@@ -949,6 +949,38 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'name-rules',
+    area: 'Admin',
+    title: 'Set how the app reads Clockify names',
+    summary:
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and tag names, using rules the clinic sets on the Settings page.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar and scroll to Name rules. Each box shows what the app looks for today.',
+        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations and other fees.' },
+      },
+      {
+        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
+      },
+      {
+        text: 'Cancelled and Other fees: list the start of each name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+      },
+      {
+        text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
+        shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
+      },
+      { text: 'To undo every change, click Restore defaults.' },
+    ],
+    situations: [
+      { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
+      { when: 'A session’s service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
+      { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
+      { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
+    ],
+  },
+  {
     id: 'send-new-hours',
     area: 'Staff',
     title: 'Send new hours (therapists)',

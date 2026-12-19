@@ -4,6 +4,7 @@ import { CalendarSearch, Link2Off, TriangleAlert, Users } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { APPOINTMENT_READ_PERMISSIONS, CARE_STATUS_LABELS, type CalendarSession, type ClientAway } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
@@ -52,6 +53,7 @@ const countLabel = (n: number, one: string, many: string) => `${n.toLocaleString
 
 /** Client view: a week of sessions with one row per client. Read-only; click a session for details. */
 export function ClientViewPage() {
+  const rules = useNameRules();
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [date, setDate] = useState(() => new Date());
   const [search, setSearch] = useState('');
@@ -81,7 +83,7 @@ export function ClientViewPage() {
   const draftOn = canPlan && !own && draftMode;
   const draft = useDraftWeek(from, allowed && draftOn);
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
-  const drafts = useMemo(() => unpublished(draftData).map(draftToCalendar), [draftData]);
+  const drafts = useMemo(() => unpublished(draftData).map((d) => draftToCalendar(d, rules)), [draftData, rules]);
   const withDrafts = useMemo(() => (data ? [...data.sessions, ...drafts] : undefined), [data, drafts]);
   const viewSessions = useMemo(
     () => (!draftData?.week ? withDrafts : onlyCheck && drafts.some((d) => d.warnings?.length) ? drafts.filter((d) => d.warnings?.length) : onlyDrafts ? drafts : withDrafts),

@@ -16,6 +16,7 @@ import {
   type GoalUnit,
   type StandingSession,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { StandingForm, StandingList, StandingTally, StandingWarningsBadge } from '@/components/schedule/standing-sessions';
 import { ClientAvailabilitySection } from '@/components/schedule/client-availability';
 import { ClientTimeOffSection } from '@/components/schedule/client-time-off';
@@ -519,6 +520,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
 
 /** Clients page details pane: the client's current goals, with Edit opening the agreed schedule. Only with schedule.plan. */
 export function AgreedScheduleSection({ client }: { client: { id: string; name: string } }) {
+  const rules = useNameRules();
   const canPlan = useCan('schedule.plan');
   const query = useAgreedScheduleQuery(canPlan ? client.id : null);
   const agreed = useAgreedSchedule();
@@ -527,7 +529,7 @@ export function AgreedScheduleSection({ client }: { client: { id: string; name: 
   const current = query.data?.goals.filter((g) => !isPast(g, on)) ?? [];
   const standingNow = query.data?.standing.filter((x) => x.endsOn === null || x.endsOn >= on).length ?? 0;
   const assistantServices =
-    query.data?.services.filter((s) => !isAssistantService(s.name) && query.data!.assistant.serviceIds.includes(s.id)).map((s) => s.name) ?? [];
+    query.data?.services.filter((s) => !isAssistantService(s.name, rules) && query.data!.assistant.serviceIds.includes(s.id)).map((s) => s.name) ?? [];
   const places = query.data?.serviceLocations.enabled
     ? query.data.serviceLocations.services.flatMap((x) => {
         const service = query.data!.services.find((s) => s.id === x.serviceId)?.name;

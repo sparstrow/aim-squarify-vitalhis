@@ -6,9 +6,7 @@ import { z } from 'zod';
  * session of a flagged service with no assistant covering it gets a warning; nothing is blocked.
  */
 
-/** The Clockify task name of the assistant's own session (compared ignoring case). */
-export const ASSISTANT_SERVICE_NAME = 'Therapy Assistance';
-export const isAssistantService = (name: string | null | undefined) => (name ?? '').trim().toLowerCase() === ASSISTANT_SERVICE_NAME.toLowerCase();
+// The assistant's own service is a clinic setting (NameRules.assistantService, isAssistantService in name-rules.ts).
 
 /** What the app says wherever a session needs an assistant and has none. */
 export const NEEDS_ASSISTANT_TEXT = 'Needs a therapist assistant';

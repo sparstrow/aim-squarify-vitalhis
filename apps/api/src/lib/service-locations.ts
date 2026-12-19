@@ -1,10 +1,12 @@
 import { isAssistantService, type AgreedServiceLocations, type UsualLocation } from '@vitalhis/shared';
+import { loadNameRules } from './clinic-settings.ts';
 import type { DbClient } from '../db/pool.ts';
 
 /** Where a client has each service (locations per service). Reads only; callers check permissions and audit. */
 
 export async function loadServiceLocations(q: DbClient, clientId: string): Promise<AgreedServiceLocations> {
   // One query at a time: q may be a transaction's client.
+  const rules = await loadNameRules(q);
   const flag = await q.query<{ enabled: boolean }>(`SELECT per_service_locations AS enabled FROM clients WHERE id = $1`, [clientId]);
   const set = await q.query<{ serviceId: string; locationId: string; name: string }>(
     `SELECT cs.service_id AS "serviceId", cs.location_id AS "locationId", s.name
@@ -20,7 +22,7 @@ export async function loadServiceLocations(q: DbClient, clientId: string): Promi
   );
   return {
     enabled: flag.rows[0]?.enabled ?? false,
-    services: set.rows.filter((r) => !isAssistantService(r.name)).map(({ name: _n, ...r }) => r),
+    services: set.rows.filter((r) => !isAssistantService(r.name, rules)).map(({ name: _n, ...r }) => r),
     options: options.rows,
   };
 }
@@ -31,6 +33,7 @@ export async function usualLocationsByService(
   workspaceId: string,
   projectId: string,
 ): Promise<{ clientId: string | null; byService: Map<string, UsualLocation> }> {
+  const rules = await loadNameRules(q);
   const { rows } = await q.query<{ clientId: string; service: string; name: string; value: string }>(
     `SELECT c.id AS "clientId", s.name AS service, l.name, l.clockify_value AS value
        FROM clients c
@@ -42,6 +45,6 @@ export async function usualLocationsByService(
   );
   return {
     clientId: rows[0]?.clientId ?? null,
-    byService: new Map(rows.filter((r) => !isAssistantService(r.service)).map((r) => [r.service.trim().toLowerCase(), { name: r.name, value: r.value }])),
+    byService: new Map(rows.filter((r) => !isAssistantService(r.service, rules)).map((r) => [r.service.trim().toLowerCase(), { name: r.name, value: r.value }])),
   };
 }

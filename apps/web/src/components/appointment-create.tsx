@@ -4,7 +4,6 @@ import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleChe
 import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
-  ASSISTANT_SERVICE_NAME,
   CLIENT_EXCLUDED_TEXT, keepTherapistText,
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
@@ -25,6 +24,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -153,6 +153,7 @@ interface BookingOutcome {
 }
 
 function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; onDone: () => void; onDirty: (dirty: boolean) => void }) {
+  const rules = useNameRules();
   // Without it the server books as billable, and the switch isn't shown.
   const seesBillable = useCan('billing.status');
   const queryClient = useQueryClient();
@@ -220,14 +221,14 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   // Clinic, In-home, Online… from the service and tags: checked against where the therapist works.
   const serviceName = services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null;
   const tagNames = (lists.data?.tags ?? []).filter((t) => form.tagIds.includes(t.id)).map((t) => t.name);
-  const setting = sessionSetting(serviceName, tagNames);
+  const setting = sessionSetting(serviceName, tagNames, rules);
 
   // Therapist assistant: does this client need one for the chosen service?
   const needsAssistant =
     !!serviceName &&
-    !isAssistantService(serviceName) &&
+    !isAssistantService(serviceName, rules) &&
     (assistantOptions.data?.serviceNames ?? []).some((n) => serviceKey(n) === serviceKey(serviceName));
-  const assistantTask = services.data?.services.find((s) => isAssistantService(s.name)) ?? null;
+  const assistantTask = services.data?.services.find((s) => isAssistantService(s.name, rules)) ?? null;
   const alsoBookAssistant = needsAssistant && !!assistantTask && bookAssistant;
   const assistantChoices = useMemo(
     () => (assistantOptions.data?.assistants ?? []).filter((a) => a.staffId !== form.staffId),
@@ -254,7 +255,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     return null;
   };
   const serviceRateCents = needsAssistant ? rateFor(serviceName) : null;
-  const assistantRateCents = needsAssistant ? rateFor(assistantTask?.name ?? ASSISTANT_SERVICE_NAME) : null;
+  const assistantRateCents = needsAssistant ? rateFor(assistantTask?.name ?? rules.assistantService) : null;
   const serviceChargeCents = serviceRateCents !== null ? Math.round((serviceRateCents * form.durationMinutes) / 60) : null;
   const assistantChargeCents = assistantRateCents !== null ? Math.round((assistantRateCents * form.durationMinutes) / 60) : null;
 
@@ -274,7 +275,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     queryFn: () =>
       api<AvailabilityCheckMany>('/staff-availability/check-many', {
         method: 'POST',
-        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, service: assistantTask?.name ?? ASSISTANT_SERVICE_NAME, sessions },
+        body: { staffId: assistantStaffId, location, projectId: form.clientId || null, setting, service: assistantTask?.name ?? rules.assistantService, sessions },
       }),
     enabled: alsoBookAssistant && !!assistantStaffId && sessions.length > 0 && !bookingOutcome,
     placeholderData: (prev) => prev,
@@ -553,7 +554,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
 
               {!assistantTask && (
                 <p className="text-xs text-warning" role="status">
-                  Add “{ASSISTANT_SERVICE_NAME}” to this client’s project in Clockify to book the assistant here.
+                  Add “{rules.assistantService}” to this client’s project in Clockify to book the assistant here.
                 </p>
               )}
 
@@ -627,7 +628,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     <span>{serviceChargeCents !== null ? formatMoney(serviceChargeCents, null) : 'Not set'}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-muted-foreground">{assistantTask?.name ?? ASSISTANT_SERVICE_NAME}</span>
+                    <span className="truncate text-muted-foreground">{assistantTask?.name ?? rules.assistantService}</span>
                     <span>{assistantChargeCents !== null ? formatMoney(assistantChargeCents, null) : 'Not set'}</span>
                   </div>
                   {serviceChargeCents !== null && assistantChargeCents !== null && (

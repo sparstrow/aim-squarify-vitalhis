@@ -23,6 +23,7 @@ import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
 import { api } from '@/lib/api';
@@ -56,7 +57,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Turn clinic features on or off for everyone." help={SETTINGS_HELP.page} />
+      <PageHeader title="Settings" description="Turn clinic features on or off, and set how the app reads Clockify names, for everyone." help={SETTINGS_HELP.page} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -207,6 +208,7 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules) => save.mutate({ nameRules })} />
       <NotificationSettingsCard />
     </div>
   );

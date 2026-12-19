@@ -42,13 +42,13 @@ export const APPOINTMENTS_HELP = {
   },
   therapistAssistant: {
     title: 'Therapist assistant',
-    body: 'This client’s agreed schedule flags this service as needing a therapist assistant. Leave “Also book the assistant” ticked to book a separate Therapy Assistance session at the same time.',
+    body: 'This client’s agreed schedule flags this service as needing a therapist assistant. Leave “Also book the assistant” ticked to book a separate therapist assistant session at the same time.',
     note: 'Untick it to book only the therapist. The assistant’s session is booked and billed separately.',
   },
   assistantMissing: {
     title: 'Needs a therapist assistant',
-    body: 'This client needs a therapist assistant for this service, and no Therapy Assistance session covers this session’s time.',
-    note: 'Warning only. Book a Therapy Assistance session for the same client covering the same time to clear it.',
+    body: 'This client needs a therapist assistant for this service, and no therapist assistant session covers this session’s time.',
+    note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
   repeatDays: {
     title: 'Repeats weekly: days',

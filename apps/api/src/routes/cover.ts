@@ -10,6 +10,7 @@ import {
   type DyadSetting,
   type SlotCandidate,
 } from '@vitalhis/shared';
+import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -18,7 +19,7 @@ import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
-import { cancelledSql, evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
+import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
 /**
@@ -72,6 +73,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
   });
 
   app.post('/api/cover', { preHandler: plan }, async (req): Promise<CoverResult> => {
+    const rules = await loadNameRules(db);
     const { staffId, date } = coverQuerySchema.parse(req.body);
     const {
       rows: [therapist],
@@ -88,7 +90,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
               CASE WHEN (e.end_at AT TIME ZONE $4)::date > $3::date THEN '24:00' ELSE to_char(e.end_at AT TIME ZONE $4, 'HH24:MI') END AS "end",
               c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
               ${serviceByName('e.task_name', 'e.workspace_id')} AS service_id, NULLIF(e.task_name, '') AS service_name,
-              e.location, ${cancelledSql('e')} AS cancelled, c.dyad
+              e.location, ${cancelledSql('e', rules)} AS cancelled, c.dyad
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.end_at > e.start_at
@@ -207,7 +209,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       `SELECT c.id AS client_id
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
-        WHERE c.id = ANY($1::uuid[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND NOT ${cancelledSql('e')}
+        WHERE c.id = ANY($1::uuid[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND NOT ${cancelledSql('e', rules)}
           AND (e.start_at AT TIME ZONE $3)::date = $2::date
        UNION ALL
        SELECT d.client_id
@@ -263,7 +265,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           }),
         clientDyad: s.dyad,
         notice: !!flags.of(s.client_id)?.notice,
-        keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name })?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
+        keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name }, rules)?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
         dyads,
       });
     }

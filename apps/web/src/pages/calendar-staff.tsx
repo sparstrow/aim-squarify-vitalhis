@@ -4,6 +4,7 @@ import { AlertTriangle, CalendarSearch, CalendarX2, Check, Link2Off, SearchX } f
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   CALENDAR_SESSION_LIMIT,
@@ -242,6 +243,7 @@ function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
 
 /** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
+  const rules = useNameRules();
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canOpenStaff = useCan('staff.read');
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
@@ -317,8 +319,8 @@ export function StaffViewPage() {
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const drafts = useMemo(
-    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
-    [draftData, mode, targetDayKey],
+    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map((d) => draftToCalendar(d, rules)),
+    [draftData, mode, targetDayKey, rules],
   );
   // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';

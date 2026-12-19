@@ -18,6 +18,7 @@ import {
   sessionSetting,
   settingMismatch,
   type DraftSession,
+  type NameRules,
   type DraftWarning,
   type DraftSessionCreate,
   type DraftSessionUpdate,
@@ -31,6 +32,7 @@ import {
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -131,7 +133,7 @@ export function publishSummary(r: DraftPublishResult): string {
 }
 
 /** A draft session as a calendar session (dashed "draft" chip; red outline when it has warnings). */
-export const draftToCalendar = (d: DraftSession): CalendarSession => ({
+export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSession => ({
   id: d.id,
   startAt: d.startAt,
   endAt: d.endAt,
@@ -143,7 +145,7 @@ export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   staffName: d.staffName,
   location: d.location,
   room: d.room,
-  setting: sessionSetting(d.serviceName),
+  setting: sessionSetting(d.serviceName, [], rules),
   draft: true,
   warnings: draftIssues(d),
 });
@@ -604,6 +606,7 @@ export function DraftSessionSheet({
 }
 
 function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: string; state: DraftSheetState; clients: { id: string; name: string }[]; onDone: () => void }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const s = state.session;
@@ -642,7 +645,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   ].sort((a, b) => a - b);
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
-  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name), staff.find((x) => x.id === staffId)?.workSettings);
+  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
   const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
   const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };

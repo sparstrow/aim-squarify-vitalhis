@@ -21,7 +21,7 @@ import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
-import { workSettingsSql } from './clinic-settings.ts';
+import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 
@@ -31,12 +31,7 @@ import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
  * Used by the Slot Finder, Recommend schedule (step 11b) and sick-day cover. Reads only; callers audit.
  */
 
-/**
- * SQL: is this Clockify entry a cancelled session (a "Cancellation…" tag, or a cancellation fee)?
- * Nobody needs to cover it, and its therapist is free.
- */
-export const cancelledSql = (alias: string) =>
-  `(coalesce(${alias}.task_name, '') ~* '^\\s*cancellation fee' OR EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE tg.name ~* '^\\s*cancel'))`;
+// cancelledSql (a cancelled session: nobody needs to cover it, its therapist is free) is in clinic-settings.ts.
 
 export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const isoWeekday = (date: string) => {
@@ -149,12 +144,13 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const endMin = toMin(q.end);
   const slotHours = (endMin - startMin) / 60;
   const cover = !!q.cover;
+  const rules = await loadNameRules(db);
 
   const {
     rows: [service],
   } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
   if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
-  const setting = sessionSetting(service.name);
+  const setting = sessionSetting(service.name, [], rules);
 
   const { rows: staff } = await db.query<StaffRow>(
     `SELECT st.id, st.name, st.job_title, st.workspace_id, st.clockify_user_id, st.booking_status,
@@ -168,8 +164,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
                WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
                  AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
             ($3::uuid IS NOT NULL AND EXISTS (
-              SELECT 1 FROM ${cover && isAssistantService(service.name) ? 'client_preferred_assistants p' : 'client_service_staff p'}
-               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name) ? '' : ' AND p.service_id = $2'})) AS preferred
+              SELECT 1 FROM ${cover && isAssistantService(service.name, rules) ? 'client_preferred_assistants p' : 'client_service_staff p'}
+               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name, rules) ? '' : ' AND p.service_id = $2'})) AS preferred
        FROM staff st
       WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
       ORDER BY lower(st.name)`,
@@ -200,7 +196,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
        JOIN clockify_time_entries e
          ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
         AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) AND coalesce(e.end_at, e.start_at) > ((s.d + $3::time) AT TIME ZONE $5)
-        ${cover ? `AND NOT ${cancelledSql('e')}` : ''}
+        ${cover ? `AND NOT ${cancelledSql('e', rules)}` : ''}
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL`,
     [ws, dates, q.start, q.end, tz],
   );
@@ -255,7 +251,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
          JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         WHERE e.deleted_in_source_at IS NULL AND st.id = ANY($1::uuid[]) AND (e.start_at AT TIME ZONE $3)::date = ANY($2::date[])
-          AND ${cancelledSql('e')}`,
+          AND ${cancelledSql('e', rules)}`,
       [ids, dates, tz],
     ));
   }
@@ -278,7 +274,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const myDyad = client
     ? ((await db.query<{ dyad: DyadSetting | null }>(`SELECT dyad FROM clients WHERE id = $1`, [client.id])).rows[0]?.dyad ?? null)
     : null;
-  const mySide: DyadSide = { client: client?.id ?? null, dyad: myDyad, assistant: isAssistantService(service.name), start: startMin, end: endMin, location: q.location };
+  const mySide: DyadSide = { client: client?.id ?? null, dyad: myDyad, assistant: isAssistantService(service.name, rules), start: startMin, end: endMin, location: q.location };
   const bookedOn = (s: StaffRow, date: string): Booking[] => {
     const all: Booking[] = [
       ...busy
@@ -311,7 +307,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     if (s.booking_status === 'not_bookable') add({ kind: 'not_bookable', dates: [] });
     if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
     if (s.excluded) add({ kind: 'excluded', dates: [] });
-    const keep = keptInstead(flags, s.id, service);
+    const keep = keptInstead(flags, s.id, service, rules);
     if (keep) add({ kind: 'keep_therapist', dates: [], names: keep });
     const wrong = settingMismatch(setting, s.work_settings);
     if (wrong) add({ kind: 'wrong_setting', dates: [], setting: wrong });
@@ -336,7 +332,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       if (there.length) {
         ok = false;
         add({ kind: 'booked', dates: [] }, date);
-        const sides = there.map((b) => ({ client: b.clientId, dyad: b.dyad, assistant: isAssistantService(b.serviceName), start: b.from, end: b.to, location: b.location }));
+        const sides = there.map((b) => ({ client: b.clientId, dyad: b.dyad, assistant: isAssistantService(b.serviceName, rules), start: b.from, end: b.to, location: b.location }));
         // One partner only: a third client is never a dyad.
         if (there[0]!.clientId && there.every((b) => b.clientId === there[0]!.clientId) && sides.every((o) => pairing(mySide, [o])?.kind === 'dyad')) {
           const lasting = there.find((b) => b.from <= startMin && b.to >= endMin);
