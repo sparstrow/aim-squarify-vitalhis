@@ -245,8 +245,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
       {
-        text: 'To stop these notifications, open Settings. Under Notifications, Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
-        shot: { src: 'last-day-settings.png', caption: 'Settings: notification settings, grouped by module.' },
+        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        shot: { src: 'last-day-settings.png', caption: 'Settings → Notifications: switches grouped by module.' },
       },
     ],
     situations: [
@@ -339,8 +339,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-last-day-schedule.png', caption: 'A last day of Wednesday: Thursday onwards shows Left.' },
       },
       {
-        text: 'To stop these notifications, open Settings. Under Notifications, Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
-        shot: { src: 'client-last-day-settings.png', caption: 'Settings: the client notification switch.' },
+        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
+        shot: { src: 'client-last-day-settings.png', caption: 'Settings → Notifications: the client switch.' },
       },
     ],
     situations: [
@@ -377,7 +377,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners and admins (Manage accounts and access)',
     steps: [
       {
-        text: 'Open Users in the sidebar and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        text: 'Open Settings in the sidebar, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
         shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
       },
       {
@@ -402,7 +402,7 @@ export const GUIDES: Guide[] = [
       { when: 'Someone was invited from their staff profile', shows: 'Invited. They’re connected on their own when they accept.' },
       { when: 'You open your own account, or an admin opens an owner’s', shows: 'You can look but not change it.' },
       { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
-      { when: 'You want one role to do more or less', shows: 'Change it on Roles & access. It changes for everyone with that role.' },
+      { when: 'You want one role to do more or less', shows: 'Change it in Settings, Organization, Roles & access. It changes for everyone with that role.' },
     ],
   },
   {
@@ -414,7 +414,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners and admins (Manage accounts and access)',
     steps: [
       {
-        text: 'Open Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
+        text: 'Open Settings, Organization, Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
         shot: { src: 'no-billing-add.png', caption: 'The box under the role lists everything it can do. Nothing about billing is there.' },
       },
       {
@@ -572,7 +572,7 @@ export const GUIDES: Guide[] = [
       { when: 'A hold has two days or less left', shows: '“Hold ends soon” on the Schedule Proposals page. Follow up with the family, or the times are freed for others when it ends.' },
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
-      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
+      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days in Settings, Configuration, Scheduling rules (1–60, default 14).' },
       { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
@@ -823,8 +823,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'grouping-standing.png', caption: 'A session picked up at a different time from his linked brothers and sisters.' },
       },
       {
-        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off on the Settings page, under Keep siblings together.',
-        shot: { src: 'grouping-setting.png', caption: 'The sibling rule on the Settings page.' },
+        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off in Settings, Configuration, Scheduling rules, under Keep siblings together.',
+        shot: { src: 'grouping-setting.png', caption: 'The sibling rule in Settings → Scheduling rules.' },
       },
       {
         text: 'On a sick day, Sick-day cover says when a brother or sister also comes that day.',
@@ -929,6 +929,38 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'find-settings',
+    area: 'Admin',
+    title: 'Find your way around Settings',
+    summary:
+      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
+    who: 'Owners and admins (anyone who can see the audit log sees just that)',
+    steps: [
+      {
+        text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
+        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the sidebar.' },
+      },
+      {
+        text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
+        shot: { src: 'settings-organization.png', caption: 'Organization: People & access, and Security & data.' },
+      },
+      {
+        text: 'To switch area, click the area name (Organization or Configuration) at the top of the settings menu.',
+        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling, Communications and Integrations.' },
+      },
+      {
+        text: 'Not sure where something is? Type in Search settings: it finds pages in both areas, and says which area and group each is in. Press Esc to clear it.',
+        shot: { src: 'settings-search.png', caption: 'Searching “audit” from Configuration finds the Audit log.' },
+      },
+    ],
+    situations: [
+      { when: 'Your role can see only some pages', shows: 'The menu shows only those; an area with none isn’t listed, and Settings isn’t in the sidebar if you can open none.' },
+      { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
+      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
+      { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
+    ],
+  },
+  {
     id: 'notice-rule',
     area: 'Admin',
     title: 'Set the notice rule',
@@ -936,7 +968,10 @@ export const GUIDES: Guide[] = [
       'The clinic asks for two weeks’ notice for time off and new hours. The number of days is a clinic setting: requests sent later are marked “Short notice”, and new hours can’t start sooner.',
     who: 'Owners and admins',
     steps: [
-      { text: 'Open Settings in the sidebar.', shot: { src: 'settings-page.png', caption: 'The Settings page.' } },
+      {
+        text: 'Open Settings in the sidebar and choose Configuration. Scheduling rules opens first.',
+        shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
+      },
       {
         text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Click outside the box or press Enter: “Settings saved” confirms it.',
         shot: { src: 'settings-notice.png', caption: 'Notice days, set to 14.' },
@@ -953,11 +988,11 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Set how the app reads Clockify names',
     summary:
-      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and tag names, using rules the clinic sets on the Settings page.',
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and tag names, using rules the clinic sets in Settings.',
     who: 'Owners and admins',
     steps: [
       {
-        text: 'Open Settings in the sidebar and scroll to Name rules. Each box shows what the app looks for today.',
+        text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
         shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations and other fees.' },
       },
       {
@@ -1070,8 +1105,8 @@ export const GUIDES: Guide[] = [
     who: 'Everyone, once an owner or admin turns it on',
     steps: [
       {
-        text: 'Owners and admins: open Settings, find Ask VitalHIS and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
-        shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch on Settings.' },
+        text: 'Owners and admins: open Settings in the sidebar, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
+        shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
         text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). Pick an example or type your own question and press Enter.',

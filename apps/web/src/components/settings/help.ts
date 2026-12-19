@@ -1,10 +1,15 @@
 import type { HelpMap } from '@/components/help/types';
 
-/** ⓘ help for the Settings page. */
+/** ⓘ help for Settings and its pages. */
 export const SETTINGS_HELP = {
-  page: {
+  areas: {
     title: 'Settings',
-    body: 'Clinic-wide switches that turn features on or off for everyone, and the rules for reading Clockify service and tag names.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    note: 'You only see the pages your role can open.',
+  },
+  page: {
+    title: 'Scheduling rules',
+    body: 'Clinic-wide rules for booking, standing sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
     note: 'Owners and admins can change them. Every change is in the audit log.',
   },
   features: {

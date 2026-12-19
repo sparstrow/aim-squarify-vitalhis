@@ -31,20 +31,14 @@ import { useAiChatStatus } from '@/lib/ai-chat';
 import { clinicSettingsKey, useClinicSettings } from '@/lib/clinic-settings';
 import { useCan } from '@/lib/session';
 
-/**
- * Settings: clinic-wide switches that turn features on or off. Owners and admins (users.manage)
- * change them; the server applies them to everyone at once.
- */
-export function SettingsPage() {
-  const allowed = useCan('users.manage');
+/** Saves clinic settings; the server applies them to everyone at once. */
+function useSaveSettings() {
   const queryClient = useQueryClient();
-  const settings = useClinicSettings();
-  const ai = useAiChatStatus().data;
-  const save = useMutation({
+  return useMutation({
     mutationFn: (body: ClinicSettingsUpdate) => api<ClinicSettings>('/settings', { method: 'PUT', body }),
     onSuccess: (next) => {
       queryClient.setQueryData(clinicSettingsKey, next);
-      // Checks and lists that depend on a switch are read again.
+      // Checks and lists that depend on a setting are read again.
       void queryClient.invalidateQueries({
         predicate: (q) => q.queryKey[0] !== clinicSettingsKey[0],
       });
@@ -52,12 +46,17 @@ export function SettingsPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+}
 
+/** Settings → Configuration → Scheduling rules: the scheduling switches and numbers. */
+export function SchedulingSettingsPage() {
+  const allowed = useCan('users.manage');
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
-
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Turn clinic features on or off, and set how the app reads Clockify names, for everyone." help={SETTINGS_HELP.page} />
+      <PageHeader title="Scheduling rules" description="Clinic-wide rules for booking, standing sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -174,6 +173,20 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Ask VitalHIS. */
+export function AskSettingsPage() {
+  const allowed = useCan('users.manage');
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  const ai = useAiChatStatus().data;
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Ask VitalHIS" description="Whether staff can ask the AI chat questions." help={AI_CHAT_HELP.setting} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -208,7 +221,31 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Clockify names. */
+export function NameRulesSettingsPage() {
+  const allowed = useCan('users.manage');
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Clockify names" description="How the app reads Clockify service and tag names." help={SETTINGS_HELP.nameRules} />
       <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules) => save.mutate({ nameRules })} />
+    </div>
+  );
+}
+
+/** Settings → Configuration → Notifications. */
+export function NotificationSettingsPage() {
+  const allowed = useCan('users.manage');
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Notifications" description="What owners and admins are told about." help={SETTINGS_HELP.notifications} />
       <NotificationSettingsCard />
     </div>
   );

@@ -159,7 +159,7 @@ export function UsersPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link to="/roles">
+              <Link to="/settings/roles">
                 <ShieldCheck aria-hidden="true" />
                 Roles & access
               </Link>

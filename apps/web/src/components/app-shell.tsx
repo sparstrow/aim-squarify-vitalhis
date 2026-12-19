@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, LogOut, Menu, Monitor, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, ScrollText, Settings, ShieldCheck, Stethoscope, Sun, TreePalm, UserCog, UserRoundX, Users, KeyRound, X, type LucideIcon } from 'lucide-react';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, LogOut, Menu, Monitor, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Sun, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, ROLE_LABELS, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,11 +27,12 @@ import { timeOffSummaryQuery } from '@/pages/time-off';
 import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { firstPage, visibleAreas } from '@/components/settings/nav';
 
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/users' | '/roles' | '/settings' | '/audit-log' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -53,10 +54,6 @@ const NAV: NavItem[] = [
   { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
   { to: '/notes', label: 'Notes', icon: NotebookPen, permission: NOTE_READ_PERMISSIONS },
-  { to: '/users', label: 'Users', icon: KeyRound, permission: 'users.manage' },
-  { to: '/roles', label: 'Roles & access', icon: ShieldCheck, permission: 'users.manage' },
-  { to: '/settings', label: 'Settings', icon: Settings, permission: 'users.manage' },
-  { to: '/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read' },
   { to: '/knowledge', label: 'Knowledge center', icon: BookOpen },
 ];
 
@@ -98,6 +95,49 @@ function PendingTimeOff({ collapsed }: { collapsed: boolean }) {
     >
       {data.pending}
     </span>
+  );
+}
+
+/**
+ * Settings, at the foot of the sidebar: a menu of its areas (Organization, Configuration), each
+ * opening its own second menu beside the page. Shown when the person can open any settings page.
+ */
+function SettingsMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: () => void }) {
+  const { data } = useSession();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const areas = visibleAreas(data?.user.permissions ?? []);
+  if (!areas.length) return null;
+  const active = pathname === '/settings' || pathname.startsWith('/settings/');
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        title={collapsed ? 'Settings' : undefined}
+        data-status={active ? 'active' : undefined}
+        className="relative flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 outline-none transition-colors duration-(--dur-fast) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 data-[status=active]:bg-sidebar-accent data-[status=active]:font-medium data-[status=active]:text-sidebar-accent-foreground"
+      >
+        <Settings className="size-4 shrink-0" aria-hidden="true" />
+        <span className={cn('flex-1 text-left', fade(collapsed))}>Settings</span>
+        <ChevronRight className={cn('size-4 shrink-0 text-muted-foreground', fade(collapsed))} aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-52">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Settings</DropdownMenuLabel>
+        {areas.map((a) => {
+          const Icon = a.icon;
+          return (
+            <DropdownMenuItem
+              key={a.id}
+              onSelect={() => {
+                onNavigate();
+                void navigate({ to: firstPage(a) });
+              }}
+            >
+              <Icon aria-hidden="true" /> {a.label}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -383,6 +423,7 @@ function SidebarPanel(props: {
           </button>
         )}
         <NotificationBell collapsed={collapsed} onNavigate={props.onNavigate} />
+        <SettingsMenu collapsed={collapsed} onNavigate={props.onNavigate} />
         <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />
       </div>
     </aside>
