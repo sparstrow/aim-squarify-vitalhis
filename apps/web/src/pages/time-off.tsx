@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { CalendarCheck2, Inbox, Link2Off, Loader2, Plus, Sun, Undo2 } from 'lucide-react';
@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { SectionTabs } from '@/components/section-tabs';
 import { BackToWaitingButton, BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
@@ -20,11 +21,13 @@ import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 
 /**
- * Time off (/time-off). Therapists (time_off.request) ask for their own time off here; requests wait
- * for the scheduling team (time_off.approve), who approve or decline them in "Requests". Approved
- * time off shows on the calendars and the staff profile; owners and admins can also enter time off
- * straight onto a profile.
+ * Time off (/time-off). Split into two tabs (?tab=team|mine) for people with both permissions:
+ * "Team requests" (time_off.approve: Requests + New hours) and "My time off" (time_off.request:
+ * My time off + My hours). People with only one permission see just those cards with no tab bar.
  */
+
+export const TIME_OFF_TABS = ['team', 'mine'] as const;
+type TimeOffTab = (typeof TIME_OFF_TABS)[number];
 
 export const timeOffSummaryQuery = {
   queryKey: ['time-off', 'summary'],
@@ -37,26 +40,78 @@ const decidedFmt = (iso: string) => format(new Date(iso), 'MMM d');
 export function TimeOffPage() {
   const canRequest = useCan('time_off.request');
   const canApprove = useCan('time_off.approve');
+  const search = useSearch({ from: '/app/time-off' });
+  const navigate = useNavigate();
+  const both = canApprove && canRequest;
+  const summary = useQuery({ ...timeOffSummaryQuery, enabled: both });
+
   if (!canRequest && !canApprove) return <NoAccess />;
+
+  const defaultTab: TimeOffTab = canApprove ? 'team' : 'mine';
+  const tab: TimeOffTab =
+    search.tab === 'team' && canApprove ? 'team' : search.tab === 'mine' && canRequest ? 'mine' : defaultTab;
+  const setTab = (next: TimeOffTab) => void navigate({ to: '/time-off', search: { tab: next }, replace: true });
+
+  const pending = summary.data?.pending ?? 0;
+  const tabs: { id: TimeOffTab; label: string; count?: number; attention?: boolean }[] = [
+    { id: 'team', label: 'Team requests', count: pending || undefined, attention: true },
+    { id: 'mine', label: 'My time off' },
+  ];
+
+  const cards =
+    tab === 'team' ? (
+      <>
+        <Requests />
+        <HoursRequestsCard />
+      </>
+    ) : (
+      <>
+        <Mine />
+        <MyHoursCard />
+      </>
+    );
+
   return (
     <>
       <PageHeader
         title="Time off"
         help={STAFF_HELP.timeOffPage}
         description={
-          canApprove && canRequest
+          both
             ? 'Review time off and new hours from the team, and ask for your own.'
             : canApprove
               ? 'Time off and new hours from therapists, waiting for a decision. Approved ones show on the calendars.'
               : 'Ask for time off or send new hours. The scheduling team approves them, then they count.'
         }
       />
-      <div className="grid max-w-5xl min-w-0 gap-4">
-        {canApprove && <Requests />}
-        {canApprove && <HoursRequestsCard />}
-        {canRequest && <Mine />}
-        {canRequest && <MyHoursCard />}
-      </div>
+      {both ? (
+        <>
+          <div className="max-w-5xl min-w-0 max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-1 max-md:bg-background max-md:px-1 max-md:pt-1">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SectionTabs tabs={tabs} active={tab} onChange={setTab} label="Time off sections" idPrefix="time-off-tab" />
+              </div>
+              <HelpTarget
+                help={tab === 'team' ? STAFF_HELP.teamRequestsTab : STAFF_HELP.myTimeOffTab}
+                label={tab === 'team' ? 'Team requests' : 'My time off'}
+              >
+                {null}
+              </HelpTarget>
+            </div>
+          </div>
+          <div
+            role="tabpanel"
+            id={`time-off-tab-${tab}`}
+            aria-labelledby={`time-off-tab-btn-${tab}`}
+            className="grid max-w-5xl min-w-0 gap-4 animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)"
+            key={tab}
+          >
+            {cards}
+          </div>
+        </>
+      ) : (
+        <div className="grid max-w-5xl min-w-0 gap-4">{cards}</div>
+      )}
     </>
   );
 }

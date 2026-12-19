@@ -853,7 +853,7 @@ export const GUIDES: Guide[] = [
     who: 'Therapists ask · Scheduling team, admins and owners approve',
     steps: [
       {
-        text: 'Therapist: open Time off in the sidebar. Under My time off, click Request time off.',
+        text: 'Therapist: open Time off in the sidebar (on the My time off tab if you see tabs). In My time off, click Request time off.',
         shot: { src: 'my-time-off.png', caption: 'My time off, with the Request time off button.' },
       },
       {
@@ -869,7 +869,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'sidebar-count.png', caption: 'The sidebar count on Time off.' },
       },
       {
-        text: 'Open Time off. Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
+        text: 'Open Time off (the Team requests tab opens first if you see tabs). Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
         shot: { src: 'time-off-requests.png', caption: 'Requests waiting: two sent at short notice, one with sessions booked on those days.' },
       },
       { text: 'Move or cancel any sessions booked during approved time off. The calendars show the time off.' },
@@ -877,7 +877,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
       { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. Approving doesn’t move them; reassign or cancel them yourself.' },
-      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar.' },
+      { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
     ],
@@ -915,7 +915,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-approved-on.png', caption: 'Edit time off: Approved on, the day the owner said yes.' },
       },
       {
-        text: 'Approved or declined by mistake? Open the row’s ⋯ menu and click Move back to waiting (on the Time off page: Back to waiting under Decided). It waits for approval again, and you can decide again.',
+        text: 'Approved or declined by mistake? Open the row’s ⋯ menu and click Move back to waiting (on the Time off page, Team requests tab: Back to waiting under Decided). It waits for approval again, and you can decide again.',
         shot: { src: 'owner-ok-back-to-waiting.png', caption: 'The ⋯ menu of approved time off, with Move back to waiting.' },
       },
     ],
@@ -960,7 +960,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Time off in the sidebar and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
+        text: 'Open Time off in the sidebar (on the My time off tab if you see tabs) and find My hours. It shows the hours the team has set for you now. Click Send new hours.',
         shot: { src: 'my-hours.png', caption: 'My hours: your current hours, and the Send new hours button.' },
       },
       {
@@ -1004,7 +1004,7 @@ export const GUIDES: Guide[] = [
     ],
     steps: [
       {
-        text: 'Open Time off. The New hours card lists what therapists sent, soonest first. Read the hours, the dates and the note, and check the badges: short notice, booked sessions outside the new hours, and any lock.',
+        text: 'Open Time off (the Team requests tab opens first if you see tabs). The New hours card lists what therapists sent, soonest first. Read the hours, the dates and the note, and check the badges: short notice, booked sessions outside the new hours, and any lock.',
         shot: { src: 'new-hours-card.png', caption: 'New hours waiting, with the booked sessions they would leave out.' },
       },
       {
