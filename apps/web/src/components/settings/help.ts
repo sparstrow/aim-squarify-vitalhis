@@ -53,7 +53,25 @@ export const SETTINGS_HELP = {
   },
   cancellationTags: {
     title: 'Cancelled: tags starting with',
-    body: 'A session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+    body: 'For older sessions logged before the Session Status field was added: a session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+    note: 'Newer sessions use the Session Status field instead of tags.',
+  },
+  statusRules: {
+    title: 'Session status',
+    body: 'How the app reads Clockify’s Session Status field to tell which sessions went as planned, were cancelled, or still need confirming. Change these if your status names in Clockify are different.',
+    note: 'Capitals and punctuation don’t matter. Separate prefixes with commas.',
+  },
+  completedStatus: {
+    title: 'Completed status',
+    body: 'The exact Session Status name that means the session went as planned. Nobody has to mark every session completed: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
+  },
+  cancelledStatuses: {
+    title: 'Cancelled: statuses starting with',
+    body: 'A session whose Session Status starts with one of these was cancelled. Cancelled sessions are struck through on calendars, don’t need cover, and leave the therapist free.',
+  },
+  unconfirmedStatuses: {
+    title: 'Unconfirmed: statuses starting with',
+    body: 'A session whose Session Status starts with one of these still needs a yes from the family or therapist. They show with a “To confirm” mark on calendars.',
   },
   feeServices: {
     title: 'Other fees: services starting with',

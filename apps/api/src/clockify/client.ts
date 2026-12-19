@@ -109,8 +109,8 @@ export class ClockifyError extends Error {
 
 export interface ClockifyClient {
   listWorkspaces(): Promise<{ id: string; name: string }[]>;
-  /** Time-entry custom fields of a workspace (names and ids only). */
-  listCustomFields(workspaceId: string): Promise<{ id: string; name: string; type: string; status: string }[]>;
+  /** Time-entry custom fields of a workspace (names, ids, and dropdown choices). */
+  listCustomFields(workspaceId: string): Promise<{ id: string; name: string; type: string; status: string; allowedValues: string[]; defaultValue: string | null }[]>;
   /** All entries whose start falls in [start, end), across every page. */
   detailedReport(workspaceId: string, start: Date, end: Date): Promise<unknown[]>;
   getEntry(workspaceId: string, entryId: string): Promise<ApiEntry>;
@@ -287,9 +287,25 @@ export function createClockifyClient(opts: {
     async listCustomFields(workspaceId) {
       const body = await request(`${opts.apiUrl}/workspaces/${encodeURIComponent(workspaceId)}/custom-fields`, { method: 'GET' });
       return z
-        .array(z.looseObject({ id: z.string(), name: z.string(), type: z.string().default(''), status: z.string().default('') }))
+        .array(
+          z.looseObject({
+            id: z.string(),
+            name: z.string(),
+            type: z.string().default(''),
+            status: z.string().default(''),
+            allowedValues: z.array(z.string()).nullish(),
+            workspaceDefaultValue: z.unknown().optional(),
+          }),
+        )
         .parse(body)
-        .map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status }));
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          status: f.status,
+          allowedValues: f.allowedValues ?? [],
+          defaultValue: typeof f.workspaceDefaultValue === 'string' && f.workspaceDefaultValue ? f.workspaceDefaultValue : null,
+        }));
     },
 
     async detailedReport(workspaceId, start, end) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CARE_STATUSES } from './clients.ts';
+import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { clientAwaySchema } from './schedule.ts';
 import { WORK_SETTINGS } from './staff.ts';
 
@@ -55,6 +56,8 @@ export const calendarSessionSchema = z.object({
   staffName: z.string().nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** What to show (`shownStatus`), without "(Billable)" words for people without billing.status. Null: not known. */
+  status: z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) }).nullable(),
   /** Clinic, In-home, Online, Community or School, from the service and tags (null = not known). */
   setting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (shown to those who may see it). */

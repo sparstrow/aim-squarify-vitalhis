@@ -984,22 +984,71 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'session-status',
+    area: 'Calendar and sessions',
+    title: 'Mark a session cancelled, no-show or to be confirmed',
+    summary:
+      'Use Session Status to record when a session didn’t happen, won’t happen or still needs confirming. Nobody needs to mark each session completed—only mark the exceptions.',
+    who: 'Owners, admins and schedulers (anyone who can edit appointments)',
+    steps: [
+      {
+        text: 'Open Appointments (or click a session on the calendar), click the row to open its details, and click Edit. Pick the Status (such as No Show, a cancellation option, or To Be Confirmed) and click Save changes.',
+        shot: { src: 'session-status-edit.png', caption: 'Editing a session’s Status in the appointment edit sheet.' },
+      },
+      {
+        text: 'To update several sessions at once, tick their rows on the Appointments table, click Edit sessions, switch on Status, pick the new status and click Update.',
+      },
+      {
+        text: 'The status appears in the Status column on the Appointments list and on each session in the calendar.',
+        shot: { src: 'session-status-list.png', caption: 'Session statuses shown in the Appointments list.' },
+      },
+      {
+        text: 'Use Filter → Status on the Appointments page to narrow the list to cancelled, no-show, unconfirmed or scheduled sessions.',
+      },
+    ],
+    situations: [
+      {
+        when: 'An upcoming session is set to Completed or left blank',
+        shows: 'It shows as Scheduled until the session ends.',
+      },
+      {
+        when: 'Nobody marks a finished session Completed',
+        shows: 'Once the session ends, a blank status with no tags shows as Completed automatically.',
+      },
+      {
+        when: 'An older session has tags from before Session Status existed',
+        shows: 'It shows a dash when it has tags and no saved status, or Cancelled if it has a cancellation tag or cancellation fee service.',
+      },
+      {
+        when: 'A session is marked cancelled',
+        shows: 'The therapist counts as free at that time in Slot Finder, Sick-day cover and schedule checks.',
+      },
+      {
+        when: 'You change a session’s status to a cancellation',
+        shows: 'Only the status changes. Billable and the service stay as they are—change them by hand if the clinic’s policy requires it.',
+      },
+    ],
+  },
+  {
     id: 'name-rules',
     area: 'Admin',
     title: 'Set how the app reads Clockify names',
     summary:
-      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and tag names, using rules the clinic sets in Settings.',
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service, tag and Session Status names, using rules the clinic sets in Settings.',
     who: 'Owners and admins',
     steps: [
       {
         text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
-        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations and other fees.' },
+        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
         text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
       },
       {
-        text: 'Cancelled and Other fees: list the start of each name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+      },
+      {
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation or Therapist Cancellation), and the prefixes that mean To Be Confirmed.',
       },
       {
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
@@ -1009,7 +1058,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
-      { when: 'A session’s service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A session’s status, service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },

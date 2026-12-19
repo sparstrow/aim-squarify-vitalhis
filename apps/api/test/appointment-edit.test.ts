@@ -227,7 +227,7 @@ describe('viewing one session', () => {
 describe('edit options', () => {
   it('lists clients and tags (audited, counts only), and services per client', async () => {
     const res = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options?workspaceId=${WS}`, headers: owner });
-    expect(res.json()).toEqual({ clients: PROJECTS, tags: TAGS });
+    expect(res.json()).toEqual({ clients: PROJECTS, tags: TAGS, statuses: [], defaultStatus: null });
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointments.edit_options.viewed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0].metadata).toEqual({ clients: 2, tags: 2 });
     const s = await t.app.inject({ method: 'GET', url: `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p2`, headers: owner });

@@ -10,7 +10,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { SETTINGS_HELP } from './help';
 
-type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices';
+type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses';
 
 /**
  * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
@@ -54,7 +54,7 @@ export function NameRulesCard({
             {(
               [
                 ['cancellationServices', 'Cancelled: services starting with', 'Cancellation fees: the session was cancelled.'],
-                ['cancellationTags', 'Cancelled: tags starting with', 'A session with one of these tags was cancelled.'],
+                ['cancellationTags', 'Cancelled: tags starting with', 'Older sessions with one of these tags were cancelled.'],
                 ['feeServices', 'Other fees: services starting with', 'Fees that aren’t a therapy service.'],
               ] as const
             ).map(([key, label, description]) => (
@@ -62,6 +62,37 @@ export function NameRulesCard({
                 <ListField id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
               </Row>
             ))}
+            <section className="space-y-4 border-t pt-5">
+              <HelpTarget help={SETTINGS_HELP.statusRules}>
+                <h3 className="text-sm font-medium">Session status</h3>
+              </HelpTarget>
+              <div className="space-y-5">
+                <Row
+                  id="rule-completed-status"
+                  label="Completed status"
+                  help={SETTINGS_HELP.completedStatus}
+                  description="The exact name of the status that means the session went as planned."
+                >
+                  <TextField
+                    id="rule-completed-status"
+                    value={rules.completedStatus}
+                    disabled={disabled}
+                    maxLength={NAME_RULE_WORD_MAX}
+                    onSave={(completedStatus) => onSave({ ...rules, completedStatus })}
+                  />
+                </Row>
+                {(
+                  [
+                    ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],
+                    ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
+                  ] as const
+                ).map(([key, label, description]) => (
+                  <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={description}>
+                    <ListField id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
+                  </Row>
+                ))}
+              </div>
+            </section>
             <section className="space-y-3 border-t pt-5">
               <HelpTarget help={SETTINGS_HELP.settingRules}>
                 <h3 className="text-sm font-medium">Session settings</h3>

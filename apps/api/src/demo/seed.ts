@@ -296,13 +296,14 @@ await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
-async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean } = {}) {
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null } = {}) {
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
   const clockifyId = `demoentry${String(entryNo).padStart(5, '0')}`;
   const tags = opts.tags ?? [];
   const billable = opts.billable ?? service !== 'Admin Hours';
+  const status = opts.status === undefined ? 'Completed' : opts.status;
   const rows = await q<{ id: string; s: Date; e: Date }>(
     `SELECT gen_random_uuid() AS id, ($1::date + $2::time) AT TIME ZONE $4 AS s, ($1::date + $2::time + make_interval(mins => $3)) AT TIME ZONE $4 AS e`,
     [date, start, minutes, TZ],
@@ -315,13 +316,17 @@ async function entry(c: string | null, service: string, st: string, date: string
     _id: clockifyId, userId: s.user, userName: st, projectId, projectName, taskId, taskName: service, billable, description: '',
     tags: tags.map((name) => ({ name })), timeInterval: { start: startAt.toISOString(), end: endAt.toISOString(), duration: minutes * 60 },
     rate: billable ? rate[service] : 0, amount: billable ? Math.round((rate[service]! * minutes) / 60) : 0, currency: 'CAD',
-    customFields: [{ customFieldId: 'demo-location-field', value: l }, { customFieldId: 'demo-room-field', value: room }],
+    customFields: [
+      { customFieldId: 'demo-location-field', value: l },
+      { customFieldId: 'demo-room-field', value: room },
+      ...(status ? [{ customFieldId: 'demo-status-field', value: status }] : []),
+    ],
   };
   await q(
     `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, raw, source_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, 'demo') RETURNING id`,
-    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, raw],
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo') RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw],
   );
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
@@ -330,15 +335,19 @@ for (const monday of [lastMonday, thisMonday]) {
     for (const wd of days) {
       const date = dayOf(monday, wd);
       if (monday === thisMonday && c === 'KB' && wd === 4) {
-        await entry(c, s, st, date, start, minutes, l, room, { tags: ['Cancellation - 24hr Notice (Non-Billable)'], billable: false });
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false });
+        continue;
+      }
+      if (monday === lastMonday && c === 'DB' && wd === 2) {
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'No Show' });
         continue;
       }
       await entry(c, s, st, date, start, minutes, l, room);
     }
   for (let wd = 1; wd <= 5; wd++) await entry(null, 'Admin Hours', 'Front Desk', dayOf(monday, wd), '09:00', 480, 'Main Clinic', null);
 }
-// A one-off assessment this week, and older sessions for a client who has since stopped.
-await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym');
+// A one-off assessment this week (still to be confirmed), and older sessions for a client who has since stopped.
+await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed' });
 // Tess has covered for Ava before; the family asks for her first.
 await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
 // Flags: Ava's family hears before a change, and only Alex or Tess may see her for ABA.

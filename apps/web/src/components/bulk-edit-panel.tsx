@@ -23,13 +23,14 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
+import { StatusSelect } from '@/components/session-status';
 import { api, ApiRequestError } from '@/lib/api';
 import { formatDate, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
-type Field = 'billable' | 'client' | 'location' | 'room' | 'tags';
-const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', tags: 'Tags' };
+type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'tags';
+const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', tags: 'Tags' };
 const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { add: 'Add these tags', remove: 'Remove these tags', replace: 'Replace all tags with' };
 
 interface FormState {
@@ -39,17 +40,19 @@ interface FormState {
   serviceId: string | null;
   location: string;
   room: string;
+  status: string;
   tagMode: (typeof TAG_MODES)[number];
   tagIds: string[];
 }
 
 const EMPTY: FormState = {
-  on: { billable: false, client: false, location: false, room: false, tags: false },
+  on: { billable: false, client: false, location: false, room: false, status: false, tags: false },
   billable: false,
   clientId: '',
   serviceId: null,
   location: '',
   room: '',
+  status: '',
   tagMode: 'add',
   tagIds: [],
 };
@@ -64,6 +67,10 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
   }
   if (f.on.location) c.location = f.location.trim() || null;
   if (f.on.room) c.room = f.room.trim() || null;
+  if (f.on.status) {
+    if (!f.status) return { missing: 'Pick a status' };
+    c.status = f.status;
+  }
   if (f.on.tags) {
     if (f.tagMode !== 'replace' && !f.tagIds.length) return { missing: 'Pick tags' };
     c.tags = { mode: f.tagMode, tagIds: f.tagIds };
@@ -77,6 +84,7 @@ const BULK_FIELD_HELP: Partial<Record<Field, HelpEntry>> = {
   client: APPOINTMENTS_HELP.bulkClient,
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
+  status: APPOINTMENTS_HELP.statusBulk,
   tags: APPOINTMENTS_HELP.bulkTags,
 };
 
@@ -177,7 +185,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
   const ws = workspaces.length === 1 ? workspaces[0]! : null;
   const running = rows.filter((r) => !r.endAt).length;
 
-  const needOptions = open && !!ws && (form.on.client || form.on.tags);
+  const needOptions = open && !!ws;
   const options = useQuery({
     queryKey: ['appointment-edit-options', ws],
     queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(ws!)}`),
@@ -341,6 +349,20 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   {!form[field].trim() && <p className="text-xs text-muted-foreground">Empty clears it on every selected session.</p>}
                 </FieldBlock>
               ))}
+
+              {(options.data?.statuses.length ?? 0) > 0 && (
+                <FieldBlock id={ids} field="status" on={form.on.status} onToggle={(on) => toggle('status', on)}>
+                  <Label htmlFor={`${ids}-status`} className="sr-only">
+                    Status
+                  </Label>
+                  <StatusSelect
+                    id={`${ids}-status`}
+                    value={form.status}
+                    options={options.data!.statuses}
+                    onChange={(status) => set({ status })}
+                  />
+                </FieldBlock>
+              )}
 
               <FieldBlock id={ids} field="tags" on={form.on.tags} onToggle={(on) => toggle('tags', on)} disabledReason={wsReason}>
                 <Label htmlFor={`${ids}-tagmode`} className="sr-only">

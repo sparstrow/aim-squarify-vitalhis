@@ -28,7 +28,7 @@ class FakeClockify implements ClockifyClient {
     return [{ id: WS, name: 'Clinic' }];
   }
   async listCustomFields() {
-    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE' }];
+    return [{ id: LOC, name: 'Location', type: 'TXT', status: 'VISIBLE', allowedValues: [], defaultValue: null }];
   }
   async detailedReport() {
     return entries;

@@ -145,6 +145,7 @@ export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSess
   staffName: d.staffName,
   location: d.location,
   room: d.room,
+  status: null,
   setting: sessionSetting(d.serviceName, [], rules),
   draft: true,
   warnings: draftIssues(d),

@@ -30,7 +30,7 @@ Also on this page: **Notice days**, **Proposal hold days** and how therapist ass
 Off by default: whether staff can use the AI chat. It can't be turned on until a provider is set up on the server. See [ai-chat](../ai-chat/README.md).
 
 ### Clockify names
-How the app reads Clockify service and tag names (the therapist assistant's service, which services and tags mean a cancelled session, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md).
+How the app reads Clockify service, tag, and Session Status names (the therapist assistant's service, which services, tags, and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
 
 ### Notifications
 Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).

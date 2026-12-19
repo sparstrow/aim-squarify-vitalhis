@@ -668,8 +668,22 @@ export async function draftWeekRoutes(
       // Clockify's lists, once per workspace / project for this publish.
       const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
       const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const defaultStatuses = new Map<string, Promise<string | null>>();
       const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
       const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
+      const defaultStatusOf = (w: string) => {
+        const fieldId = config.clockify.statusFieldId;
+        if (!fieldId) return Promise.resolve(null);
+        let p = defaultStatuses.get(w);
+        if (!p) {
+          p = api
+            .listCustomFields(w)
+            .then((fs) => fs.find((f) => f.id === fieldId)?.defaultValue ?? null)
+            .catch(() => null);
+          defaultStatuses.set(w, p);
+        }
+        return p;
+      };
 
       const fail = async (id: string, code: PublishError) => {
         errors.set(code, (errors.get(code) ?? 0) + 1);
@@ -712,9 +726,11 @@ export async function draftWeekRoutes(
           return;
         }
 
+        const status = await defaultStatusOf(r.workspace_id);
         const customFields: EntryUpdate['customFields'] = [];
         if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
         if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
+        if (status && config.clockify.statusFieldId) customFields.push({ customFieldId: config.clockify.statusFieldId, value: status });
         let entry;
         try {
           entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
@@ -749,6 +765,7 @@ export async function draftWeekRoutes(
             customFields,
             location: r.location,
             room: r.room,
+            status,
           });
           await writeAudit(tx, {
             ...auditContext(req),

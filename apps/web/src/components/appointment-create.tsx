@@ -40,6 +40,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
 import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
+import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api, ApiRequestError } from '@/lib/api';
@@ -91,6 +92,8 @@ interface Form {
   until: string;
   location: string;
   room: string;
+  /** Non-null only when the person picked a status different from defaultStatus. */
+  status: string | null;
   tagIds: string[];
   billable: boolean;
 }
@@ -116,6 +119,7 @@ function initialForm(d: CreateDefaults): Form {
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
     location: '',
     room: '',
+    status: null,
     tagIds: [],
     billable: true,
   };
@@ -316,6 +320,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
   const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
+  const statuses = lists.data?.statuses ?? [];
+  const defaultStatus = lists.data?.defaultStatus ?? null;
+
   const body: AppointmentCreate | null =
     form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
       ? {
@@ -326,6 +333,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           tagIds: form.tagIds,
           location: form.location.trim() || null,
           room: form.room.trim() || null,
+          ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
           sessions,
         }
       : null;
@@ -357,6 +365,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         tagIds: b.tagIds,
         location: b.location,
         room: b.room,
+        ...(b.status ? { status: b.status } : {}),
         sessions: assistantSessions,
       };
       try {
@@ -449,7 +458,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   const ws = options.data!.staff.find((s) => s.id === staffId)?.workspaceId;
                   // Clients and tags belong to a workspace: keep them only within the same one.
                   if (ws !== workspaceId) {
-                    set({ staffId, clientId: '', serviceId: null, tagIds: [] });
+                    set({ staffId, clientId: '', serviceId: null, status: null, tagIds: [] });
                     setAssistantStaffId('');
                     setAssistantTouched(false);
                     setBookAssistant(true);
@@ -850,6 +859,21 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               {usualLocationText(otherLocation.name)}
             </p>
+          )}
+
+          {statuses.length > 0 && (
+            <div className="space-y-1.5">
+              <HelpTarget help={APPOINTMENTS_HELP.statusCreate}>
+                <Label htmlFor={`${ids}-status`}>Status</Label>
+              </HelpTarget>
+              <StatusSelect
+                id={`${ids}-status`}
+                value={form.status ?? defaultStatus ?? ''}
+                options={statuses}
+                onChange={(v) => set({ status: v === defaultStatus ? null : v })}
+                disabled={locked}
+              />
+            </div>
           )}
 
           <div className="space-y-1.5">

@@ -55,7 +55,7 @@ export function startsWithAnySql(expr: string, prefixes: readonly string[]): str
 
 /** SQL: is this Clockify entry a cancelled session? Same rule as `isCancelledSession`. */
 export const cancelledSql = (alias: string, rules: NameRules) =>
-  `(${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)} OR EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', rules.cancellationTags)}))`;
+  `(${startsWithAnySql(`${alias}.session_status`, rules.cancelledStatuses)} OR ${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)} OR EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', rules.cancellationTags)}))`;
 
 /**
  * Therapist work settings as the checks see them: none while "Where they work" is

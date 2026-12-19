@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   ChevronsUpDown,
+  CircleDot,
   Clock,
   DoorOpen,
   Lock,
@@ -49,6 +50,7 @@ import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { SessionStatusBadge, StatusSelect } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -71,6 +73,8 @@ interface FormState {
   tagIds: string[];
   location: string;
   room: string;
+  /** Non-null only when the person picked a status different from the preselected one. */
+  status: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -88,6 +92,7 @@ function toForm(a: AppointmentDetail): FormState {
     tagIds: a.tagIds,
     location: a.location ?? '',
     room: a.room ?? '',
+    status: null,
   };
 }
 
@@ -110,6 +115,7 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
+    ...(f.status !== null ? { status: f.status } : {}),
   };
 }
 
@@ -354,6 +360,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
   const start = startOf(form);
   const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
+  const statuses = options.data?.statuses ?? [];
+  const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
   const update = toUpdate(form);
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
@@ -543,6 +551,20 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           suggestions={filterOptions}
         />
 
+        {statuses.length > 0 && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.statusEdit}>
+              <Label htmlFor={`${ids}-status`}>Status</Label>
+            </HelpTarget>
+            <StatusSelect
+              id={`${ids}-status`}
+              value={form.status ?? baseStatus}
+              options={statuses}
+              onChange={(v) => set({ status: v === baseStatus ? null : v })}
+            />
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <HelpTarget help={APPOINTMENTS_HELP.tags}>
             <Label htmlFor={`${ids}-tags`}>Tags</Label>
@@ -670,6 +692,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<CircleDot />} label="Status" help={APPOINTMENTS_HELP.status}>
+              <SessionStatusBadge status={a.status} />
             </DetailRow>
             {a.billable !== null && (
               <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>

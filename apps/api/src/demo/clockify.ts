@@ -28,8 +28,23 @@ export function demoClockify(db: Db): ClockifyClient {
     },
     async listCustomFields() {
       return [
-        { id: 'demo-location-field', name: 'Location', type: 'DROPDOWN_SINGLE', status: 'VISIBLE' },
-        { id: 'demo-room-field', name: 'Room no.', type: 'DROPDOWN_SINGLE', status: 'VISIBLE' },
+        { id: 'demo-location-field', name: 'Location', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: [], defaultValue: null },
+        { id: 'demo-room-field', name: 'Room no.', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: [], defaultValue: null },
+        {
+          id: 'demo-status-field',
+          name: 'Session Status',
+          type: 'DROPDOWN_SINGLE',
+          status: 'VISIBLE',
+          allowedValues: [
+            'Completed',
+            'No Show',
+            'Cancellation - More than 24hr Notice (Non-Billable)',
+            'Cancellation - Less than 24hr Notice (Billable)',
+            'Free Emergency Cancellation',
+            'To Be Confirmed',
+          ],
+          defaultValue: 'Completed',
+        },
       ];
     },
     async detailedReport(_ws, start, end) {

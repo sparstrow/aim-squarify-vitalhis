@@ -51,7 +51,7 @@ export type StaffExport = z.input<typeof staffExportSchema>;
  * query (`page` and `pageSize` ignored). `amount` needs billing.read.
  */
 export const APPOINTMENT_EXPORT_COLUMNS = [
-  'client', 'date', 'start', 'end', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'duration', 'amount',
+  'client', 'date', 'start', 'end', 'service', 'staff', 'location', 'room', 'status', 'billable', 'tags', 'duration', 'amount',
 ] as const;
 export type AppointmentExportColumn = (typeof APPOINTMENT_EXPORT_COLUMNS)[number];
 
