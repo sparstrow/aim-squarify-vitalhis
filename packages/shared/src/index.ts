@@ -33,3 +33,4 @@ export * from './export.ts';
 export * from './guide-types.ts';
 export * from './guides.ts';
 export * from './ai-chat.ts';
+export * from './programs.ts';
