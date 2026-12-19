@@ -16,6 +16,14 @@ export const STAFF_HELP = {
     body: 'Therapists ask for time off here, and the scheduling team approves or declines it. Approved time off shows on the calendars and warns when booking sessions then.',
     note: 'Time off added on a staff profile is approved straight away.',
   },
+  teamRequestsTab: {
+    title: 'Team requests',
+    body: 'Time off and new hours your team asked for. Approve them to put them on the calendars.',
+  },
+  myTimeOffTab: {
+    title: 'My time off',
+    body: 'Ask for your own time off or send new hours, and see what was decided.',
+  },
   profile: {
     title: 'Staff profile',
     body: 'Everything about one team member: their details, the sessions they’re booked for, the hours they can work, the services they offer, time off and app access.',

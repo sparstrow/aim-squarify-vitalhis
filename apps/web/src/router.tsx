@@ -9,7 +9,7 @@ import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
 import { AuditLogPage } from '@/pages/audit-log';
-import { TimeOffPage } from '@/pages/time-off';
+import { TimeOffPage, TIME_OFF_TABS } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { UsersPage } from '@/pages/users';
 import { SettingsPage } from '@/pages/settings';
@@ -143,7 +143,12 @@ const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/sl
 // The therapist and day are picked on the page and travel in the POST body, never the URL.
 const coverRoute = createRoute({ getParentRoute: () => appRoute, path: '/cover', component: CoverPage });
 const proposalsRoute = createRoute({ getParentRoute: () => appRoute, path: '/schedule-proposals', component: ScheduleProposalsPage });
-const timeOffRoute = createRoute({ getParentRoute: () => appRoute, path: '/time-off', component: TimeOffPage });
+const timeOffRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/time-off',
+  validateSearch: z.object({ tab: z.enum(TIME_OFF_TABS).optional().catch(undefined) }),
+  component: TimeOffPage,
+});
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
