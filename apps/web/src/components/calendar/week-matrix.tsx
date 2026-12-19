@@ -1,6 +1,6 @@
 import { useMemo, type MouseEvent, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ import { DayStrip, useWeekDay } from './day-strip';
 import { SessionChip, type ChipField } from './session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from './availability';
 import { ClientDayLabels, clientDay, type ClientDays } from './client-days';
+import { ClosedDayBadges, ClosedDayBanner, closedOnDay, hasClinicClosure } from './closed-days';
 
 export interface MatrixRow {
   id: string;
@@ -45,6 +46,7 @@ export function WeekMatrix({
   selectedId,
   onCellOpen,
   cellOpenLabel = 'New session',
+  closed,
 }: {
   days: Date[];
   rows: MatrixRow[];
@@ -58,6 +60,8 @@ export function WeekMatrix({
   onCellOpen?: (row: MatrixRow, day: Date) => void;
   /** What the "+" does, for its label ("New session", "Add a draft session"). */
   cellOpenLabel?: string;
+  /** Clinic or location closures in the shown week. */
+  closed?: readonly ClosedDay[];
 }) {
   const phone = usePhone();
   const [selectedDay, setSelectedDay] = useWeekDay(days);
@@ -71,9 +75,12 @@ export function WeekMatrix({
 
   if (phone) {
     const selectedKey = dayKey(selectedDay);
+    const selectedClosed = closedOnDay(closed, selectedKey);
+    const selectedClinicClosed = hasClinicClosure(selectedClosed);
     return (
       <div className="flex flex-col gap-3">
-        <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} hasSessions={daysWithSessions} />
+        <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} hasSessions={daysWithSessions} closed={closed} />
+        <ClosedDayBanner closed={selectedClosed} />
         <div className="flex flex-col gap-2" role="list" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} for ${dayNum.format(selectedDay)}`}>
           {rows.map((r) => {
             const daySessions = r.sessions.filter((s) => dayKey(s.startAt) === selectedKey);
@@ -93,6 +100,7 @@ export function WeekMatrix({
                   day={selectedDay}
                   staffId={r.staffId}
                   client={r.client}
+                  clinicClosed={selectedClinicClosed}
                   sessions={daySessions}
                   disciplines={disciplines}
                   fields={fields}
@@ -118,10 +126,12 @@ export function WeekMatrix({
         </div>
         {days.map((d) => {
           const today = isToday(d);
+          const dayClosed = closedOnDay(closed, d);
           return (
-            <div key={dayKey(d)} role="columnheader" className={cn('sticky top-0 z-20 border-b border-l bg-muted px-2 py-1.5 text-xs', today && 'text-primary')}>
+            <div key={dayKey(d)} role="columnheader" className={cn('sticky top-0 z-20 min-w-0 border-b border-l bg-muted px-2 py-1.5 text-xs', today && 'text-primary')}>
               <span className="block text-[11px] font-semibold tracking-wider uppercase">{dayName.format(d)}</span>
               <span className={cn('block tabular-nums', today ? 'font-semibold' : 'text-muted-foreground')}>{dayNum.format(d)}</span>
+              <ClosedDayBadges closed={dayClosed} />
             </div>
           );
         })}
@@ -149,6 +159,7 @@ export function WeekMatrix({
                   day={d}
                   staffId={r.staffId}
                   client={r.client}
+                  clinicClosed={hasClinicClosure(closedOnDay(closed, d))}
                   sessions={byDay.get(dayKey(d)) ?? []}
                   disciplines={disciplines}
                   fields={fields}
@@ -177,11 +188,13 @@ function MatrixCell({
   onAdd,
   addLabel,
   client,
+  clinicClosed,
   variant = 'grid',
 }: {
   day: Date;
   staffId?: string;
   client?: ClientDays;
+  clinicClosed?: boolean;
   sessions: CalendarSession[];
   disciplines: CalendarResponse['disciplines'];
   fields: ChipField[];
@@ -207,6 +220,7 @@ function MatrixCell({
         card ? 'gap-1.5 p-2.5' : 'border-b border-l p-1',
         onAdd && 'cursor-pointer hover:bg-muted/40',
         !card && isToday(day) && 'bg-primary/[0.03]',
+        clinicClosed && 'bg-closed',
         (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
         off?.status === 'pending' && 'bg-warning/[0.06]',
         off?.status === 'approved' && 'bg-destructive/10',

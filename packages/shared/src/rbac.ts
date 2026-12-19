@@ -104,7 +104,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
-  'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and holidays.' },
+  'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and clinic holidays.' },
   'time_off.request': {
     group: 'time_off',
     label: 'Request own time off',

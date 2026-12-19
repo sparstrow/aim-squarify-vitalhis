@@ -333,7 +333,14 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [closedName, setClosedName] = useState<string | null>(null);
   const dirty = !sameForm(form, initial);
+  const moved =
+    form.date !== initial.date ||
+    form.startTime !== initial.startTime ||
+    form.durationMinutes !== initial.durationMinutes ||
+    form.location.trim() !== initial.location.trim();
+  const closedBlocked = !!closedName && moved;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const options = useQuery({
@@ -402,7 +409,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty && !roomBlocked) save.mutate(update);
+        if (update && dirty && !roomBlocked && !closedBlocked) save.mutate(update);
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -563,6 +570,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
           onConflict={setUnavailable}
+          onClosed={setClosedName}
         />
 
         <PlacePicker
@@ -631,13 +639,13 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
-          <span className={cn('size-1.5 rounded-full', dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-          {!update ? 'Pick a client, date and time' : dirty ? 'Unsaved changes' : 'No changes'}
+          <span className={cn('size-1.5 rounded-full', closedBlocked ? 'bg-destructive' : dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+          {!update ? 'Pick a client, date and time' : closedBlocked ? 'The clinic is closed then' : dirty ? 'Unsaved changes' : 'No changes'}
         </span>
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>

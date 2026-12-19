@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   page: {
@@ -72,6 +72,11 @@ export const SETTINGS_HELP = {
   unconfirmedStatuses: {
     title: 'Unconfirmed: statuses starting with',
     body: 'A session whose Session Status starts with one of these still needs a yes from the family or therapist. They show with a “To confirm” mark on calendars.',
+  },
+  holidayStatus: {
+    title: 'Holiday status',
+    body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
+    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
   },
   feeServices: {
     title: 'Other fees: services starting with',
@@ -144,5 +149,31 @@ export const SETTINGS_HELP = {
     title: 'Cancellation fee services',
     body: 'Maps each therapy service to the cancellation fee service that replaces it when a late cancellation is billed. The 50% rate lives on that fee service in Clockify.',
     note: 'Matches the start of the service name (longest match wins; capitals and punctuation don’t matter). If a client has no matching fee service, billing stays as it is.',
+  },
+  holidays: {
+    title: 'Holidays',
+    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Nothing is booked, moved or published in a closed time, new drafts skip it, the Slot Finder leaves the day out, and the calendar marks it.',
+    note: 'Needs the Edit locations permission. Changes apply straight away and are recorded in the audit log.',
+  },
+  holidaysCard: {
+    title: 'Closed days',
+    body: 'Upcoming closures are listed by their next date; past ones stay collapsed under Over. Sessions booked before a holiday was added are never changed automatically.',
+  },
+  holidayWhere: {
+    title: 'Where',
+    body: 'Whole clinic closes every session, including in-home and online ones. Picking one location only closes sessions at that location and leaves the rest open.',
+  },
+  holidayAllDay: {
+    title: 'Closed all day',
+    body: 'On closes the whole day. Turn it off for a half day or partial closure (such as closing from 1:00 PM to the end of the day).',
+  },
+  holidayRepeats: {
+    title: 'Every year',
+    body: 'Repeats on the same date every year starting from the date you entered. A Feb 29 holiday only falls in leap years.',
+  },
+  holidayMark: {
+    title: 'Mark booked sessions',
+    body: 'Changes the Session Status in Clockify of every non-cancelled session still booked on this holiday’s next date. If the cancellation policy is on, billing follows it.',
+    note: 'Needs the Edit sessions permission.',
   },
 } satisfies HelpMap;

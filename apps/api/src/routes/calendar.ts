@@ -17,7 +17,9 @@ import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsSql, ownSessionsUserId, seesBillable } from '../auth/scope.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
 import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { excludedSql } from '../lib/exclusions.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
 import { rowStatus } from '../lib/session-status.ts';
 
 interface SessionRow {
@@ -148,6 +150,10 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       [clients.map((c) => c.id), q.from, q.to, config.timeZone],
     );
 
+    const fromDate = clinicToday(config.timeZone, new Date(q.from));
+    const toDate = clinicToday(config.timeZone, new Date(Date.parse(q.to) - 1));
+    const closed = await loadClosedDays(db, fromDate, toDate);
+
     const { rows: disciplines } = await db.query<{ id: string; name: string }>(
       `SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`,
     );
@@ -165,6 +171,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         sessions: sessions.length,
         clients: clients.length,
         clientAway: clientAway.length,
+        closed: closed.length,
         staff: staff.length,
         truncated,
         scope: own ? 'own' : 'all',
@@ -205,6 +212,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       truncated,
       availability,
       clientAway,
+      closed,
       employment: employment.rows,
       workSettings: workSettings.rows,
       timeOff: timeOff.rows,

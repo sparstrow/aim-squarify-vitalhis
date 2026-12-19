@@ -55,6 +55,8 @@ export const nameRulesSchema = z
     cancelledStatuses: wordList.default(['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday']),
     /** A session whose Session Status starts with one of these still needs a yes from the family or therapist. */
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
+    /** The Session Status sessions get when the clinic is closed that day (exact name). */
+    holidayStatus: word.default('Holiday'),
   })
   .strict();
 export type NameRules = z.infer<typeof nameRulesSchema>;
@@ -70,6 +72,7 @@ export const DEFAULT_NAME_RULES: NameRules = {
   completedStatus: 'Completed',
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
+  holidayStatus: 'Holiday',
 };
 
 /** Does a name start with any of these, as the rules compare them? */

@@ -162,7 +162,7 @@ describe('calendar', () => {
     await query({ from, to, view: 'staff' });
     const { rows } = await t.db.query(`SELECT entity_type, metadata FROM audit_log WHERE action = 'calendar.viewed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0].entity_type).toBe('clockify_time_entries');
-    expect(rows[0].metadata).toEqual({ view: 'staff', from, to, sessions: 2, clients: 3, clientAway: 0, staff: 2, truncated: false, scope: 'all' });
+    expect(rows[0].metadata).toEqual({ view: 'staff', from, to, sessions: 2, clients: 3, clientAway: 0, closed: 0, staff: 2, truncated: false, scope: 'all' });
     expect(JSON.stringify(rows[0].metadata)).not.toMatch(/Alpha|Ana|Bob/);
   });
 

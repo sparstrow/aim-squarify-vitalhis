@@ -9,6 +9,7 @@ import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/
 import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import type { ClientDays } from '@/components/calendar/client-days';
+import { ClosedDaysLegend } from '@/components/calendar/closed-days';
 import { OpenClientProfile } from '@/components/calendar/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import { useNewSession } from '@/components/appointment-create';
@@ -252,6 +253,7 @@ export function ClientViewPage() {
           selectedId={openId}
           onCellOpen={openCell}
           cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
+          closed={data.closed}
         />
       </div>
     );
@@ -337,7 +339,10 @@ export function ClientViewPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 md:gap-y-1">
           <PhoneMore label="Key" className="max-md:order-last">
-            <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <DisciplineLegend disciplines={data?.disciplines ?? []} draft={draftOn && !!draftData?.week} />
+              {data && data.closed.length > 0 && <ClosedDaysLegend />}
+            </div>
           </PhoneMore>
           {data && linked && (
             <p className="text-xs text-muted-foreground tabular-nums max-md:order-first" aria-live="polite">

@@ -984,6 +984,43 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'holidays',
+    area: 'Admin',
+    title: 'Add a clinic holiday',
+    summary:
+      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Nothing can be booked, moved or published during a holiday, new drafts and Slot Finder skip it, and the calendar shows it. Sessions already booked are never changed automatically.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
+        shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
+      },
+      {
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
+      },
+      {
+        text: 'If sessions were already booked before you added the holiday, click Mark as Holiday beside that holiday to mark them all with the Holiday status. Nothing is marked automatically, and marking changes billing only if the cancellation policy is on.',
+        shot: { src: 'holidays-mark.png', caption: 'Marking sessions still booked on a holiday.' },
+      },
+      {
+        text: 'Open the Calendar: the closed day or hours are shaded with the holiday’s name. Whole-clinic holidays cover in-home and online sessions too. Sessions booked directly in Clockify aren’t stopped.',
+        shot: { src: 'holidays-calendar.png', caption: 'The calendar showing a clinic holiday.' },
+      },
+    ],
+    situations: [
+      { when: 'Someone tries to book a session on a holiday', shows: 'Booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'A weekly series crosses a holiday', shows: 'The session on the holiday is skipped, while the rest of the series is booked as usual.' },
+      { when: 'You start a draft week that has a holiday', shows: 'New drafts leave out sessions that fall in the closed time. Existing drafts show a warning and publishing refuses them.' },
+      { when: 'Someone tries to move an existing session onto a holiday', shows: 'Saving is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'Sessions were already booked before the holiday was added', shows: 'They stay as they are until you mark them from Settings → Holidays. Marking sets their status to Holiday and changes billing only if the cancellation policy is on.' },
+      { when: 'The clinic is closed for only half a day', shows: 'Only sessions overlapping those hours are blocked and marked; the rest of the day stays open.' },
+      { when: 'Only one location is closed', shows: 'Only sessions at that location are blocked and shown as closed. Whole-clinic holidays cover in-home and online sessions too.' },
+      { when: 'A holiday moves each year, like Good Friday', shows: 'Leave Every year off and add it each year. Every year is for fixed dates only.' },
+      { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions already marked with the Holiday status stay marked.' },
+    ],
+  },
+  {
     id: 'session-status',
     area: 'Calendar and sessions',
     title: 'Mark a session cancelled, no-show or to be confirmed',

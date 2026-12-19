@@ -112,8 +112,18 @@ for (const [l, unit, name, cap, ds] of ROOMS)
 for (const l of Object.values(loc)) {
   for (let wd = 1; wd <= 5; wd++) await q(`INSERT INTO location_hours (location_id, weekday, opens, closes) VALUES ($1, $2, '08:30', '19:00') RETURNING location_id AS id`, [l, wd]);
   await q(`INSERT INTO location_hours (location_id, weekday, opens, closes) VALUES ($1, 6, '09:00', '14:00') RETURNING location_id AS id`, [l]);
-  for (const [md, name] of [['12-25', 'Christmas Day'], ['12-26', 'Boxing Day'], ['01-01', 'New Year’s Day']] as const)
-    await q(`INSERT INTO location_holidays (location_id, on_date, name, repeats_yearly) VALUES ($1, $2, $3, true) RETURNING location_id AS id`, [l, `${today.slice(0, 4)}-${md}`, name]);
+}
+for (const [md, name, start, end] of [
+  ['12-24', 'Christmas Eve', '13:00', '24:00'],
+  ['12-25', 'Christmas Day', null, null],
+  ['12-26', 'Boxing Day', null, null],
+  ['01-01', 'New Year’s Day', null, null],
+] as const) {
+  await q(
+    `INSERT INTO clinic_holidays (name, on_date, location_id, repeats_yearly, start_time, end_time, created_by)
+     VALUES ($1, $2, NULL, true, $3::time, $4::time, $5) RETURNING id`,
+    [name, `${today.slice(0, 4)}-${md}`, start, end, ownerId],
+  );
 }
 
 // ---------------------------------------------------------------- staff

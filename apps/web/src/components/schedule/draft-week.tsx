@@ -110,6 +110,8 @@ export function draftWarningText(w: DraftWarning): string {
       return CLIENT_EXCLUDED_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
+    case 'clinic_closed':
+      return `Clinic closed: ${w.name}`;
     default:
       return conflictText(w);
   }
@@ -477,11 +479,12 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const away = next.away ? ` · ${count(next.away, 'left out: client away', 'left out: client away')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}`);
+      const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}`);
       onClose();
     },
   });

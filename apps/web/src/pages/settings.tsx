@@ -24,6 +24,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
+import { HolidaysCard } from '@/components/settings/holidays-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
@@ -222,6 +223,22 @@ export function AskSettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Scheduling → Holidays. */
+export function HolidaysSettingsPage() {
+  const allowed = useCan('locations.edit');
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Holidays"
+        description="Days, or part of a day, the clinic or a location is closed. Nothing is scheduled then."
+        help={SETTINGS_HELP.holidays}
+      />
+      <HolidaysCard />
     </div>
   );
 }

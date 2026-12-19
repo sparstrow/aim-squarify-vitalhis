@@ -8,6 +8,7 @@ export * from './client-contacts.ts';
 export * from './staff.ts';
 export * from './name-rules.ts';
 export * from './status-billing.ts';
+export * from './holidays.ts';
 export * from './notifications.ts';
 export * from './services.ts';
 export * from './calendar.ts';

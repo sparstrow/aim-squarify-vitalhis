@@ -1,6 +1,23 @@
 import { CANCELLED_LABEL, normName, SCHEDULED_LABEL, shownStatus, type NameRules, type SessionStatusKind } from '@vitalhis/shared';
+import type { ClockifyClient } from '../clockify/client.ts';
 import { cancelledSql, nameLiteral, normNameSql } from './clinic-settings.ts';
 import { tagWithoutBilling } from './billing-tags.ts';
+
+export interface StatusFieldOptions {
+  values: string[];
+  defaultValue: string | null;
+}
+
+/** Allowed values and default of the clinic's Session Status field in Clockify. */
+export async function fetchStatusOptions(
+  clockify: Pick<ClockifyClient, 'listCustomFields'>,
+  workspaceId: string,
+  statusFieldId: string | null,
+): Promise<StatusFieldOptions> {
+  if (!statusFieldId) return { values: [], defaultValue: null };
+  const field = (await clockify.listCustomFields(workspaceId)).find((f) => f.id === statusFieldId);
+  return field ? { values: field.allowedValues, defaultValue: field.defaultValue } : { values: [], defaultValue: null };
+}
 
 /** "(Billable)" / "(Non-Billable)" in a status name is for people with billing.status only. */
 export const statusFor = (name: string, billable: boolean): string => (billable ? name : (tagWithoutBilling(name) ?? name.replace(/\s*\(?\s*(?:non[\s-]*|un)?billable\s*\)?/gi, '').trim()));

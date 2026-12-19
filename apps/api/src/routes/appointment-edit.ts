@@ -7,6 +7,8 @@ import {
   appointmentBulkUpdateSchema,
   appointmentCreateSchema,
   appointmentUpdateSchema,
+  closedAt,
+  startsWithAny,
   statusPreviewSchema,
   type AppointmentCreateResult,
   type AppointmentBulkDeleteResult,
@@ -15,6 +17,7 @@ import {
   type AssistantOptions,
   type BookingStatus,
   type ClinicSettings,
+  type ClosedDay,
   type WorkSetting,
   type CreateOptions,
   type EditOptions,
@@ -36,7 +39,9 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
-import { pickStatus, rowStatus, statusFor } from '../lib/session-status.ts';
+import { localSpan } from '../lib/clinic-time.ts';
+import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
+import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
 import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
@@ -155,17 +160,9 @@ export async function appointmentEditRoutes(
   const tags = (ws: string, fresh = false) => cached(`g:${ws}`, () => needClockify().listTags(ws), fresh).catch(safeClockifyError);
   const tasks = (ws: string, projectId: string, fresh = false) =>
     cached(`t:${ws}:${projectId}`, () => needClockify().listTasks(ws, projectId), fresh).catch(safeClockifyError);
-  const statusOptions = (ws: string, fresh = false): Promise<{ values: string[]; defaultValue: string | null }> => {
-    const fieldId = config.clockify.statusFieldId;
-    if (!fieldId) return Promise.resolve({ values: [], defaultValue: null });
-    return cached(
-      `s:${ws}`,
-      async () => {
-        const field = (await needClockify().listCustomFields(ws)).find((f) => f.id === fieldId);
-        return field ? { values: field.allowedValues, defaultValue: field.defaultValue } : { values: [], defaultValue: null };
-      },
-      fresh,
-    ).catch(safeClockifyError);
+  const statusOptions = (ws: string, fresh = false): Promise<StatusFieldOptions> => {
+    if (!config.clockify.statusFieldId) return Promise.resolve({ values: [], defaultValue: null });
+    return cached(`s:${ws}`, () => fetchStatusOptions(needClockify(), ws, config.clockify.statusFieldId), fresh).catch(safeClockifyError);
   };
 
   /** ownUserId: only if it is one of this account's linked staff's sessions (see auth/scope.ts). */
@@ -404,8 +401,10 @@ export async function appointmentEditRoutes(
     req: FastifyRequest,
     row: EntryRow,
     t: Target,
+    rules: NameRules,
     extra: Record<string, unknown> = {},
     statusUndo?: StatusUndo | null,
+    closedDays?: readonly ClosedDay[],
   ): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow }> {
     const api = needClockify();
     const ws = row.workspace_id;
@@ -432,6 +431,16 @@ export async function appointmentEditRoutes(
     if (changed.includes('client') && t.projectId && row.clockify_user_id && (await isExcludedInClockify(db, ws, row.clockify_user_id, t.projectId))) {
       await writeAudit(db, audit('failure', { reason: 'client_excluded', changed }));
       throw clientExcluded();
+    }
+
+    // Moving onto a closed day or location (status/tags/service/billing edits on a holiday stay allowed).
+    if (['start', 'end', 'location'].some((c) => changed.includes(c)) && !startsWithAny(t.status, rules.cancelledStatuses)) {
+      const span = localSpan(new Date(t.start), new Date(t.end), config.timeZone);
+      const closed = closedAt(closedDays ?? (await loadClosedDays(db, span.date, span.date)), span, t.location);
+      if (closed) {
+        await writeAudit(db, audit('failure', { reason: 'clinic_closed', changed }));
+        throw new HttpError(409, 'clinic_closed', closedMessage(closed));
+      }
     }
 
     // A known room must have space for the session (an assistant, supervisor or dyad joins one already there).
@@ -545,17 +554,18 @@ export async function appointmentEditRoutes(
     baseTarget: Target,
     settings: ClinicSettings,
     extra: Record<string, unknown> = {},
+    closedDays?: readonly ClosedDay[],
   ): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow }> {
     const statusChanged = baseTarget.status !== null && baseTarget.status !== row.session_status;
     if (!settings.statusBilling.enabled || !statusChanged || !row.clockify_project_id) {
-      return applyEdit(req, row, baseTarget, extra);
+      return applyEdit(req, row, baseTarget, settings.nameRules, extra, undefined, closedDays);
     }
     const manualBilling =
       baseTarget.projectId !== row.clockify_project_id ||
       baseTarget.taskId !== row.clockify_task_id ||
       baseTarget.billable !== row.billable;
     if (manualBilling) {
-      return applyEdit(req, row, baseTarget, extra, null);
+      return applyEdit(req, row, baseTarget, settings.nameRules, extra, null, closedDays);
     }
     const clientKey = `${row.workspace_id}:${row.clockify_project_id}`;
     return clientQueue.run(clientKey, async () => {
@@ -576,8 +586,10 @@ export async function appointmentEditRoutes(
         req,
         row,
         { ...baseTarget, taskId: decision.taskId, billable: decision.billable, status: decision.status },
+        settings.nameRules,
         { ...extra, policy: decision.outcome },
         decision.statusUndo,
+        closedDays,
       );
     });
   }
@@ -748,13 +760,19 @@ export async function appointmentEditRoutes(
       };
     };
 
+    let bulkClosedDays: ClosedDay[] | undefined;
+    if (c.location !== undefined) {
+      const dates = rows.filter((r) => r.end_at).map((r) => localSpan(r.start_at, r.end_at!, config.timeZone).date).sort();
+      bulkClosedDays = dates.length ? await loadClosedDays(db, dates[0]!, dates[dates.length - 1]!) : [];
+    }
+
     const results: AppointmentBulkResult['results'] = [];
     const one = async (id: string) => {
       const row = byId.get(id);
       if (!row) return results.push({ id, status: 'failed', code: 'not_found', message: 'This session no longer exists. Reload the list.' });
       if (!row.end_at) return results.push({ id, status: 'failed', code: 'running', message: 'This session is still running in Clockify.' });
       try {
-        const { status } = await applyEditWithPolicy(req, row, targetFor(row), settings, { bulk: true });
+        const { status } = await applyEditWithPolicy(req, row, targetFor(row), settings, { bulk: true }, bulkClosedDays);
         results.push({ id, status });
       } catch (err) {
         if (!(err instanceof HttpError)) throw err;
@@ -977,12 +995,19 @@ export async function appointmentEditRoutes(
       });
     };
 
+    const spans = c.sessions.map((s) => localSpan(new Date(s.start), new Date(s.end), config.timeZone));
+    const sessionDates = spans.map((s) => s.date).sort();
+    const closedDays = await loadClosedDays(db, sessionDates[0]!, sessionDates[sessionDates.length - 1]!);
+
     await inBatches(
       c.sessions.map((_, i) => String(i)),
       async (key) => {
         const i = Number(key);
         const start = new Date(c.sessions[i]!.start);
         const end = new Date(c.sessions[i]!.end);
+
+        const closed = closedAt(closedDays, spans[i]!, location);
+        if (closed) return fail(i, bulk ? 'skipped' : 'failed', 'clinic_closed', closedMessage(closed));
 
         // Booking twice (a double click, or a series sent again) would bill twice.
         const { rowCount } = await db.query(

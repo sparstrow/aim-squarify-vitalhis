@@ -82,6 +82,20 @@ export function NameRulesCard({
                     onSave={(completedStatus) => onSave({ ...rules, completedStatus })}
                   />
                 </Row>
+                <Row
+                  id="rule-holiday-status"
+                  label="Holiday status"
+                  help={SETTINGS_HELP.holidayStatus}
+                  description="The exact name of the status used to mark sessions booked on a clinic holiday."
+                >
+                  <TextField
+                    id="rule-holiday-status"
+                    value={rules.holidayStatus}
+                    disabled={disabled}
+                    maxLength={NAME_RULE_WORD_MAX}
+                    onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
+                  />
+                </Row>
                 {(
                   [
                     ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],

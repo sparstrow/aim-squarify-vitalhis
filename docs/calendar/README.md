@@ -29,6 +29,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
 - **A client's days** (Client view, and the client profile's Schedule tab): days after their **last day** are hatched and marked **Left**, and their time off is marked **Away** (see [client-time-off](../client-time-off/README.md)). A client whose last day falls in the range stays listed. `POST /api/calendar/query` returns each client's `lastDay`.
+- **Clinic holidays** (from [holidays](../holidays/README.md)): closed days or part-day closures for the whole clinic or a location are shown on the calendar.
 - **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. Draft sessions with warnings (step 6) get the same red outline as booked sessions that clash, with the reasons in the tooltip, and the summary adds "· N to check". See [scheduling-assistant](../scheduling-assistant/README.md).
 - **New session from an empty cell** (Staff and Client week views): clicking the empty space in a cell (or its **+**, shown on hover and keyboard focus) opens **New session** with that day, 9:00 AM, and the row's therapist (Staff view) or client (Client view) filled in. In draft mode, when the week has a draft, it opens **Add a draft session** instead. Staff Day view's empty time slots do the same, at the clicked time. Needs `appointments.create` (or `schedule.plan` for drafts).
 
@@ -68,8 +69,9 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
   - `from` and `to` are ISO times, and `from` must be before `to`. The range is at most 43 days (a month grid).
   - `view` is `schedule`, `staff` or `clients`. It is recorded in the audit event only.
   - It's a POST, so the dates stay out of URLs and logs.
-- **Response:** `{ sessions, staff, clients, disciplines, truncated, own? }`.
+- **Response:** `{ sessions, staff, clients, disciplines, closed, truncated, own? }`.
   - `sessions`: `{ id, startAt, endAt, clientId, clientName, serviceName, disciplineId, staffId, staffName, location, room }`. They are sorted by start time and capped at 5,000; `truncated` is true when there were more.
+  - `closed`: closed days (`closedDaySchema`) in the range for the whole clinic or a location.
   - `staff`: active staff (if the account has `staff.read`), plus anyone with a session in the range.
   - `clients` (`{ id, name, careStatus, projectId }`, `projectId` being the Clockify project id the booking form uses): clients in care, meaning active or on hold and not archived (if the account has `clients.read`), plus anyone with a session in the range.
   - `own: { linkedStaff }`: only present for a Staff-role account.
