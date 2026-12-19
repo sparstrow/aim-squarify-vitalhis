@@ -1097,6 +1097,32 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'top-bar',
+    area: 'Getting started',
+    title: 'Use the bar at the top',
+    summary:
+      'On a computer, a bar sits across the top of the screen. It shows where you are, lets you jump to any page, switch between light and dark, check notifications and open your account menu.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click VitalHIS (or a parent name like Calendar or Settings) to go back.',
+        shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
+      },
+      {
+        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the light/dark button and the notification bell.',
+      },
+      {
+        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme or sign out.',
+        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme and Sign out.' },
+      },
+    ],
+    situations: [
+      { when: 'On a phone', shows: 'The top bar shows the menu button on the left, and Ask VitalHIS and the notification bell on the right. Your account and Sign out are at the bottom of the menu.' },
+      { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
+      { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
+    ],
+  },
+  {
     id: 'ask-vitalhis',
     area: 'Getting started',
     title: 'Ask VitalHIS a question',

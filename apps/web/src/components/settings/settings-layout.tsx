@@ -36,7 +36,7 @@ export function SettingsLayout() {
   if (!current) return <NoAccess />;
   return (
     <div className="-m-3 flex flex-1 md:-mx-5 md:-my-5">
-      <aside aria-label="Settings menu" className="sticky top-0 hidden h-svh w-60 shrink-0 flex-col border-r bg-background md:flex">
+      <aside aria-label="Settings menu" className="sticky top-0 hidden h-[calc(100svh-3.5rem)] w-60 shrink-0 flex-col border-r bg-background md:flex">
         <SettingsRail areas={areas} current={current} pathname={pathname} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col gap-5 p-3 md:px-6 md:py-5">

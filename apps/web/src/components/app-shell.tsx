@@ -1,22 +1,20 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, LogOut, Menu, Monitor, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Sun, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, ROLE_LABELS, type Permission } from '@vitalhis/shared';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { AskIcon, AskPanel } from '@/components/ai-chat/ask-panel';
 import { NotificationBell } from '@/components/notification-bell';
 import { CommandPalette } from '@/components/command-palette';
+import { TopBar, UserMenu } from '@/components/top-bar';
 import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { useAiChatStatus } from '@/lib/ai-chat';
@@ -25,7 +23,7 @@ import { useIdleLogout } from '@/lib/idle';
 import { useCan, useSession } from '@/lib/session';
 import { timeOffSummaryQuery } from '@/pages/time-off';
 import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
-import { useTheme, type ThemePref } from '@/lib/theme';
+import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { firstPage, visibleAreas } from '@/components/settings/nav';
 
@@ -151,53 +149,6 @@ function useSignOut() {
   };
 }
 
-const THEME_OPTIONS: { value: ThemePref; label: string; icon: LucideIcon }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
-  { value: 'system', label: 'System', icon: Monitor },
-];
-
-function UserMenu({ collapsed, onSignOut }: { collapsed: boolean; onSignOut: () => void }) {
-  const { data } = useSession();
-  const { theme, setTheme } = useTheme();
-  if (!data) return null;
-  const { user } = data;
-  const initials = user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-auto w-full justify-start gap-2.5 overflow-hidden px-1.5 py-1.5" aria-label={`Account: ${user.name}`}>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-medium text-primary">{initials}</span>
-          <span className={cn('min-w-0 text-left', fade(collapsed))}>
-            <span className="block truncate text-sm font-medium">{user.name}</span>
-            {/* Roles are shown only to people who manage access; everyone else sees their email. */}
-            <span className="block truncate text-xs text-muted-foreground">{allowedTo(user.permissions, 'users.manage') ? ROLE_LABELS[user.role] : user.email}</span>
-          </span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="w-56">
-        <DropdownMenuLabel className="font-normal">
-          <span className="block truncate font-medium">{user.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Theme</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as ThemePref)}>
-          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <Icon aria-hidden="true" /> {label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onSignOut}>
-          <LogOut aria-hidden="true" /> Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 const PINNED_KEY = 'vitalhis.sidebar.pinned';
 const DESKTOP = '(min-width: 768px)';
 
@@ -296,7 +247,6 @@ export function AppShell() {
           onPointerLeave={hidePeek}
           onFocusIn={showPeek}
           onFocusOut={hidePeek}
-          onSignOut={() => void signOut('signed-out')}
           onNavigate={() => setPeek(false)}
           onAsk={canAsk ? () => { setPeek(false); setAsking(true); } : undefined}
         />
@@ -330,6 +280,7 @@ export function AppShell() {
             <NotificationBell variant="icon" />
           </span>
         </header>
+        <TopBar nav={NAV} onSignOut={() => void signOut('signed-out')} />
         {/* main scrolls, not the window, so a page can pin its header and scroll only its table. */}
         <main className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex min-h-full w-full flex-col gap-5 p-3 md:px-5 md:py-5">
@@ -337,7 +288,7 @@ export function AppShell() {
           </div>
         </main>
       </div>
-      <CommandPalette onSignOut={() => void signOut('signed-out')} />
+      <CommandPalette nav={NAV} onSignOut={() => void signOut('signed-out')} />
       <ShortcutsDialog />
       {canAsk && <AskPanel open={asking} onOpenChange={setAsking} />}
     </div>
@@ -357,12 +308,16 @@ function SidebarPanel(props: {
   onPointerLeave?: () => void;
   onFocusIn?: () => void;
   onFocusOut?: () => void;
-  onSignOut: () => void;
+  /** Present in the phone drawer; desktop shows the bell and account menu in the top bar. */
+  onSignOut?: () => void;
   onNavigate: () => void;
   /** Opens Ask VitalHIS; left out when it's off. */
   onAsk?: () => void;
 }) {
   const { collapsed } = props;
+  const { data } = useSession();
+  const hasSettings = visibleAreas(data?.user.permissions ?? []).length > 0;
+  const hasFooter = !!props.onAsk || hasSettings || !!props.onSignOut;
   return (
     <aside
       className={cn(
@@ -410,22 +365,24 @@ function SidebarPanel(props: {
           <NavLink key={item.to} item={item} collapsed={collapsed} onNavigate={props.onNavigate} />
         ))}
       </nav>
-      <div className="space-y-0.5 border-t border-sidebar-border p-2">
-        {props.onAsk && (
-          <button
-            type="button"
-            onClick={props.onAsk}
-            title={collapsed ? 'Ask VitalHIS' : undefined}
-            className="flex h-9 w-full items-center gap-3 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <AskIcon className="size-4 shrink-0" aria-hidden="true" />
-            <span className={fade(collapsed)}>Ask VitalHIS</span>
-          </button>
-        )}
-        <NotificationBell collapsed={collapsed} onNavigate={props.onNavigate} />
-        <SettingsMenu collapsed={collapsed} onNavigate={props.onNavigate} />
-        <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />
-      </div>
+      {hasFooter && (
+        <div className="space-y-0.5 border-t border-sidebar-border p-2">
+          {props.onAsk && (
+            <button
+              type="button"
+              onClick={props.onAsk}
+              title={collapsed ? 'Ask VitalHIS' : undefined}
+              className="flex h-9 w-full items-center gap-3 overflow-hidden rounded-md px-2.5 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <AskIcon className="size-4 shrink-0" aria-hidden="true" />
+              <span className={fade(collapsed)}>Ask VitalHIS</span>
+            </button>
+          )}
+          {props.onSignOut && <NotificationBell collapsed={collapsed} onNavigate={props.onNavigate} />}
+          <SettingsMenu collapsed={collapsed} onNavigate={props.onNavigate} />
+          {props.onSignOut && <UserMenu collapsed={collapsed} onSignOut={props.onSignOut} />}
+        </div>
+      )}
     </aside>
   );
 }

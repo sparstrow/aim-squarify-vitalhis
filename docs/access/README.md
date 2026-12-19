@@ -80,7 +80,7 @@ Everyone who can sign in, connected to a staff member or not, with search and th
   - **Turn off account** (asks first) signs them out everywhere and blocks sign-in. **Turn account back on** undoes it. Nothing is deleted.
   - You can't change your own access, and only an owner can change an Owner account.
 
-**Nobody else sees roles.** The Access section and the Roles & access page aren't shown without `users.manage`. The sidebar shows the role under your name only for owners and admins; everyone else sees their email.
+**Nobody else sees roles.** The Access section and the Roles & access page aren't shown without `users.manage`. The account button in the top bar (and the menu drawer on a phone) shows the role under your name only for owners and admins; everyone else sees their email.
 
 ### Accepting an invite (`/accept-invite`)
 The email holds a link `…/accept-invite#token=…`.
