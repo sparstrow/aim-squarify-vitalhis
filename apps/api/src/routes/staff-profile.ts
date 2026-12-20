@@ -279,18 +279,29 @@ async function dyadAtSpans(
   workspace: string,
   projectId: string | null,
   overlaps: OverlapRow[][],
-  times: { start: string; end: string; assistant: boolean; location: string | null }[],
+  times: { start: string; end: string; service: string | null; location: string | null }[],
 ): Promise<('ok' | DyadRefusal[] | null)[]> {
   const rules = await loadNameRules(q);
   if (!overlaps.some((o) => o.length)) return times.map(() => null);
   const dyads = await loadDyads(q, [workspace], [], [...overlaps.flat().flatMap((r) => (r.clockify_project_id ? [r.clockify_project_id] : [])), ...(projectId ? [projectId] : [])]);
   return times.map((t, i) => {
     const pair = pairing(
-      { client: projectId, dyad: dyads.ofProject(workspace, projectId), assistant: t.assistant, start: Date.parse(t.start), end: Date.parse(t.end), location: t.location },
+      {
+        client: projectId,
+        dyad: dyads.ofProject(workspace, projectId),
+        assistant: isAssistantService(t.service, rules),
+        service: t.service,
+        dyadService: dyads.service(workspace, t.service),
+        start: Date.parse(t.start),
+        end: Date.parse(t.end),
+        location: t.location,
+      },
       overlaps[i]!.map((r) => ({
         client: r.clockify_project_id,
         dyad: dyads.ofProject(workspace, r.clockify_project_id),
         assistant: isAssistantService(r.task_name, rules),
+        service: r.task_name,
+        dyadService: dyads.service(workspace, r.task_name),
         start: r.start_at.getTime(),
         end: (r.end_at ?? r.start_at).getTime(),
         location: r.location,
@@ -506,11 +517,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const closed = closedAt(await loadClosedDays(db, span.date, span.date), span, location)?.name ?? null;
     const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
-    const mine = { start: q.start, end: q.end, projectId, assistant: isAssistantService(rows[0].task_name, rules), location: q.location ?? null };
+    const service = q.service ?? rows[0].task_name;
+    const mine = { start: q.start, end: q.end, projectId, service, location: q.location ?? null };
     const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
     const own = rows[0].clockify_project_id;
     const flags = await loadClientFlags(db, [rows[0].workspace_id], [], [own, projectId].filter((p): p is string => !!p));
-    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: q.service ?? rows[0].task_name }, rules);
+    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: service }, rules);
     // The family whose session is being changed is the session's own, not one picked in the form.
     // To the minute: the form drops the seconds a timer records.
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
@@ -617,12 +629,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const overlaps = q.sessions.map((_, i) => booked.rows.filter((r) => r.i === i + 1));
+    const service = q.service ?? null;
     const dyad = await dyadAtSpans(
       db,
       staff.workspace_id,
       q.projectId ?? null,
       overlaps,
-      q.sessions.map((s) => ({ ...s, assistant: false, location: q.location ?? null })),
+      q.sessions.map((s) => ({ ...s, service, location: q.location ?? null })),
     );
     const flags = q.projectId ? await loadClientFlags(db, [staff.workspace_id], [], [q.projectId]) : null;
     const keep = keptInstead(flags?.ofProject(staff.workspace_id, q.projectId), q.staffId, { name: q.service }, rules);

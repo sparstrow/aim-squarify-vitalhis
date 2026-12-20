@@ -24,7 +24,7 @@ import { loadClosedDays } from './holidays.ts';
  * - Therapist rows: clinic closed, hours, time off, location, employment, not_bookable, other Clockify bookings.
  *   No client-related or dyad warnings; never clashes with this program's own billed sessions.
  * - `session` client rows (when caller has `billing.status`): run through `checkDrafts` together so
- *   two clients on one therapist produce `dyad` or a clash (`staff_booked` / `dyad_refused`).
+ *   two clients on one therapist produce a clash, or `dyad` only when their service allows dyads (`staff_booked` / `dyad_refused`).
  * - Every client row (including `prepaid`, even without `billing.status`): `client_away` and
  *   `client_has_session` (overlapping live, non-cancelled Clockify sessions not belonging to this
  *   program, count only).
