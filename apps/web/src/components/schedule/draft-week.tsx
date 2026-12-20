@@ -43,6 +43,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
@@ -641,7 +642,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     : [];
   const staff = data
     ? s && !data.staff.some((x) => x.id === s.staffId)
-      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [] }]
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [] }]
       : data.staff
     : [];
   const lengths = [
@@ -768,10 +769,14 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+              <span className="flex items-center gap-2">
+                <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+                <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
+              </span>
               <Combobox
                 id={`${ids}-staff`}
                 value={staffId}
+                narrow={narrowToService(staff, [serviceId])}
                 options={staff
                   .filter((x) => x.bookingStatus !== 'not_bookable')
                   .map((x) => ({

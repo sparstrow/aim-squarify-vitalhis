@@ -16,6 +16,12 @@ record.
 - **Change:** New standing session (pick the client, then the same form as on the client), a details
   pane with Edit and Remove, and ticked rows with *Edit sessions* (therapist, location and room, Until
   date) or *Remove*. Up to 200 at once.
+- **Therapists by service:** once a service is picked (New standing session, Edit, the client's form
+  and the Draft session sheet), the therapist list shows only staff who offer it, from their
+  *Services offered* ([staff](../staff/README.md)). In *Edit sessions* it shows those who offer every
+  ticked row's service. **Show all therapists** at the bottom of the list shows everyone (for a
+  cover), and a therapist already on the session stays listed, marked "doesn't offer this service".
+  Search works on whichever list is shown. Staff with no services offered appear only under Show all.
 - Table only; there is no calendar view here.
 
 Nothing on this page writes to Clockify.
@@ -33,7 +39,7 @@ All routes need `schedule.plan`. Request and response shapes are in
 | Route | Does |
 |---|---|
 | `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, groups and filter values. |
-| `GET /api/standing-sessions/options` | Clients with a service taken, and active therapists. |
+| `GET /api/standing-sessions/options` | Clients with a service taken, and active therapists with the client services each offers (`serviceIds`). |
 | `POST /api/standing-sessions/export` | Excel file (all matches, this page or the ticked rows). Also needs `data.export`. |
 | `POST /api/standing-sessions/bulk-update` | Changes therapist, location and room, or end date on the ids given. |
 | `POST /api/standing-sessions/bulk-delete` | Removes (soft delete) the ids given. |

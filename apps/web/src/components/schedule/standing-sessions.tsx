@@ -35,6 +35,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
@@ -284,6 +285,7 @@ export function StandingForm({
             id: standing.staffId,
             name: standing.staffName,
             bookingStatus: 'open' as const,
+            serviceIds: [] as string[],
           },
         ]
       : schedule.staff;
@@ -401,10 +403,14 @@ export function StandingForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+          <span className="flex items-center gap-2">
+            <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+            <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
+          </span>
           <Combobox
             id={`${ids}-staff`}
             value={staffId}
+            narrow={narrowToService(staff, [serviceId])}
             options={staff
               .filter((s) => s.bookingStatus !== 'not_bookable')
               .map((s) => ({

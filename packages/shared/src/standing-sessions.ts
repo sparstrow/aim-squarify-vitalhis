@@ -70,7 +70,8 @@ export type StandingListResponse = z.infer<typeof standingListResponseSchema>;
 /** GET /api/standing-sessions/options: the clients and therapists to pick from. */
 export const standingOptionsSchema = z.object({
   clients: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
-  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
+  /** serviceIds: the client services each therapist offers, so the bulk edit can list those who offer the selected rows' services. */
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), serviceIds: z.array(z.string().uuid()) })),
 });
 export type StandingOptions = z.infer<typeof standingOptionsSchema>;
 
