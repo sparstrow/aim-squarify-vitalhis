@@ -2,9 +2,10 @@ import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, Loader2, PauseCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AppointmentBulkDeleteResult, ClientDetail, LinkedService, ServiceEndPreview } from '@vitalhis/shared';
+import type { AppointmentBulkDeleteResult, AppointmentBulkResult, ClientDetail, LinkedService, ServicePlans, StatusPreviewResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CLIENTS_HELP } from '@/components/clients-help';
@@ -100,6 +101,8 @@ export function ServiceHoldLine({ c, s, canEdit }: { c: ClientDetail; s: LinkedS
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** What to do with the sessions still planned in the window. */
+type Plan = 'cancel' | 'delete' | 'keep';
 
 function HoldDialog({
   c,
@@ -116,39 +119,72 @@ function HoldDialog({
 }) {
   const id = useId();
   const qc = useQueryClient();
-  const [value, setValue] = useState(mode === 'hold' ? (s.hold?.until ?? '') : today());
   const hold = mode === 'hold';
-  // Ending: what is still planned after the last day, so it can be cleared in the same step.
-  const preview = useQuery({
-    queryKey: ['service-end-preview', c.id, s.id, value],
-    queryFn: () => api<ServiceEndPreview>(`/clients/${c.id}/services/${s.id}/end-preview`, { method: 'POST', body: { endedOn: value } }),
-    enabled: !hold && !!value,
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const [value, setValue] = useState(hold ? (s.hold?.until ?? '') : today());
+  const [choice, setChoice] = useState<Plan | null>(null);
+  const [lateToo, setLateToo] = useState(false);
+  // What is still planned in the window this covers (after the last day, or until the return day).
+  const fetchPlans = () =>
+    hold
+      ? api<ServicePlans>(`/clients/${c.id}/services/${s.id}/hold-preview`, { method: 'POST', body: { until: value || null } })
+      : api<ServicePlans>(`/clients/${c.id}/services/${s.id}/end-preview`, { method: 'POST', body: { endedOn: value } });
+  const preview = useQuery({ queryKey: ['service-plans', c.id, s.id, mode, value], queryFn: fetchPlans, enabled: hold || !!value, staleTime: 0, gcTime: 0 });
   const p = preview.data;
   const planned = p ? p.standing + p.drafts + p.booked : 0;
+  const canCancel = !!p?.canCancelBooked;
+  const canAct = !!p && (p.canPlan || p.canDeleteBooked || p.canCancelBooked);
+  // Cancelling is the way to cancel on a client's behalf; deleting is the fallback.
+  const plan: Plan = choice ?? (canCancel ? 'cancel' : p?.canDeleteBooked ? 'delete' : p?.canPlan ? 'delete' : 'keep');
+  // With the cancellation policy on, what the late ones will cost.
+  const late = useQuery({
+    queryKey: ['service-plans-late', c.id, s.id, p?.lateIds.join(',')],
+    queryFn: () => api<StatusPreviewResponse>('/appointments/status-preview', { method: 'POST', body: { ids: p!.lateIds, status: p!.statuses.late } }),
+    enabled: plan === 'cancel' && !!p?.lateIds.length,
+    staleTime: 0,
+  });
+  const fees = late.data?.enabled ? late.data.sessions.filter((x) => x.outcome === 'fee').length : 0;
+  const frees = late.data?.enabled ? late.data.sessions.filter((x) => x.outcome === 'free').length : 0;
+
   const save = useMutation({
-    mutationFn: async (deleteThem: boolean) => {
-      if (hold) return { next: await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/hold`, { method: 'PUT', body: { until: value || null } }), failed: 0, deleted: 0 };
-      const next = await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/end`, { method: 'PUT', body: { endedOn: value, cleanup: deleteThem && !!p?.canPlan } });
-      // Booked sessions are in Clockify: they go through the normal delete, which audits each one.
-      if (deleteThem && p?.bookedIds.length) {
-        const res = await api<AppointmentBulkDeleteResult>('/appointments/bulk-delete', { method: 'POST', body: { ids: p.bookedIds } });
-        return { next, failed: res.failed, deleted: res.deleted };
+    mutationFn: async () => {
+      // Check the notice again now: a session that was 25 hours away a minute ago may be late.
+      const fresh = planned ? await fetchPlans() : p;
+      const cleanup = plan !== 'keep' && !!fresh?.canPlan;
+      const body = hold ? { until: value || null, cleanup } : { endedOn: value, cleanup };
+      const next = await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/${hold ? 'hold' : 'end'}`, { method: 'PUT', body });
+      let done = 0;
+      let failed = 0;
+      let left = 0;
+      if (fresh && plan === 'delete' && fresh.bookedIds.length) {
+        const res = await api<AppointmentBulkDeleteResult>('/appointments/bulk-delete', { method: 'POST', body: { ids: fresh.bookedIds } });
+        done = res.deleted;
+        failed = res.failed;
+      } else if (fresh && plan === 'cancel' && fresh.bookedIds.length) {
+        const lateSet = new Set(fresh.lateIds);
+        const onTime = fresh.bookedIds.filter((x) => !lateSet.has(x));
+        const lateIds = lateToo ? fresh.lateIds : [];
+        left = fresh.lateIds.length - lateIds.length;
+        for (const [ids, status] of [[onTime, fresh.statuses.onTime], [lateIds, fresh.statuses.late]] as const) {
+          if (!ids.length) continue;
+          const res = await api<AppointmentBulkResult>('/appointments/bulk-update', { method: 'POST', body: { ids, changes: { status } } });
+          done += res.updated;
+          failed += res.failed;
+        }
       }
-      return { next, failed: 0, deleted: 0 };
+      return { next, done, failed, left };
     },
-    onSuccess: ({ next, failed, deleted }, deleteThem) => {
+    onSuccess: ({ next, done, failed, left }) => {
       onSaved(next, hold ? 'Service paused' : 'Service ended');
-      if (deleteThem) void qc.invalidateQueries();
-      if (failed) toast.error(`${plural(failed, 'booked session', 'booked sessions')} couldn’t be deleted. Delete ${failed === 1 ? 'it' : 'them'} from the calendar.`);
-      else if (deleted) toast.success(`${plural(deleted, 'booked session', 'booked sessions')} deleted`);
+      if (plan !== 'keep') void qc.invalidateQueries();
+      if (done) toast.success(plan === 'delete' ? `${plural(done, 'booked session', 'booked sessions')} deleted` : `${plural(done, 'session', 'sessions')} cancelled for the client`);
+      if (failed) toast.error(`${plural(failed, 'session', 'sessions')} couldn’t be ${plan === 'delete' ? 'deleted' : 'cancelled'}. Do ${failed === 1 ? 'it' : 'them'} from the calendar.`);
+      if (left) toast.message(`${plural(left, 'late session', 'late sessions')} left as booked: cancel ${left === 1 ? 'it' : 'them'} from the calendar if needed.`);
       onClose();
     },
     onError: (err) => toast.error(err.message),
   });
-  const waiting = !hold && (preview.isLoading || preview.isError);
+  const waiting = preview.isLoading || preview.isError;
+  const when = hold ? (value ? `before ${day(value)}` : 'ahead') : `after ${day(value)}`;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -164,20 +200,61 @@ function HoldDialog({
           <Label htmlFor={id}>{hold ? 'Expected back on (optional)' : 'Last day of this service'}</Label>
           <Input id={id} type="date" min={hold ? today() : undefined} value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
         </div>
-        {!hold && preview.isError && <p className="text-sm text-destructive">Couldn’t check what is still planned. Try again.</p>}
-        {!hold && p && planned > 0 && (
-          <div role="alert" className="space-y-1.5 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
+        {preview.isError && <p className="text-sm text-destructive">Couldn’t check what is still planned. Try again.</p>}
+        {p && planned > 0 && (
+          <div role="alert" className="space-y-2 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
             <p className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-warning">
               <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-              Sessions are still planned after {day(value)}
+              Sessions are still planned {when}
             </p>
             <ul className="list-disc pl-5 text-muted-foreground">
-              {p.booked > 0 && <li>{plural(p.booked, 'booked session', 'booked sessions')} that haven’t happened yet</li>}
+              {p.booked > 0 && (
+                <li>
+                  {plural(p.booked, 'booked session', 'booked sessions')} that haven’t happened yet
+                  {p.bookedLate > 0 && ` (${p.bookedLate} within ${p.noticeHours} hours)`}
+                </li>
+              )}
               {p.drafts > 0 && <li>{plural(p.drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
               {p.standing > 0 && <li>{plural(p.standing, 'standing session', 'standing sessions')} that carry on (they’ll be ended on {day(value)})</li>}
             </ul>
-            <p>Can these be deleted?</p>
-            {p.booked > 0 && !p.canDeleteBooked && <p className="text-xs text-muted-foreground">You can’t delete booked sessions. Ask someone who can, or delete them from the calendar.</p>}
+            {canAct && (
+              <fieldset className="space-y-1.5">
+                <legend className="mb-1">What should happen to them?</legend>
+                {([
+                  ['cancel', 'Cancel them for the client', canCancel && p.booked > 0],
+                  ['delete', 'Delete them', p.canDeleteBooked || p.drafts + p.standing > 0],
+                  ['keep', 'Keep them for now', true],
+                ] as const)
+                  .filter(([, , shown]) => shown)
+                  .map(([v, label]) => (
+                    <label key={v} className="flex items-center gap-2">
+                      <input type="radio" name={`${id}-plan`} checked={plan === v} onChange={() => setChoice(v)} className="accent-primary" />
+                      {label}
+                    </label>
+                  ))}
+              </fieldset>
+            )}
+            {plan === 'cancel' && p.booked > 0 && (
+              <div className="space-y-1.5 rounded border bg-background/60 p-2 text-xs text-muted-foreground">
+                <p>
+                  {plural(p.booked - p.bookedLate, 'session', 'sessions')} with {p.noticeHours}+ hours’ notice: saved as “{p.statuses.onTime}”.
+                </p>
+                {p.bookedLate > 0 && (
+                  <>
+                    <p className="font-medium text-foreground">
+                      {plural(p.bookedLate, 'session starts', 'sessions start')} within {p.noticeHours} hours: that’s a late cancellation, saved as “{p.statuses.late}”.
+                      {late.data?.enabled && (fees || frees) ? ` Under the cancellation policy ${[fees && `${fees} will be billed a fee`, frees && `${frees} covered as free`].filter(Boolean).join(', ')}.` : ''}
+                    </p>
+                    <label className="flex items-center gap-2 text-foreground">
+                      <Checkbox checked={lateToo} onCheckedChange={(v) => setLateToo(v === true)} />
+                      Cancel the late ones too, as late cancellations
+                    </label>
+                    {!lateToo && <p>Otherwise they stay booked. Cancel them from the calendar if the client agrees.</p>}
+                  </>
+                )}
+              </div>
+            )}
+            {p.booked > 0 && !p.canDeleteBooked && !canCancel && <p className="text-xs text-muted-foreground">You can’t cancel or delete booked sessions. Ask someone who can, or do it from the calendar.</p>}
             {(p.drafts > 0 || p.standing > 0) && !p.canPlan && <p className="text-xs text-muted-foreground">Drafts and standing sessions need schedule access.</p>}
           </div>
         )}
@@ -185,22 +262,16 @@ function HoldDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          {!hold && p && planned > 0 && (p.canPlan || p.canDeleteBooked) ? (
-            <>
-              <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate(false)}>
-                End, keep them
-              </Button>
-              <Button variant="destructive" disabled={save.isPending} onClick={() => save.mutate(true)}>
-                {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-                End and delete them
-              </Button>
-            </>
-          ) : (
-            <Button disabled={save.isPending || waiting || (!hold && !value)} onClick={() => save.mutate(false)}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-              {hold ? (s.hold ? 'Save' : 'Pause') : 'End service'}
-            </Button>
-          )}
+          <Button
+            variant={planned > 0 && plan === 'delete' ? 'destructive' : 'default'}
+            disabled={save.isPending || waiting || (!hold && !value)}
+            onClick={() => save.mutate()}
+          >
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            {hold ? (s.hold ? 'Save' : 'Pause') : 'End service'}
+            {planned > 0 && plan === 'cancel' && ' and cancel'}
+            {planned > 0 && plan === 'delete' && ' and delete'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CARE_STATUS_LABELS,
@@ -50,6 +50,7 @@ import {
   serviceHoldSchema,
   serviceEndSchema,
   serviceEndPreviewRequestSchema,
+  serviceHoldPreviewRequestSchema,
   can,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -58,11 +59,12 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
+import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
-import { closeReminders, endService, holdService, previewServiceEnd, resumeService } from '../lib/service-hold.ts';
+import { closeReminders, endService, holdService, previewServicePlans, resumeService, type PlanWindow } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -909,11 +911,12 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   /** Pause one service (optionally until a day), or change the return day. */
   app.put('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
-    const { until } = serviceHoldSchema.parse(req.body);
+    const { until, cleanup } = serviceHoldSchema.parse(req.body);
+    if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
     await loadDetail(id, seesMoney(req));
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await holdService(tx, req, config.timeZone, id, serviceId, until);
+      await holdService(tx, req, config.timeZone, id, serviceId, until, { cleanup });
     });
     return loadDetail(id, seesMoney(req));
   });
@@ -937,34 +940,45 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     await loadDetail(id, seesMoney(req));
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await endService(tx, req, id, serviceId, endedOn, { cleanup });
+      await endService(tx, req, config.timeZone, id, serviceId, endedOn, { cleanup });
     });
     return loadDetail(id, seesMoney(req));
   });
 
-  /** Before ending a service: how many sessions are still planned after its last day. Counts only. */
-  app.post('/api/clients/:id/services/:serviceId/end-preview', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
-    const { id, serviceId } = linkParams.parse(req.params);
-    const { endedOn } = serviceEndPreviewRequestSchema.parse(req.body);
-    await loadDetail(id, seesMoney(req));
-    const granted = req.auth!.user.permissions;
-    const body = await withTransaction(db, async (tx) => {
-      const preview = await previewServiceEnd(tx, config.timeZone, id, serviceId, endedOn, {
-        canPlan: can(granted, 'schedule.plan'),
-        canDeleteBooked: can(granted, 'appointments.delete'),
+  /** Before pausing or ending a service: how many sessions are still planned in that window. Counts only. */
+  const planPreview = (window: (req: FastifyRequest) => PlanWindow, action: 'hold' | 'end') =>
+    async (req: FastifyRequest) => {
+      const { id, serviceId } = linkParams.parse(req.params);
+      await loadDetail(id, seesMoney(req));
+      const granted = req.auth!.user.permissions;
+      const rules = (await loadClinicSettings(db)).statusBilling;
+      return withTransaction(db, async (tx) => {
+        const preview = await previewServicePlans(tx, config.timeZone, rules, id, serviceId, window(req), {
+          canPlan: can(granted, 'schedule.plan'),
+          canDeleteBooked: can(granted, 'appointments.delete'),
+          canCancelBooked: can(granted, 'appointments.edit') && !!config.clockify.statusFieldId,
+        });
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'client.service_plans_previewed',
+          outcome: 'success',
+          entityType: 'clients',
+          entityId: id,
+          metadata: { serviceId, via: action, standing: preview.standing, drafts: preview.drafts, booked: preview.booked, late: preview.bookedLate },
+        });
+        return preview;
       });
-      await writeAudit(tx, {
-        ...auditContext(req),
-        action: 'client.service_end_previewed',
-        outcome: 'success',
-        entityType: 'clients',
-        entityId: id,
-        metadata: { serviceId, standing: preview.standing, drafts: preview.drafts, booked: preview.booked },
-      });
-      return preview;
-    });
-    return body;
-  });
+    };
+  app.post(
+    '/api/clients/:id/services/:serviceId/end-preview',
+    { preHandler: requirePermission(db, 'clients.edit') },
+    planPreview((req) => ({ kind: 'end', endedOn: serviceEndPreviewRequestSchema.parse(req.body).endedOn }), 'end'),
+  );
+  app.post(
+    '/api/clients/:id/services/:serviceId/hold-preview',
+    { preHandler: requirePermission(db, 'clients.edit') },
+    planPreview((req) => ({ kind: 'hold', until: serviceHoldPreviewRequestSchema.parse(req.body).until }), 'hold'),
+  );
 
   /** Put a client on a price group (or clear it). The group must be live and in the client's workspace. */
   app.put('/api/clients/:id/price-group', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {

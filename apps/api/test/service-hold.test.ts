@@ -172,7 +172,7 @@ describe('ending a service checks what is still planned', () => {
     expect(res.json()).toMatchObject({ standing: 1, drafts: 1, booked: 1, bookedIds: [x.booked], canPlan: true, canDeleteBooked: true });
     // Ending after all of it: nothing left to clear.
     expect(await preview(x.c, x.svcId, day(60)).then((r) => r.json())).toMatchObject({ standing: 1, drafts: 0, booked: 0, bookedIds: [] });
-    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_end_previewed' AND entity_id = $1`, [x.c]);
+    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_plans_previewed' AND entity_id = $1`, [x.c]);
     expect(audit.rows[0].metadata).toMatchObject({ standing: 1, drafts: 1, booked: 1 });
   });
 
@@ -194,5 +194,35 @@ describe('ending a service checks what is still planned', () => {
     expect((await preview(x.c, x.svcId, day(5), therapist)).statusCode).toBe(403);
     expect((await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'end'), headers: therapist, payload: { endedOn: day(5), cleanup: true } })).statusCode).toBe(403);
   });
-});
 
+  it('pausing: only sessions before the return day count, split by the notice hours; cleanup removes just those drafts', async () => {
+    const x = await planned();
+    // A second booked session 5 hours from now (inside the 24-hour notice).
+    const soon = (await t.db.query<{ id: string }>(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
+       SELECT workspace_id, 'soon-${n}', clockify_project_id, clockify_user_id, task_name, now() + interval '5 hours', now() + interval '6 hours', '{}', 'h' FROM clockify_time_entries WHERE id = $1 RETURNING id`,
+      [x.booked],
+    )).rows[0]!.id;
+    const holdPreview = (until: string | null) => t.app.inject({ method: 'POST', url: `/api/clients/${x.c}/services/${x.svcId}/hold-preview`, headers: owner, payload: { until } });
+    // Back in 10 days: the draft (day 14) and the booked session (day 20) are after it; only the one 5 hours away is in the pause.
+    const short = (await holdPreview(day(10))).json();
+    expect(short).toMatchObject({ standing: 0, drafts: 0, booked: 1, bookedLate: 1, bookedIds: [soon], lateIds: [soon], noticeHours: 24 });
+    expect(short.statuses).toEqual({ onTime: 'Cancellation - More than 24hr Notice', late: 'Cancellation - Less than 24hr Notice' });
+    // No return day: everything ahead.
+    expect(await holdPreview(null).then((r) => r.json())).toMatchObject({ drafts: 1, booked: 2, bookedLate: 1 });
+
+    // Pause until day 30 with cleanup: the draft on day 14 goes, the standing session stays.
+    const res = await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'hold'), headers: owner, payload: { until: day(30), cleanup: true } });
+    expect(res.statusCode).toBe(200);
+    expect((await t.db.query(`SELECT deleted_at FROM draft_sessions WHERE id = $1`, [x.draft])).rows[0].deleted_at).not.toBeNull();
+    expect((await t.db.query(`SELECT deleted_at, ends_on FROM standing_sessions WHERE id = $1`, [x.standing])).rows[0]).toMatchObject({ deleted_at: null, ends_on: null });
+    expect((await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'hold'), headers: therapist, payload: { until: day(30), cleanup: true } })).statusCode).toBe(403);
+  });
+
+  it('the notice hours and the two cancellation statuses are in the cancellation policy, with defaults for older saved policies', async () => {
+    const got = (await t.app.inject({ method: 'GET', url: '/api/settings', headers: owner })).json();
+    expect(got.statusBilling).toMatchObject({ noticeHours: 24, clientCancelStatus: 'Cancellation - More than 24hr Notice', clientLateStatus: 'Cancellation - Less than 24hr Notice' });
+    const bad = await t.app.inject({ method: 'PUT', url: '/api/settings', headers: owner, payload: { statusBilling: { ...got.statusBilling, noticeHours: 0 } } });
+    expect(bad.statusCode).toBe(400);
+  });
+});

@@ -150,6 +150,25 @@ export const SETTINGS_HELP = {
     body: 'The exact Clockify Session Status name saved when a late cancellation is covered as free (for example, “Free Emergency Cancellation”).',
     note: 'Must match a choice in Clockify’s Session Status field. Picking this status by hand still saves it as not billed, and warns if the client has already used their free cancellations for the month.',
   },
+  clientCancellations: {
+    title: 'Client cancellations',
+    body: 'When a client pauses or ends one service, their booked sessions for it can be cancelled for them in one step. These settings decide what counts as enough notice and which Session Status each session is saved as.',
+    note: 'Sessions that start sooner than the notice are late cancellations: the rules above decide whether they’re free or billed a fee, and they’re only cancelled if you tick the box.',
+  },
+  noticeHours: {
+    title: 'Notice needed (hours)',
+    body: 'How many hours before a session a cancellation counts as having enough notice. Sessions that start sooner than this are late cancellations. The clinic’s policy is 24.',
+  },
+  clientCancelStatus: {
+    title: 'Status with enough notice',
+    body: 'The exact Clockify Session Status name saved on a session cancelled with enough notice (for example, “Cancellation - More than 24hr Notice”).',
+    note: 'Must match a choice in Clockify’s Session Status field.',
+  },
+  clientLateStatus: {
+    title: 'Status with short notice',
+    body: 'The exact Clockify Session Status name saved on a session cancelled inside the notice hours (for example, “Cancellation - Less than 24hr Notice”). The late-cancellation rules then decide whether it is free or billed a fee.',
+    note: 'Must match a choice in Clockify’s Session Status field.',
+  },
   cancellationFees: {
     title: 'Cancellation fee services',
     body: 'Maps each therapy service to the cancellation fee service that replaces it when a late cancellation is billed. The 50% rate lives on that fee service in Clockify.',

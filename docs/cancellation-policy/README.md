@@ -29,6 +29,9 @@ Name matching follows [name rules](../name-rules/README.md): case and punctuatio
 - **Undo:** When the policy changes a session, it saves `status_undo` (`before` and `after` `{ taskId, billable }`). Changing the status back to a normal status restores `before.taskId` and `before.billable` and clears `status_undo` (`restored`).
 - **Manual choice wins:** If someone changes the service or `billable` manually (in the same edit, in a later edit in this app, or in Clockify) so the session no longer matches `status_undo.after`, `before` is ignored and `status_undo` is cleared — the manual choice is kept.
 
+### Client cancellations (pausing or ending a service)
+Pausing or ending one of a client's services can cancel its booked sessions for the client in one step ([service hold](../service-hold/README.md)). Sessions with `noticeHours`+ hours' notice (default 24) are saved as `clientCancelStatus`; sessions starting sooner are late and only cancelled when someone ticks to include them, saved as `clientLateStatus`. Each goes through the same status change as any other, so this policy decides free or fee.
+
 ### What does NOT trigger the policy
 - **Booking new sessions** (`POST /api/appointments`) does not run the cancellation policy.
 - **Changes made in Clockify:** The Clockify sync never triggers the policy.
@@ -39,7 +42,7 @@ Name matching follows [name rules](../name-rules/README.md): case and punctuatio
   - Adds `clockify_time_entries.status_undo jsonb` (`{"before": {"taskId", "billable"}, "after": {"taskId", "billable"}}`, or `null` when there is nothing to undo).
 - Shared (`packages/shared/src/status-billing.ts`, `packages/shared/src/clinic-settings.ts`):
   - `statusBillingSchema`, `DEFAULT_STATUS_BILLING`, `FREE_COVERS` (`'day' | 'session'`), `FEE_RULES_MAX` (`40`).
-  - `feeServiceFor(service, fees)`, `freeLeft(usedDays, day, rules)`, `decideStatusBilling(...)`, `STATUS_OUTCOMES`, `statusPreviewSchema`, `statusPreviewResponseSchema`.
+  - `noticeHours`, `clientCancelStatus`, `clientLateStatus` (older saved policies get 24 and the default status names), `feeServiceFor(service, fees)`, `freeLeft(usedDays, day, rules)`, `decideStatusBilling(...)`, `STATUS_OUTCOMES`, `statusPreviewSchema`, `statusPreviewResponseSchema`.
   - `clinicSettingsSchema.statusBilling` and `clinicSettingsUpdateSchema`.
 
 ## API
