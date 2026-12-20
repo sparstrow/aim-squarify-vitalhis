@@ -22,6 +22,7 @@ import {
   clientServicesUpdateSchema,
   clientsExportSchema,
   clientsFacetsQuerySchema,
+  clientsOrderQuerySchema,
   clientsQuerySchema,
   countFilterConditions,
   filterFieldNames,
@@ -40,6 +41,7 @@ import {
   type ClientTab,
   type ClientsTabCounts,
   type ClientsFacetsResponse,
+  type ClientsOrderResponse,
   type ClientsResponse,
   type PriceGroupRef,
   type RateMatch,
@@ -416,7 +418,10 @@ const TAB_SQL: Record<ClientTab, string> = {
   all: '',
 };
 
-/** Shared WHERE / ORDER BY builder for both /api/clients/query and /api/clients/export ('all'). */
+/** Most ids /api/clients/order returns. */
+const ORDER_MAX_IDS = 10_000;
+
+/** Shared WHERE / ORDER BY builder for /api/clients/query, /api/clients/order and /api/clients/export ('all'). */
 function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config) {
   const effectiveTab = q.tab ?? q.status ?? 'active';
   const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
@@ -560,6 +565,30 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       tabCounts,
       ...(groups ? { groups } : {}),
     };
+    return body;
+  });
+
+  // Previous / Next on a client profile: the ids of a list, in its order. No names or other fields.
+  app.post('/api/clients/order', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
+    const q = clientsQuerySchema.parse(clientsOrderQuerySchema.parse(req.body));
+    if (!seesMoney(req) && usesPricing(q)) throw billingOnly();
+    const built = buildClientsQuery(q, config);
+    const { rows } = await db.query<{ id: string }>(
+      `SELECT c.id
+         FROM clients c${built.pgJoin}${SESS_LATERAL}
+        WHERE ${built.tabWhere}
+        ORDER BY ${built.orderBy}
+        LIMIT ${ORDER_MAX_IDS}`,
+      built.filterParams,
+    );
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'clients.viewed',
+      outcome: 'success',
+      entityType: 'clients',
+      metadata: { count: rows.length, idsOnly: true, tab: built.effectiveTab, filterFields: built.filterFields, searched: !!q.search },
+    });
+    const body: ClientsOrderResponse = { ids: rows.map((r) => r.id) };
     return body;
   });
 

@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ProfilePager } from '@/components/profile-pager';
 import { NotificationBell } from '@/components/notification-bell';
 import { SETTINGS_AREAS } from '@/components/settings/nav';
 import { useSession } from '@/lib/session';
@@ -179,6 +180,9 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
       </nav>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <div className="mr-2 empty:hidden">
+          <ProfilePager />
+        </div>
         <Button
           type="button"
           variant="outline"
