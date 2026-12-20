@@ -301,13 +301,14 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} />;
   else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} closed={closed} />;
   else {
+    const personField = clientId ? 'staff' : 'client';
     const timeGrid = (
       <TimeColumns
         // Remount per view and date, so it scrolls to the right hour each time.
         key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
-        fields={view === 'day' ? ['time', 'client', 'service', 'room'] : ['time', 'client', 'service']}
+        fields={view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
         onOpen={setOpenId}

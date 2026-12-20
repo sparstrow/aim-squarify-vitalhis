@@ -210,7 +210,7 @@ export function MonthGrid({
                   </span>
                 ))}
                 {list.slice(0, MAX_CHIPS).map((s) => (
-                  <SessionChip key={s.id} session={s} disciplines={disciplines} fields={['time', 'client']} compact onOpen={onOpen} selected={s.id === selectedId} />
+                  <SessionChip key={s.id} session={s} disciplines={disciplines} fields={client ? ['time', 'staff'] : ['time', 'client']} compact onOpen={onOpen} selected={s.id === selectedId} />
                 ))}
                 {more > 0 && (
                   <button
