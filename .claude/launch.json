@@ -53,6 +53,63 @@
       ],
       "port": 5174,
       "url": "http://demo.localhost:5174"
+    },
+    {
+      "name": "wt-api",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/api",
+        "tsx",
+        "--env-file=apps/api/.env.wt",
+        "apps/api/src/server.ts"
+      ],
+      "port": 3011,
+      "env": {
+        "PORT": "3011",
+        "WEB_ORIGIN": "http://localhost:5183"
+      }
+    },
+    {
+      "name": "wt-web",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/web",
+        "vite",
+        "apps/web",
+        "--config",
+        "apps/web/zz-scratch.vite.config.ts"
+      ],
+      "port": 5183
+    },
+    {
+      "name": "wt-demo-api",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/api",
+        "tsx",
+        "--env-file=apps/api/.env.wt",
+        "apps/api/src/demo/zz-scratch-server.ts"
+      ],
+      "port": 3012
+    },
+    {
+      "name": "wt-demo-web",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/web",
+        "vite",
+        "apps/web",
+        "--config",
+        "apps/web/zz-scratch.vite.config.ts",
+        "--mode",
+        "demo"
+      ],
+      "port": 5184,
+      "url": "http://demo.localhost:5184"
     }
   ]
 }
