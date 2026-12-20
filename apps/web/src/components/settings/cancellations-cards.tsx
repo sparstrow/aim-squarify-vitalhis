@@ -213,6 +213,60 @@ export function CancellationsCards({
         </CardContent>
       </Card>
 
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={SETTINGS_HELP.clientCancellations}>Client cancellations</HelpTarget>
+          </CardTitle>
+          <CardDescription>Used when a service is paused or ended and its booked sessions are cancelled for the client.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <Row
+            id="cancel-notice-hours"
+            label="Notice needed (hours)"
+            help={SETTINGS_HELP.noticeHours}
+            description="A cancellation made this many hours or more before the session has enough notice (1–168)."
+          >
+            <NumberField
+              id="cancel-notice-hours"
+              value={rules.noticeHours}
+              min={1}
+              max={168}
+              disabled={disabled}
+              onSave={(noticeHours) => onSave({ ...rules, noticeHours })}
+            />
+          </Row>
+          <Row
+            id="cancel-client-status"
+            label="Status with enough notice"
+            help={SETTINGS_HELP.clientCancelStatus}
+            description="Exact Clockify Session Status name saved when the client gives enough notice."
+          >
+            <TextField
+              id="cancel-client-status"
+              value={rules.clientCancelStatus}
+              disabled={disabled}
+              maxLength={NAME_RULE_WORD_MAX}
+              onSave={(clientCancelStatus) => onSave({ ...rules, clientCancelStatus })}
+            />
+          </Row>
+          <Row
+            id="cancel-client-late-status"
+            label="Status with short notice"
+            help={SETTINGS_HELP.clientLateStatus}
+            description="Exact Clockify Session Status name saved when they don’t. The late-cancellation rules above then decide free or fee."
+          >
+            <TextField
+              id="cancel-client-late-status"
+              value={rules.clientLateStatus}
+              disabled={disabled}
+              maxLength={NAME_RULE_WORD_MAX}
+              onSave={(clientLateStatus) => onSave({ ...rules, clientLateStatus })}
+            />
+          </Row>
+        </CardContent>
+      </Card>
+
       <FeeRulesCard rules={rules} disabled={disabled} isDefaultRules={isDefaultRules} onSave={onSave} />
     </div>
   );

@@ -122,7 +122,7 @@ export interface FillCounts {
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
  * (same client, therapist, service and start, for example from a weekly series) is left out and counted
- * as linked; one in the client's time off is counted as away; one on a clinic holiday as closed.
+ * as linked; one in the client's time off, or of a service that's on hold or ended, is counted as away; one on a clinic holiday as closed.
  * `topUp`: only standing sessions that have no draft row at all in this week (not even a removed one),
  * so a session someone removed never comes back and a changed one is left as it is.
  * `recordLinked` (the job): a candidate already in Clockify is kept as a published row linked to that
@@ -177,6 +177,10 @@ export async function fillWeek(
                WHERE t.client_id = cand.client_id AND t.deleted_at IS NULL AND cand.on_date BETWEEN t.starts_on AND t.ends_on
                  AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
                       AND cand.start_time::interval < t.end_time::interval))
+            ) OR EXISTS (
+              SELECT 1 FROM client_services h
+               WHERE h.client_id = cand.client_id AND h.service_id = cand.service_id AND h.deleted_at IS NULL
+                 AND (h.on_hold OR cand.on_date > h.ended_on)
             ) AS away
        FROM cand ${only}`,
     params,

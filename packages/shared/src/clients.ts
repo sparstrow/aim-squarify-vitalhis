@@ -105,12 +105,35 @@ export const linkedServiceSchema = serviceSchema.extend({
   needsReview: z.boolean(),
   /** Who added or kept it (source = user), when known. */
   addedBy: z.string().nullable(),
+  /** Paused (clients only): `until` is the day the family expects to restart, or null when not known yet. Staff services are always null. */
+  hold: z.object({ until: z.string().nullable() }).nullable(),
+  /** The last day of the service when it has ended (clients only), kept as history. */
+  endedOn: z.string().nullable(),
 });
 export type LinkedService = z.infer<typeof linkedServiceSchema>;
 
 export const SERVICE_REVIEW_ACTIONS = ['remove', 'keep'] as const;
 export const serviceReviewActionSchema = z.object({ action: z.enum(SERVICE_REVIEW_ACTIONS) });
 export type ServiceReviewAction = z.infer<typeof serviceReviewActionSchema>;
+
+/** Pause one service of a client. `until` (a day today or later) is when they expect to restart; null = not known yet. */
+export const serviceHoldSchema = z.object({
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Also remove the unpublished draft sessions that fall in the pause (needs schedule access). Booked sessions are cancelled or deleted separately. */
+  cleanup: z.boolean().optional(),
+});
+export type ServiceHold = z.infer<typeof serviceHoldSchema>;
+/** End one service of a client on a day (they keep what they had up to then); null brings it back. */
+export const serviceEndSchema = z.object({
+  endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Also end the standing sessions and remove the draft sessions after that day (needs schedule access). Booked sessions are deleted separately. */
+  cleanup: z.boolean().optional(),
+});
+export type ServiceEnd = z.infer<typeof serviceEndSchema>;
+export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
+/** Days before a held service's return date that the reminder to confirm with the family is raised. A policy value: could be a setting. */
+export const RESUME_REMINDER_DAYS = 7;
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;
@@ -287,3 +310,29 @@ export const clientBulkUpdateSchema = z.object({
 export type ClientBulkUpdate = z.infer<typeof clientBulkUpdateSchema>;
 export const clientBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
 export type ClientBulkResult = z.infer<typeof clientBulkResultSchema>;
+
+/**
+ * What is still planned for a client's service in the window a pause or an end covers: sessions
+ * already booked in Clockify that haven't happened yet, sessions in unpublished drafts, and (ending
+ * only) standing sessions that carry on. Booked sessions are split by the clinic's notice hours: a
+ * session that starts sooner than that is a late cancellation.
+ */
+export const servicePlansSchema = z.object({
+  standing: z.number().int(),
+  drafts: z.number().int(),
+  booked: z.number().int(),
+  /** Booked sessions that start within the notice hours (a client cancelling now is late). */
+  bookedLate: z.number().int(),
+  /** The booked ones this user may cancel or delete, capped; `booked` is the full count. Empty without edit or delete access. */
+  bookedIds: z.array(z.string().uuid()),
+  /** Of those, the late ones. */
+  lateIds: z.array(z.string().uuid()),
+  canPlan: z.boolean(),
+  canDeleteBooked: z.boolean(),
+  /** May cancel them (change their status) and the Session Status field is set up in Clockify. */
+  canCancelBooked: z.boolean(),
+  noticeHours: z.number().int(),
+  /** The statuses a client cancellation is saved as (from the cancellation policy). */
+  statuses: z.object({ onTime: z.string(), late: z.string() }),
+});
+export type ServicePlans = z.infer<typeof servicePlansSchema>;

@@ -1,3 +1,4 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
@@ -56,6 +57,7 @@ export function AvailabilityWarning({
   // Sessions that make a dyad aren't a double-booking.
   const booked = dyad === 'ok' ? 0 : sessions;
   const clientAway = body ? !!check.data?.clientAway : false;
+  const serviceHold = body ? (check.data?.serviceHold ?? null) : null;
   const closed = body ? (check.data?.closed ?? null) : null;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
@@ -63,9 +65,9 @@ export function AvailabilityWarning({
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
   const travel = body ? (check.data?.travel ?? null) : null;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep || !!travel), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, travel, onConflict]);
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!serviceHold || !!closed || outside || !!wrongSetting || excluded || !!keep || !!travel), [conflict, booked, clientAway, serviceHold, closed, outside, wrongSetting, excluded, keep, travel, onConflict]);
   useEffect(() => onClosed?.(closed), [closed, onClosed]);
-  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice && !travel) return null;
+  if (!conflict && !sessions && !clientAway && !serviceHold && !closed && !outside && !wrongSetting && !excluded && !keep && !notice && !travel) return null;
   return (
     <div className="space-y-2">
       {closed && (
@@ -157,6 +159,17 @@ export function AvailabilityWarning({
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>Client away then</AlertTitle>
           <AlertDescription>The client has time off at this time. You can still save, for example for a make-up.</AlertDescription>
+        </Alert>
+      )}
+      {serviceHold && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{serviceWarningText(serviceHold)}</AlertTitle>
+          <AlertDescription>
+            {serviceHold.kind === 'service_held'
+              ? 'This client’s service is paused. You can still save, for example once the family has confirmed they’re back.'
+              : 'This client’s service has ended. You can still save, for example for a make-up.'}
+          </AlertDescription>
         </Alert>
       )}
       {outside && (

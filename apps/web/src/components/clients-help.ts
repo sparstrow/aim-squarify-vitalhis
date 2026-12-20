@@ -117,6 +117,15 @@ export const CLIENTS_HELP = {
     body: 'The small symbol on each service shows how it got on the list: added by a person, added by a person and used in sessions, or added automatically from Clockify sessions. An amber warning means it needs review.',
     note: 'Hover a service to see how many sessions use it and when the last one was.',
   },
+  serviceHold: {
+    title: 'Service on hold',
+    body: 'This one service is paused, for example while the family is away or between programs. Their other services carry on. New drafts leave it out until someone confirms with the family and presses Resume. A reminder is raised a week before the return date.',
+    note: 'Needs the “Edit clients” permission to change.',
+  },
+  serviceEnded: {
+    title: 'Service ended',
+    body: 'This service finished on that day. Sessions after it are no longer made; the service stays listed so the clinic knows what they used to take. Bring back undoes it.',
+  },
   serviceReview: {
     title: 'Services that need review',
     body: 'Clockify sessions added these services, but no session uses them any more. A session was probably logged under the wrong service and then corrected or deleted. Remove takes it off the client; Keep confirms they really take it.',

@@ -1,3 +1,4 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
@@ -106,6 +107,9 @@ export function draftWarningText(w: DraftWarning): string {
       return travelGapText(w);
     case 'room_full':
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
+    case 'service_held':
+    case 'service_ended':
+      return serviceWarningText(w);
     case 'client_away':
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
@@ -486,7 +490,7 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
       queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
-      const away = next.away ? ` · ${count(next.away, 'left out: client away', 'left out: client away')}` : '';
+      const away = next.away ? ` · ${count(next.away, 'left out: client away or service paused', 'left out: client away or service paused')}` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}`);
       onClose();

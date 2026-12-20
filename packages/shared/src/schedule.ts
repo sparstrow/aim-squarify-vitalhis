@@ -251,6 +251,9 @@ export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outs
 
 /** A draft or standing session falls in the client's time off. */
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
+export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable() });
+export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
@@ -294,6 +297,8 @@ export const standingWarningSchema = z.union([
   /** Not where the client usually has this service (locations per service); `location` is its name. */
   z.object({ kind: z.literal('other_location'), location: z.string() }),
   clientAwayWarningSchema,
+  serviceHeldWarningSchema,
+  serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
   outsideAvailabilityWarningSchema,
@@ -511,6 +516,8 @@ export const draftWarningSchema = z.union([
   /** The therapist's session at another location is too close to leave time to travel. */
   travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   clientAwayWarningSchema,
+  serviceHeldWarningSchema,
+  serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
   outsideAvailabilityWarningSchema,

@@ -110,6 +110,8 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   needs_assistant: 'Needs a therapist assistant',
   other_location: 'Not the client’s usual location',
   client_away: 'Client away',
+  service_held: 'Service on hold',
+  service_ended: 'Service ended',
   wrong_setting: 'Therapist doesn’t work in this setting',
   client_excluded: 'Can’t be booked together',
   outside_availability: 'Outside when the client can come',

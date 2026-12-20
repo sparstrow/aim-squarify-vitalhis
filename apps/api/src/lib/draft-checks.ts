@@ -9,6 +9,7 @@ import { cancelledSql, loadClinicSettings, loadNameRules } from './clinic-settin
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadClosedDays } from './holidays.ts';
+import { loadServiceHolds } from './service-hold.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -26,6 +27,8 @@ export interface DraftToCheck {
    */
   entryId?: string;
   clientId: string;
+  /** The client service the session is for, to warn when it's on hold or ended. */
+  serviceId?: string | null;
   projectId: string;
   staffId: string;
   workspaceId: string;
@@ -170,6 +173,7 @@ export async function checkDrafts(
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
+  const holds = await loadServiceHolds(q, drafts);
   const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
@@ -239,6 +243,9 @@ export async function checkDrafts(
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
+    const hold = d.serviceId ? holds.get(`${d.clientId}|${d.serviceId}`) : undefined;
+    if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
+    else if (hold?.endedOn && d.date > hold.endedOn) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
     const closed = closedAt(closedDays, span, d.location);
     if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
     if (clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });

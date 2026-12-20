@@ -45,6 +45,7 @@ import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './sta
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
+import { serviceHoldAtDates } from '../lib/service-hold.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
@@ -515,6 +516,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     // The form's client when it sent one (it may have changed the client), else the session's own.
     const projectId = q.projectId !== undefined ? q.projectId : rows[0].clockify_project_id;
     const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
+    const [serviceHold] = await serviceHoldAtDates(db, rows[0].workspace_id, projectId, q.service ?? rows[0].task_name, [span.date]);
     const location = q.location !== undefined ? q.location : rows[0].location;
     const closed = closedAt(await loadClosedDays(db, span.date, span.date), span, location)?.name ?? null;
     const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
@@ -531,7 +533,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
     const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -548,6 +550,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const body: AvailabilityCheck = {
       staffId,
       clientAway: !!clientAway,
+      serviceHold: serviceHold ?? null,
       closed,
       outsideAvailability: !!outsideAvailability,
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
@@ -630,6 +633,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!rowCount) bookingNote = 'new_client';
     }
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
+    const holds = await serviceHoldAtDates(db, staff.workspace_id, q.projectId, q.service, spans.map((sp) => sp.date));
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const travel = await travelAtSpans(
@@ -662,6 +666,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         booked: overlaps[i]!.length,
         dyad: dyad[i]!,
         clientAway: away[i] ?? false,
+        serviceHold: holds[i] ?? null,
         closed: closedAt(closedDays, span, q.location)?.name ?? null,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,
