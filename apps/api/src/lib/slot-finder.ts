@@ -24,6 +24,7 @@ import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { genderBlockedSql } from './gender-rule.ts';
 import { loadDyadServices } from './dyad.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 
@@ -57,6 +58,7 @@ interface StaffRow {
   max_week_hours: number | null;
   offers: boolean;
   excluded: boolean;
+  gender_rule: boolean;
   one_location: boolean;
   sees_client: boolean;
   preferred: boolean;
@@ -165,6 +167,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
             st.min_week_hours::float8 AS min_week_hours, st.max_week_hours::float8 AS max_week_hours,
             EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = st.id AND ss.service_id = $2 AND ss.deleted_at IS NULL) AS offers,
             ($3::uuid IS NOT NULL AND ${excludedSql('st.id', '$3::uuid')}) AS excluded,
+            ($3::uuid IS NOT NULL AND ${genderBlockedSql('st.id', '$3::uuid')}) AS gender_rule,
             ($4::text IS NOT NULL AND EXISTS (
               SELECT 1 FROM clockify_time_entries e
                WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
@@ -345,6 +348,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     if (s.booking_status === 'not_bookable') add({ kind: 'not_bookable', dates: [] });
     if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
     if (s.excluded) add({ kind: 'excluded', dates: [] });
+    if (s.gender_rule) add({ kind: 'gender_rule', dates: [] });
     const keep = keptInstead(flags, s.id, service, rules);
     if (keep) add({ kind: 'keep_therapist', dates: [], names: keep });
     const wrong = settingMismatch(setting, s.work_settings);

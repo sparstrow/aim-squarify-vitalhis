@@ -10,6 +10,7 @@ import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadServiceHolds } from './service-hold.ts';
+import { loadGenderBlocked } from './gender-rule.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -174,6 +175,7 @@ export async function checkDrafts(
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
   const holds = await loadServiceHolds(q, drafts);
+  const genderRule = await loadGenderBlocked(q, drafts);
   const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
@@ -234,6 +236,7 @@ export async function checkDrafts(
     }
 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
+    if (genderRule.has(`${d.staffId}|${d.clientId}`)) warnings.push({ kind: 'gender_rule' });
 
     const flag = flags.of(d.clientId);
     const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules);

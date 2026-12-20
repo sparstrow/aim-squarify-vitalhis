@@ -1,4 +1,4 @@
-import { CLIENT_EXCLUDED_TEXT, keepTherapistText, travelGapText, WORK_SETTING_LABELS, type SlotCandidate, type SlotProblem } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, GENDER_RULE_TEXT, keepTherapistText, travelGapText, WORK_SETTING_LABELS, type SlotCandidate, type SlotProblem } from '@vitalhis/shared';
 import { formatHm } from '@/lib/locations';
 
 /** What stands in a therapist's way, in words. Used by the Slot Finder and sick-day cover. */
@@ -22,6 +22,8 @@ export function problemText(p: SlotProblem, total: number, dyadWith?: SlotCandid
       return 'Not taking new clients';
     case 'excluded':
       return CLIENT_EXCLUDED_TEXT;
+    case 'gender_rule':
+      return GENDER_RULE_TEXT;
     case 'wrong_setting':
       return `Doesn’t work ${p.setting ? WORK_SETTING_LABELS[p.setting] : 'in this setting'}`;
     case 'not_employed':

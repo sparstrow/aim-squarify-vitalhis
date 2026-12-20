@@ -32,6 +32,7 @@ import { loadServiceLocations } from './service-locations.ts';
 import { loadServiceHolds } from './service-hold.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 
 /**
  * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
@@ -136,6 +137,7 @@ interface StandingRow {
   work_settings: WorkSetting[];
   one_location: boolean;
   excluded: boolean;
+  gender_rule: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
   therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
@@ -160,6 +162,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
             st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
+            ${genderBlockedSql('ss.staff_id', 'ss.client_id')} AS gender_rule,
             (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
             (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
@@ -250,6 +253,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     const warnings: StandingWarning[] = [];
     // Clients to avoid (added after it was saved): drafts made from it can't be published.
     if (r.excluded) warnings.push({ kind: 'client_excluded' });
+    // Same for a male therapist with a female client.
+    if (r.gender_rule) warnings.push({ kind: 'gender_rule' });
     // Starts before the client's start date.
     if (r.client_start && r.starts_on < r.client_start) warnings.push({ kind: 'before_client_start', date: r.client_start });
     if (checkedOn) {
@@ -419,6 +424,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),
+    genderBlockedStaffIds: await genderBlockedStaff(q, client.id),
     availability: availability.map(({ clientId: _c, ...w }) => w),
     serviceStaff: serviceStaff.rows,
   };

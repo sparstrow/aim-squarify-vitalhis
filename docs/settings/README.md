@@ -23,6 +23,7 @@
 
 ### Scheduling rules
 Under **Features**:
+- **No male therapists for female clients** (on by default): new pairs are refused and existing ones flagged. Shows how many sessions break it and who has no gender set; turning it on lists the affected sessions first. See [gender-rule](../gender-rule/README.md).
 - **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, standing and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
 - **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
 
@@ -49,7 +50,7 @@ Which notifications owners and admins get, grouped by module (today **Therapists
 States: loading skeleton, error with retry, no-access for roles without Settings access (`settings.access`) and the page's own permission. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together`, `gender_rule` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 

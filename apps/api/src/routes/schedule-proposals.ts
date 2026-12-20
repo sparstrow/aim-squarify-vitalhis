@@ -22,6 +22,7 @@ import { addDaysIso, clientTakes, findClient, type AgreedClient } from '../lib/a
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
+import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 import { isoWeekday, toMin } from '../lib/slot-finder.ts';
 
@@ -364,6 +365,7 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
       for (const s of view.sessions) {
         if (!s.staffId) throw new HttpError(409, 'missing_therapist', 'Every session needs a therapist.');
         if (await isExcluded(tx, s.staffId, client.id)) throw clientExcluded();
+        if (await isGenderBlocked(tx, s.staffId, client.id)) throw genderBlocked();
       }
       for (const s of view.sessions) {
         const minutes = toMin(s.end) - toMin(s.start);

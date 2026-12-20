@@ -12,6 +12,7 @@ import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { excludedSql } from './exclusions.ts';
+import { genderBlockedSql } from './gender-rule.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadClinicSettings } from './clinic-settings.ts';
 import { sessionWarnings } from './session-warnings.ts';
@@ -339,6 +340,7 @@ interface PublishRow {
   project_id: string;
   service_name: string;
   excluded: boolean;
+  gender_rule: boolean;
 }
 
 export interface PublishOutcome {
@@ -384,7 +386,8 @@ export async function publishWeek(
               (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
               ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
               d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
-              c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
+              c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
+              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule
          FROM draft_sessions d
          JOIN staff st ON st.id = d.staff_id
          JOIN clients c ON c.id = d.client_id
@@ -424,6 +427,7 @@ export async function publishWeek(
     const one = async (r: PublishRow) => {
       // Clients to avoid: never created in Clockify.
       if (r.excluded) return fail(r.id, 'client_excluded');
+      if (r.gender_rule) return fail(r.id, 'gender_rule');
       let project: { id: string; name: string } | undefined;
       let task: { id: string; name: string } | undefined;
       try {

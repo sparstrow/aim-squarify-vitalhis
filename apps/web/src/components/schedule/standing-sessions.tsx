@@ -22,7 +22,7 @@ import {
   type StandingSession,
   type StandingSessionInput,
   type StandingWarning,
-  CLIENT_EXCLUDED_TEXT,
+  GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   DYAD_TEXT,
   dyadRefusedText,
@@ -124,6 +124,8 @@ export function warningText(w: StandingWarning): string {
       return wrongSettingText(w.setting);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
+    case 'gender_rule':
+      return GENDER_RULE_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
     case 'other_location':
@@ -374,7 +376,10 @@ export function StandingForm({
   ].sort((a, b) => a - b);
   const notBookable = staff.filter((s) => s.bookingStatus === 'not_bookable');
   // Clients to avoid: can't be picked (the server refuses); one already on this row stays.
-  const avoid = new Set(schedule.excludedStaffIds.filter((id) => id !== standing?.staffId));
+  const avoid = new Map<string, string>();
+  for (const id of schedule.genderBlockedStaffIds) avoid.set(id, 'male therapist, female client');
+  for (const id of schedule.excludedStaffIds) avoid.set(id, 'can’t be booked with this client');
+  if (standing) avoid.delete(standing.staffId);
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
@@ -429,12 +434,12 @@ export function StandingForm({
               .map((s) => ({
                 ...s,
                 disabled: avoid.has(s.id),
-                note: avoid.has(s.id) ? 'can’t be booked with this client' : s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+                note: avoid.get(s.id) ?? (s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
               }))}
             groups={[
               {
                 heading: 'Not taking sessions',
-                options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+                options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.get(s.id) ?? 'not taking sessions' })),
               },
             ]}
             placeholder="Pick a therapist"

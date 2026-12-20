@@ -237,6 +237,26 @@ describe('edit options', () => {
 });
 
 describe('editing', () => {
+  it('refuses moving a male therapist’s session to a female client; other edits to a pair already booked are fine', async () => {
+    const id = await rowId();
+    for (const p of ['p1', 'p2']) await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING`, [WS, p]);
+    const genders = async (staff: string | null, client: string | null, project: string) => {
+      await t.db.query(`UPDATE staff SET gender = $1`, [staff]);
+      await t.db.query(`UPDATE clients SET gender = $1 WHERE clockify_project_id = $2`, [client, project]);
+    };
+    await genders('male', 'female', 'p2');
+    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('gender_rule');
+    expect((await lastAudit()).metadata).toMatchObject({ reason: 'gender_rule' });
+    expect(fake.updates).toHaveLength(0);
+    await genders('male', null, 'p2');
+    await genders('male', 'female', 'p1');
+    expect((await patch(id, { ...base, room: 'Room 9' })).statusCode).toBe(200);
+    await genders(null, null, 'p1');
+    await t.db.query(`DELETE FROM clients WHERE clockify_project_id IN ('p1', 'p2')`);
+  });
+
   it('writes the change to Clockify, keeping notes and other custom fields, and updates our copy', async () => {
     const id = await rowId();
     const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', start: at(1), end: at(2.5), billable: false, tagIds: ['g2'], location: '  Mississauga ', room: 'Room 2' });
@@ -673,6 +693,7 @@ describe('booking new sessions', () => {
       bookingNote: null,
       wrongSetting: null,
       excluded: false,
+      genderRule: false,
       keep: null,
       results: [
         { conflict: null, hoursSet: false, booked: 1, dyad: null, clientAway: false, serviceHold: null, closed: null, outsideAvailability: false, onHold: false, travel: null, workLocation: null },

@@ -31,6 +31,7 @@ const REASONS: Record<string, string> = {
   service_not_on_project: 'the service isn’t on the client in Clockify',
   running: 'still running',
   client_excluded: 'a client to avoid',
+  gender_rule: 'a male therapist with a female client',
   not_standing: 'not from a standing session',
   failed: 'something went wrong',
 };

@@ -24,6 +24,7 @@ import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
@@ -108,6 +109,7 @@ export function SchedulingSettingsPage() {
               />
             </div>
           )}
+          {settings.data && <GenderRuleSetting on={settings.data.genderRule} />}
           {settings.data && (
             <NumberSetting
               id="setting-notice-days"

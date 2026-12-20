@@ -1,5 +1,5 @@
 import { Fragment, type CSSProperties } from 'react';
-import { CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
+import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
@@ -68,6 +68,7 @@ export function SessionChip({
     ? (s.warnings ?? [])
     : [
         ...(s.excluded ? [CLIENT_EXCLUDED_TEXT] : []),
+        ...(s.genderRule ? [GENDER_RULE_TEXT] : []),
         ...(conflict ? [conflictText(conflict)] : []),
         ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
       ];

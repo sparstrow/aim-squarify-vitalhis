@@ -63,6 +63,8 @@ export const calendarSessionSchema = z.object({
   setting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (shown to those who may see it). */
   excluded: z.boolean().optional(),
+  /** The gender rule keeps the therapist and client apart (shown to those who may see both lists). */
+  genderRule: z.boolean().optional(),
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
   /** Draft sessions only: why it needs a look, as text (set in the browser). */

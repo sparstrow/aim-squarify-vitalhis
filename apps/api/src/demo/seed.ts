@@ -199,6 +199,12 @@ for (const [i, [name, care]] of CLIENTS.entries()) {
   client[name.slice(-3, -1)] = { id, project, name };
 }
 const C = (initials: string) => client[initials]!;
+// The gender rule (Settings): made-up genders. Nina and Owen are left out, so the settings page has someone
+// not set. Jade's sessions with Sam break the rule: the sessions to flag.
+for (const [g, names] of [['male', ['Sam Okafor', 'Omar Haddad']], ['female', ['Alex Rivera', 'Priya Shah', 'Jordan Lee', 'Leo Martin', 'Grace Kim', 'Front Desk', 'Tess Nolan']]] as const)
+  for (const n of names) await q(`UPDATE staff SET gender = $2 WHERE id = $1 RETURNING id`, [staff[n]!.id, g]);
+for (const [g, names] of [['male', ['BC', 'DB', 'FW', 'IM', 'KB', 'MR', 'LW']], ['female', ['AT', 'CN', 'EF', 'HI', 'JW', 'LC', 'NP', 'MS']]] as const)
+  for (const c of names) await q(`UPDATE clients SET gender = $2 WHERE id = $1 RETURNING id`, [C(c).id, g]);
 // Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
 for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
   await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);

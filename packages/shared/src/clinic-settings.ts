@@ -23,6 +23,8 @@ export const clinicSettingsSchema = z.object({
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */
   siblingsTogether: z.boolean(),
+  /** A male therapist isn't booked with a female client (gender.ts). People with no gender set aren't checked. */
+  genderRule: z.boolean(),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
   /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */

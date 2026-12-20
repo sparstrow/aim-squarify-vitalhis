@@ -1028,6 +1028,45 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'gender-rule',
+    area: 'Scheduling',
+    title: 'Keep male therapists off female clients’ schedules',
+    summary:
+      'The clinic doesn’t book a male therapist with a female client. With the rule on, the app greys those therapists out when booking, leaves them out of the Slot Finder and proposals, and flags any session that already breaks it. It only works for people whose gender is set on their profile.',
+    who: 'Scheduling team; admins and owners set the rule',
+    steps: [
+      {
+        text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under the switch you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
+        shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
+      },
+      {
+        text: 'Set the gender on the client’s profile (at the top) or on the staff profile (Overview tab). For many clients at once, tick them in the Clients list and choose Edit, Gender.',
+        shot: { src: 'gender-rule-client.png', caption: 'Gender at the top of the client’s profile.' },
+      },
+      {
+        text: 'If the change affects sessions ahead, a pop-up lists them first: booked ones (with those starting soon called out), drafts and standing sessions. Keep the booked ones and change the therapists one by one, or delete them from Clockify. Nothing changes until you press Save.',
+        shot: { src: 'gender-rule-popup.png', caption: 'Setting a therapist to male, with one session inside 24 hours.' },
+      },
+      {
+        text: 'Book as usual. Once you pick a female client, the male therapists move to a greyed-out group at the bottom of the list, so you only choose from who can take the session.',
+        shot: { src: 'gender-rule-booking.png', caption: 'The therapists who can’t be picked are listed last, with the reason.' },
+      },
+      {
+        text: 'To fix sessions that were already booked, open Appointments and click Has warnings. Open a session that says “Male therapist with a female client”, click Edit and pick another therapist.',
+        shot: { src: 'gender-rule-warning.png', caption: 'The warning on a session booked before the rule.' },
+      },
+    ],
+    situations: [
+      { when: 'A gender isn’t set', shows: 'Nothing is checked for that person, and they can be booked with anyone. Settings counts them so you can fill them in.' },
+      { when: 'You book or change a session to a male therapist with a female client', shows: 'It’s refused: pick another therapist. The same goes for standing sessions, drafts, proposals, programs and the therapist assistant.' },
+      { when: 'A booked session already breaks the rule', shows: 'It stays booked with a warning in Appointments, and a red outline on the calendar.' },
+      { when: 'A draft or standing session breaks the rule', shows: 'It stays in the list with the warning, but it isn’t published or made into new sessions until you change the therapist.' },
+      { when: 'You look for a therapist in the Slot Finder', shows: 'Male therapists are under Can’t, with “Male therapist with a female client” as the reason.' },
+      { when: 'A client keeps one therapist (Only them), and that therapist can’t see them under the rule', shows: 'Nobody fits. Change the kept therapist on the client’s Agreed schedule first.' },
+      { when: 'The rule is switched off', shows: 'No warnings and nothing is refused. The genders already filled in are kept.' },
+    ],
+  },
+  {
     id: 'dyads',
     area: 'Scheduling',
     title: 'Set who can be in a dyad',

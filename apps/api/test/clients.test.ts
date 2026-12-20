@@ -700,7 +700,7 @@ describe('clients bulk edit', () => {
 
     const res = await bulk({ ids: [alpha, old, alpha], changes: { careStatus: 'on_hold', priceGroupId: brampton, services: { mode: 'add', serviceIds: [speech] } } });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ updated: 2, unchanged: 0 });
+    expect(res.json()).toEqual({ updated: 2, unchanged: 0, flagged: 0 });
     expect(await state(old)).toMatchObject({ care_status: 'on_hold', price_group_id: brampton, services: ['Speech Therapy'] });
     expect((await state(alpha)).care_status).toBe('on_hold');
 
@@ -714,11 +714,11 @@ describe('clients bulk edit', () => {
     expect(summary[0].metadata).toEqual({ requested: 2, updated: 2, fields: ['careStatus', 'priceGroup', 'services'] });
 
     // Same again: nothing to change.
-    expect((await bulk({ ids: [alpha, old], changes: { careStatus: 'on_hold' } })).json()).toEqual({ updated: 0, unchanged: 2 });
+    expect((await bulk({ ids: [alpha, old], changes: { careStatus: 'on_hold' } })).json()).toEqual({ updated: 0, unchanged: 2, flagged: 0 });
 
     // Remove the service and clear the group; back to active.
     const undo = await bulk({ ids: [old], changes: { careStatus: 'active', priceGroupId: null, services: { mode: 'remove', serviceIds: [speech] } } });
-    expect(undo.json()).toEqual({ updated: 1, unchanged: 0 });
+    expect(undo.json()).toEqual({ updated: 1, unchanged: 0, flagged: 0 });
     expect(await state(old)).toMatchObject({ care_status: 'active', price_group_id: null, services: [] });
     await bulk({
       ids: [alpha],

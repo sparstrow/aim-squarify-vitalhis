@@ -89,10 +89,11 @@ const programDetailRoute = createRoute({ getParentRoute: () => appRoute, path: '
 const clientsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/clients',
-  // Only a price group id or 'none' / 'review': never anything identifying a client.
+  // Only a price group id or 'none' / 'review' / 'not_set': never anything identifying a client.
   validateSearch: z.object({
     priceGroup: z.union([z.string().uuid(), z.enum(['none', 'review'])]).optional().catch(undefined),
     services: z.enum(['review']).optional().catch(undefined),
+    gender: z.enum(['not_set']).optional().catch(undefined),
   }),
   component: ClientsPage,
 });
@@ -116,7 +117,7 @@ const staffRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/staff',
   // Only 'review' (staff with services to review): never anything identifying a person.
-  validateSearch: z.object({ services: z.enum(['review']).optional().catch(undefined) }),
+  validateSearch: z.object({ services: z.enum(['review']).optional().catch(undefined), gender: z.enum(['not_set']).optional().catch(undefined) }),
   component: StaffPage,
 });
 // A staff id is workforce data, not PHI, so it may sit in the path. The tab is a search param.

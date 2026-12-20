@@ -13,6 +13,11 @@ import {
   clientSessionDaysUpdateSchema,
   clientSiblingInputSchema,
   CLIENT_SIBLINGS_MAX,
+  GENDER_FILTER_VALUES,
+  GENDER_LABELS,
+  GENDER_NOT_SET,
+  genderImpactTotal,
+  type Gender,
   type ClientGrouping,
   type SiblingOptions,
   type ClientFlags,
@@ -64,6 +69,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
+import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { closeReminders, endService, holdService, previewServicePlans, resumeService, type PlanWindow } from '../lib/service-hold.ts';
@@ -84,6 +90,7 @@ interface ClientRow {
   care_status: CareStatus;
   last_day: string | null;
   start_date: string | null;
+  gender: Gender | null;
   services: LinkedService[];
   price_group: PriceGroupRef | null;
   rate_match: RateMatch;
@@ -192,6 +199,7 @@ function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
     parentName: contactFilter('name'),
     parentEmail: contactFilter('email'),
     careStatus: enumField('c.care_status', CARE_STATUSES),
+    gender: enumField("coalesce(c.gender, 'not_set')", GENDER_FILTER_VALUES),
     service: {
       kind: 'custom',
       build(op, values, bind, field) {
@@ -365,7 +373,7 @@ const SESS_LATERAL = `
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
   c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
-  to_char(c.start_date, 'YYYY-MM-DD') AS start_date,
+  to_char(c.start_date, 'YYYY-MM-DD') AS start_date, c.gender,
   ${linkedServicesJson('client', 'c.id')} AS services,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
   c.rate_match,
@@ -382,6 +390,7 @@ const toClient = (r: ClientRow) => ({
   careStatus: r.care_status,
   lastDay: r.last_day,
   startDate: r.start_date,
+  gender: r.gender,
   services: r.services,
   priceGroup: r.price_group,
   rateMatch: r.rate_match,
@@ -714,13 +723,16 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
             AND c.price_group_id IS NULL`,
         [ws],
       ),
-      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number; services_review: number }>(
+      db.query<{ template: number; custom: number; ambiguous: number; none: number; needs_review: number; services_review: number; female: number; male: number; no_gender: number }>(
         `SELECT count(*) FILTER (WHERE c.rate_match = 'template')::int AS template,
                 count(*) FILTER (WHERE c.rate_match = 'custom')::int AS custom,
                 count(*) FILTER (WHERE c.rate_match = 'ambiguous')::int AS ambiguous,
                 count(*) FILTER (WHERE c.rate_match = 'none')::int AS none,
                 count(*) FILTER (WHERE ${PRICE_CHECK_REVIEW_SQL})::int AS needs_review,
-                count(*) FILTER (WHERE ${SERVICE_CHECK_REVIEW_SQL})::int AS services_review
+                count(*) FILTER (WHERE ${SERVICE_CHECK_REVIEW_SQL})::int AS services_review,
+                count(*) FILTER (WHERE c.gender = 'female')::int AS female,
+                count(*) FILTER (WHERE c.gender = 'male')::int AS male,
+                count(*) FILTER (WHERE c.gender IS NULL)::int AS no_gender
            FROM clients c
           WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
         [ws],
@@ -756,6 +768,11 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     }));
     const priceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.needs_review }];
     const serviceCheck: ClientFacetOption[] = [{ value: 'needs_review', label: 'Needs review', count: r.services_review }];
+    const gender: ClientFacetOption[] = [
+      { value: 'female', label: GENDER_LABELS.female, count: r.female },
+      { value: 'male', label: GENDER_LABELS.male, count: r.male },
+      { value: 'not_set', label: GENDER_NOT_SET, count: r.no_gender },
+    ];
 
     await writeAudit(db, {
       ...auditContext(req),
@@ -766,8 +783,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     });
 
     const body: ClientsFacetsResponse = seesMoney(req)
-      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck }
-      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck };
+      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck, gender }
+      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck, gender };
     return body;
   });
 
@@ -1240,8 +1257,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const serviceIds = changes.services ? [...new Set(changes.services.serviceIds)] : [];
 
     return withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ id: string; workspace_id: string; care_status: CareStatus; price_group_id: string | null }>(
-        `SELECT id, workspace_id, care_status, price_group_id FROM clients
+      const { rows } = await tx.query<{ id: string; workspace_id: string; care_status: CareStatus; price_group_id: string | null; gender: Gender | null }>(
+        `SELECT id, workspace_id, care_status, price_group_id, gender FROM clients
           WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND workspace_id = ANY($2::text[])
           ORDER BY id FOR UPDATE`,
         [ids, config.clockify.workspaceIds],
@@ -1274,6 +1291,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       const has = new Set(current.map((r) => `${r.client_id}:${r.service_id}`));
 
       let updated = 0;
+      const toFemale: string[] = [];
       for (const r of rows) {
         const changed: string[] = [];
         if (changes.careStatus !== undefined && changes.careStatus !== r.care_status) {
@@ -1283,6 +1301,11 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         if (changes.priceGroupId !== undefined && changes.priceGroupId !== r.price_group_id) {
           await tx.query(`UPDATE clients SET price_group_id = $2 WHERE id = $1`, [r.id, changes.priceGroupId]);
           changed.push('priceGroup');
+        }
+        if (changes.gender !== undefined && changes.gender !== r.gender) {
+          await tx.query(`UPDATE clients SET gender = $2 WHERE id = $1`, [r.id, changes.gender]);
+          changed.push('gender');
+          if (changes.gender === 'female') toFemale.push(r.id);
         }
         let added = 0;
         let removed = 0;
@@ -1326,15 +1349,21 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         ...(changes.careStatus !== undefined ? ['careStatus'] : []),
         ...(changes.priceGroupId !== undefined ? ['priceGroup'] : []),
         ...(changes.services ? ['services'] : []),
+        ...(changes.gender !== undefined ? ['gender'] : []),
       ];
+      // Sessions the gender rule flags from now on, counted at the moment of saving.
+      const flagged =
+        toFemale.length && (await loadClinicSettings(tx)).genderRule
+          ? genderImpactTotal((await genderPairs(tx, config.timeZone, config.clockify.workspaceIds, { kind: 'clients', ids: toFemale })).impact)
+          : 0;
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'clients.bulk_updated',
         outcome: 'success',
         entityType: 'clients',
-        metadata: { requested: ids.length, updated, fields },
+        metadata: { requested: ids.length, updated, fields, ...(changes.gender !== undefined ? { flagged } : {}) },
       });
-      const body: ClientBulkResult = { updated, unchanged: ids.length - updated };
+      const body: ClientBulkResult = { updated, unchanged: ids.length - updated, flagged };
       return body;
     });
   });
