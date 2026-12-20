@@ -331,21 +331,18 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
           {options.isError ? (
             <ErrorState message={options.error.message} onRetry={() => void options.refetch()} />
           ) : (
-            <Select value={staffId} onValueChange={setStaffId}>
-              <SelectTrigger className="w-full" aria-label="Therapist">
-                <SelectValue placeholder={options.isPending ? 'Loading…' : 'Pick a therapist'} />
-              </SelectTrigger>
-              <SelectContent>
-                {options.data?.staff.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                    {s.bookingStatus !== 'open' && (
-                      <span className="text-muted-foreground"> · {s.bookingStatus === 'not_bookable' ? 'not taking sessions' : 'no new clients'}</span>
-                    )}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              aria-label="Therapist"
+              value={staffId}
+              options={(options.data?.staff ?? []).map((s) => ({
+                ...s,
+                note: s.bookingStatus === 'open' ? undefined : s.bookingStatus === 'not_bookable' ? 'not taking sessions' : 'no new clients',
+              }))}
+              placeholder={options.isPending ? 'Loading…' : 'Pick a therapist'}
+              searchPlaceholder="Search therapists…"
+              disabled={options.isPending}
+              onChange={setStaffId}
+            />
           )}
         </FieldBlock>
         <FieldBlock id={ids} field="place" on={on.place} onToggle={toggle('place')}>

@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
@@ -401,30 +402,26 @@ export function StandingForm({
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-staff`}>Therapist</Label>
-          <Select value={staffId} onValueChange={setStaffId}>
-            <SelectTrigger id={`${ids}-staff`} className="w-full">
-              <SelectValue placeholder="Pick a therapist" />
-            </SelectTrigger>
-            <SelectContent>
-              {staff
-                .filter((s) => s.bookingStatus !== 'not_bookable')
-                .map((s) => (
-                  <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
-                    {s.name}
-                    {avoid.has(s.id) ? (
-                      <span className="text-muted-foreground"> · can’t be booked with this client</span>
-                    ) : (
-                      s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
-                    )}
-                  </SelectItem>
-                ))}
-              {notBookable.map((s) => (
-                <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
-                  {s.name} <span className="text-muted-foreground"> · {avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            id={`${ids}-staff`}
+            value={staffId}
+            options={staff
+              .filter((s) => s.bookingStatus !== 'not_bookable')
+              .map((s) => ({
+                ...s,
+                disabled: avoid.has(s.id),
+                note: avoid.has(s.id) ? 'can’t be booked with this client' : s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+              }))}
+            groups={[
+              {
+                heading: 'Not taking sessions',
+                options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+              },
+            ]}
+            placeholder="Pick a therapist"
+            searchPlaceholder="Search therapists…"
+            onChange={setStaffId}
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
