@@ -12,10 +12,10 @@ import {
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm, locationsKey } from '@/lib/locations';
 
@@ -50,6 +50,7 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
   }, [dirty]);
 
   const check = locationHoursUpdateSchema.safeParse(draft);
+  const hasOffStep = draft.hours.some((h) => offStep(h.opens, 15) || offStep(h.closes, 15));
   const save = useMutation({
     mutationFn: () => api<Location>(`/locations/${location.id}/hours`, { method: 'PUT', body: draft }),
     onSuccess: async (next) => {
@@ -87,11 +88,40 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
                   {h ? (
                     canEdit ? (
                       <span className="flex items-center gap-2 max-md:w-full">
-                        <Input type="time" step={900} value={h.opens} onChange={(e) => setDay(d, { ...h, opens: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" aria-label={`${DAY_NAMES[d]} opens`} />
+                        <TimeField
+                          id={`loc-opens-${d}`}
+                          stepMinutes={15}
+                          value={h.opens}
+                          onChange={(opens) => setDay(d, { ...h, opens })}
+                          className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                          aria-label={`${DAY_NAMES[d]} opens`}
+                          aria-describedby={hasOffStep ? 'loc-hours-error' : undefined}
+                        />
                         <span className="text-muted-foreground" aria-hidden="true">
                           –
                         </span>
-                        <Input type="time" step={900} value={h.closes} onChange={(e) => setDay(d, { ...h, closes: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" aria-label={`${DAY_NAMES[d]} closes`} />
+                        {h.closes === '24:00' ? (
+                          <EndTimeField
+                            id={`loc-closes-${d}`}
+                            stepMinutes={15}
+                            start={h.opens}
+                            value={h.closes}
+                            onChange={(closes) => setDay(d, { ...h, closes })}
+                            className="min-w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                            aria-label={`${DAY_NAMES[d]} closes`}
+                            aria-describedby={hasOffStep ? 'loc-hours-error' : undefined}
+                          />
+                        ) : (
+                          <TimeField
+                            id={`loc-closes-${d}`}
+                            stepMinutes={15}
+                            value={h.closes}
+                            onChange={(closes) => setDay(d, { ...h, closes })}
+                            className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                            aria-label={`${DAY_NAMES[d]} closes`}
+                            aria-describedby={hasOffStep ? 'loc-hours-error' : undefined}
+                          />
+                        )}
                       </span>
                     ) : (
                       <span className="text-sm tabular-nums">
@@ -123,8 +153,8 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
       {canEdit && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur">
           {!check.success && (
-            <p role="alert" className="mr-auto text-sm text-destructive">
-              {check.error.issues[0]?.message}
+            <p id="loc-hours-error" role="alert" className="mr-auto text-sm text-destructive">
+              {hasOffStep ? 'Use times on a 15-minute step.' : check.error.issues[0]?.message}
             </p>
           )}
           <Button variant="outline" size="sm" onClick={() => setDraft(saved)} disabled={save.isPending}>

@@ -44,6 +44,8 @@ export const SLOT_PROBLEMS = [
   'wrong_location',
   'booked',
   'over_max',
+  /** Their session at another location is too close to leave time to travel: a warning, not a block. */
+  'travel_gap',
   /** Held for another client's proposed schedule (Schedule Proposals): a warning, not a block. */
   'on_hold',
   /** The client keeps their therapist (a client flag), and this isn't them. */
@@ -72,6 +74,8 @@ export const slotProblemSchema = z.object({
   date: z.string().optional(),
   /** time_off. */
   status: z.enum(['approved', 'pending']).optional(),
+  /** travel_gap: the other session's location, minutes between, minutes needed. */
+  travel: z.object({ location: z.string(), gap: z.number().int(), needed: z.number().int(), side: z.enum(['before', 'after']), oneLocation: z.boolean().optional() }).optional(),
   /** over_max: hours that week with this slot, and their maximum. */
   weekHours: z.number().optional(),
   max: z.number().optional(),

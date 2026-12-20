@@ -1,5 +1,6 @@
 import {
   DEFAULT_NAME_RULES,
+  DEFAULT_TRAVEL_GAP,
   DEFAULT_STATUS_BILLING,
   nameRulesSchema,
   normName,
@@ -30,19 +31,21 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     notice_days: number;
     proposal_hold_days: number;
     auto_session_weeks: number;
+    travel_gap_minutes: number;
     assistant_coverage: AssistantCoverage;
     siblings_together: boolean;
     ai_chat: boolean;
     name_rules: unknown;
     status_billing: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, assistant_coverage, siblings_together, ai_chat, name_rules, status_billing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, assistant_coverage, siblings_together, ai_chat, name_rules, status_billing FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
     noticeDays: rows[0]?.notice_days ?? 14,
     proposalHoldDays: rows[0]?.proposal_hold_days ?? 14,
     autoSessionWeeks: rows[0]?.auto_session_weeks ?? 5,
+    travelGapMinutes: rows[0]?.travel_gap_minutes ?? DEFAULT_TRAVEL_GAP,
     assistantCoverage: rows[0]?.assistant_coverage ?? 'whole',
     siblingsTogether: rows[0]?.siblings_together ?? true,
     aiChat: rows[0]?.ai_chat ?? false,

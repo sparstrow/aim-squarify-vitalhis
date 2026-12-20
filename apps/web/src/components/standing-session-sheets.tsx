@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
@@ -347,6 +348,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
             <Combobox
               aria-label="Therapist"
               value={staffId}
+              narrow={narrowToService(options.data?.staff ?? [], rows.map((r) => r.serviceId))}
               options={(options.data?.staff ?? []).map((s) => ({
                 ...s,
                 note: s.bookingStatus === 'open' ? undefined : s.bookingStatus === 'not_bookable' ? 'not taking sessions' : 'no new clients',

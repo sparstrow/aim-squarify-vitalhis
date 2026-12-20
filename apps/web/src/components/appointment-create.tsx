@@ -24,6 +24,7 @@ import {
   type WorkSetting,
   DYAD_TEXT,
   dyadRefusedText,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -40,6 +41,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
 import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
@@ -297,7 +299,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold || c.travel)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -696,18 +698,17 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-start`}>Start</Label>
-              <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+              <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-end`}>End</Label>
-              <Input
+              <TimeField
                 id={`${ids}-end`}
-                type="time"
-                step={60}
+                stepMinutes={1}
                 value={firstEnd ? hhmmOf(firstEnd) : ''}
                 disabled={!first}
-                onChange={(e) => {
-                  const durationMinutes = durationTo(form.startTime, e.target.value);
+                onChange={(v) => {
+                  const durationMinutes = durationTo(form.startTime, v);
                   if (durationMinutes !== null) set({ durationMinutes });
                 }}
                 required
@@ -1074,6 +1075,7 @@ function SessionList(p: {
       !!c?.serviceHold ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
+      !!c?.travel ||
       c?.hoursSet === false ||
       !!ac?.conflict ||
       !!ac?.booked ||
@@ -1128,7 +1130,9 @@ function SessionList(p: {
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
                       ? 'On hold for a proposal'
-                      : null;
+                      : c?.travel
+                        ? travelGapText(c.travel)
+                        : null;
           // Not warnings: a dyad, or nothing to check this day against.
           const dyadNote = !r && !note && c?.dyad === 'ok';
           const noHours = !r && !note && c && !c.hoursSet;
@@ -1163,7 +1167,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

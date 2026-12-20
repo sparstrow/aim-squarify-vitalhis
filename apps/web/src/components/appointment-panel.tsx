@@ -39,7 +39,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -47,6 +46,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
@@ -221,6 +221,22 @@ export type ComboOption = NamedOption & {
   icon?: ReactNode;
 };
 
+/** How a {@link Combobox} narrows its list, e.g. to the therapists who offer the chosen service. */
+export type ComboNarrow = {
+  /** Changes when the narrowing does (e.g. the service id); the list then starts narrowed again. */
+  key: string;
+  /** Options to keep when narrowed. */
+  keep: (id: string) => boolean;
+  /** Button that turns the narrowing off, e.g. "Show all therapists". The count of hidden options is added. */
+  allLabel: string;
+  /** Button that turns it back on, e.g. "Only therapists who offer this service". */
+  onlyLabel: string;
+  /** Shown when nothing narrowed matches. */
+  emptyText?: string;
+  /** Note on a current pick that falls outside the narrowing. */
+  outsideNote?: string;
+};
+
 /**
  * Case-insensitive "contains" match on the option's name only (passed as the cmdk keyword).
  * cmdk's default fuzzy match would also match the id kept in the item value, so typing a few
@@ -247,11 +263,25 @@ export function Combobox(props: {
   disabled?: boolean;
   'aria-label'?: string;
   className?: string;
+  /** Show only some options (e.g. therapists who offer the chosen service), with a button to show everyone. */
+  narrow?: ComboNarrow;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  // A new narrowing (another service) starts narrowed again.
+  const narrowKey = props.narrow?.key;
+  useEffect(() => setShowAll(false), [narrowKey]);
   const all = [...props.options, ...(props.groups ?? []).flatMap((g) => g.options), ...(props.hidden?.options ?? [])];
   const selected = all.find((o) => o.id === props.value);
+  const narrowing = !!props.narrow && !showAll;
+  // The current pick always stays listed, even when it falls outside the narrowing.
+  const kept = (o: ComboOption) => !props.narrow || o.id === props.value || props.narrow.keep(o.id);
+  const shown = (list: ComboOption[]) =>
+    !narrowing
+      ? list
+      : list.filter(kept).map((o) => (props.narrow!.keep(o.id) || !props.narrow!.outsideNote ? o : { ...o, note: o.note ? `${o.note}, ${props.narrow!.outsideNote}` : props.narrow!.outsideNote }));
+  const outside = props.narrow ? all.filter((o) => !kept(o)).length : 0;
   const item = (o: ComboOption) => (
     <CommandItem
       key={o.id}
@@ -298,11 +328,20 @@ export function Combobox(props: {
         <Command filter={matchesName}>
           <CommandInput placeholder={props.searchPlaceholder ?? 'Search…'} value={search} onValueChange={setSearch} />
           <CommandList>
-            <CommandEmpty>No match.</CommandEmpty>
-            {props.options.length > 0 && <CommandGroup>{props.options.map(item)}</CommandGroup>}
-            {props.groups?.map((g) => g.options.length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{g.options.map(item)}</CommandGroup>)}
-            {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
+            <CommandEmpty>{narrowing && props.narrow!.emptyText ? props.narrow!.emptyText : 'No match.'}</CommandEmpty>
+            {shown(props.options).length > 0 && <CommandGroup>{shown(props.options).map(item)}</CommandGroup>}
+            {props.groups?.map((g) => shown(g.options).length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{shown(g.options).map(item)}</CommandGroup>)}
+            {props.hidden && search.trim() && shown(props.hidden.options).length > 0 && (
+              <CommandGroup heading={props.hidden.heading}>{shown(props.hidden.options).map(item)}</CommandGroup>
+            )}
           </CommandList>
+          {props.narrow && (showAll || outside > 0) && (
+            <div className="border-t p-1">
+              <Button type="button" variant="ghost" size="sm" className="w-full justify-start font-normal text-muted-foreground" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? props.narrow.onlyLabel : `${props.narrow.allLabel} (${outside} more)`}
+              </Button>
+            </div>
+          )}
         </Command>
       </PopoverContent>
     </Popover>
@@ -624,18 +663,17 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+            <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-end`}>End</Label>
-            <Input
+            <TimeField
               id={`${ids}-end`}
-              type="time"
-              step={60}
+              stepMinutes={1}
               value={end ? hhmmOf(end) : ''}
               disabled={!start}
-              onChange={(e) => {
-                const durationMinutes = durationTo(form.startTime, e.target.value);
+              onChange={(v) => {
+                const durationMinutes = durationTo(form.startTime, v);
                 if (durationMinutes !== null) set({ durationMinutes });
               }}
               required

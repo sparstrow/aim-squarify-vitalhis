@@ -10,6 +10,7 @@ import {
   type NotificationSettingKind,
   type NotificationSettings,
   type NotificationSettingsUpdate,
+  TRAVEL_GAP_MAX,
 } from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -131,6 +132,19 @@ export function SchedulingSettingsPage() {
               value={settings.data.proposalHoldDays}
               disabled={save.isPending}
               onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
+            />
+          )}
+          {settings.data && (
+            <NumberSetting
+              id="setting-travel-gap"
+              label="Travel time between locations (minutes)"
+              help={SETTINGS_HELP.travelGapMinutes}
+              description="Time a therapist needs to get from one location to another. Sessions closer than this at different locations are flagged. 0 turns it off."
+              min={0}
+              max={TRAVEL_GAP_MAX}
+              value={settings.data.travelGapMinutes}
+              disabled={save.isPending}
+              onSave={(travelGapMinutes) => save.mutate({ travelGapMinutes })}
             />
           )}
           {settings.data && (

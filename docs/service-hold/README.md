@@ -17,7 +17,7 @@ A client can pause or end **one service** without touching the others ("ABA on h
 
 States: loading, error and no-access come from the client page; the buttons need `clients.edit`, read-only users still see what is paused or ended.
 
-## Data model (`0071_service_hold.sql`)
+## Data model (`0073_service_hold.sql`)
 - `client_services`: `on_hold`, `hold_until` (date, null = unknown), `hold_reminded` (reminder already raised for this hold), `ended_on` (date). Checks: `hold_until` / `hold_reminded` only while on hold; never on hold and ended.
 - `notifications`: new kind `service_resume` (client + service, `details = { resumeOn }`); new resolutions `resumed` and `rescheduled`. A removed service closes it as `gone`.
 - Shared: warning kinds `service_held` `{ until }` and `service_ended` `{ endedOn }` (`serviceHeldWarningSchema`, `serviceEndedWarningSchema` in `schedule.ts`, in the draft and standing warnings); `LinkedService.hold` (`{ until }` or null) and `endedOn` (always null for staff services), `serviceHoldSchema`, `serviceEndSchema`, `RESUME_REMINDER_DAYS`. Server: `apps/api/src/lib/service-hold.ts`.

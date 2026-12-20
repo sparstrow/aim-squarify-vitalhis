@@ -518,6 +518,10 @@ export const GUIDES: Guide[] = [
       { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
       { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
       { when: 'A client isn’t listed in New standing session', shows: 'They have no services taken. Add their services on the Clients page first.' },
+      {
+        when: 'The therapist you want isn’t in the list',
+        shows: 'Once a service is picked, only therapists who offer it are listed. Press Show all therapists at the bottom of the list to pick a cover, or add the service to their Services offered on the Staff page.',
+      },
       { when: 'You want the same list again later', shows: 'Set the filters, grouping and columns, then save them under Views. Export downloads the list to Excel if you may export data.' },
     ],
   },
@@ -807,7 +811,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
-        text: 'Pick the day, from and to (End of day is allowed), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+        text: 'Pick the day, type the from and to times (or turn on Until end of day), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
       },
       {
         text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
@@ -833,6 +837,29 @@ export const GUIDES: Guide[] = [
       { when: 'A time has dates and they’ve passed', shows: 'It stays listed but no longer counts. If no time is in effect that day, nothing is flagged.' },
       { when: 'The therapist you want isn’t in the Therapists picker for a service', shows: 'They’re already listed, on the avoid list, not taking sessions, or don’t offer that service.' },
       { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
+    ],
+  },
+  {
+    id: 'travel-time',
+    area: 'Scheduling',
+    title: 'Travel time between locations',
+    summary:
+      'When a therapist works at more than one location (for example Mississauga and Brampton), the clinic sets how many minutes they need to travel between them. A session at another location, closer than that to their nearest session, is flagged everywhere sessions are planned.',
+    who: 'Admins and owners (the setting); the scheduling team (the warnings)',
+    prereqs: [{ text: 'Add the therapist’s hours for each location on their staff profile, in the Availability tab: one card per location.' }],
+    steps: [
+      { text: 'Open Settings, Scheduling rules. Under Travel time between locations, set the minutes (45 by default). Set 0 to turn the warning off.' },
+      { text: 'On the staff profile, Availability tab, add hours for both locations. A note appears: it says how much travel time is needed and lists days where hours at two locations are closer than that.' },
+      { text: 'If a therapist would rather stay at one location on any given day, open their Availability tab and switch on One location per day. A session at another location than their other sessions that day is then flagged, however far apart they are.' },
+      { text: 'Book or change a session as usual. If the therapist has another session at a different location too close before or after it, the booking form row and the session form show an amber warning such as “Only 20 min after a session at Mississauga: 45 min needed to travel”. You can still save.' },
+      { text: 'In Draft weeks and Standing sessions, the same warning is listed under the session’s checks. In the Slot Finder, such a therapist is under Almost fits with the reason.' },
+    ],
+    situations: [
+      { when: 'Two sessions at the same location, or one has no location', shows: 'No travel warning: only sessions at different, known locations count.' },
+      { when: 'Sessions back to back at different locations', shows: 'The warning says “Right after a session at …”.' },
+      { when: 'Travel time set to 0', shows: 'No travel-time warnings. A therapist set to One location per day is still flagged for a second location that day.' },
+      { when: 'One location per day is on and the hours name two locations on a weekday', shows: 'A note on the Availability tab names those days.' },
+      { when: 'Hours at two locations less than the travel time apart', shows: 'A note on the Availability tab lists the days; hours still save.' },
     ],
   },
   {
@@ -1221,7 +1248,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
       },
       {
-        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day: type the From time, and leave Until end of day on or turn it off to type a To time. For a holiday on the same date each year, turn on Every year. Click Add holiday.',
         shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
       },
       {

@@ -28,6 +28,7 @@ import {
   dyadRefusedText,
   isWarningNote,
   NOTICE_TEXT, groupingText,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
@@ -36,9 +37,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
+import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
@@ -100,6 +103,8 @@ export function warningText(w: StandingWarning): string {
       return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
     case 'client_clash':
       return 'Client has another standing session then';
+    case 'travel_gap':
+      return travelGapText(w);
     case 'dyad':
       return DYAD_TEXT;
     case 'sibling_apart':
@@ -289,6 +294,7 @@ export function StandingForm({
             id: standing.staffId,
             name: standing.staffName,
             bookingStatus: 'open' as const,
+            serviceIds: [] as string[],
           },
         ]
       : schedule.staff;
@@ -410,10 +416,14 @@ export function StandingForm({
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+          <span className="flex items-center gap-2">
+            <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+            <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
+          </span>
           <Combobox
             id={`${ids}-staff`}
             value={staffId}
+            narrow={narrowToService(staff, [serviceId])}
             options={staff
               .filter((s) => s.bookingStatus !== 'not_bookable')
               .map((s) => ({
@@ -451,7 +461,14 @@ export function StandingForm({
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
+            <TimeField
+              id={`${ids}-start`}
+              stepMinutes={5}
+              value={start}
+              onChange={setStart}
+              aria-invalid={!!startBad || undefined}
+              aria-describedby={startBad ? `${ids}-time-error` : undefined}
+            />
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-length`}>Length</Label>
@@ -469,7 +486,11 @@ export function StandingForm({
             </Select>
           </div>
         </div>
-        {(startBad || lengthBad) && <p className="text-xs text-destructive">{startBad || lengthBad}</p>}
+        {(startBad || lengthBad) && (
+          <p id={`${ids}-time-error`} className="text-xs text-destructive">
+            {startBad || lengthBad}
+          </p>
+        )}
 
         <PlacePicker
           idPrefix={ids}

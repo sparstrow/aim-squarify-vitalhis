@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
@@ -396,6 +397,7 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
     blocks: DAYS.filter((d) => rows[d]!.on).map((d) => ({ weekday: d, start: rows[d]!.start, end: rows[d]!.end, location: rows[d]!.location === ANY ? null : rows[d]!.location })),
   };
   const check = myHoursInputSchema.safeParse(body);
+  const hasOffStep = DAYS.some((d) => rows[d]!.on && (offStep(rows[d]!.start, 15) || offStep(rows[d]!.end, 15)));
   const tooSoon = startsOn < earliest;
   const send = useMutation({
     mutationFn: () => api<HoursRequest>('/hours/mine', { method: 'POST', body }),
@@ -461,8 +463,40 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
                     <Checkbox checked={r.on} onCheckedChange={(v) => set(d, { on: v === true })} />
                     {WEEKDAY_LABELS[d]}
                   </label>
-                  <Input type="time" step={900} value={r.start} disabled={!r.on} onChange={(e) => set(d, { start: e.target.value })} className="min-w-0 max-md:order-3" aria-label={`${WEEKDAY_LABELS[d]} from`} />
-                  <Input type="time" step={900} value={r.end} disabled={!r.on} onChange={(e) => set(d, { end: e.target.value })} className="min-w-0 max-md:order-4" aria-label={`${WEEKDAY_LABELS[d]} to`} />
+                  <TimeField
+                    id={`hours-start-${d}`}
+                    stepMinutes={15}
+                    value={r.start}
+                    disabled={!r.on}
+                    onChange={(start) => set(d, { start })}
+                    className="min-w-0 max-md:order-3"
+                    aria-label={`${WEEKDAY_LABELS[d]} from`}
+                    aria-describedby={hasOffStep ? 'hours-error' : undefined}
+                  />
+                  {r.end === '24:00' ? (
+                    <EndTimeField
+                      id={`hours-end-${d}`}
+                      stepMinutes={15}
+                      start={r.start}
+                      value={r.end}
+                      disabled={!r.on}
+                      onChange={(end) => set(d, { end })}
+                      className="min-w-0 max-md:order-4"
+                      aria-label={`${WEEKDAY_LABELS[d]} to`}
+                      aria-describedby={hasOffStep ? 'hours-error' : undefined}
+                    />
+                  ) : (
+                    <TimeField
+                      id={`hours-end-${d}`}
+                      stepMinutes={15}
+                      value={r.end}
+                      disabled={!r.on}
+                      onChange={(end) => set(d, { end })}
+                      className="min-w-0 max-md:order-4"
+                      aria-label={`${WEEKDAY_LABELS[d]} to`}
+                      aria-describedby={hasOffStep ? 'hours-error' : undefined}
+                    />
+                  )}
                   <Select value={r.location} onValueChange={(location) => set(d, { location })} disabled={!r.on}>
                     <SelectTrigger className="w-full min-w-0 max-md:order-2" aria-label={`${WEEKDAY_LABELS[d]} location`}>
                       <SelectValue />
@@ -484,9 +518,9 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
             <Label htmlFor="hours-note">Note for the team (optional)</Label>
             <Textarea id="hours-note" rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: classes on Tuesday afternoons this term." />
           </div>
-          {(send.isError || (!check.success && body.blocks.length > 0)) && (
-            <p className="text-sm text-destructive" role="alert">
-              {send.error?.message ?? (!check.success ? check.error.issues[0]?.message : '')}
+          {(send.isError || hasOffStep || (!check.success && body.blocks.length > 0)) && (
+            <p id="hours-error" className="text-sm text-destructive" role="alert">
+              {send.error?.message ?? (hasOffStep ? 'Use times on a 15-minute step.' : !check.success ? check.error.issues[0]?.message : '')}
             </p>
           )}
           <DialogFooter>

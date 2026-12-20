@@ -3,8 +3,8 @@ import { PROGRAM_DAYS_MAX, PROGRAM_MINUTES_MAX, PROGRAM_MINUTES_MIN } from '@vit
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { TimeField } from '@/components/time-field';
 import { firstDayOfWeek, toInputDate } from '@/lib/date-ranges';
 import { formatMinutesShort, minutesBetween } from './draft';
 
@@ -70,11 +70,11 @@ export function AddDaysDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor={`${ids}-start`}>Start time</Label>
-              <Input id={`${ids}-start`} type="time" step={60} value={start} onChange={(e) => setStart(e.target.value)} required />
+              <TimeField id={`${ids}-start`} stepMinutes={1} value={start} onChange={setStart} required />
             </div>
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor={`${ids}-end`}>End time</Label>
-              <Input id={`${ids}-end`} type="time" step={60} value={end} onChange={(e) => setEnd(e.target.value)} required />
+              <TimeField id={`${ids}-end`} stepMinutes={1} value={end} onChange={setEnd} required />
             </div>
           </div>
 

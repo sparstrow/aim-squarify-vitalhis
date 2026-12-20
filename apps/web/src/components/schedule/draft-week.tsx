@@ -32,21 +32,23 @@ import {
   DYAD_TEXT,
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
@@ -101,6 +103,8 @@ export function draftWarningText(w: DraftWarning): string {
       const parts = [w.drafts ? `${w.drafts} in this draft` : null, w.clockify ? `${w.clockify} in Clockify` : null].filter(Boolean).join(', ');
       return `Client already has a session then with someone else (${parts})`;
     }
+    case 'travel_gap':
+      return travelGapText(w);
     case 'room_full':
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
     case 'service_held':
@@ -645,7 +649,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     : [];
   const staff = data
     ? s && !data.staff.some((x) => x.id === s.staffId)
-      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [] }]
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [] }]
       : data.staff
     : [];
   const lengths = [
@@ -772,10 +776,14 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+              <span className="flex items-center gap-2">
+                <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+                <HelpTarget help={SCHEDULE_HELP.therapistByService}>{null}</HelpTarget>
+              </span>
               <Combobox
                 id={`${ids}-staff`}
                 value={staffId}
+                narrow={narrowToService(staff, [serviceId])}
                 options={staff
                   .filter((x) => x.bookingStatus !== 'not_bookable')
                   .map((x) => ({
@@ -825,7 +833,14 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-start`}>Start</Label>
-                <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} />
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={5}
+                  value={start}
+                  onChange={setStart}
+                  aria-invalid={(!check.success && check.error.issues.some((i) => i.path[0] === 'start')) || undefined}
+                  aria-describedby={issue ? `${ids}-time-error` : undefined}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-length`}>Length</Label>
@@ -843,7 +858,11 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 </Select>
               </div>
             </div>
-            {issue && <p className="text-xs text-destructive">{issue}</p>}
+            {issue && (
+              <p id={`${ids}-time-error`} className="text-xs text-destructive">
+                {issue}
+              </p>
+            )}
 
             <PlacePicker
               idPrefix={ids}

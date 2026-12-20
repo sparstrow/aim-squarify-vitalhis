@@ -123,6 +123,11 @@ export const STAFF_HELP = {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
   },
+  oneLocationPerDay: {
+    title: 'One location per day',
+    body: 'On: this person prefers to work at one location on a given day, so a session at a different location than another of their sessions that day is flagged. Off: they can move between locations, and a session closer than the clinic’s travel time (Settings) to one at another location is flagged.',
+    note: 'Warnings only; nothing is blocked.',
+  },
   scheduleDates: {
     title: 'Schedule dates',
     body: 'The first and last day these hours apply to. Leave a date empty for no limit. The dates can’t overlap another schedule for the same person.',
@@ -180,7 +185,7 @@ export const STAFF_HELP = {
   },
   partOfDay: {
     title: 'Part of the day',
-    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; use “End of day” as the last To. Up to 8 blocks that can’t overlap.',
+    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; turn on “Until end of day” for the last To. Up to 8 blocks that can’t overlap.',
   },
   shortNotice: {
     title: 'Short notice',

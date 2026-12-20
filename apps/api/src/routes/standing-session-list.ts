@@ -301,9 +301,12 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
         ORDER BY lower(c.name)`,
       [config.clockify.workspaceIds],
     );
-    const staff = await db.query<{ id: string; name: string; bookingStatus: BookingStatus }>(
-      `SELECT id, name, booking_status AS "bookingStatus" FROM staff
-        WHERE deleted_at IS NULL AND active AND workspace_id = ANY($1::text[]) ORDER BY lower(name)`,
+    const staff = await db.query<{ id: string; name: string; bookingStatus: BookingStatus; serviceIds: string[] }>(
+      `SELECT st.id, st.name, st.booking_status AS "bookingStatus",
+              coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN services sv ON sv.id = ss.service_id AND sv.kind = 'client'
+                         WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS "serviceIds"
+         FROM staff st
+        WHERE st.deleted_at IS NULL AND st.active AND st.workspace_id = ANY($1::text[]) ORDER BY lower(st.name)`,
       [config.clockify.workspaceIds],
     );
     await audit(req, 'standing_sessions.options_viewed', { clients: clients.rows.length, staff: staff.rows.length });

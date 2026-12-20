@@ -1,4 +1,4 @@
--- 0071_service_hold: a client can pause or end one service without touching the others
+-- 0073_service_hold: a client can pause or end one service without touching the others
 -- ("pausing ABA until January, no SLP/OT"). PHI (on client_services).
 --   on_hold / hold_until  paused; hold_until is the day the family expects to restart (may be unknown).
 --   hold_reminded         the "confirm they're ready" reminder was already raised for this hold.

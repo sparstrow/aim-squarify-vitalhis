@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DraftWarning, SessionWarnings, SessionWarningsList } from '@vitalhis/shared';
+import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type SessionWarningsList } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -93,8 +93,77 @@ beforeAll(async () => {
   );
   ids.running = running.rows[0]!.id;
   ids.admin = await session('p1', 'u-ann', day(0), '14:00', 60, {}, 'Admin');
+  // Cat works Mondays at Brampton until 11:15 and at Mississauga after (hours at both locations).
+  await t.db.query(`UPDATE staff_availability SET end_time = '11:15' WHERE staff_id = $1 AND weekday = 1`, [staff['u-cat']]);
+  await t.db.query(
+    `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time)
+     SELECT staff_id, schedule_id, 'Mississauga', 1, '11:15', '17:00' FROM staff_availability WHERE staff_id = $1 AND weekday = 1 LIMIT 1`,
+    [staff['u-cat']],
+  );
+  // Travel: Cat at Brampton 10-11, Mississauga 11:30-12:30 (30 min apart), Mississauga 14:30-15:30 (2 h later).
+  ids.travelA = await session('p3', 'u-cat', day(7), '10:00', 60, { location: 'Brampton' });
+  ids.travelB = await session('p2', 'u-cat', day(7), '11:30', 60, { location: 'Mississauga' });
+  ids.travelC = await session('p3', 'u-cat', day(7), '14:30', 60, { location: 'Mississauga' });
 });
 afterAll(async () => t?.close());
+
+describe('travel between locations', () => {
+  const put = (travelGapMinutes: number) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.admin!, payload: { travelGapMinutes } });
+  beforeAll(async () => {
+    await createUser(t.db, { email: 'admin@example.test', name: 'Admin', role: 'admin', password: pw }, { userId: null, via: 'cli' });
+    h.admin = await signIn(t, 'admin@example.test', pw);
+  });
+
+  it('flags a session at another location closer than the travel time, on both sides', async () => {
+    expect(await warnings(ids.travelA!)).toEqual([{ kind: 'travel_gap', gap: 30, needed: 45, location: 'Mississauga', side: 'after' }]);
+    expect(await warnings(ids.travelB!)).toEqual([{ kind: 'travel_gap', gap: 30, needed: 45, location: 'Brampton', side: 'before' }]);
+  });
+
+  it('leaves it alone with enough time, or at the same location', async () => {
+    expect(await warnings(ids.travelC!)).toEqual([]);
+  });
+
+  it('follows the setting: a shorter time clears it, 0 turns it off, and bad values are refused', async () => {
+    expect((await put(30)).statusCode).toBe(200);
+    expect(await warnings(ids.travelA!)).toEqual([]);
+    expect((await put(240)).statusCode).toBe(200);
+    expect((await warnings(ids.travelC!)).map((w) => w.kind)).toEqual(['travel_gap']);
+    expect((await put(0)).statusCode).toBe(200);
+    expect(await warnings(ids.travelA!)).toEqual([]);
+    expect((await put(241)).statusCode).toBe(400);
+    expect((await put(-1)).statusCode).toBe(400);
+    expect((await put(45)).statusCode).toBe(200);
+  });
+
+  it('one location per day: any session at another location that day is flagged, however far apart, and it is audited', async () => {
+    const cat = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-cat'`)).rows[0]!.id;
+    const set = (headers: Record<string, string>, oneLocationPerDay: boolean) => t.app.inject({ method: 'PUT', url: `/api/staff/${cat}/availability/preference`, headers, payload: { oneLocationPerDay } });
+    expect((await set(h.staff!, true)).statusCode).toBe(403);
+    const res = await set(h.admin!, true);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ oneLocationPerDay: true });
+    expect(await warnings(ids.travelC!)).toEqual([{ kind: 'travel_gap', gap: 210, needed: 45, location: 'Brampton', side: 'before', oneLocation: true }]);
+    // The other day is not affected.
+    expect(await warnings(ids.room2!)).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    // It holds even with the travel time off.
+    expect((await put(0)).statusCode).toBe(200);
+    expect((await warnings(ids.travelA!)).map((w) => w.kind)).toEqual(['travel_gap']);
+    expect((await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`)).rows[0]).toEqual({ metadata: { changed: ['oneLocationPerDay'], oneLocationPerDay: true } });
+    // Back off.
+    expect((await set(h.admin!, false)).json()).toMatchObject({ oneLocationPerDay: false });
+    expect(await warnings(ids.travelC!)).toEqual([]);
+    expect((await put(45)).statusCode).toBe(200);
+  });
+
+  it('finds tight hours at two locations in a day', () => {
+    const b = (location: string, start: string, end: string) => ({ location, weekday: 2, start, end });
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:30', '17:00')], 45)).toEqual([{ weekday: 2, from: '12:00', to: '12:30', gap: 30 }]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:45', '17:00')], 45)).toEqual([]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b(' brampton ', '12:00', '17:00')], 45)).toEqual([]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:00', '17:00')], 0)).toEqual([]);
+    expect(multiLocationDays([b('Brampton', '09:00', '12:00'), b('Mississauga', '13:00', '17:00'), { location: 'Brampton', weekday: 3, start: '09:00', end: '12:00' }])).toEqual([2]);
+  });
+});
 
 describe('warnings on one session', () => {
   it('finds time off, outside hours, a double booking, a full room and a closed day', async () => {

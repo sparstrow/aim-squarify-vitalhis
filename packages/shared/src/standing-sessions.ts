@@ -70,7 +70,8 @@ export type StandingListResponse = z.infer<typeof standingListResponseSchema>;
 /** GET /api/standing-sessions/options: the clients and therapists to pick from. */
 export const standingOptionsSchema = z.object({
   clients: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
-  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES) })),
+  /** serviceIds: the client services each therapist offers, so the bulk edit can list those who offer the selected rows' services. */
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), serviceIds: z.array(z.string().uuid()) })),
 });
 export type StandingOptions = z.infer<typeof standingOptionsSchema>;
 
@@ -104,6 +105,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   not_stacked: 'Not stacked',
   split_days: 'Day split',
   client_clash: 'Client double-booked',
+  travel_gap: 'Too little time to travel between locations',
   no_hours: 'No hours set',
   needs_assistant: 'Needs a therapist assistant',
   other_location: 'Not the client’s usual location',

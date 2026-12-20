@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 
 /**
@@ -40,9 +41,6 @@ export function clientAwayText(t: Pick<ClientTimeOff, 'startsOn' | 'endsOn' | 's
   const days = t.startsOn === t.endsOn ? dateText(t.startsOn) : `${dateText(t.startsOn)} – ${dateText(t.endsOn)}`;
   return t.start && t.end ? `${days} · ${timeText(t.start)} – ${timeText(t.end)}` : days;
 }
-
-/** Quarter-hour times for the part-day pickers. */
-const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
 type Editing = { entry: ClientTimeOff | null } | null;
 
@@ -126,6 +124,19 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
   const [note, setNote] = useState(entry?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const oneDay = startsOn === endsOn;
+  const withTimes = partDay && oneDay;
+  const startBlank = withTimes && !start;
+  const endBlank = withTimes && !end;
+  const startOffStep = withTimes && offStep(start, 15);
+  const endOffStep = withTimes && offStep(end, 15);
+  const rangeBad = withTimes && !startBlank && !endBlank && !startOffStep && !endOffStep && start >= end;
+  const timeError = startOffStep || endOffStep
+    ? 'Use times on a 15-minute step.'
+    : startBlank || endBlank
+      ? 'Enter both a start and end time.'
+      : rangeBad
+        ? 'The end must be after the start.'
+        : null;
 
   const save = useMutation({
     mutationFn: (body: unknown) =>
@@ -139,6 +150,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (timeError) return;
     const parsed = clientTimeOffInputSchema.safeParse({
       startsOn,
       endsOn,
@@ -192,37 +204,43 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
             </div>
             {!oneDay && <p className="text-xs text-muted-foreground">Part of a day only goes with a single day.</p>}
             {partDay && oneDay && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="min-w-0 space-y-2">
-                  <Label htmlFor={`${ids}-start`}>From</Label>
-                  <Select value={start} onValueChange={setStart}>
-                    <SelectTrigger id={`${ids}-start`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-64">
-                      {TIMES.map((v) => (
-                        <SelectItem key={v} value={v}>
-                          {timeText(v)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor={`${ids}-start`}>From</Label>
+                    <TimeField
+                      id={`${ids}-start`}
+                      stepMinutes={15}
+                      value={start}
+                      aria-invalid={startBlank || rangeBad || undefined}
+                      aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                      onChange={(v) => {
+                        setStart(v);
+                        setError(null);
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor={`${ids}-end`}>To</Label>
+                    <EndTimeField
+                      id={`${ids}-end`}
+                      stepMinutes={15}
+                      start={start}
+                      value={end}
+                      aria-invalid={endBlank || rangeBad || undefined}
+                      aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                      onChange={(v) => {
+                        setEnd(v);
+                        setError(null);
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="min-w-0 space-y-2">
-                  <Label htmlFor={`${ids}-end`}>To</Label>
-                  <Select value={end} onValueChange={setEnd}>
-                    <SelectTrigger id={`${ids}-end`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-64">
-                      {[...TIMES.slice(1), '24:00'].map((v) => (
-                        <SelectItem key={v} value={v}>
-                          {v === '24:00' ? 'End of day' : timeText(v)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {timeError && (
+                  <p id={`${ids}-time-error`} role="alert" className="text-xs text-destructive">
+                    {timeError}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -257,7 +275,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || !!timeError}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {entry ? 'Save' : 'Add time off'}
             </Button>
