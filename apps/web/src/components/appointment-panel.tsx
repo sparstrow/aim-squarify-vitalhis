@@ -876,8 +876,21 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   );
 }
 
-/** The edit form, sliding over the page. Saves to Clockify. */
-export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+/**
+ * The edit form, sliding over the page. Saves to Clockify. A therapist change replaces the session with
+ * a new one (new id): `onReplaced` lets the page follow it.
+ */
+export function AppointmentEditSheet({
+  id,
+  open,
+  onClose,
+  onReplaced,
+}: {
+  id: string | null;
+  open: boolean;
+  onClose: () => void;
+  onReplaced?: (oldId: string, newId: string) => void;
+}) {
   const [dirty, setDirty] = useState(false);
   useEffect(() => setDirty(false), [id, open]);
   const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
@@ -914,7 +927,15 @@ export function AppointmentEditSheet({ id, open, onClose }: { id: string | null;
             ))}
           </div>
         ) : (
-          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
+          <EditForm
+            key={a.id}
+            a={a}
+            onDirty={setDirty}
+            onDone={(saved) => {
+              if (saved && saved.id !== a.id) onReplaced?.(a.id, saved.id);
+              onClose();
+            }}
+          />
         )}
       </SheetContent>
     </Sheet>

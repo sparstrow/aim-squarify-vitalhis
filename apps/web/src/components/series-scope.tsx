@@ -8,6 +8,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCOPE_HELP } from '@/components/standing-scope-help';
+import { formatTimeRange } from '@/lib/format';
+
+/** "13:00" for 120 minutes on a day → "1:00 – 3:00 PM", as times read across the app. */
+function clockRange(date: string, start: string, minutes: number): string {
+  const from = new Date(`${date}T${start}:00`);
+  return formatTimeRange(from.toISOString(), new Date(from.getTime() + minutes * 60_000).toISOString());
+}
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -93,7 +100,7 @@ export function MadeList({
             <Checkbox className="mt-0.5" checked={ticked.has(s.id)} onCheckedChange={(v) => toggle(s.id, v === true)} disabled={disabled} />
             <span className="min-w-0">
               <span className="block font-medium">
-                {dayOf(s.date)} · {s.start} · {s.minutes} min{s.isThis && <span className="font-normal text-muted-foreground"> · this one</span>}
+                {dayOf(s.date)} · {clockRange(s.date, s.start, s.minutes)}{s.isThis && <span className="font-normal text-muted-foreground"> · this one</span>}
               </span>
               <span className="block truncate text-xs text-muted-foreground">
                 {[nameClients ? s.clientName : null, s.staffName, s.status].filter(Boolean).join(' · ') || 'No therapist'}

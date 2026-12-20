@@ -147,7 +147,8 @@ export function CalendarWithPane({ openId, onClose, children }: { openId: string
     <div className="flex flex-1 gap-4 max-md:min-h-0 md:min-h-80 md:[contain:size]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} />}
-      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
+      {/* A therapist change replaces the session: its old details are gone, so the pane closes. */}
+      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} onReplaced={(oldId) => oldId === openId && onClose()} />
     </div>
   );
 }

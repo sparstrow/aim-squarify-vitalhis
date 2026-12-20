@@ -550,7 +550,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'appointments-has-warnings.png', caption: 'Appointments with Has warnings on.' },
       },
       {
-        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change.',
+        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change: the app asks whether the change is for this session only, the ones after it, or ones you pick.',
         shot: { src: 'session-warnings.png', caption: 'A session after the therapist’s last day.' },
       },
     ],
@@ -562,6 +562,42 @@ export const GUIDES: Guide[] = [
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
       { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
+    ],
+  },
+  {
+    id: 'edit-made-sessions',
+    area: 'Scheduling',
+    title: 'Change one session, the ones after it, or the ones you pick',
+    summary:
+      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: only this session, this one and every later one (which also changes the standing session), or the sessions you tick.',
+    who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
+    steps: [
+      {
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which sessions to change.',
+        shot: { src: 'scope-dialog.png', caption: 'Only this session, This and following, or Choose sessions.' },
+      },
+      {
+        text: 'Only this session changes just this one: right for a one-off cancellation or a day off. This and following changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good.',
+      },
+      {
+        text: 'Choose sessions lists the sessions already made; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        shot: { src: 'scope-choose.png', caption: 'Ticking two weeks to give them another therapist.' },
+      },
+      {
+        text: 'Deleting asks the same question. This and following also ends the standing session, so nothing is made for those weeks again.',
+      },
+      {
+        text: 'When you change a standing session itself (on Standing sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
+        shot: { src: 'standing-made-prompt.png', caption: 'A new start time, offered for the four weeks already made.' },
+      },
+    ],
+    situations: [
+      { when: 'You change the therapist', shows: 'Clockify can’t move a session to someone else, so the app creates it for the new therapist and deletes the old one. It needs the rights to book and delete sessions.' },
+      { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why.' },
+      { when: 'The session wasn’t made from a standing session', shows: 'No question: only that session changes, as before.' },
+      { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
+      { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
     ],
   },
   {
