@@ -133,6 +133,7 @@ interface StandingRow {
   client_start: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
+  one_location: boolean;
   excluded: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
@@ -156,7 +157,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
-            st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+            st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
             (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
@@ -229,7 +230,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
   // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
   const travelGap = (await loadClinicSettings(q)).travelGapMinutes;
-  const placed = travelGap > 0 && rows.length
+  const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
           `SELECT id, staff_id, weekday, (extract(epoch FROM start_time) / 60)::int AS start, minutes, location,
@@ -292,6 +293,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         r.location,
         placed.filter((o) => o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
         travelGap,
+        r.one_location ? {} : null,
       );
       if (travel) warnings.push({ kind: 'travel_gap', ...travel });
       if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name, rules)) {

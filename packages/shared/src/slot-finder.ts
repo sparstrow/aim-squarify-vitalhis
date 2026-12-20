@@ -75,7 +75,7 @@ export const slotProblemSchema = z.object({
   /** time_off. */
   status: z.enum(['approved', 'pending']).optional(),
   /** travel_gap: the other session's location, minutes between, minutes needed. */
-  travel: z.object({ location: z.string(), gap: z.number().int(), needed: z.number().int(), side: z.enum(['before', 'after']) }).optional(),
+  travel: z.object({ location: z.string(), gap: z.number().int(), needed: z.number().int(), side: z.enum(['before', 'after']), oneLocation: z.boolean().optional() }).optional(),
   /** over_max: hours that week with this slot, and their maximum. */
   weekHours: z.number().optional(),
   max: z.number().optional(),

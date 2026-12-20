@@ -125,7 +125,11 @@ export async function checkDrafts(
   const from = new Date(Math.min(...drafts.map((d) => d.startAt.getTime())));
   const to = new Date(Math.max(...drafts.map((d) => d.endAt.getTime())));
   // Sessions up to the travel time away count too (their location may be too far to reach in time).
-  const reach = travelGap * 60_000;
+  // Someone who prefers one location a day: every session that day counts, so look a day either side.
+  const oneLocation = new Set(
+    (await q.query<{ id: string }>(`SELECT id FROM staff WHERE id = ANY($1::uuid[]) AND one_location_per_day`, [staffIds])).rows.map((r) => r.id),
+  );
+  const reach = (oneLocation.size ? Math.max(travelGap, 24 * 60) : travelGap) * 60_000;
 
   // One query at a time: q may be a transaction's client.
   const hours = await loadScheduleHours(q, staffIds);
@@ -260,7 +264,8 @@ export async function checkDrafts(
       if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
     }
     // Travel: the therapist's nearest session at another location that day leaves too little time.
-    if (travelGap > 0 && d.location) {
+    const prefersOne = oneLocation.has(d.staffId);
+    if ((travelGap > 0 || prefersOne) && d.location) {
       const near = [
         ...drafts
           .filter((o) => o.id !== d.id && !o.entryId && o.staffId === d.staffId && o.date === d.date)
@@ -275,7 +280,7 @@ export async function checkDrafts(
               }))
           : []),
       ];
-      const travel = travelGapConflict(span, d.location, near, travelGap);
+      const travel = travelGapConflict(span, d.location, near, travelGap, prefersOne ? { dayStart: 0, dayEnd: 1440 } : null);
       if (travel) warnings.push({ kind: 'travel_gap', ...travel });
     }
     const dAssist = isAssistantService(d.serviceName, rules);

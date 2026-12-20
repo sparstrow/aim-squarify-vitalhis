@@ -12,15 +12,18 @@ Where it shows:
 - **Slot Finder and sick-day cover:** a therapist whose own session is too close to the slot at another location is *Almost fits* with the reason, instead of fitting.
 - **Staff profile → Availability:** when hours are at two or more locations, a note says how much travel time is needed and lists the days where hours at different locations are closer than that (e.g. "Tue: back to back at 12:00"). It is a note, not an error: hours can still be saved.
 
+**One location per day (per therapist).** A switch on the staff profile's Availability tab (`staff.edit`). On: the therapist prefers one location on a given day, so a session at a different location than *any* other of their sessions that day is flagged ("Prefers one location a day, and also has a session at Brampton then"), however far apart, and even with the travel time set to 0. Off (the default): the travel time above applies. The tab also notes weekdays where their hours name two locations.
+
 Only sessions at a **different, known** location count (names compare ignoring case and spacing). Sessions with no location, "Any location" hours, and overlapping sessions (that is a double-booking, reported separately) are not travel problems.
 
 ## Data model
-`clinic_settings.travel_gap_minutes integer NOT NULL DEFAULT 45 CHECK (0..240)` (migration 0071). Shared: `packages/shared/src/travel.ts` (`travelGapConflict`, `travelBlockGaps`, `travelGapText`, `TRAVEL_GAP_MAX`, `travelGapSchema`). The `travel_gap {gap, needed, location, side}` kind is in the draft and standing warnings; `travel` on the availability checks; `travel_gap` in the Slot Finder problems.
+`clinic_settings.travel_gap_minutes integer NOT NULL DEFAULT 45 CHECK (0..240)` (migration 0071); `staff.one_location_per_day boolean NOT NULL DEFAULT false` (migration 0072). Shared: `packages/shared/src/travel.ts` (`travelGapConflict`, `travelBlockGaps`, `travelGapText`, `TRAVEL_GAP_MAX`, `travelGapSchema`). The `travel_gap {gap, needed, location, side}` kind is in the draft and standing warnings; `travel` on the availability checks; `travel_gap` in the Slot Finder problems.
 
 ## API
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/settings`, `PUT /api/settings` | signed in / `users.manage` | `travelGapMinutes` (0–240). |
+| `PUT /api/staff/:id/availability/preference` | `staff.edit` | `{ oneLocationPerDay }`; returns the availability (which has `oneLocationPerDay`). Audited as `staff.details_updated` with `{ changed: ['oneLocationPerDay'], oneLocationPerDay }` (no names). |
 | `POST /api/staff-availability/check`, `…/check-many` | booking / `appointments.edit` | Return `travel` (null, or the tight neighbour). |
 | Draft weeks, session warnings, agreed schedule | `schedule.plan` / sessions | Sessions carry `{ kind: 'travel_gap', … }`. |
 | `POST /api/slot-finder` | `schedule.plan` | A `travel_gap` problem with `travel` details. |

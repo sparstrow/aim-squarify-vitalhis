@@ -57,10 +57,16 @@ export const availabilitySchema = z.object({
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
+  /** Prefers to work at one location per day: a session at another location the same day is flagged. */
+  oneLocationPerDay: z.boolean(),
   /** New hours the person sent that wait for approval (they don't count yet). */
   requests: z.array(z.lazy(() => hoursRequestSchema)),
 });
 export type Availability = z.infer<typeof availabilitySchema>;
+
+/** PUT /api/staff/:id/availability/preference (staff.edit). */
+export const availabilityPreferenceSchema = z.object({ oneLocationPerDay: z.boolean() }).strict();
+export type AvailabilityPreference = z.infer<typeof availabilityPreferenceSchema>;
 
 /**
  * Create or replace one schedule: its dates and all its hours. Hours on the same weekday may not

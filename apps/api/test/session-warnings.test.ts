@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { travelBlockGaps, type DraftWarning, type SessionWarnings, type SessionWarningsList } from '@vitalhis/shared';
+import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type SessionWarningsList } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -135,12 +135,33 @@ describe('travel between locations', () => {
     expect((await put(45)).statusCode).toBe(200);
   });
 
+  it('one location per day: any session at another location that day is flagged, however far apart, and it is audited', async () => {
+    const cat = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-cat'`)).rows[0]!.id;
+    const set = (headers: Record<string, string>, oneLocationPerDay: boolean) => t.app.inject({ method: 'PUT', url: `/api/staff/${cat}/availability/preference`, headers, payload: { oneLocationPerDay } });
+    expect((await set(h.staff!, true)).statusCode).toBe(403);
+    const res = await set(h.admin!, true);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ oneLocationPerDay: true });
+    expect(await warnings(ids.travelC!)).toEqual([{ kind: 'travel_gap', gap: 210, needed: 45, location: 'Brampton', side: 'before', oneLocation: true }]);
+    // The other day is not affected.
+    expect(await warnings(ids.room2!)).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    // It holds even with the travel time off.
+    expect((await put(0)).statusCode).toBe(200);
+    expect((await warnings(ids.travelA!)).map((w) => w.kind)).toEqual(['travel_gap']);
+    expect((await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`)).rows[0]).toEqual({ metadata: { changed: ['oneLocationPerDay'], oneLocationPerDay: true } });
+    // Back off.
+    expect((await set(h.admin!, false)).json()).toMatchObject({ oneLocationPerDay: false });
+    expect(await warnings(ids.travelC!)).toEqual([]);
+    expect((await put(45)).statusCode).toBe(200);
+  });
+
   it('finds tight hours at two locations in a day', () => {
     const b = (location: string, start: string, end: string) => ({ location, weekday: 2, start, end });
     expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:30', '17:00')], 45)).toEqual([{ weekday: 2, from: '12:00', to: '12:30', gap: 30 }]);
     expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:45', '17:00')], 45)).toEqual([]);
     expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b(' brampton ', '12:00', '17:00')], 45)).toEqual([]);
     expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:00', '17:00')], 0)).toEqual([]);
+    expect(multiLocationDays([b('Brampton', '09:00', '12:00'), b('Mississauga', '13:00', '17:00'), { location: 'Brampton', weekday: 3, start: '09:00', end: '12:00' }])).toEqual([2]);
   });
 });
 

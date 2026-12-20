@@ -123,9 +123,10 @@ export const STAFF_HELP = {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
   },
-  travelTime: {
-    title: 'Travel between locations',
-    body: 'This person has hours at more than one location. Hours at different locations on the same day need the clinic’s travel time between them (Settings), or a session booked at the start of the second one is flagged. Nothing is blocked.',
+  oneLocationPerDay: {
+    title: 'One location per day',
+    body: 'On: this person prefers to work at one location on a given day, so a session at a different location than another of their sessions that day is flagged. Off: they can move between locations, and a session closer than the clinic’s travel time (Settings) to one at another location is flagged.',
+    note: 'Warnings only; nothing is blocked.',
   },
   scheduleDates: {
     title: 'Schedule dates',

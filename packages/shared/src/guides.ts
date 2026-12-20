@@ -850,13 +850,15 @@ export const GUIDES: Guide[] = [
     steps: [
       { text: 'Open Settings, Scheduling rules. Under Travel time between locations, set the minutes (45 by default). Set 0 to turn the warning off.' },
       { text: 'On the staff profile, Availability tab, add hours for both locations. A note appears: it says how much travel time is needed and lists days where hours at two locations are closer than that.' },
+      { text: 'If a therapist would rather stay at one location on any given day, open their Availability tab and switch on One location per day. A session at another location than their other sessions that day is then flagged, however far apart they are.' },
       { text: 'Book or change a session as usual. If the therapist has another session at a different location too close before or after it, the booking form row and the session form show an amber warning such as “Only 20 min after a session at Mississauga: 45 min needed to travel”. You can still save.' },
       { text: 'In Draft weeks and Standing sessions, the same warning is listed under the session’s checks. In the Slot Finder, such a therapist is under Almost fits with the reason.' },
     ],
     situations: [
       { when: 'Two sessions at the same location, or one has no location', shows: 'No travel warning: only sessions at different, known locations count.' },
       { when: 'Sessions back to back at different locations', shows: 'The warning says “Right after a session at …”.' },
-      { when: 'Travel time set to 0', shows: 'No travel warnings anywhere.' },
+      { when: 'Travel time set to 0', shows: 'No travel-time warnings. A therapist set to One location per day is still flagged for a second location that day.' },
+      { when: 'One location per day is on and the hours name two locations on a weekday', shows: 'A note on the Availability tab names those days.' },
       { when: 'Hours at two locations less than the travel time apart', shows: 'A note on the Availability tab lists the days; hours still save.' },
     ],
   },
