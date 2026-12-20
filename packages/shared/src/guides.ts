@@ -518,6 +518,10 @@ export const GUIDES: Guide[] = [
       { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
       { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
       { when: 'A client isn’t listed in New standing session', shows: 'They have no services taken. Add their services on the Clients page first.' },
+      {
+        when: 'The therapist you want isn’t in the list',
+        shows: 'Once a service is picked, only therapists who offer it are listed. Press Show all therapists at the bottom of the list to pick a cover, or add the service to their Services offered on the Staff page.',
+      },
       { when: 'You want the same list again later', shows: 'Set the filters, grouping and columns, then save them under Views. Export downloads the list to Excel if you may export data.' },
     ],
   },

@@ -2,6 +2,10 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
 export const SCHEDULE_HELP = {
+  therapistByService: {
+    title: 'Therapist',
+    body: 'Once a service is picked, only the therapists who offer it are listed (their Services offered on the Staff page). To pick someone else, such as a cover therapist, press Show all therapists at the bottom of the list.',
+  },
   agreedSchedule: {
     title: 'Agreed schedule',
     body: 'What was agreed with the family when the client started: how much therapy they get each week, and the regular weekly sessions that deliver it. Weekly drafts will be built from it.',

@@ -116,6 +116,18 @@ describe('standing sessions page', () => {
     expect((await audits('standing_sessions.options_viewed')).at(-1)).toEqual({ clients: 2, staff: 2 });
   });
 
+  it('lists the services each therapist offers, leaving out removed ones', async () => {
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id, source) VALUES ($1, $2, 'user')`, [ann, ot]);
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id, source, deleted_at) VALUES ($1, $2, 'user', now())`, [bob, ot]);
+    const res = await t.app.inject({ method: 'GET', url: '/api/standing-sessions/options', headers: h.scheduler! });
+    const body = res.json() as StandingOptions;
+    expect(body.staff.map((s) => [s.name, s.serviceIds])).toEqual([
+      ['Ann', [ot]],
+      ['Bob', []],
+    ]);
+    await t.db.query(`DELETE FROM staff_services WHERE staff_id = ANY($1::uuid[])`, [[ann, bob]]);
+  });
+
   it('exports to Excel only with data.export', async () => {
     // Schedulers don't have data.export by default; admins do.
     expect((await post('export', { scope: 'all', columns: ['client'], query: {} })).statusCode).toBe(403);
