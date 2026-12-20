@@ -571,22 +571,19 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             ) : staffOptions.isError ? (
               <p className="text-xs text-muted-foreground">Couldn’t load therapists. The therapist stays as it is.</p>
             ) : (
-              <Select value={form.staffId ?? CURRENT_STAFF} onValueChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}>
-                <SelectTrigger id={`${ids}-staff`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={CURRENT_STAFF}>{a.staffName ?? 'Current therapist'}</SelectItem>
-                  {therapists
+              <Combobox
+                id={`${ids}-staff`}
+                value={form.staffId ?? CURRENT_STAFF}
+                options={[
+                  { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
+                  ...therapists
                     .filter((s) => s.name !== a.staffName)
-                    .map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                        {s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
+                    .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+              />
             )}
             {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
           </div>
