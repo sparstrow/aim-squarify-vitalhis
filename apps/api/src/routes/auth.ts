@@ -104,7 +104,8 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
   );
 
   app.post('/api/auth/logout', async (req, reply) => {
-    if (req.auth) {
+    // An API key has no session to end; it's revoked from the command line instead.
+    if (req.auth && !req.auth.apiKeyId) {
       await revokeSession(db, req.auth.tokenHash);
       await writeAudit(db, { ...auditContext(req), action: 'auth.logout', outcome: 'success' });
     }

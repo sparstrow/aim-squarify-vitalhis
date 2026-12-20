@@ -6,15 +6,19 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { forbidden, HttpError, unauthorized } from '../lib/errors.ts';
 import { lookupSession, type AuthedUser } from './sessions.ts';
+import { lookupApiKey } from './api-keys.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    auth: { user: AuthedUser; tokenHash: string } | null;
+    /** Who is calling: a browser session (tokenHash), or a program with an API key (apiKeyId, tokenHash ''). */
+    auth: { user: AuthedUser; tokenHash: string; apiKeyId?: string } | null;
   }
 }
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export const CSRF_HEADER = 'x-vitalhis-csrf';
+/** A well-formed key: the prefix and 32 random bytes in base64url. Only these are audited when refused. */
+const API_KEY_SHAPE = /^vhk_[A-Za-z0-9_-]{43}$/;
 
 export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInstance, { config, db }) => {
   app.decorateRequest('auth', null);
@@ -25,6 +29,24 @@ export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInst
     // SameSite=Strict cookie this blocks forged state-changing requests.
     if (UNSAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== '1') {
       throw new HttpError(403, 'csrf_failed', 'Request blocked. Reload the page and try again.');
+    }
+
+    // A program calling with an API key (docs/api-keys). It never falls back to a cookie.
+    // Other schemes (such as a proxy's Basic sign-in) are left alone.
+    const authorization = req.headers.authorization;
+    if (authorization?.startsWith('Bearer ')) {
+      const key = authorization.slice('Bearer '.length).trim();
+      const found = await lookupApiKey(db, key);
+      if (found.status === 'valid') {
+        req.auth = { user: found.user, tokenHash: '', apiKeyId: found.keyId };
+        return;
+      }
+      // A key that looks real but isn't valid (revoked, expired, account off) is worth a record.
+      // The key itself is never stored, not even its prefix.
+      if (API_KEY_SHAPE.test(key)) {
+        await writeAudit(db, { ...auditContext(req), action: 'auth.api_key.rejected', outcome: 'failure' });
+      }
+      throw unauthorized();
     }
 
     const token = req.cookies[config.cookie.name];
