@@ -4,6 +4,7 @@ export * from './audit.ts';
 export * from './errors.ts';
 export * from './appointments.ts';
 export * from './clients.ts';
+export * from './client-missing.ts';
 export * from './client-contacts.ts';
 export * from './staff.ts';
 export * from './name-rules.ts';

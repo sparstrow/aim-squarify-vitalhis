@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { DYAD_SETTINGS } from './dyad.ts';
 import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
-import { clientGroupingSchema } from './grouping.ts';
+import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
+import { CLIENT_MISSING } from './client-missing.ts';
+import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
 
 /**
@@ -42,15 +44,27 @@ export const CLIENT_FILTER_FIELDS = [
   'priceCheck',
   'serviceCheck',
   'gender',
+  'missing',
+  'dyad',
+  'goal',
+  'standing',
+  'startDate',
+  'availability',
+  'sessionDays',
   'lastSession',
   'nextSession',
 ] as const;
 export type ClientFilterField = (typeof CLIENT_FILTER_FIELDS)[number];
 
+/** Weekly goals, standing sessions and availability: read, filtered and sorted with schedule.plan only. */
+export const CLIENT_PLAN_FIELDS = ['goal', 'standing', 'availability'] as const;
+/** Values of the filters that ask whether something is filled in. */
+export const CLIENT_SET_VALUES = ['set', 'not_set'] as const;
+
 export const CLIENT_GROUP_BY = ['none', 'careStatus', 'priceGroup', 'rateMatch', 'archived'] as const;
 export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
 
-export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'lastSession', 'nextSession'] as const;
+export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'missing', 'gender', 'startDate', 'goal', 'standing', 'lastSession', 'nextSession'] as const;
 export type ClientSortKey = (typeof CLIENT_SORT_KEYS)[number];
 
 export const clientFilterTreeSchema = filterTreeSchema(CLIENT_FILTER_FIELDS);
@@ -181,6 +195,10 @@ export const clientSchema = z.object({
   /** Latest session that has started, and the next one ahead (sessions logged ahead in Clockify). */
   lastSessionAt: z.string().nullable(),
   nextSessionAt: z.string().nullable(),
+  /** Can share a therapist with another client (see dyad.ts). Null = not set. */
+  dyad: z.enum(DYAD_SETTINGS).nullable(),
+  /** What scheduling needs and isn't filled in (client-missing.ts). Only what the reader may see. */
+  missing: z.array(z.enum(CLIENT_MISSING)),
 });
 export type Client = z.infer<typeof clientSchema>;
 
@@ -188,6 +206,17 @@ export type Client = z.infer<typeof clientSchema>;
 export const clientListRowSchema = clientSchema.extend({
   contact: z.object({ name: z.string(), email: z.string().nullable() }).nullable(),
   contactCount: z.number().int(),
+  sessionDays: z.enum(SESSION_DAYS).nullable(),
+  /** Not ended; null without schedule.plan. */
+  plan: z
+    .object({
+      goals: z.array(z.object({ service: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number() })),
+      /** Standing sessions a week, running or starting later. */
+      standing: z.number().int(),
+      /** ISO weekdays they can come, 1 = Monday. */
+      availability: z.array(z.number().int()),
+    })
+    .nullable(),
 });
 export type ClientListRow = z.infer<typeof clientListRowSchema>;
 
@@ -243,6 +272,13 @@ export const clientsFacetsResponseSchema = z.object({
   priceCheck: z.array(clientFacetOptionSchema),
   serviceCheck: z.array(clientFacetOptionSchema),
   gender: z.array(clientFacetOptionSchema),
+  missing: z.array(clientFacetOptionSchema),
+  dyad: z.array(clientFacetOptionSchema),
+  sessionDays: z.array(clientFacetOptionSchema),
+  /** Empty without schedule.plan. */
+  goal: z.array(clientFacetOptionSchema),
+  standing: z.array(clientFacetOptionSchema),
+  availability: z.array(clientFacetOptionSchema),
 });
 export type ClientsFacetsResponse = z.infer<typeof clientsFacetsResponseSchema>;
 
@@ -266,8 +302,6 @@ export const clientRateSchema = z.object({
 export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
-  /** Can share a therapist with another client (see dyad.ts). Null = not set. */
-  dyad: z.enum(DYAD_SETTINGS).nullable(),
   flags: clientFlagsSchema,
   grouping: clientGroupingSchema,
   /** Sessions in the last 12 months, and the 10 most recent. */

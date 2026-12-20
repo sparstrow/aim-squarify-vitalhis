@@ -37,6 +37,20 @@ import {
   type ClientExportColumn,
   type CareStatus,
   type DyadSetting,
+  DYAD_LABELS,
+  DYAD_SETTINGS,
+  SESSION_DAYS,
+  SESSION_DAYS_LABELS,
+  type SessionDays,
+  CLIENT_MISSING_LABELS,
+  CLIENT_PLAN_FIELDS,
+  CLIENT_SET_VALUES,
+  PLAN_ONLY_MISSING,
+  type ClientListRow,
+  goalShort,
+  WEEKDAYS_SHORT,
+  type ClientMissing,
+  isFilterGroup,
   type ClientDetail,
   type ClientFacetOption,
   type ClientFilterField,
@@ -69,6 +83,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
+import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, missingKeys, missingListSql } from '../lib/client-missing.ts';
 import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
@@ -97,10 +112,21 @@ interface ClientRow {
   suggested_price_group: PriceGroupRef | null;
   last_session_at: Date | null;
   next_session_at: Date | null;
+  dyad: DyadSetting | null;
+  session_days: SessionDays | null;
+  missing: ClientMissing[];
 }
 
+/** The weekly goals, standing sessions and availability (schedule.plan). */
+interface PlanColumns {
+  goals: NonNullable<ClientListRow['plan']>['goals'];
+  standing_count: number;
+  available_days: number[];
+}
+type ExportRow = ClientRow & Partial<PlanColumns>;
+
 /** The list adds each client's first parent or contact (PHI: the route needs clients.read, as contacts do). */
-interface ClientListDbRow extends ClientRow {
+interface ClientListDbRow extends ClientRow, Partial<PlanColumns> {
   contact_name: string | null;
   contact_email: string | null;
   contact_count: number;
@@ -193,9 +219,41 @@ function contactFilter(column: 'name' | 'email'): SqlFieldDef {
   };
 }
 
-function clientFieldMap(timeZone: string): SqlFieldMap<ClientFilterField> {
+/** Filter on whether something is filled in: "set" or "not_set". */
+function setField(has: string): SqlFieldDef {
+  return enumField(`(CASE WHEN ${has} THEN 'set' ELSE 'not_set' END)`, CLIENT_SET_VALUES);
+}
+
+/** Missing information: any of the picked things; "is empty" means nothing is missing. */
+function missingField(keys: readonly ClientMissing[], today: string): SqlFieldDef {
+  return {
+    kind: 'custom',
+    build(op, values, _bind, field) {
+      if (op === 'is_not_empty') return anyMissingSql(keys, today);
+      if (op === 'is_empty') return `(NOT ${anyMissingSql(keys, today)})`;
+      if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
+      if (values.length === 0) return null;
+      const wanted = values.map((v) => {
+        const key = keys.find((k) => k === v);
+        if (!key) throw invalidFilter(field);
+        return key;
+      });
+      return op === 'is' ? anyMissingSql(wanted, today) : `(NOT ${anyMissingSql(wanted, today)})`;
+    },
+  };
+}
+
+function clientFieldMap(timeZone: string, canPlan: boolean): SqlFieldMap<ClientFilterField> {
+  const today = clinicToday(timeZone);
   return {
     name: { kind: 'text', expr: 'c.name' },
+    missing: missingField(missingKeys(canPlan), today),
+    dyad: enumField("coalesce(c.dyad, 'not_set')", [...DYAD_SETTINGS, 'not_set']),
+    sessionDays: enumField("coalesce(c.session_days, 'not_set')", [...SESSION_DAYS, 'not_set']),
+    startDate: { kind: 'date', expr: 'c.start_date' },
+    goal: setField(hasGoalSql(today)),
+    standing: setField(hasStandingSql(today)),
+    availability: setField(hasAvailabilitySql(today)),
     parentName: contactFilter('name'),
     parentEmail: contactFilter('email'),
     careStatus: enumField('c.care_status', CARE_STATUSES),
@@ -335,7 +393,7 @@ function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; o
 const shownContact = (column: 'name' | 'email') =>
   `(SELECT lower(NULLIF(cc.${column}, '')) FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL ORDER BY cc.created_at, cc.id LIMIT 1)`;
 
-function sortSql(sort: ClientSort | undefined): string {
+function sortSql(sort: ClientSort | undefined, canPlan: boolean, today: string): string {
   if (!sort) return 'lower(c.name) ASC, c.id ASC';
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
@@ -353,6 +411,17 @@ function sortSql(sort: ClientSort | undefined): string {
     case 'services':
       return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_services cs JOIN services sv ON sv.id = cs.service_id
                 WHERE cs.client_id = c.id AND cs.deleted_at IS NULL) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'missing':
+      return `cardinality(${missingListSql(missingKeys(canPlan), today)}) ${dir}, lower(c.name) ASC, c.id ASC`;
+    case 'gender':
+      return `c.gender ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'startDate':
+      return `c.start_date ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'goal':
+      return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_goals cg JOIN services sv ON sv.id = cg.service_id
+                WHERE cg.client_id = c.id AND ${currentSql('cg', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'standing':
+      return `(SELECT NULLIF(count(*), 0) FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', today)}) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'lastSession':
       return `sess.last_session_at ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'nextSession':
@@ -371,7 +440,7 @@ const SESS_LATERAL = `
   ) sess ON true`;
 
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
-const CLIENT_COLUMNS = `
+const clientColumns = (canPlan: boolean, today: string) => `
   c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
   to_char(c.start_date, 'YYYY-MM-DD') AS start_date, c.gender,
   ${linkedServicesJson('client', 'c.id')} AS services,
@@ -380,7 +449,19 @@ const CLIENT_COLUMNS = `
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g
     WHERE g.id = c.suggested_price_group_id AND g.deleted_at IS NULL) AS suggested_price_group,
   sess.last_session_at,
-  sess.next_session_at`;
+  sess.next_session_at,
+  c.dyad, c.session_days,
+  ${missingListSql(missingKeys(canPlan), today)} AS missing`;
+
+/** Weekly goals, standing sessions and the days they can come: for schedule.plan only. */
+const planColumns = (canPlan: boolean, today: string) =>
+  canPlan
+    ? `,
+  coalesce((SELECT json_agg(json_build_object('service', sv.name, 'unit', cg.unit, 'amount', cg.amount) ORDER BY lower(sv.name), cg.starts_on)
+     FROM client_goals cg JOIN services sv ON sv.id = cg.service_id WHERE cg.client_id = c.id AND ${currentSql('cg', today)}), '[]') AS goals,
+  (SELECT count(*)::int FROM standing_sessions ss WHERE ss.client_id = c.id AND ${currentSql('ss', today)}) AS standing_count,
+  coalesce((SELECT json_agg(d.weekday ORDER BY d.weekday) FROM (SELECT DISTINCT ca.weekday FROM client_availability ca WHERE ca.client_id = c.id AND ${currentSql('ca', today)}) d), '[]') AS available_days`
+    : '';
 
 const toClient = (r: ClientRow) => ({
   id: r.id,
@@ -397,6 +478,8 @@ const toClient = (r: ClientRow) => ({
   suggestedPriceGroup: r.suggested_price_group,
   lastSessionAt: r.last_session_at?.toISOString() ?? null,
   nextSessionAt: r.next_session_at?.toISOString() ?? null,
+  dyad: r.dyad,
+  missing: r.missing,
 });
 
 /** What a client looks like to someone without billing.read: no price group or rate match. */
@@ -417,6 +500,18 @@ function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
   );
 }
 
+const plans = (req: FastifyRequest) => can(req.auth!.user.permissions, 'schedule.plan');
+const planOnly = () => new HttpError(403, 'plan_only', 'Weekly goals, standing sessions and availability need schedule planning access.');
+const PLAN_FIELDS: ReadonlySet<string> = new Set(CLIENT_PLAN_FIELDS);
+
+/** Whether a request filters or sorts by what only schedule.plan may see. */
+function usesPlan(q: z.output<typeof clientsQuerySchema>): boolean {
+  if (q.sort && PLAN_FIELDS.has(q.sort.key)) return true;
+  return (q.filter?.items ?? [])
+    .flatMap((it) => (isFilterGroup(it) ? it.conditions : [it]))
+    .some((c) => PLAN_FIELDS.has(c.field) || (c.field === 'missing' && c.values.some((v) => (PLAN_ONLY_MISSING as readonly string[]).includes(v))));
+}
+
 /** What each tab keeps (CLIENT_TABS). Fixed SQL: no input goes into it. */
 const TAB_SQL: Record<ClientTab, string> = {
   active: "AND NOT c.archived AND c.care_status = 'active'",
@@ -431,7 +526,7 @@ const TAB_SQL: Record<ClientTab, string> = {
 const ORDER_MAX_IDS = 10_000;
 
 /** Shared WHERE / ORDER BY builder for /api/clients/query, /api/clients/order and /api/clients/export ('all'). */
-function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config) {
+function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config, canPlan: boolean) {
   const effectiveTab = q.tab ?? q.status ?? 'active';
   const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
   const baseParams: unknown[] = [
@@ -442,7 +537,7 @@ function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Confi
     groupId,
     q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
   ];
-  const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone), baseParams.length + 1);
+  const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone, canPlan), baseParams.length + 1);
   const filterParams = [...baseParams, ...compiled.params];
   const filterFields = filterFieldNames(q.filter);
   const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
@@ -462,13 +557,16 @@ function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Confi
 
   const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
   const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
-  const orderBy = groupDef ? `${groupDef.orderExpr}, ${sortSql(q.sort)}` : sortSql(q.sort);
+  const sorted = sortSql(q.sort, canPlan, clinicToday(config.timeZone));
+  const orderBy = groupDef ? `${groupDef.orderExpr}, ${sorted}` : sorted;
 
   return { effectiveTab, groupId, filterParams, filterFields, needsSessInWhere, baseWhere, tabWhere, groupDef, pgJoin, orderBy };
 }
 
-function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: boolean, timeZone: string): XlsxColumn<ClientRow>[] {
-  const cols: XlsxColumn<ClientRow>[] = [];
+const NOT_SET = 'Not set';
+
+function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: boolean, timeZone: string): XlsxColumn<ExportRow>[] {
+  const cols: XlsxColumn<ExportRow>[] = [];
   for (const key of keys) {
     switch (key) {
       case 'name':
@@ -486,6 +584,30 @@ function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: b
       case 'services':
         cols.push({ header: 'Services', width: 36, cell: (r) => textCell(r.services.map((s) => s.name).join(', ')) });
         break;
+      case 'missing':
+        cols.push({ header: 'Missing information', width: 44, cell: (r) => textCell(r.missing.map((k) => CLIENT_MISSING_LABELS[k]).join(', ')) });
+        break;
+      case 'dyad':
+        cols.push({ header: 'Dyad', width: 22, cell: (r) => textCell(r.dyad ? DYAD_LABELS[r.dyad] : NOT_SET) });
+        break;
+      case 'goal':
+        cols.push({ header: 'Weekly goal', width: 36, cell: (r) => textCell(r.goals?.map(goalShort).join(', ') || NOT_SET) });
+        break;
+      case 'standing':
+        cols.push({ header: 'Standing sessions', width: 18, cell: (r) => textCell(r.standing_count ? `${r.standing_count} a week` : NOT_SET) });
+        break;
+      case 'gender':
+        cols.push({ header: 'Gender', width: 12, cell: (r) => textCell(r.gender ? GENDER_LABELS[r.gender] : NOT_SET) });
+        break;
+      case 'startDate':
+        cols.push({ header: 'Start date', width: 14, cell: (r) => textCell(r.start_date ?? NOT_SET) });
+        break;
+      case 'availability':
+        cols.push({ header: 'Client availability', width: 26, cell: (r) => textCell(r.available_days?.map((d) => WEEKDAYS_SHORT[d - 1]).join(', ') || NOT_SET) });
+        break;
+      case 'sessionDays':
+        cols.push({ header: 'Session days', width: 34, cell: (r) => textCell(r.session_days ? SESSION_DAYS_LABELS[r.session_days] : NOT_SET) });
+        break;
       case 'lastSession':
         cols.push({ header: 'Last session', width: 14, cell: (r) => dateCell(r.last_session_at, timeZone) });
         break;
@@ -502,14 +624,17 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const q = clientsQuerySchema.parse(req.body);
     const money = seesMoney(req);
     if (!money && usesPricing(q)) throw billingOnly();
-    const built = buildClientsQuery(q, config);
+    const canPlan = plans(req);
+    if (!canPlan && usesPlan(q)) throw planOnly();
+    const today = clinicToday(config.timeZone);
+    const built = buildClientsQuery(q, config, canPlan);
 
     const rowParams = [...built.filterParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
     const offsetIdx = rowParams.length;
 
     const { rows } = await db.query<ClientListDbRow>(
-      `SELECT ${CLIENT_COLUMNS},
+      `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)},
               contact.name AS contact_name, contact.email AS contact_email, coalesce(contact.total, 0) AS contact_count
          FROM clients c${built.pgJoin}${SESS_LATERAL}${CONTACT_LATERAL}
         WHERE ${built.tabWhere}
@@ -567,6 +692,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         ...(money ? {} : NO_MONEY),
         contact: r.contact_name === null ? null : { name: r.contact_name, email: r.contact_email },
         contactCount: r.contact_count,
+        sessionDays: r.session_days,
+        plan: canPlan ? { goals: r.goals!, standing: r.standing_count!, availability: r.available_days! } : null,
       })),
       page: q.page,
       pageSize: q.pageSize,
@@ -581,7 +708,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.post('/api/clients/order', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const q = clientsQuerySchema.parse(clientsOrderQuerySchema.parse(req.body));
     if (!seesMoney(req) && usesPricing(q)) throw billingOnly();
-    const built = buildClientsQuery(q, config);
+    if (!plans(req) && usesPlan(q)) throw planOnly();
+    const built = buildClientsQuery(q, config, plans(req));
     const { rows } = await db.query<{ id: string }>(
       `SELECT c.id
          FROM clients c${built.pgJoin}${SESS_LATERAL}
@@ -610,16 +738,19 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       if (!money && (body.columns.includes('priceGroup') || (body.scope === 'all' && usesPricing(body.query)))) {
         throw billingOnly();
       }
+      const canPlan = plans(req);
+      const today = clinicToday(config.timeZone);
+      if (!canPlan && (body.columns.some((c) => PLAN_FIELDS.has(c)) || (body.scope === 'all' && usesPlan(body.query)))) throw planOnly();
 
-      let rows: ClientRow[];
+      let rows: ExportRow[];
       let extraMetadata: Record<string, unknown> = {};
 
       if (body.scope === 'all') {
-        const built = buildClientsQuery(body.query, config);
+        const built = buildClientsQuery(body.query, config, canPlan);
         const params = [...built.filterParams, EXPORT_MAX_ROWS + 1];
         const limitIdx = params.length;
-        const result = await db.query<ClientRow>(
-          `SELECT ${CLIENT_COLUMNS}
+        const result = await db.query<ExportRow>(
+          `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)}
              FROM clients c${built.pgJoin}${SESS_LATERAL}
             WHERE ${built.tabWhere}
             ORDER BY ${built.orderBy}
@@ -645,14 +776,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         };
       } else {
         const uniqueIds = [...new Set(body.ids)];
-        const result = await db.query<ClientRow>(
-          `SELECT ${CLIENT_COLUMNS}
+        const result = await db.query<ExportRow>(
+          `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)}
              FROM clients c${SESS_LATERAL}
             WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
           [uniqueIds, config.clockify.workspaceIds],
         );
         const byId = new Map(result.rows.map((r) => [r.id, r]));
-        rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is ClientRow => r !== undefined);
+        rows = uniqueIds.map((id) => byId.get(id)).filter((r): r is ExportRow => r !== undefined);
       }
 
       const columns = clientExportColumns(
@@ -686,8 +817,11 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const q = clientsFacetsQuerySchema.parse(req.body ?? {});
     const tabFilter = TAB_SQL[q.tab];
     const ws = config.clockify.workspaceIds;
+    const canPlan = plans(req);
+    const today = clinicToday(config.timeZone);
+    const keys = missingKeys(canPlan);
 
-    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows] = await Promise.all([
+    const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows, infoRows] = await Promise.all([
       db.query<{ id: string; name: string; active: boolean; count: number }>(
         `SELECT s.id, s.name, s.active,
                 count(DISTINCT cs.client_id) FILTER (WHERE c.id IS NOT NULL)::int AS count
@@ -744,6 +878,23 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           GROUP BY c.care_status`,
         [ws],
       ),
+      // How many have each thing filled in, and how many miss each thing scheduling needs.
+      db.query<Record<string, number>>(
+        `SELECT count(*)::int AS total,
+                ${DYAD_SETTINGS.map((d) => `count(*) FILTER (WHERE c.dyad = '${d}')::int AS "dyad_${d}"`).join(', ')},
+                ${SESSION_DAYS.map((d) => `count(*) FILTER (WHERE c.session_days = '${d}')::int AS "days_${d}"`).join(', ')},
+                ${keys.map((k) => `count(*) FILTER (WHERE ${anyMissingSql([k], today)})::int AS "missing_${k}"`).join(', ')}${
+                  canPlan
+                    ? `,
+                count(*) FILTER (WHERE ${hasGoalSql(today)})::int AS goal,
+                count(*) FILTER (WHERE ${hasStandingSql(today)})::int AS standing,
+                count(*) FILTER (WHERE ${hasAvailabilitySql(today)})::int AS availability`
+                    : ''
+                }
+           FROM clients c
+          WHERE c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[]) ${tabFilter}`,
+        [ws],
+      ),
     ]);
 
     const service: ClientFacetOption[] = [
@@ -773,6 +924,25 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       { value: 'male', label: GENDER_LABELS.male, count: r.male },
       { value: 'not_set', label: GENDER_NOT_SET, count: r.no_gender },
     ];
+    const info = infoRows.rows[0]!;
+    const rest = (...counts: number[]) => info.total! - counts.reduce((a, b) => a + b, 0);
+    const missing: ClientFacetOption[] = keys.map((k) => ({ value: k, label: CLIENT_MISSING_LABELS[k], count: info[`missing_${k}`]! }));
+    const dyad: ClientFacetOption[] = [
+      ...DYAD_SETTINGS.map((d) => ({ value: d, label: DYAD_LABELS[d], count: info[`dyad_${d}`]! })),
+      { value: 'not_set', label: NOT_SET, count: rest(...DYAD_SETTINGS.map((d) => info[`dyad_${d}`]!)) },
+    ];
+    const sessionDays: ClientFacetOption[] = [
+      ...SESSION_DAYS.map((d) => ({ value: d, label: SESSION_DAYS_LABELS[d], count: info[`days_${d}`]! })),
+      { value: 'not_set', label: NOT_SET, count: rest(...SESSION_DAYS.map((d) => info[`days_${d}`]!)) },
+    ];
+    const setOrNot = (key: (typeof CLIENT_PLAN_FIELDS)[number]): ClientFacetOption[] =>
+      canPlan
+        ? [
+            { value: 'set', label: 'Set', count: info[key]! },
+            { value: 'not_set', label: NOT_SET, count: rest(info[key]!) },
+          ]
+        : [];
+    const filled = { gender, missing, dyad, sessionDays, goal: setOrNot('goal'), standing: setOrNot('standing'), availability: setOrNot('availability') };
 
     await writeAudit(db, {
       ...auditContext(req),
@@ -783,8 +953,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     });
 
     const body: ClientsFacetsResponse = seesMoney(req)
-      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck, gender }
-      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck, gender };
+      ? { careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck, ...filled }
+      : { careStatus, service, priceGroup: [], rateMatch: [], priceCheck: [], serviceCheck, ...filled };
     return body;
   });
 
@@ -808,14 +978,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   });
 
   /** One client; price group, rate match and rates only with billing.read. */
-  async function loadDetail(id: string, money: boolean): Promise<ClientDetail> {
-    const d = await loadFullDetail(id);
-    return money ? d : { ...d, ...NO_MONEY, rates: [] };
+  async function loadDetail(id: string, req: FastifyRequest): Promise<ClientDetail> {
+    const d = await loadFullDetail(id, plans(req));
+    return seesMoney(req) ? d : { ...d, ...NO_MONEY, rates: [] };
   }
 
-  async function loadFullDetail(id: string): Promise<ClientDetail> {
-    const { rows } = await db.query<ClientRow & { clockify_project_id: string; dyad: DyadSetting | null; flags: ClientFlags; grouping: ClientGrouping }>(
-      `SELECT ${CLIENT_COLUMNS}, c.clockify_project_id, c.dyad,
+  async function loadFullDetail(id: string, canPlan: boolean): Promise<ClientDetail> {
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string; flags: ClientFlags; grouping: ClientGrouping }>(
+      `SELECT ${clientColumns(canPlan, clinicToday(config.timeZone))}, c.clockify_project_id,
               json_build_object(
                 'noticeBeforeChange', c.notice_before_change,
                 'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep),
@@ -863,7 +1033,6 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     ]);
     return {
       ...toClient(r),
-      dyad: r.dyad,
       flags: r.flags,
       grouping: r.grouping,
       sessionsLastYear: year.rows[0]!.n,
@@ -887,7 +1056,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
 
   app.get('/api/clients/:id', { preHandler: requirePermission(db, 'clients.read') }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const detail = await loadDetail(id, seesMoney(req));
+    const detail = await loadDetail(id, req);
     await writeAudit(db, { ...auditContext(req), action: 'client.viewed', outcome: 'success', entityType: 'clients', entityId: id });
     return detail;
   });
@@ -896,7 +1065,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.put('/api/clients/:id/services', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const wanted = [...new Set(clientServicesUpdateSchema.parse(req.body).serviceIds)];
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     const had = new Set(current.services.map((s) => s.id));
 
     const { rows: valid } = await db.query<{ id: string; active: boolean }>(
@@ -938,20 +1107,20 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['services'], added: added.length, removed: removed.length },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** From a review: remove a service sessions added, or keep it as the user's. */
   app.post('/api/clients/:id/services/:serviceId/review', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
     const { action } = serviceReviewActionSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await reviewServiceLink(tx, req, 'client', id, serviceId, action);
       await refreshServiceState(tx, current.workspaceId);
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Pause one service (optionally until a day), or change the return day. */
@@ -959,23 +1128,23 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const { id, serviceId } = linkParams.parse(req.params);
     const { until, cleanup } = serviceHoldSchema.parse(req.body);
     if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
-    await loadDetail(id, seesMoney(req));
+    await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await holdService(tx, req, config.timeZone, id, serviceId, until, { cleanup });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Confirmed with the family: the paused service is back. */
   app.delete('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
-    await loadDetail(id, seesMoney(req));
+    await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await resumeService(tx, req, id, serviceId);
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** End one service on a day (it stays listed as "Ended on"), or bring it back with null. */
@@ -983,19 +1152,19 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const { id, serviceId } = linkParams.parse(req.params);
     const { endedOn, cleanup } = serviceEndSchema.parse(req.body);
     if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
-    await loadDetail(id, seesMoney(req));
+    await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await endService(tx, req, config.timeZone, id, serviceId, endedOn, { cleanup });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Before pausing or ending a service: how many sessions are still planned in that window. Counts only. */
   const planPreview = (window: (req: FastifyRequest) => PlanWindow, action: 'hold' | 'end') =>
     async (req: FastifyRequest) => {
       const { id, serviceId } = linkParams.parse(req.params);
-      await loadDetail(id, seesMoney(req));
+      await loadDetail(id, req);
       const granted = req.auth!.user.permissions;
       const settings = await loadClinicSettings(db);
       return withTransaction(db, async (tx) => {
@@ -1030,7 +1199,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.put('/api/clients/:id/price-group', { preHandler: requirePermission(db, 'billing.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { priceGroupId } = clientPriceGroupUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (priceGroupId) {
       const { rowCount } = await db.query(`SELECT 1 FROM price_groups WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [
         priceGroupId,
@@ -1050,14 +1219,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['priceGroup'] },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Set where the client is with the clinic: active, on hold, or discharged. */
   app.put('/api/clients/:id/care-status', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { careStatus } = clientCareStatusUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.careStatus === careStatus) return current;
     await withTransaction(db, async (tx) => {
       await tx.query(`UPDATE clients SET care_status = $2 WHERE id = $1`, [id, careStatus]);
@@ -1070,14 +1239,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['careStatus'] },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Can this client share a therapist with another at the same time, and if not, who said no. */
   app.put('/api/clients/:id/dyad', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { dyad } = clientDyadUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.dyad === dyad) return current;
     await withTransaction(db, async (tx) => {
       await tx.query(`UPDATE clients SET dyad = $2 WHERE id = $1`, [id, dyad]);
@@ -1090,14 +1259,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['dyad'] },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** The client's flags, replaced as a whole (now just "give notice before a change"; keeping a therapist is per service). */
   app.put('/api/clients/:id/flags', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const input = clientFlagsUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.flags.noticeBeforeChange === input.noticeBeforeChange) return current;
 
     await withTransaction(db, async (tx) => {
@@ -1112,20 +1281,20 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['flags'] },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** How the client's therapies should fall across the week. */
   app.put('/api/clients/:id/session-days', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { sessionDays } = clientSessionDaysUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.grouping.sessionDays === sessionDays) return current;
     await withTransaction(db, async (tx) => {
       await tx.query(`UPDATE clients SET session_days = $2 WHERE id = $1`, [id, sessionDays]);
       await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: id, metadata: { changed: ['sessionDays'] } });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Clients of the same workspace who aren't already this client's siblings. */
@@ -1147,7 +1316,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.post('/api/clients/:id/siblings', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { siblingId } = clientSiblingInputSchema.parse(req.body);
-    await loadDetail(id, seesMoney(req));
+    await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{ id: string; sibling_group: string | null; workspace_id: string }>(
         `SELECT id, sibling_group, workspace_id FROM clients WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE`,
@@ -1168,13 +1337,13 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       for (const c of new Set([id, ...joined.map((j) => j.id)]))
         await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: c, metadata: { changed: ['siblings'] } });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Take one sibling out of this client's family. */
   app.delete('/api/clients/:id/siblings/:siblingId', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, siblingId } = siblingParams.parse(req.params);
-    await loadDetail(id, seesMoney(req));
+    await loadDetail(id, req);
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{ group: string }>(
         `UPDATE clients s SET sibling_group = NULL FROM clients me
@@ -1191,7 +1360,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       for (const c of new Set([id, siblingId, ...alone.map((a) => a.id)]))
         await writeAudit(tx, { ...auditContext(req), action: 'client.updated', outcome: 'success', entityType: 'clients', entityId: c, metadata: { changed: ['siblings'] } });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /**
@@ -1201,7 +1370,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   app.put('/api/clients/:id/last-day', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { lastDay } = clientLastDayUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.lastDay === lastDay) return current;
     if (lastDay && current.startDate && lastDay < current.startDate) throw new HttpError(400, 'bad_dates', 'The last day can’t be before the start date.');
     await withTransaction(db, async (tx) => {
@@ -1222,14 +1391,14 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         via: 'save',
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /** Set or clear the client's start date: the day they start service. Never after their last day. */
   app.put('/api/clients/:id/start-date', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { startDate } = clientStartDateUpdateSchema.parse(req.body);
-    const current = await loadDetail(id, seesMoney(req));
+    const current = await loadDetail(id, req);
     if (current.startDate === startDate) return current;
     if (startDate && current.lastDay && startDate > current.lastDay) throw new HttpError(400, 'bad_dates', 'The start date can’t be after the last day.');
     await withTransaction(db, async (tx) => {
@@ -1243,7 +1412,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         metadata: { changed: ['startDate'] },
       });
     });
-    return loadDetail(id, seesMoney(req));
+    return loadDetail(id, req);
   });
 
   /**

@@ -81,6 +81,11 @@ export const CLIENTS_HELP = {
     body: 'The day this client starts service. Standing sessions start from it, and sessions made ahead automatically never come before it.',
     note: 'It can’t be after the last day. Sessions already booked in Clockify are not changed.',
   },
+  missing: {
+    title: 'Missing information',
+    body: 'What scheduling needs to know about this client and nobody has filled in yet. Each gap turns off a check or leaves them out of something, so filling it in can change what the app suggests and warns about.',
+    note: 'Open the client’s profile: the same list is on Overview, and clicking an item takes you to where it’s filled in. Nothing counts as missing for clients who stopped service or are archived.',
+  },
   lastDay: {
     title: 'Last day',
     body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',
