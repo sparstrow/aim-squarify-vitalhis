@@ -162,7 +162,7 @@ describe('ending a service checks what is still planned', () => {
        VALUES ($1, $2, $3, $4, $5, now() + interval '20 days', now() + interval '20 days 1 hour', '{}', 'h') RETURNING id`,
       [WS, `e-${n}`, project, `u-${n}`, name],
     )).rows[0]!.id;
-    return { c, svcId, standing, draft, booked };
+    return { c, svcId, standing, draft, booked, name, project, staff };
   }
 
   it('lists what is planned after the last day, and nothing before it', async () => {
@@ -231,6 +231,27 @@ describe('ending a service checks what is still planned', () => {
     expect(got.statusBilling).toMatchObject({ noticeHours: 24, clientCancelStatus: 'Cancellation - More than 24hr Notice (Non-Billable)', clientLateStatus: 'Cancellation - Less than 24hr Notice (Billable)' });
     const bad = await t.app.inject({ method: 'PUT', url: '/api/settings', headers: owner, payload: { statusBilling: { ...got.statusBilling, noticeHours: 0 } } });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('the booking checks warn when the client’s service is on hold or the time is after it ended', async () => {
+    const x = await planned();
+    const at = (d: number) => ({ start: `${day(d)}T15:00:00Z`, end: `${day(d)}T16:00:00Z` });
+    const many = async (service: string | null, ...days: number[]) => {
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/api/staff-availability/check-many',
+        headers: owner,
+        payload: { staffId: x.staff, projectId: x.project, ...(service ? { service } : {}), sessions: days.map(at) },
+      });
+      expect(res.statusCode).toBe(200);
+      return (res.json().results as { serviceHold: unknown }[]).map((r) => r.serviceHold);
+    };
+    expect(await many(x.name, 3)).toEqual([null]);
+    await hold(x.c, x.svcId, day(40));
+    expect(await many(x.name, 3, 50)).toEqual([{ kind: 'service_held', until: day(40) }, { kind: 'service_held', until: day(40) }]);
+    expect(await many(null, 3)).toEqual([null]); // no service picked yet: nothing to say
+    await end(x.c, x.svcId, day(10));
+    expect(await many(x.name, 5, 20)).toEqual([null, { kind: 'service_ended', endedOn: day(10) }]);
   });
 
   describe('warnings when a session is for a held or ended service', () => {

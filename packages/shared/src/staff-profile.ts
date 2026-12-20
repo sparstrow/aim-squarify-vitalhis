@@ -638,6 +638,11 @@ export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema
 /** 'ok': the overlap makes a dyad. Otherwise who said no to one, if anyone. */
 const dyadCheckSchema = z.union([z.literal('ok'), z.array(z.enum(DYAD_REFUSALS)).min(1)]).nullable();
 
+/** The session's service is on hold for the client, or the session is after it ended (a warning, never a refusal). */
+export const serviceHoldCheckSchema = z
+  .union([z.object({ kind: z.literal('service_held'), until: z.string().nullable() }), z.object({ kind: z.literal('service_ended'), endedOn: z.string() })])
+  .nullable();
+
 export const availabilityCheckSchema = z.object({
   /** Our staff record for the session, or null when Clockify's user isn't one of ours. */
   staffId: z.string().uuid().nullable(),
@@ -663,6 +668,8 @@ export const availabilityCheckSchema = z.object({
   dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
+  /** The client's service is on hold, or the new time is after it ended. */
+  serviceHold: serviceHoldCheckSchema,
   /** The clinic is closed then: the holiday's name (saving the new time is refused). */
   closed: z.string().nullable(),
   /** The new time is outside when the client can come (their availability is set and doesn't cover it). */
@@ -713,6 +720,8 @@ export const availabilityCheckManySchema = z.object({
       dyad: dyadCheckSchema,
       /** The client (projectId sent) has time off then. */
       clientAway: z.boolean(),
+      /** The client's service (projectId and service sent) is on hold, or this time is after it ended. */
+      serviceHold: serviceHoldCheckSchema,
       /** The clinic is closed then: the holiday's name (booking is refused). */
       closed: z.string().nullable(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */

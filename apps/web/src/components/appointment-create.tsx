@@ -1,3 +1,4 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, UserPlus, X } from 'lucide-react';
@@ -296,7 +297,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -1070,6 +1071,7 @@ function SessionList(p: {
       !!c?.booked ||
       c?.dyad === 'ok' ||
       !!c?.clientAway ||
+      !!c?.serviceHold ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
       c?.hoursSet === false ||
@@ -1120,7 +1122,9 @@ function SessionList(p: {
                 ? `${c.booked === 1 ? 'Already has a session then' : `Already has ${c.booked} sessions then`}${Array.isArray(c.dyad) ? `. ${dyadRefusedText(c.dyad)}` : ''}`
                 : c?.clientAway
                   ? 'Client away then'
-                  : c?.outsideAvailability
+                  : c?.serviceHold
+                    ? serviceWarningText(c.serviceHold)
+                    : c?.outsideAvailability
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
                       ? 'On hold for a proposal'
@@ -1159,7 +1163,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

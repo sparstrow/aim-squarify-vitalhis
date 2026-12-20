@@ -290,3 +290,33 @@ export async function loadServiceHolds(q: DbClient, rows: readonly { clientId: s
   for (const r of found) out.set(`${r.client_id}|${r.service_id}`, { onHold: r.on_hold, until: r.hold_until, endedOn: r.ended_on });
   return out;
 }
+
+/**
+ * For the booking forms: is the client's service (the Clockify project and the service's name) on
+ * hold, or is each of these days after it ended? Answers per day; null = fine, or not one of ours.
+ */
+export async function serviceHoldAtDates(
+  q: DbClient,
+  workspaceId: string,
+  projectId: string | null | undefined,
+  serviceName: string | null | undefined,
+  dates: readonly string[],
+): Promise<(ServiceHoldCheck | null)[]> {
+  if (!projectId || !serviceName || !dates.length) return dates.map(() => null);
+  const { rows } = await q.query<{ on_hold: boolean; hold_until: string | null; ended_on: string | null }>(
+    `SELECT cs.on_hold, to_char(cs.hold_until, 'YYYY-MM-DD') AS hold_until, to_char(cs.ended_on, 'YYYY-MM-DD') AS ended_on
+       FROM client_services cs
+       JOIN clients c ON c.id = cs.client_id AND c.deleted_at IS NULL
+       JOIN services sv ON sv.id = cs.service_id
+      WHERE c.workspace_id = $1 AND c.clockify_project_id = $2 AND sv.workspace_id = $1 AND sv.name = $3 AND cs.deleted_at IS NULL`,
+    [workspaceId, projectId, serviceName],
+  );
+  const r = rows[0];
+  return dates.map((d) => {
+    if (r?.on_hold) return { kind: 'service_held', until: r.hold_until };
+    if (r?.ended_on && d > r.ended_on) return { kind: 'service_ended', endedOn: r.ended_on };
+    return null;
+  });
+}
+
+export type ServiceHoldCheck = { kind: 'service_held'; until: string | null } | { kind: 'service_ended'; endedOn: string };
