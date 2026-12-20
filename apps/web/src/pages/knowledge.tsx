@@ -47,7 +47,12 @@ export function KnowledgePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Knowledge center" description="How to use VitalHIS, step by step, and what the app shows you along the way." help={KNOWLEDGE_HELP.page} />
+      <PageHeader
+        title="Knowledge center"
+        tabTitle={picked ? picked.title : undefined}
+        description="How to use VitalHIS, step by step, and what the app shows you along the way."
+        help={KNOWLEDGE_HELP.page}
+      />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         {showList && (
           <nav aria-label="Guides" className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start">
