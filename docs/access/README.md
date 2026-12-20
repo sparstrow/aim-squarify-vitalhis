@@ -156,6 +156,7 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
 **Email:** set `SMTP_URL` (e.g. `smtps://user:pass@smtp.example.com:465`), `MAIL_FROM` and `APP_URL` (where the web app is served; defaults to the first `WEB_ORIGIN`). Without `SMTP_URL`, invites aren't emailed and the link is shown to the owner or admin. The email holds a link only: no names, roles or PHI.
 
 ## Access & audit
+- **Settings access** (`settings.access`): the whole Settings area (Users, Roles & access, Audit log, Holidays, Notifications and every Configuration page) needs it on top of each page's own permission. It is default-granted to Owner and Admin only (migration `0066_settings_access.sql`) and is in `NEVER_GRANTED` for Admin (no billing), so Roles & access refuses it there (`never_granted`) and nobody can take it from their own role (`self_lockout`). Admin (no billing) keeps `users.manage`, which still covers inviting from a staff profile (`/api/staff/:id/...`) and reading `GET /api/roles` for the invite form. Routes behind Settings access: `/api/users*`, `PUT /api/roles`, `POST /api/roles/export`, `/api/audit-events*`, `PUT /api/settings`, `/api/notification-settings`, and holiday changes plus `GET /api/holidays/:id/sessions`.
 - Audited, with ids, roles and counts only (never emails, names or tokens):
   - `invite.created` `{ inviteId, role, emailSent, replacedInvite }`.
   - `invite.revoked`.

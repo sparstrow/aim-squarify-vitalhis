@@ -168,6 +168,18 @@ describe('standing weekly sessions', () => {
     await t.db.query(`UPDATE staff SET booking_status = 'open', last_day = NULL WHERE id = ANY($1::uuid[])`, [[ann, bob]]);
   });
 
+  it('warns when a standing session starts before the client’s start date, and gives the date to the form', async () => {
+    await t.db.query(`UPDATE clients SET start_date = '2027-02-01' WHERE id = $1`, [client]);
+    const res = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json();
+    expect(res.clientStartDate).toBe('2027-02-01');
+    for (const s of res.standing as StandingSession[]) expect(s.warnings).toContainEqual({ kind: 'before_client_start', date: '2027-02-01' });
+    await t.db.query(`UPDATE clients SET start_date = '2027-01-04' WHERE id = $1`, [client]);
+    const same = (await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json();
+    for (const s of same.standing as StandingSession[]) expect(s.warnings.some((w) => w.kind === 'before_client_start')).toBe(false);
+    await t.db.query(`UPDATE clients SET start_date = NULL WHERE id = $1`, [client]);
+    expect((await req('GET', `/api/clients/${client}/agreed-schedule`, h.scheduler!)).json().clientStartDate).toBeNull();
+  });
+
   it('refuses a service not taken, an inactive or unknown therapist, a room without a location, and a session past midnight', async () => {
     const post = (body: Record<string, unknown>) => req('POST', `/api/clients/${client}/standing-sessions`, h.scheduler!, body);
     expect((await post(row({ serviceId: speech }))).statusCode).toBe(400);

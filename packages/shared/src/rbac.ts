@@ -64,6 +64,8 @@ export const PERMISSIONS = [
   'billing.edit',
   /** Invite people, set their role, turn accounts off, edit what roles can do. */
   'users.manage',
+  /** The whole Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Owner and Admin only. */
+  'settings.access',
   /** Download tables as Excel files. */
   'data.export',
   /** Ask VitalHIS: the read-only AI chat. It answers from what the person can already see. */
@@ -129,6 +131,11 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Manage accounts and access',
     hint: 'Invite people, change roles, turn accounts off, and edit this page.',
   },
+  'settings.access': {
+    group: 'admin',
+    label: 'Settings access',
+    hint: 'Open the Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Only Owners and Admins.',
+  },
   'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
   'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download tables as Excel files. Each download is in the audit log.' },
   'ai_chat.use': {
@@ -188,13 +195,15 @@ export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => 
 export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
 
 /** What a role can never be given, whatever is ticked. */
-export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = { admin_no_billing: BILLING_PERMISSIONS };
+export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
+  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access'],
+};
 
 /** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
 export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
-  admin_no_billing: ALL_PERMISSIONS.filter((p) => !BILLING_PERMISSIONS.includes(p)),
+  admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use'],
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
@@ -211,6 +220,11 @@ export function can(granted: readonly Permission[], permission: Permission): boo
 /** True if any of the permissions is granted. */
 export function canAny(granted: readonly Permission[], permissions: readonly Permission[]): boolean {
   return permissions.some((p) => granted.includes(p));
+}
+
+/** Every one of the permissions is granted. */
+export function canAll(granted: readonly Permission[], permissions: readonly Permission[]): boolean {
+  return permissions.every((p) => granted.includes(p));
 }
 
 /** One permission, or any of a list. */

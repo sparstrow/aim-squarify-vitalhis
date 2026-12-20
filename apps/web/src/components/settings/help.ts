@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   page: {
@@ -25,6 +25,11 @@ export const SETTINGS_HELP = {
     title: 'Keep siblings together',
     body: 'Linked brothers and sisters are picked up at the same time, so no child waits for the other and the family isn’t billed for waiting. Any services can fill the time, and they can arrive at different times.',
     note: 'Link siblings on a client’s profile. Warnings only; nothing is blocked.',
+  },
+  autoSessionWeeks: {
+    title: 'Weeks of sessions ahead',
+    body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
+    note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',

@@ -14,6 +14,8 @@ export const clinicSettingsSchema = z.object({
   noticeDays: z.number().int().min(0).max(90),
   /** Days a proposed schedule holds its slots for the therapists (Schedule Proposals). */
   proposalHoldDays: z.number().int().min(1).max(60),
+  /** Weeks ahead the Make sessions ahead job creates sessions from standing sessions (Scheduled jobs). */
+  autoSessionWeeks: z.number().int().min(1).max(12),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */

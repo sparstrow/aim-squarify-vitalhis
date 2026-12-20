@@ -25,7 +25,7 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { effectivePermissions } from '../auth/permissions.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -77,14 +77,17 @@ async function loadRoles(db: DbClient): Promise<RolesResponse> {
 }
 
 export async function rolesRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
-  const manage = requirePermission(db, 'users.manage');
+  // Reading the roles also backs the invite form on staff profiles, so it only needs users.manage;
+  // the Roles & access page and every change need Settings access too.
+  const view = requirePermission(db, 'users.manage');
+  const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
 
   async function refuse(req: FastifyRequest, role: Role, code: string, message: string): Promise<never> {
     await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { permission: 'users.manage', role, reason: code } });
     throw new HttpError(403, code, message);
   }
 
-  app.get('/api/roles', { preHandler: manage }, async () => loadRoles(db));
+  app.get('/api/roles', { preHandler: view }, async () => loadRoles(db));
 
   app.post(
     '/api/roles/export',
@@ -176,12 +179,12 @@ export async function rolesRoutes(app: FastifyInstance, { config, db }: { config
 
     for (const [role, permissions] of changes) {
       if (LOCKED_ROLES.includes(role)) await refuse(req, role, 'role_locked', `${ROLE_LABELS[role]} always has full access.`);
-      if (role === me.role && !permissions.includes('users.manage')) {
+      if (role === me.role && !(permissions.includes('users.manage') && permissions.includes('settings.access'))) {
         await refuse(
           req,
           role,
           'self_lockout',
-          `You can't take "${PERMISSION_INFO['users.manage'].label}" away from your own role. Ask another owner or admin.`,
+          `You can't take "${PERMISSION_INFO['users.manage'].label}" or "${PERMISSION_INFO['settings.access'].label}" away from your own role. Ask another owner or admin.`,
         );
       }
     }

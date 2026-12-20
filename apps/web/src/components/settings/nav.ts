@@ -1,4 +1,4 @@
-import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, Clock, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
 import { allowedTo, type Permission } from '@vitalhis/shared';
 
 /**
@@ -9,6 +9,7 @@ export type SettingsPath =
   | '/settings/users'
   | '/settings/roles'
   | '/settings/audit-log'
+  | '/settings/scheduled-jobs'
   | '/settings/scheduling'
   | '/settings/holidays'
   | '/settings/cancellations'
@@ -54,7 +55,10 @@ export const SETTINGS_AREAS: SettingsArea[] = [
       },
       {
         label: 'Security & data',
-        pages: [{ to: '/settings/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read', keywords: 'who did what history events' }],
+        pages: [
+          { to: '/settings/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read', keywords: 'who did what history events' },
+          { to: '/settings/scheduled-jobs', label: 'Scheduled jobs', icon: Clock, permission: 'settings.access', keywords: 'automatic make sessions ahead clockify sync last days schedule run now cron timer' },
+        ],
       },
     ],
   },
@@ -72,7 +76,7 @@ export const SETTINGS_AREAS: SettingsArea[] = [
             label: 'Scheduling rules',
             icon: CalendarCog,
             permission: 'users.manage',
-            keywords: 'where they work siblings together notice days proposal hold days therapist assistant attends',
+            keywords: 'where they work siblings together notice days proposal hold days weeks of sessions ahead therapist assistant attends',
           },
           {
             to: '/settings/holidays',
@@ -112,6 +116,8 @@ export const areaOf = (pathname: string): SettingsArea | undefined => SETTINGS_A
 
 /** The areas and pages this person may open (a group or area with none left is dropped). */
 export function visibleAreas(permissions: readonly Permission[]): SettingsArea[] {
+  // The whole Settings area needs Settings access (Owner and Admin), on top of each page's own permission.
+  if (!allowedTo(permissions, 'settings.access')) return [];
   return SETTINGS_AREAS.map((a) => ({
     ...a,
     groups: a.groups.map((g) => ({ ...g, pages: g.pages.filter((p) => allowedTo(permissions, p.permission)) })).filter((g) => g.pages.length),

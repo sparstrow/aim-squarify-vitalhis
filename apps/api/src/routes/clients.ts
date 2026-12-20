@@ -17,6 +17,7 @@ import {
   type SiblingOptions,
   type ClientFlags,
   clientLastDayUpdateSchema,
+  clientStartDateUpdateSchema,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
   clientsExportSchema,
@@ -74,6 +75,7 @@ interface ClientRow {
   archived: boolean;
   care_status: CareStatus;
   last_day: string | null;
+  start_date: string | null;
   services: LinkedService[];
   price_group: PriceGroupRef | null;
   rate_match: RateMatch;
@@ -355,6 +357,7 @@ const SESS_LATERAL = `
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const CLIENT_COLUMNS = `
   c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
+  to_char(c.start_date, 'YYYY-MM-DD') AS start_date,
   ${linkedServicesJson('client', 'c.id')} AS services,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
   c.rate_match,
@@ -370,6 +373,7 @@ const toClient = (r: ClientRow) => ({
   archived: r.archived,
   careStatus: r.care_status,
   lastDay: r.last_day,
+  startDate: r.start_date,
   services: r.services,
   priceGroup: r.price_group,
   rateMatch: r.rate_match,
@@ -1074,6 +1078,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const { lastDay } = clientLastDayUpdateSchema.parse(req.body);
     const current = await loadDetail(id, seesMoney(req));
     if (current.lastDay === lastDay) return current;
+    if (lastDay && current.startDate && lastDay < current.startDate) throw new HttpError(400, 'bad_dates', 'The last day can’t be before the start date.');
     await withTransaction(db, async (tx) => {
       await tx.query(`UPDATE clients SET last_day = $2::date WHERE id = $1`, [id, lastDay]);
       await writeAudit(tx, {
@@ -1090,6 +1095,27 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         clientId: id,
         actorUserId: req.auth!.user.id,
         via: 'save',
+      });
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Set or clear the client's start date: the day they start service. Never after their last day. */
+  app.put('/api/clients/:id/start-date', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { startDate } = clientStartDateUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, seesMoney(req));
+    if (current.startDate === startDate) return current;
+    if (startDate && current.lastDay && startDate > current.lastDay) throw new HttpError(400, 'bad_dates', 'The start date can’t be after the last day.');
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET start_date = $2::date WHERE id = $1`, [id, startDate]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['startDate'] },
       });
     });
     return loadDetail(id, seesMoney(req));

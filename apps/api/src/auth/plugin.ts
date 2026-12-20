@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
-import { allowedTo, type Permission } from '@vitalhis/shared';
+import { allowedTo, canAll, type Permission } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -64,6 +64,22 @@ export function clearSessionCookie(reply: FastifyReply, config: Config) {
 
 export async function requireAuth(req: FastifyRequest) {
   if (!req.auth) throw unauthorized();
+}
+
+/** Route guard: must be signed in and hold every one of the permissions. Denials are audited. */
+export function requireAllPermissions(db: Db, permissions: readonly Permission[]) {
+  return async (req: FastifyRequest) => {
+    if (!req.auth) throw unauthorized();
+    if (!canAll(req.auth.user.permissions, permissions)) {
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'access.denied',
+        outcome: 'denied',
+        metadata: { permission: permissions.find((p) => !req.auth!.user.permissions.includes(p)) ?? permissions[0], route: req.routeOptions.url },
+      });
+      throw forbidden();
+    }
+  };
 }
 
 /** Route guard: must be signed in and hold the permission (or one of a list). Denials are audited. */

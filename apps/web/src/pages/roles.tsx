@@ -32,7 +32,7 @@ import { ExportDialog, type ExportScopeOption } from '@/components/export/export
 import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
 import { api, apiBlob } from '@/lib/api';
-import { sessionQuery, useCan, useSession } from '@/lib/session';
+import { sessionQuery, useCan, useCanAll, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
 /**
@@ -47,7 +47,7 @@ type Grants = Partial<Record<Role, Permission[]>>;
 const sameSet = (a: readonly Permission[], b: readonly Permission[]) => a.length === b.length && a.every((p) => b.includes(p));
 const nameOf = (p: Permission) => PERMISSION_INFO[p].label;
 /** Removing this also needs to keep `users.manage` on your own role. */
-const KEEP_FOR_SELF: readonly Permission[] = ['users.manage', ...(PERMISSION_REQUIRES['users.manage'] ?? [])];
+const KEEP_FOR_SELF: readonly Permission[] = ['users.manage', 'settings.access', ...(PERMISSION_REQUIRES['users.manage'] ?? [])];
 
 function withoutPermission(current: readonly Permission[], p: Permission): Permission[] {
   const drop = new Set<Permission>([p]);
@@ -60,7 +60,7 @@ function withoutPermission(current: readonly Permission[], p: Permission): Permi
 }
 
 export function RolesPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const canExport = useCan('data.export');
   const me = useSession().data?.user;
   const myRole = me?.role;
@@ -130,7 +130,7 @@ export function RolesPage() {
   };
 
   const resetToDefault = (r: RoleAccess) => {
-    const next = r.role === myRole ? normalizePermissions([...r.defaults, 'users.manage']) : [...r.defaults];
+    const next = r.role === myRole ? normalizePermissions([...r.defaults, 'users.manage', 'settings.access']) : [...r.defaults];
     setRole(r, next);
   };
 

@@ -25,7 +25,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { ADMIN_HELP } from '@/components/locations/help';
 import { api, apiBlob } from '@/lib/api';
 import { AUDIT_ACTION_LABELS } from '@/lib/audit-labels';
-import { useCan } from '@/lib/session';
+import { useCan, useCanAll } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -74,7 +74,7 @@ const AUDIT_EXPORT_COLUMNS = [
 ];
 
 export function AuditLogPage() {
-  const allowed = useCan('audit.read');
+  const allowed = useCanAll(['audit.read', 'settings.access']);
   const phone = usePhone();
   const canExport = useCan('data.export');
   const [exportOpen, setExportOpen] = useState(false);

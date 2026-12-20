@@ -60,3 +60,6 @@ stop the rest.
   pages the result on the server. That suits a clinic's few hundred; revisit if it grows far past that.
 - Bulk edit has no day, time, length or service: those differ from session to session.
 - To stop a session from a date, set **Until**. *Remove* is for ones entered by mistake.
+- A standing session that starts before the client's start date (Clients, `clients.start_date`) shows
+  the check "Starts before client's start date" (`before_client_start`, warning only). In the form,
+  **From** defaults to the client's start date when it is later than today.

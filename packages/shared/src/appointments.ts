@@ -45,6 +45,8 @@ export const appointmentsQuerySchema = z
     room: z.string().trim().min(1).max(100).nullable().optional(),
     tab: z.enum(APPOINTMENT_TABS).default('all'),
     filter: appointmentFilterTreeSchema.optional(),
+    /** Only these sessions (e.g. the ones with warnings, from `GET /api/appointments/warnings`). Omit for all. */
+    ids: z.array(z.string().uuid()).max(5000).optional(),
     groupBy: z.enum(APPOINTMENT_GROUP_BY).default('none'),
     sort: appointmentSortSchema.optional(),
     /** 1-based page number. */

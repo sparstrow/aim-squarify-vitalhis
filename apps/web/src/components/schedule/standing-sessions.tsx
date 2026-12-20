@@ -85,6 +85,8 @@ function nextOn(from: string, weekday: number): Date {
 
 export function warningText(w: StandingWarning): string {
   switch (w.kind) {
+    case 'before_client_start':
+      return `Starts before the client’s start date (${shortDate(w.date)})`;
     case 'last_day':
       return `Runs past their last day (${shortDate(w.date)})`;
     case 'not_bookable':
@@ -297,7 +299,7 @@ export function StandingForm({
   };
   const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usualFor(serviceId)?.clockifyValue ?? ''));
   const [room, setRoom] = useState(standing?.room ?? '');
-  const [startsOn, setStartsOn] = useState(standing?.startsOn ?? isoToday());
+  const [startsOn, setStartsOn] = useState(standing?.startsOn ?? (schedule.clientStartDate && schedule.clientStartDate > isoToday() ? schedule.clientStartDate : isoToday()));
   const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
 
   const body: StandingSessionInput = {

@@ -20,6 +20,11 @@ import { loadClosedDays } from './holidays.ts';
 /** What the checks need of one draft session (internal ids stay on the server). */
 export interface DraftToCheck {
   id: string;
+  /**
+   * Set for a session that already is in Clockify (`clockify_time_entries.id`; `id` is the same value):
+   * it is one of the entries seen by the others, never counted against itself.
+   */
+  entryId?: string;
   clientId: string;
   projectId: string;
   staffId: string;
@@ -50,6 +55,7 @@ const isoWeekday = (date: string) => {
 };
 
 interface EntryRow {
+  id: string;
   start_at: Date;
   end_at: Date | null;
   workspace_id: string;
@@ -64,11 +70,13 @@ interface EntryRow {
  * Grouping issues per draft: each client's week is their drafts plus what's in Clockify for them and
  * their siblings, not cancelled.
  */
-async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[], ignore: readonly string[]) {
+async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[], ignored: readonly string[]) {
+  let ignore = ignored;
   const out = new Map<string, DraftWarning[]>();
   const grouping = await loadGrouping(q, [...new Set(drafts.map((d) => d.clientId))]);
   if (!grouping.size) return out;
   const rules = await loadNameRules(q);
+  ignore = [...ignore, ...drafts.flatMap((d) => (d.entryId ? [d.entryId] : []))];
   const dates = drafts.map((d) => d.date).sort();
   const first = dates[0]!;
   const last = dates[dates.length - 1]!;
@@ -128,7 +136,7 @@ export async function checkDrafts(
   );
   // Every Clockify entry in the week's span (any task: a therapist in admin hours is busy too).
   const { rows: entries } = await q.query<EntryRow>(
-    `SELECT e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
+    `SELECT e.id, e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
        FROM clockify_time_entries e
       WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
         AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2${
@@ -138,19 +146,20 @@ export async function checkDrafts(
   );
   // "No new clients": pairs (staff, client project) that have had a session, for those staff only.
   const picky = drafts.filter((d) => d.bookingStatus === 'no_new_clients' && d.clockifyUserId);
-  const seen = new Set<string>();
+  const seen = new Map<string, Set<string>>();
   if (picky.length) {
     const pickyStaff = [...new Set(picky.map((d) => d.clockifyUserId!))];
     const pickyProjects = [...new Set(picky.map((d) => d.projectId))];
-    const { rows } = await q.query<{ u: string; p: string; w: string }>(
-      `SELECT DISTINCT e.clockify_user_id AS u, e.clockify_project_id AS p, e.workspace_id AS w
+    const { rows } = await q.query<{ u: string; p: string; w: string; ids: string[] }>(
+      `SELECT e.clockify_user_id AS u, e.clockify_project_id AS p, e.workspace_id AS w, array_agg(e.id::text) AS ids
          FROM clockify_time_entries e
         WHERE e.deleted_in_source_at IS NULL AND e.clockify_user_id = ANY($1::text[]) AND e.clockify_project_id = ANY($2::text[])${
           ignore.length ? `\n          AND NOT (e.id::text = ANY($3::text[]) OR e.clockify_id = ANY($3::text[]))` : ''
-        }`,
+        }
+        GROUP BY e.clockify_user_id, e.clockify_project_id, e.workspace_id`,
       ignore.length ? [pickyStaff, pickyProjects, ignore] : [pickyStaff, pickyProjects],
     );
-    for (const r of rows) seen.add(`${r.w}|${r.u}|${r.p}`);
+    for (const r of rows) seen.set(`${r.w}|${r.u}|${r.p}`, new Set(r.ids));
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
@@ -227,13 +236,14 @@ export async function checkDrafts(
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
 
     if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
-    else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && seen.has(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`))) {
+    else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && [...(seen.get(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`) ?? [])].some((id) => id !== d.entryId))) {
       warnings.push({ kind: 'new_client' });
     }
 
     // Double-booking: the therapist (any other session), the client (with someone else).
-    const others = drafts.filter((o) => o.id !== d.id && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
-    const live = entries.filter((x) => x.start_at.getTime() < e && entryEnd(x) > s);
+    // Sessions already in Clockify are among `entries`; only real drafts are "others".
+    const others = drafts.filter((o) => o.id !== d.id && !o.entryId && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
+    const live = entries.filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
     const mineDrafts = others.filter((o) => o.staffId === d.staffId);
     const mineClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId) : [];
     const pair = pairing(draftSide(d), [...mineDrafts.map(draftSide), ...mineClockify.map(entrySide)]);

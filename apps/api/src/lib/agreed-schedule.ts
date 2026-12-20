@@ -128,6 +128,7 @@ interface StandingRow {
   ends_on: string | null;
   staff_starts_on: string | null;
   last_day: string | null;
+  client_start: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
   excluded: boolean;
@@ -156,6 +157,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
             st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
+            (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
                       'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name,
                       'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
@@ -230,6 +232,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     const warnings: StandingWarning[] = [];
     // Clients to avoid (added after it was saved): drafts made from it can't be published.
     if (r.excluded) warnings.push({ kind: 'client_excluded' });
+    // Starts before the client's start date.
+    if (r.client_start && r.starts_on < r.client_start) warnings.push({ kind: 'before_client_start', date: r.client_start });
     if (checkedOn) {
       const schedules = hours.filter((h) => h.staffId === r.staff_id);
       const span = {
@@ -365,6 +369,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const flags = (await loadClientFlags(q, [], [client.id])).of(client.id);
   return {
     noticeBeforeChange: flags?.notice ?? false,
+    clientStartDate: (await q.query<{ d: string | null }>(`SELECT to_char(start_date, 'YYYY-MM-DD') AS d FROM clients WHERE id = $1`, [client.id])).rows[0]?.d ?? null,
     serviceLocations,
     assistant: {
       serviceIds: assistantServiceIds,

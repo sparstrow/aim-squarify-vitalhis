@@ -1,0 +1,41 @@
+# Make sessions ahead (auto sessions)
+
+## Overview
+A scheduled job that keeps the next weeks planned: it creates sessions from each client's **standing sessions**, a few weeks ahead, and publishes them to Clockify, so nobody has to press New draft and Publish week by week. When it runs is set in **Scheduled jobs** (weekly, Sunday by default, plus a **Run now** button); this page is about what it does.
+
+How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Scheduling rules; 1 to 12, default 5). For each of the next N weeks, starting with the first Monday after today (clinic time):
+1. **No draft for the week:** it builds one from the standing sessions, exactly like New draft with *standing sessions* ([scheduling-assistant](../scheduling-assistant/README.md)), marks it as made by the job and publishes it. The week goes straight from draft to published.
+2. **The week already has a draft:** it tops it up with the standing sessions the week doesn't have yet (a standing session added or extended later). A standing session that already has a row in the week, even a removed one, is never added again, so a session someone removed stays removed and a changed one is left alone.
+3. **Publish:** weeks the job made, and weeks already published, get every unpublished session created in Clockify (warnings don't stop it, as with Publish week). A session already in Clockify with the same therapist, client and times is linked, not created twice. A failure leaves the session as a draft with its reason, and the next run tries again.
+4. **A week a person is planning** (status Draft, or Ready, not made by the job) is never published by the job. A draft is topped up; a ready week is left completely alone. Both count as "skipped".
+
+What is left out of the sessions it makes:
+- clinic holidays ([holidays](../holidays/README.md)) and the client's time off ([client-time-off](../client-time-off/README.md));
+- a session already in Clockify at the same time (for example from a weekly series);
+- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with standing sessions follows the same client rules.
+
+It is safe to run again: a second run on the same day adds and publishes nothing new. Without Clockify configured it only builds and tops up drafts.
+
+The result of a run: weeks looked at, new draft weeks, sessions added, published, linked, failed, published sessions with warnings now, weeks skipped, and whether Clockify was off.
+
+## Data model
+`apps/api/migrations/0068_auto_sessions.sql`:
+- `clinic_settings.auto_session_weeks` (integer, default 5, 1 to 12).
+- `schedule_weeks.made_by_job` (boolean, default false): the job built the week, so the job may publish it.
+- Clients' `start_date` is from migration 0067.
+
+The code is `apps/api/src/lib/auto-sessions.ts`: `createDraftWeek`, `topUpWeek` and `publishWeek` are shared with the routes `POST /api/schedule/weeks` and `POST /api/schedule/weeks/:weekStart/publish`, and `runAutoSessions` is what the scheduler calls.
+
+## API
+No route of its own. `runAutoSessions({ db, config, clockify }, { triggeredBy })` returns `{ weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff }`; the scheduler and Run now button (Scheduled jobs) call it. The setting is read and changed with `GET`/`PUT /api/settings` as `autoSessionWeeks` (`users.manage`).
+
+## Access & audit
+- The setting is changed by owners and admins only. The sessions it creates are PHI like any draft session; the result counts hold no client data.
+- Audit (ids and counts only, `via: 'job'`, actor = the user who pressed Run now, none for the schedule): `schedule.week_created` (week, source `standing`, counts), `schedule.week_topped_up` (week, added and left-out counts; written only when something was added), `schedule.week_published` (created, matched, failed) and `appointment.created` for each session created in Clockify. Changing the setting is `settings.updated`.
+
+## Notes
+- Help: the setting has an ⓘ ("Weeks of sessions ahead").
+- A standing session falls on one day a week, so "already in the week" is by standing session: moving a draft session to another day does not bring the standing day back.
+- A session already in Clockify when the job looks (for example from a weekly series) is kept in the week as a published row linked to that session, so if it is later deleted or cancelled in Clockify the job doesn't make it again. (A person's own New draft only leaves it out, as before.)
+- Sessions left out for time off or a holiday are not remembered: if the time off or holiday is removed later, the next run adds the session.
+- Tests: `apps/api/test/auto-sessions.test.ts` covers building and publishing N weeks with warnings counted, holidays and time off, start date, last day, on hold and discharged, a session already in Clockify, the second run changing nothing, top-up, a removed session staying removed, Clockify off, a person's draft week topped up but not published, a ready week untouched, and audit rows. `draft-weeks.test.ts` and `publish-weeks.test.ts` cover the shared routes.
