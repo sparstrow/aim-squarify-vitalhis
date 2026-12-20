@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   clientAwayAt,
+  closedAt,
   coverQuerySchema,
   type CoverDyad,
   type CoverResult,
@@ -19,6 +20,7 @@ import { HttpError } from '../lib/errors.ts';
 import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
@@ -135,6 +137,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
     const partDay = timeOff.length > 0 && timeOff.every((t) => t.hours.length > 0);
 
     const away = byClient(await loadClientTimeOff(db, [...new Set(found.map((s) => s.client_id))], date, date));
+    const closedDays = await loadClosedDays(db, date, date);
 
     // For moving another client into a dyad: their session's service is found by its name.
     const { rows: services } = await db.query<{ id: string; name: string; workspace_id: string }>(
@@ -226,7 +229,8 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       let cantCount = 0;
       let dyads: CoverDyad[] = [];
       const clientAway = !!clientAwayAt(away.get(s.client_id) ?? [], date, startMin, endMin);
-      if (s.service_id) {
+      const closed = closedAt(closedDays, { date, startMin, endMin }, s.location)?.name ?? null;
+      if (s.service_id && !closed) {
         const result = await evaluateSlot(db, config, {
           dates: [date],
           start: s.start,
@@ -254,6 +258,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         serviceId: s.service_id,
         location: s.location,
         clientAway,
+        closed,
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
         cantCount,

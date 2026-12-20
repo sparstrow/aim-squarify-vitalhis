@@ -59,10 +59,6 @@ export const ADMIN_HELP = {
     title: 'Weekly hours',
     body: 'The days and times this location is open. They apply to every unit and room here. Hours are changed as a draft and saved together.',
   },
-  holidays: {
-    title: 'Holidays & closures',
-    body: 'Days this location is closed. A holiday set to repeat every year stays on the same date each year.',
-  },
   placePickerLocation: {
     title: 'Location',
     body: 'Where the session happens. Choosing a location clears the room, because rooms belong to a location.',

@@ -483,7 +483,7 @@ function LocationView({
         <SectionTabs
           tabs={[
             { id: 'overview', label: 'Overview' },
-            { id: 'hours', label: 'Hours & holidays' },
+            { id: 'hours', label: 'Hours' },
           ]}
           active={tab}
           onChange={(t) => go({ location: location.id, tab: t })}

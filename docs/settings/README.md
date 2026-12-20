@@ -9,6 +9,7 @@
 | Organization | People & access | Roles & access | `/settings/roles` | `users.manage` |
 | Organization | Security & data | Audit log | `/settings/audit-log` | `audit.read` |
 | Configuration | Scheduling | Scheduling rules | `/settings/scheduling` | `users.manage` |
+| Configuration | Scheduling | Holidays | `/settings/holidays` | `locations.read` / `locations.edit` |
 | Configuration | Communications | Notifications | `/settings/notifications` | `users.manage` |
 | Configuration | Integrations | Clockify names | `/settings/name-rules` | `users.manage` |
 | Configuration | Integrations | Ask VitalHIS | `/settings/ask-vitalhis` | `users.manage` |
@@ -26,11 +27,17 @@ Under **Features**:
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
+### Holidays
+One list of closed days (whole clinic or one location, all day or part of it, optionally yearly). Nothing is scheduled in a closed time, calendars show the holiday, and sessions already booked can be marked with the Holiday status from here. See [holidays](../holidays/README.md).
+
 ### Ask VitalHIS
 Off by default: whether staff can use the AI chat. It can't be turned on until a provider is set up on the server. See [ai-chat](../ai-chat/README.md).
 
+### Cancellations
+Off by default: when turned on, changing a session's [Session Status](../session-status/README.md) in this app also sets whether it is billable and switches to the matching cancellation fee service (with a monthly free emergency cancellation allowance per client). Changes made in Clockify never trigger it. See [cancellation-policy](../cancellation-policy/README.md).
+
 ### Clockify names
-How the app reads Clockify service and tag names (the therapist assistant's service, which services and tags mean a cancelled session, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md).
+How the app reads Clockify service, tag, and Session Status names (the therapist assistant's service, which services, tags, and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
 
 ### Notifications
 Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
@@ -38,7 +45,7 @@ Which notifications owners and admins get, grouped by module (today **Therapists
 States: loading skeleton, error with retry, no-access for roles without `users.manage`. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 
@@ -51,7 +58,7 @@ Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/s
 The server applies the switches itself, not just the UI: with Where they work off, every query that reads a therapist's settings for a check sees none (`workSettingsSql` in `apps/api/src/lib/clinic-settings.ts`).
 
 ## Access & audit
-- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules only the name (`{ changed: ['nameRules'] }`). Saving the same values writes nothing.
+- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing.
 
 ## Notes
 - Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit).

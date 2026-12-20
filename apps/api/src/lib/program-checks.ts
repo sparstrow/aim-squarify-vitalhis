@@ -1,6 +1,7 @@
 import {
   availabilityConflict,
   clientAwayAt,
+  closedAt,
   type BookingStatus,
   type ProgramBilling,
   type ProgramWarning,
@@ -13,13 +14,14 @@ import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { excludedSql } from './exclusions.ts';
+import { loadClosedDays } from './holidays.ts';
 
 /**
  * Checks for Programs & events (step 2), returned on GET /api/programs/:id only for callers with
  * `schedule.plan` (omitted otherwise). Reuses `checkDrafts` with `ignoreEntryIds` so the program's
  * own linked Clockify entries never count against it.
  *
- * - Therapist rows: hours, time off, location, employment, not_bookable, other Clockify bookings.
+ * - Therapist rows: clinic closed, hours, time off, location, employment, not_bookable, other Clockify bookings.
  *   No client-related or dyad warnings; never clashes with this program's own billed sessions.
  * - `session` client rows (when caller has `billing.status`): run through `checkDrafts` together so
  *   two clients on one therapist produce `dyad` or a clash (`staff_booked` / `dyad_refused`).
@@ -161,6 +163,7 @@ export async function checkProgram(
   if (staffRows.length > 0) {
     const staffIds = [...new Set(staffRows.map((r) => r.staff_id))];
     const hours = await loadScheduleHours(q, staffIds);
+    const closedDays = await loadClosedDays(q, minDate, maxDate);
     const off = await q.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
       `SELECT t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
               ${timeOffHoursSql('t')} AS hours, t.status
@@ -200,6 +203,8 @@ export async function checkProgram(
       else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= day.date) && (h.endsOn === null || day.date <= h.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
+      const closed = closedAt(closedDays, span, location);
+      if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
 
       if (r.clockify_user_id) {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   can,
+  closedAt,
   programBookSchema,
   programInputSchema,
   programPatchSchema,
@@ -26,9 +27,12 @@ import { ownSessionsUserId, seesBillable } from '../auth/scope.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { bookSession } from '../lib/book-session.ts';
+import { localSpan } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
 import { checkProgram } from '../lib/program-checks.ts';
+import { fetchStatusOptions } from '../lib/session-status.ts';
 
 /**
  * Programs & events (step 1): camps and multi-day group programs. Each day has therapists (one
@@ -1353,6 +1357,23 @@ export async function programRoutes(
         ...clientRows.map((r) => ({ kind: 'client' as const, ...r })),
       ];
 
+      const spans = new Map(tasks.map((t) => [t.id, localSpan(t.start_at, t.end_at, config.timeZone)]));
+      const dates = [...spans.values()].map((s) => s.date).sort();
+      const closedDays = dates.length ? await loadClosedDays(db, dates[0]!, dates[dates.length - 1]!) : [];
+
+      // New entries start with the status field's default; if it can't be read, the field is left out.
+      const defaultStatuses = new Map<string, Promise<string | null>>();
+      const defaultStatusOf = (w: string) => {
+        let p = defaultStatuses.get(w);
+        if (!p) {
+          p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
+            .then((o) => o.defaultValue)
+            .catch(() => null);
+          defaultStatuses.set(w, p);
+        }
+        return p;
+      };
+
       // Clockify's active project and task lists, fetched once per workspace / project for this run.
       const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
       const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
@@ -1411,6 +1432,7 @@ export async function programRoutes(
         if (!project) return fail(t, 'client_not_in_clockify');
         if (!clockifyTask) return fail(t, 'service_not_on_project');
 
+        const status = await defaultStatusOf(t.workspace_id);
         const res = await bookSession({
           db,
           api,
@@ -1426,7 +1448,10 @@ export async function programRoutes(
           end: t.end_at,
           location: prog.location,
           room: prog.room,
-          customFields,
+          customFields:
+            status && config.clockify.statusFieldId ? [...customFields, { customFieldId: config.clockify.statusFieldId, value: status }] : customFields,
+          status,
+          closed: closedAt(closedDays, spans.get(t.id)!, prog.location),
           checkRoom: false,
           onCreated: async (createdEntry) => {
             await link(t, createdEntry.id);

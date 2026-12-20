@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   page: {
@@ -53,7 +53,30 @@ export const SETTINGS_HELP = {
   },
   cancellationTags: {
     title: 'Cancelled: tags starting with',
-    body: 'A session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+    body: 'For older sessions logged before the Session Status field was added: a session with a tag that starts with one of these was cancelled (“Cancel” matches “Cancellation - 24hr Notice”).',
+    note: 'Newer sessions use the Session Status field instead of tags.',
+  },
+  statusRules: {
+    title: 'Session status',
+    body: 'How the app reads Clockify’s Session Status field to tell which sessions went as planned, were cancelled, or still need confirming. Change these if your status names in Clockify are different.',
+    note: 'Capitals and punctuation don’t matter. Put each name on its own line.',
+  },
+  completedStatus: {
+    title: 'Completed status',
+    body: 'The exact Session Status name that means the session went as planned. Nobody has to mark every session completed: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
+  },
+  cancelledStatuses: {
+    title: 'Cancelled: statuses starting with',
+    body: 'A session whose Session Status starts with one of these was cancelled. Cancelled sessions are struck through on calendars, don’t need cover, and leave the therapist free.',
+  },
+  unconfirmedStatuses: {
+    title: 'Unconfirmed: statuses starting with',
+    body: 'A session whose Session Status starts with one of these still needs a yes from the family or therapist. They show with a “To confirm” mark on calendars.',
+  },
+  holidayStatus: {
+    title: 'Holiday status',
+    body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
+    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
   },
   feeServices: {
     title: 'Other fees: services starting with',
@@ -76,5 +99,81 @@ export const SETTINGS_HELP = {
   staffLeft: {
     title: 'A therapist’s last day has passed',
     body: 'The day after a therapist’s last day, the app sets them to inactive and turns their app account off. With this on, owners and admins get a notification when that happens.',
+  },
+  cancellations: {
+    title: 'Cancellations',
+    body: 'Controls whether changing a session’s status in VitalHIS automatically updates billing and switches to a cancellation fee service. Off by default.',
+    note: 'Only applies to status changes made in VitalHIS. Changes made directly in Clockify never trigger it, and booking a new session never applies it.',
+  },
+  statusBillingEnabled: {
+    title: 'Set billing from the session status',
+    body: 'When turned on, changing a session’s status in the edit or bulk-edit form applies the rules below to whether the session is billed and which service it uses.',
+    note: 'While off, you can still edit and save the rules below, but nothing runs until you switch this on. Changes made directly in Clockify never trigger it.',
+  },
+  cancellationStatuses: {
+    title: 'What each status does',
+    body: 'Groups Clockify Session Status names by what they do to billing. Matching checks the start of the status name and ignores capitals and punctuation.',
+    note: 'Put each name on its own line. Changing back to a normal status restores the original service and billing.',
+  },
+  notBilledStatuses: {
+    title: 'Not billed: statuses starting with',
+    body: 'Sessions changed to one of these statuses are marked non-billable while keeping their original service (for example, more than 24 hours’ notice or therapist cancellation).',
+  },
+  lateFeeStatuses: {
+    title: 'Late cancellation: statuses starting with',
+    body: 'Sessions changed to one of these statuses (such as less than 24 hours’ notice or No Show) are saved as free if the client has one left this month; otherwise they are billed with the matching cancellation fee service.',
+    note: 'A session that wasn’t billed to begin with stays non-billable and doesn’t use a free cancellation.',
+  },
+  freeCancellations: {
+    title: 'Free cancellations',
+    body: 'How many late cancellations each client gets without charge per calendar month (in the clinic’s time zone), and which status they are saved under.',
+  },
+  freePerMonth: {
+    title: 'Free cancellations per month',
+    body: 'How many free late cancellations a client gets in a calendar month (0 to 31). Set to 0 to apply the cancellation fee on every late cancellation.',
+  },
+  freeCovers: {
+    title: 'One free cancellation covers',
+    body: 'Whether one free cancellation covers every late cancellation for that client on the same day, or only one session.',
+    options: [
+      { value: 'day', label: 'The whole day', desc: 'All late cancellations for the client on the same day count as one free cancellation.' },
+      { value: 'session', label: 'One session', desc: 'Each free late cancellation counts toward the monthly limit on its own.' },
+    ],
+  },
+  freeStatus: {
+    title: 'Free cancellation status',
+    body: 'The exact Clockify Session Status name saved when a late cancellation is covered as free (for example, “Free Emergency Cancellation”).',
+    note: 'Must match a choice in Clockify’s Session Status field. Picking this status by hand still saves it as not billed, and warns if the client has already used their free cancellations for the month.',
+  },
+  cancellationFees: {
+    title: 'Cancellation fee services',
+    body: 'Maps each therapy service to the cancellation fee service that replaces it when a late cancellation is billed. The 50% rate lives on that fee service in Clockify.',
+    note: 'Matches the start of the service name (longest match wins; capitals and punctuation don’t matter). If a client has no matching fee service, billing stays as it is.',
+  },
+  holidays: {
+    title: 'Holidays',
+    body: 'One list of the days, or parts of a day, the clinic or a location is closed. Nothing is booked, moved or published in a closed time, new drafts skip it, the Slot Finder leaves the day out, and the calendar marks it.',
+    note: 'Needs the Edit locations permission. Changes apply straight away and are recorded in the audit log.',
+  },
+  holidaysCard: {
+    title: 'Closed days',
+    body: 'Upcoming closures are listed by their next date; past ones stay collapsed under Over. Sessions booked before a holiday was added are never changed automatically.',
+  },
+  holidayWhere: {
+    title: 'Where',
+    body: 'Whole clinic closes every session, including in-home and online ones. Picking one location only closes sessions at that location and leaves the rest open.',
+  },
+  holidayAllDay: {
+    title: 'Closed all day',
+    body: 'On closes the whole day. Turn it off for a half day or partial closure (such as closing from 1:00 PM to the end of the day).',
+  },
+  holidayRepeats: {
+    title: 'Every year',
+    body: 'Repeats on the same date every year starting from the date you entered. A Feb 29 holiday only falls in leap years.',
+  },
+  holidayMark: {
+    title: 'Mark booked sessions',
+    body: 'Changes the Session Status in Clockify of every non-cancelled session still booked on this holiday’s next date. If the cancellation policy is on, billing follows it.',
+    note: 'Needs the Edit sessions permission.',
   },
 } satisfies HelpMap;

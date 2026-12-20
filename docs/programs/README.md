@@ -20,6 +20,7 @@ Camp). A program has:
 
 **Booking & retry (`POST /api/programs/:id/book`):**
 
+- A day the clinic is closed (Settings, Holidays) shows a warning and its rows fail with `clinic_closed`; a session already in Clockify is still linked. New entries get the session status field's default.
 - Booking is refused until at least one day exists, every enrolled client has **Prepaid** or
   **Regular session** chosen, every **Regular session** client-day has a therapist and service, and
   (if any therapist is assigned) the program's project, service and tag are set.
@@ -70,7 +71,7 @@ Martin* for *ABA Direct - Clinic* — showing a `dyad` and `camp_overlap`. One m
 Bennett*) is on Thursday with billing unchosen, so booking is refused until *Prepaid* or *Regular
 session* is picked.
 
-## Data model (`apps/api/migrations/0062_programs.sql`)
+## Data model (`apps/api/migrations/0065_programs.sql`)
 
 | Table | Purpose |
 |---|---|

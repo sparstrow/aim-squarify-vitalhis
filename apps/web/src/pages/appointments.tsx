@@ -7,6 +7,7 @@ import {
   Calendar,
   CalendarX2,
   CircleDollarSign,
+  CircleDot,
   Clock,
   CloudOff,
   Command as CommandIcon,
@@ -65,6 +66,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
+import { SessionStatusBadge } from '@/components/session-status';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
@@ -111,6 +113,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 const COLUMN_HELP: Record<string, HelpEntry> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
+  status: APPOINTMENTS_HELP.status,
   billable: APPOINTMENTS_HELP.billable,
   tags: APPOINTMENTS_HELP.tags,
 };
@@ -355,6 +358,7 @@ const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
   staff: 'Staff',
   location: 'Location',
   room: 'Room',
+  status: 'Status',
   date: 'Date',
   billable: 'Billable',
 };
@@ -369,6 +373,7 @@ const FIELD_LABELS: Record<AppointmentFilterField, string> = {
   staff: 'Staff',
   location: 'Location',
   room: 'Room',
+  status: 'Status',
   billable: 'Billable',
   duration: 'Duration',
   date: 'Date',
@@ -393,6 +398,8 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
       return row.location || null;
     case 'room':
       return row.room || null;
+    case 'status':
+      return row.status?.label ?? null;
     case 'date':
       return toInputDate(new Date(row.startAt));
     case 'billable':
@@ -513,6 +520,7 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', width: 156, sortKey: 'staff' },
       ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
       ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
+      { key: 'status', label: 'Status', width: 212, sortKey: 'status' },
       ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
       { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
@@ -601,6 +609,7 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', kind: 'enum', icon: Users, options: toOptions(facets.data?.staff) },
       ...(locationsOn ? [{ key: 'location' as const, label: 'Location', kind: 'enum' as const, icon: MapPin, options: toOptions(facets.data?.location) }] : []),
       ...(roomsOn ? [{ key: 'room' as const, label: 'Room', kind: 'enum' as const, icon: DoorOpen, options: toOptions(facets.data?.room, true) }] : []),
+      { key: 'status', label: 'Status', kind: 'enum', icon: CircleDot, options: toOptions(facets.data?.status) },
       ...(seesBillable
         ? [
             {
@@ -964,6 +973,8 @@ export function AppointmentsPage() {
         return <NotSetBadge value={a.location} />;
       case 'room':
         return <NotSetBadge value={a.room} />;
+      case 'status':
+        return <SessionStatusBadge status={a.status} />;
       case 'billable':
         return a.billable === null ? null : <BillableBadge billable={a.billable} />;
       case 'tags':
@@ -1498,7 +1509,12 @@ export function AppointmentsPage() {
                         const groupSwatch =
                           effectiveGroupBy === 'billable' && g.key !== null ? (
                             <BillableBadge billable={g.key === 'true'} />
+                          ) : effectiveGroupBy === 'status' && g.key !== null && g.rows[0]?.status ? (
+                            <SessionStatusBadge status={g.rows[0].status} />
                           ) : undefined;
+                        const hideGroupLabel =
+                          (effectiveGroupBy === 'billable' && g.key !== null) ||
+                          (effectiveGroupBy === 'status' && g.key !== null && !!g.rows[0]?.status);
 
                         return (
                           <Fragment key={g.id}>
@@ -1506,7 +1522,7 @@ export function AppointmentsPage() {
                               colSpan={totalColSpan}
                               groupKey={g.key}
                               label={groupLabel}
-                              hideLabel={effectiveGroupBy === 'billable' && g.key !== null}
+                              hideLabel={hideGroupLabel}
                               swatch={groupSwatch}
                               count={g.count}
                               totalSeconds={g.totalSeconds}

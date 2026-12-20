@@ -21,6 +21,7 @@ export function AvailabilityWarning({
   projectId,
   service,
   onConflict,
+  onClosed,
 }: {
   appointmentId: string;
   start: Date | null;
@@ -33,6 +34,7 @@ export function AvailabilityWarning({
   /** The form's service name; null = the session's own. */
   service?: string | null;
   onConflict: (c: boolean) => void;
+  onClosed?: (name: string | null) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
@@ -51,15 +53,24 @@ export function AvailabilityWarning({
   // Sessions that make a dyad aren't a double-booking.
   const booked = dyad === 'ok' ? 0 : sessions;
   const clientAway = body ? !!check.data?.clientAway : false;
+  const closed = body ? (check.data?.closed ?? null) : null;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, outside, wrongSetting, excluded, keep, onConflict]);
-  if (!conflict && !sessions && !clientAway && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, onConflict]);
+  useEffect(() => onClosed?.(closed), [closed, onClosed]);
+  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
   return (
     <div className="space-y-2">
+      {closed && (
+        <Alert variant="destructive" role="alert">
+          <CircleSlash aria-hidden="true" />
+          <AlertTitle>The clinic is closed then: {closed}</AlertTitle>
+          <AlertDescription>A session already booked then can stay, or have its status changed, but a session can’t be moved to a closed time.</AlertDescription>
+        </Alert>
+      )}
       {excluded && (
         <Alert variant="destructive" role="alert">
           <CircleSlash aria-hidden="true" />

@@ -21,6 +21,7 @@ export async function mirrorCreatedEntry(
     customFields: EntryUpdate['customFields'];
     location: string | null;
     room: string | null;
+    status: string | null;
   },
 ): Promise<string> {
   const { created } = a;
@@ -33,8 +34,8 @@ export async function mirrorCreatedEntry(
     `INSERT INTO clockify_time_entries
         (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name,
          clockify_task_id, task_name, start_at, end_at, duration_seconds, billable, tags,
-         location, room, raw, source_hash, last_changed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, '', now())
+         location, room, session_status, raw, source_hash, last_changed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, '', now())
      ON CONFLICT (workspace_id, clockify_id) DO UPDATE SET last_changed_at = clockify_time_entries.last_changed_at
      RETURNING id`,
     [
@@ -53,6 +54,7 @@ export async function mirrorCreatedEntry(
       a.tags.map((t) => t.name),
       a.location,
       a.room,
+      a.status,
       // The report's shape, so an edit before the next sync isn't taken for a change in Clockify.
       JSON.stringify({
         _id: created.id,

@@ -184,13 +184,12 @@ describe('locations, units and rooms', () => {
     expect((await req('DELETE', `/api/locations/${loc.id}/units/${unitId}`)).statusCode).toBe(404);
   });
 
-  it('replaces hours and holidays', async () => {
+  it('replaces hours', async () => {
     const body = {
       hours: [
         { weekday: 1, opens: '08:00', closes: '18:00' },
         { weekday: 6, opens: '09:00', closes: '13:00' },
       ],
-      holidays: [{ name: 'Christmas Day', date: '2026-12-25', repeatsYearly: true }],
     };
     const res = await req('PUT', `/api/locations/${loc.id}/hours`, owner, body);
     expect(res.statusCode).toBe(200);
@@ -199,7 +198,7 @@ describe('locations, units and rooms', () => {
     expect((await req('PUT', `/api/locations/${loc.id}/hours`, owner, twice)).statusCode).toBe(400);
     expect((await req('PUT', `/api/locations/${loc.id}/hours`, owner, { ...body, hours: [{ weekday: 2, opens: '18:00', closes: '08:00' }] })).statusCode).toBe(400);
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'location.hours_updated'`);
-    expect(rows[0].metadata).toEqual({ openDays: 2, holidays: 1 });
+    expect(rows[0].metadata).toEqual({ openDays: 2 });
   });
 
   it('removes a room, then the location with everything in it', async () => {

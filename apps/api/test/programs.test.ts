@@ -57,6 +57,10 @@ class FakeClockify {
   async listTasks(_ws: string, projectId: string) {
     return this.tasksByProject.get(projectId) ?? [];
   }
+  statusDefault: string | null = null;
+  async listCustomFields() {
+    return [{ id: 'f-status', name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Scheduled'], defaultValue: this.statusDefault }];
+  }
   async createEntry(workspaceId: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
     this.creates.push({ workspaceId, userId, body });
     await this.onCreate?.(userId, body);
@@ -130,7 +134,7 @@ async function insertEntry(workspaceId: string, projectId: string, userId: strin
 
 beforeAll(async () => {
   t = await setup(
-    { CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_LOCATION_FIELD_ID: 'f-loc', CLOCKIFY_ROOM_FIELD_ID: 'f-room' },
+    { CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_LOCATION_FIELD_ID: 'f-loc', CLOCKIFY_ROOM_FIELD_ID: 'f-room', CLOCKIFY_STATUS_FIELD_ID: 'f-status' },
     {
       async requestClockifySync(userId, opts) {
         syncRequests.push({ userId, delaySeconds: opts?.delaySeconds });
@@ -1769,5 +1773,38 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     await t.db.query(`UPDATE clockify_time_entries SET billable = true WHERE clockify_id = 'matched-non-billable-a'`);
     const fixedDetail = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
     expect('notBillable' in fixedDetail.days[0]!.clients.find((c) => c.clientId === clientA)!).toBe(false);
+  });
+
+  it('warns about and refuses a day the clinic is closed, and gives new entries the default session status', async () => {
+    fake.statusDefault = 'Scheduled';
+    await t.db.query(`INSERT INTO clinic_holidays (name, on_date, repeats_yearly) VALUES ('Test Closure', '2027-11-02', false)`);
+    const prog = await createProg({ name: 'Closure Camp', clientId: campProject, serviceId: svcCamp, tagId: 'tag-camp', tagName: 'Camp' });
+    const day = (date: string) => ({ date, start: '13:00', minutes: 180, label: null, staffIds: [staffAnn], clients: [{ clientId: clientA, staffId: staffBob, serviceId: svcOt }] });
+    const planned = await savePlan(prog.id, {
+      version: prog.version,
+      clients: [{ clientId: clientA, billing: 'session' }],
+      days: [day('2027-11-01'), day('2027-11-02')],
+    });
+    const closed = { kind: 'clinic_closed', name: 'Test Closure' };
+    expect(planned.days[0]!.staff[0]!.warnings).not.toContainEqual(closed);
+    expect(planned.days[1]!.staff[0]!.warnings).toContainEqual(closed);
+    expect(planned.days[1]!.clients[0]!.warnings).toContainEqual(closed);
+
+    const before = fake.creates.length;
+    const booked = (await book(prog.id, planned.version)).json() as ProgramBookResult;
+    expect({ created: booked.created, failed: booked.failed, errors: booked.errors }).toEqual({
+      created: 2,
+      failed: 2,
+      errors: [{ code: 'clinic_closed', count: 2 }],
+    });
+    const sent = fake.creates.slice(before);
+    expect(sent).toHaveLength(2);
+    for (const c of sent) expect(c.body.customFields).toContainEqual({ customFieldId: 'f-status', value: 'Scheduled' });
+    const { rows } = await t.db.query<{ session_status: string | null }>(
+      `SELECT session_status FROM clockify_time_entries WHERE start_at::date = '2027-11-01' AND workspace_id = $1`,
+      [WS],
+    );
+    expect(rows.map((r) => r.session_status)).toEqual(['Scheduled', 'Scheduled']);
+    fake.statusDefault = null;
   });
 });

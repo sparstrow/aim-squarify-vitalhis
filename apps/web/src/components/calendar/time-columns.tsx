@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { sessionEnd, toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { SessionChip, type ChipField } from './session-chip';
 import { UnavailableOverlay } from './availability';
 import { clientDay, ClientDayLabels, ClientDayOverlay, type ClientDays } from './client-days';
+import { closedAccessibleText, ClosedDayOverlay } from './closed-days';
 
 export interface TimeColumn {
   key: string;
@@ -21,6 +22,8 @@ export interface TimeColumn {
   staffId?: string;
   /** One client's column: mark the days they've left and their time off. */
   client?: ClientDays;
+  /** Clinic or location closures on this column's day. */
+  closed?: readonly ClosedDay[];
 }
 
 interface Placed {
@@ -251,8 +254,15 @@ export function TimeColumns({
           const placed = packColumn(c.sessions, startHour, endHour, hourHeight);
           const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
           const showNow = c.highlight && nowTop >= 0 && nowTop <= bodyHeight;
+          const closedNote = closedAccessibleText(c.closed);
           return (
-            <div key={c.key} role="gridcell" aria-label={`${c.label}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`} className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')} style={{ height: bodyHeight }}>
+            <div
+              key={c.key}
+              role="gridcell"
+              aria-label={`${c.label}${closedNote ? `, ${closedNote}` : ''}: ${c.sessions.length} ${c.sessions.length === 1 ? 'session' : 'sessions'}`}
+              className={cn('relative border-l', c.highlight && 'bg-primary/[0.03]')}
+              style={{ height: bodyHeight }}
+            >
               {hours.map((h) => (
                 <div
                   key={h}
@@ -263,6 +273,7 @@ export function TimeColumns({
                   onClick={onSlotOpen && ((e) => onSlotOpen(c, h * 60 + Math.min(45, Math.floor((e.nativeEvent.offsetY / hourHeight) * 4) * 15)))}
                 />
               ))}
+              <ClosedDayOverlay closed={c.closed} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />
               {c.staffId && <UnavailableOverlay staffId={c.staffId} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
               {c.client && <ClientDayOverlay client={c.client} day={c.day} startHour={startHour} endHour={endHour} hourHeight={hourHeight} />}
               {!c.sessions.length && emptyColumnHint && (

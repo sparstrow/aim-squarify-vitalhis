@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   ChevronsUpDown,
+  CircleDot,
   Clock,
   DoorOpen,
   Lock,
@@ -26,8 +27,10 @@ import {
   type EditOptions,
   type NamedOption,
   type ServiceOptions,
+  type StatusPreview,
+  type StatusPreviewResponse,
 } from '@vitalhis/shared';
-import { useNameRules } from '@/lib/clinic-settings';
+import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,6 +52,7 @@ import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -71,6 +75,8 @@ interface FormState {
   tagIds: string[];
   location: string;
   room: string;
+  /** Non-null only when the person picked a status different from the preselected one. */
+  status: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -88,6 +94,7 @@ function toForm(a: AppointmentDetail): FormState {
     tagIds: a.tagIds,
     location: a.location ?? '',
     room: a.room ?? '',
+    status: null,
   };
 }
 
@@ -110,6 +117,7 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
+    ...(f.status !== null ? { status: f.status } : {}),
   };
 }
 
@@ -316,6 +324,8 @@ export function TagPicker(props: {
 
 function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
   const rules = useNameRules();
+  const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
+  const seesBilling = useCan('billing.status') && a.billable !== null;
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => toForm(a), [a]);
@@ -323,7 +333,14 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [closedName, setClosedName] = useState<string | null>(null);
   const dirty = !sameForm(form, initial);
+  const moved =
+    form.date !== initial.date ||
+    form.startTime !== initial.startTime ||
+    form.durationMinutes !== initial.durationMinutes ||
+    form.location.trim() !== initial.location.trim();
+  const closedBlocked = !!closedName && moved;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const options = useQuery({
@@ -341,6 +358,17 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
+  const statusPreview = useQuery({
+    queryKey: ['appointments', 'status-preview', [a.id], form.status],
+    queryFn: () =>
+      api<StatusPreviewResponse>('/appointments/status-preview', {
+        method: 'POST',
+        body: { ids: [a.id], status: form.status! } satisfies StatusPreview,
+      }),
+    enabled: form.status !== null,
+    retry: false,
+  });
+
   const save = useMutation({
     mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
     onSuccess: (saved) => {
@@ -354,6 +382,21 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
   const start = startOf(form);
   const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
+  const statuses = options.data?.statuses ?? [];
+  const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
+  const manualBillingChange =
+    form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
+  const statusPreviewNote =
+    form.status !== null
+      ? statusPreviewMessage({
+          data: statusPreview.data,
+          isLoading: statusPreview.isPending,
+          isError: statusPreview.isError,
+          seesBilling,
+          manualOverride: manualBillingChange,
+          policyEnabled,
+        })
+      : null;
   const update = toUpdate(form);
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
@@ -366,7 +409,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty && !roomBlocked) save.mutate(update);
+        if (update && dirty && !roomBlocked && !closedBlocked) save.mutate(update);
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -527,6 +570,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
           onConflict={setUnavailable}
+          onClosed={setClosedName}
         />
 
         <PlacePicker
@@ -542,6 +586,33 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           onBlocked={setRoomBlocked}
           suggestions={filterOptions}
         />
+
+        {statuses.length > 0 && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.statusEdit}>
+              <Label htmlFor={`${ids}-status`}>Status</Label>
+            </HelpTarget>
+            <StatusSelect
+              id={`${ids}-status`}
+              value={form.status ?? baseStatus}
+              options={statuses}
+              onChange={(v) => set({ status: v === baseStatus ? null : v })}
+            />
+            <p
+              aria-live="polite"
+              className={cn(
+                'text-xs',
+                statusPreviewNote
+                  ? statusPreviewNote.tone === 'warning'
+                    ? 'text-amber-700 dark:text-warning'
+                    : 'text-muted-foreground'
+                  : 'sr-only',
+              )}
+            >
+              {statusPreviewNote?.text ?? ''}
+            </p>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <HelpTarget help={APPOINTMENTS_HELP.tags}>
@@ -568,13 +639,13 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
-          <span className={cn('size-1.5 rounded-full', dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-          {!update ? 'Pick a client, date and time' : dirty ? 'Unsaved changes' : 'No changes'}
+          <span className={cn('size-1.5 rounded-full', closedBlocked ? 'bg-destructive' : dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+          {!update ? 'Pick a client, date and time' : closedBlocked ? 'The clinic is closed then' : dirty ? 'Unsaved changes' : 'No changes'}
         </span>
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
@@ -670,6 +741,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<CircleDot />} label="Status" help={APPOINTMENTS_HELP.status}>
+              <SessionStatusBadge status={a.status} />
             </DetailRow>
             {a.billable !== null && (
               <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>

@@ -1,7 +1,7 @@
 # Locations
 
 ## Overview
-The clinic's places at `/locations` (sidebar **Locations**, or the command palette): **Location → Unit (optional) → Room**. It also covers each location's opening hours and holidays, and how full each place got in a week.
+The clinic's places at `/locations` (sidebar **Locations**, or the command palette): **Location → Unit (optional) → Room**. It also covers each location's opening hours, and how full each place got in a week. (Clinic holidays moved to **Settings → Holidays**; see [holidays](../holidays/README.md).)
 
 **Layout** (after the prototype's Locations page):
 - A **Structure** tree on the left (wide screens only): All locations, then each location, with its units when selected.
@@ -33,10 +33,10 @@ It has two tabs:
   - Busiest moment: "peak / capacity", red with minutes over capacity when exceeded.
 - A line under the table counts the sessions with no (or an unknown) room.
 
-**Hours & holidays**
+**Opening hours**
 - One opening span per weekday, on 15-minute steps.
-- Holidays, each with a name, a date and "Every year".
 - Edited as a draft and saved together. Leaving with unsaved changes asks first.
+- Holidays moved from here to **Settings → Holidays** ([holidays](../holidays/README.md)), where one list covers the whole clinic or a single location.
 
 **A unit.** The same Overview, limited to its rooms. It has Rename and Remove; removing a unit keeps its rooms directly under the location.
 
@@ -105,7 +105,7 @@ Migration `0017_locations.sql`. Not PHI.
   - `discipline_ids uuid[]`: empty means any. Checked against `disciplines` by the API.
   - Timestamps, `deleted_at`.
 - `location_hours`: `(location_id, weekday 1–7)` primary key, `opens < closes`. Replaced as a whole.
-- `location_holidays`: `(location_id, on_date)` primary key, `name`, `repeats_yearly`. Replaced as a whole.
+- `location_holidays` was replaced by `clinic_holidays` in migration `0064_clinic_holidays.sql` (see [holidays](../holidays/README.md)).
 
 Permissions `locations.read` and `locations.edit` are added to `role_permissions`:
 - Owner and Admin: both.
@@ -116,11 +116,11 @@ Shapes are in `packages/shared/src/locations.ts`.
 
 | Method & path | Permission | Does |
 |---|---|---|
-| `GET /api/locations` | `locations.read` | Locations with units, rooms, hours and holidays. Disciplines. Clockify Location / Room no. values from the last year with session counts and their match, plus sessions without a Location |
+| `GET /api/locations` | `locations.read` | Locations with units, rooms and weekly hours. Disciplines. Clockify Location / Room no. values from the last year with session counts and their match, plus sessions without a Location |
 | `POST /api/locations` | `locations.edit` | Add a location (201). 409 `duplicate_name` / `duplicate_value` |
 | `PUT /api/locations/:id` | `locations.edit` | Change name, Clockify value, address |
 | `DELETE /api/locations/:id` | `locations.edit` | Soft-delete it with its units and rooms (204) |
-| `PUT /api/locations/:id/hours` | `locations.edit` | Replace weekly hours and holidays. 400 if a weekday or holiday date repeats, or opening isn't before closing |
+| `PUT /api/locations/:id/hours` | `locations.edit` | Replace weekly hours. 400 if a weekday repeats, or opening isn't before closing |
 | `POST / PUT / DELETE /api/locations/:id/units[/:unitId]` | `locations.edit` | Add, rename, remove a unit. Removing keeps its rooms, without a unit |
 | `POST / PUT / DELETE /api/locations/:id/rooms[/:roomId]` | `locations.edit` | Add, change, remove a room. 400 `invalid_unit` / `invalid_discipline`, 409 `duplicate_value`, up to 100 rooms per location |
 | `POST /api/locations/room-availability` | `appointments.edit` or `appointments.create` | For a session being edited (`appointmentId`) or booked for a therapist (`staffId`; exactly one of the two), with `start`, `end`, `location`, `projectId`, `service` name: every room at that location with capacity, sessions already in it at once during that time, `joins`, `full`, and whether it fits the service's discipline. The session itself is left out of the counts |
@@ -130,7 +130,7 @@ Shapes are in `packages/shared/src/locations.ts`.
 - Reads of the settings aren't audited: no person is named.
 - Changes are audited inside their transaction:
   - `location.created` / `updated` (`changed` fields) / `deleted` (`rooms`, `units` counts).
-  - `location.hours_updated` (`openDays`, `holidays`).
+  - `location.hours_updated` (`openDays`).
   - `location_unit.created` / `updated` / `deleted` (`roomsMoved`).
   - `room.created` / `updated` (`changed`, `capacity`) / `deleted`.
 - `GET /api/locations/usage` reads session data, so it writes `locations.usage_viewed` with the range and counts only.
@@ -140,4 +140,4 @@ Shapes are in `packages/shared/src/locations.ts`.
 ## Notes
 - No floor-plan editor: the mini-maps are drawn from capacity, not drawn by hand.
 - Room disciplines decide which rooms the session form offers. The API doesn't refuse a room for another discipline.
-- Holidays don't yet affect the Calendar or Availability.
+- Clinic holidays are managed under **Settings → Holidays** and apply across booking, drafts, Slot Finder, cover and calendars (see [holidays](../holidays/README.md)).

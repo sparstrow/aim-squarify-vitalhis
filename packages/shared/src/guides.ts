@@ -547,6 +547,7 @@ export const GUIDES: Guide[] = [
       { when: 'Two regular clients share one therapist (dyad)', shows: 'Each gets their own billable session on their own project with that therapist. The row notes the dyad (or warns if a client refuses dyads).' },
       { when: 'A therapist’s camp entry overlaps their client sessions', shows: 'Both are booked in Clockify and the row marks the overlap. Any pay calculation from Clockify hours must count that overlapping time once.' },
       { when: 'A session is already in Clockify', shows: 'Booking links the existing entry instead of creating a duplicate. If a linked entry lacks the tag or isn’t billable, the row flags it.' },
+      { when: 'A day falls on a clinic holiday', shows: 'The day shows a Clinic closed warning and its rows aren’t booked. Change the day, or the holiday in Settings.' },
       { when: 'A row couldn’t be booked', shows: 'The summary shows how many failed and marks each failed row in red with the reason so you can fix it and book again. If Clockify didn’t confirm, wait for the next sync first.' },
       { when: 'You need to change something already booked', shows: 'Booked rows, their day’s time and the shared Clockify details are locked. Delete the session on Appointments first, then sync or edit.' },
       { when: 'Someone else changed the program', shows: 'Saving or booking stops with Program changed elsewhere (or Couldn’t book) and a Reload button. Click Reload to load the latest version first.' },
@@ -1036,22 +1037,164 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'holidays',
+    area: 'Admin',
+    title: 'Add a clinic holiday',
+    summary:
+      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Nothing can be booked, moved or published during a holiday, new drafts and Slot Finder skip it, and the calendar shows it. Sessions already booked are never changed automatically.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
+        shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
+      },
+      {
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
+      },
+      {
+        text: 'If sessions were already booked before you added the holiday, click Mark as Holiday beside that holiday to mark them all with the Holiday status. Nothing is marked automatically, and marking changes billing only if the cancellation policy is on.',
+        shot: { src: 'holidays-mark.png', caption: 'Marking sessions still booked on a holiday.' },
+      },
+      {
+        text: 'Open the Calendar: the closed day or hours are shaded with the holiday’s name. Whole-clinic holidays cover in-home and online sessions too. Sessions booked directly in Clockify aren’t stopped.',
+        shot: { src: 'holidays-calendar.png', caption: 'The calendar showing a clinic holiday.' },
+      },
+    ],
+    situations: [
+      { when: 'Someone tries to book a session on a holiday', shows: 'Booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'A weekly series crosses a holiday', shows: 'The session on the holiday is skipped, while the rest of the series is booked as usual.' },
+      { when: 'You start a draft week that has a holiday', shows: 'New drafts leave out sessions that fall in the closed time. Existing drafts show a warning and publishing refuses them.' },
+      { when: 'Someone tries to move an existing session onto a holiday', shows: 'Saving is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'Sessions were already booked before the holiday was added', shows: 'They stay as they are until you mark them from Settings → Holidays. Marking sets their status to Holiday and changes billing only if the cancellation policy is on.' },
+      { when: 'The clinic is closed for only half a day', shows: 'Only sessions overlapping those hours are blocked and marked; the rest of the day stays open.' },
+      { when: 'Only one location is closed', shows: 'Only sessions at that location are blocked and shown as closed. Whole-clinic holidays cover in-home and online sessions too.' },
+      { when: 'A holiday moves each year, like Good Friday', shows: 'Leave Every year off and add it each year. Every year is for fixed dates only.' },
+      { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions already marked with the Holiday status stay marked.' },
+    ],
+  },
+  {
+    id: 'session-status',
+    area: 'Calendar and sessions',
+    title: 'Mark a session cancelled, no-show or to be confirmed',
+    summary:
+      'Use Session Status to record when a session didn’t happen, won’t happen or still needs confirming. Nobody needs to mark each session completed—only mark the exceptions.',
+    who: 'Owners, admins and schedulers (anyone who can edit appointments)',
+    steps: [
+      {
+        text: 'Open Appointments (or click a session on the calendar), click the row to open its details, and click Edit. Pick the Status (such as No Show, a cancellation option, or To Be Confirmed) and click Save changes.',
+        shot: { src: 'session-status-edit.png', caption: 'Editing a session’s Status in the appointment edit sheet.' },
+      },
+      {
+        text: 'To update several sessions at once, tick their rows on the Appointments table, click Edit sessions, switch on Status, pick the new status and click Update.',
+      },
+      {
+        text: 'The status appears in the Status column on the Appointments list and on each session in the calendar.',
+        shot: { src: 'session-status-list.png', caption: 'Session statuses shown in the Appointments list.' },
+      },
+      {
+        text: 'Use Filter → Status on the Appointments page to narrow the list to cancelled, no-show, unconfirmed or scheduled sessions.',
+      },
+    ],
+    situations: [
+      {
+        when: 'An upcoming session is set to Completed or left blank',
+        shows: 'It shows as Scheduled until the session ends.',
+      },
+      {
+        when: 'Nobody marks a finished session Completed',
+        shows: 'Once the session ends, a blank status with no tags shows as Completed automatically.',
+      },
+      {
+        when: 'An older session has tags from before Session Status existed',
+        shows: 'It shows a dash when it has tags and no saved status, or Cancelled if it has a cancellation tag or cancellation fee service.',
+      },
+      {
+        when: 'A session is marked cancelled',
+        shows: 'The therapist counts as free at that time in Slot Finder, Sick-day cover and schedule checks.',
+      },
+      {
+        when: 'You change a session’s status to a cancellation',
+        shows: 'Only the status changes when the cancellation policy is off. When the policy is on, billing and the service update automatically.',
+      },
+    ],
+  },
+  {
+    id: 'cancellation-policy',
+    area: 'Calendar and sessions',
+    title: 'Let the session status set the billing',
+    summary:
+      'When the cancellation policy is on, picking a Session Status in this app also sets whether the session is billed and switches to the matching cancellation fee service when needed. It is off by default, and changes made in Clockify never trigger it.',
+    who: 'Owners and admins for the settings; owners, admins and schedulers for picking a status',
+    prereqs: [{ text: 'Know how to set a session’s status in Appointments or on the calendar.', guide: 'session-status' }],
+    steps: [
+      {
+        text: 'Open Settings → Cancellations and check the two status lists: the ones that are never billed (such as more than 24 hours’ notice, free emergency, or therapist cancellations) and the late ones that charge a fee (such as less than 24 hours’ notice or No Show).',
+        shot: { src: 'cancellation-settings.png', caption: 'Settings → Cancellations: the policy switch and status lists.' },
+      },
+      {
+        text: 'Set how many free emergency cancellations each client gets per calendar month (and whether one free cancellation covers the whole day or one session), and check which Cancellation Fee service replaces each regular service.',
+        shot: { src: 'cancellation-fees.png', caption: 'Free monthly allowance and the fee service mapping.' },
+      },
+      {
+        text: 'Switch the cancellation policy on.',
+      },
+      {
+        text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
+        shot: { src: 'cancellation-preview.png', caption: 'The preview line under Status before saving.' },
+      },
+    ],
+    situations: [
+      {
+        when: 'A client has their first late cancellation or no-show this month',
+        shows: 'The status is saved as Free Emergency Cancellation, the session is marked not billed, and the service stays as it was.',
+      },
+      {
+        when: 'The client has none left this month',
+        shows: 'The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
+      },
+      {
+        when: 'A client has two late cancellations on the same day',
+        shows: 'When free cancellations cover the day, both are covered by that one free cancellation; when set to one session, the second one uses the fee service.',
+      },
+      {
+        when: 'You picked a cancellation status by mistake and change it back',
+        shows: 'Picking a normal status (such as Completed) restores the original service and billing from before the cancellation.',
+      },
+      {
+        when: 'You changed the service or billing yourself',
+        shows: 'Your manual choice wins—the policy will not overwrite it, and changing the status later will not undo your manual edit.',
+      },
+      {
+        when: 'A fee is due, but there is no matching fee service for that client',
+        shows: 'The preview warns you, and billing and the service stay as they were.',
+      },
+      {
+        when: 'A session’s status is changed in Clockify instead of this app',
+        shows: 'Clockify sync brings in the status only; the cancellation policy never runs on Clockify changes.',
+      },
+    ],
+  },
+  {
     id: 'name-rules',
     area: 'Admin',
     title: 'Set how the app reads Clockify names',
     summary:
-      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service and tag names, using rules the clinic sets in Settings.',
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service, tag and Session Status names, using rules the clinic sets in Settings.',
     who: 'Owners and admins',
     steps: [
       {
         text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
-        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations and other fees.' },
+        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
       },
       {
         text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
       },
       {
-        text: 'Cancelled and Other fees: list the start of each name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+      },
+      {
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed.',
       },
       {
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
@@ -1061,7 +1204,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
-      { when: 'A session’s service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A session’s status, service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },

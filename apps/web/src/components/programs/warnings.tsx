@@ -15,6 +15,7 @@ export const PROGRAM_BOOK_ERRORS: Record<string, string> = {
   client_not_in_clockify: 'This client’s project isn’t active in Clockify.',
   service_not_on_project: 'The service isn’t on this project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another row.',
+  clinic_closed: 'The clinic is closed then. Change the day, or the holiday in Settings.',
   room_full: 'The room is full at this time.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',

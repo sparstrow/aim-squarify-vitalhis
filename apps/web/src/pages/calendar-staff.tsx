@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
+import { ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
@@ -462,6 +463,7 @@ export function StaffViewPage() {
   );
 
   const dayIsToday = isToday(date);
+  const dayClosed = useMemo(() => closedOnDay(data?.closed, date), [data?.closed, date]);
   const timeColumns = useMemo<TimeColumn[]>(
     () =>
       visibleStaffRows.map((row) => ({
@@ -471,6 +473,7 @@ export function StaffViewPage() {
         day: date,
         highlight: dayIsToday,
         sessions: row.sessions,
+        closed: dayClosed,
         header: (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -490,7 +493,7 @@ export function StaffViewPage() {
           </div>
         ),
       })),
-    [visibleStaffRows, date, dayIsToday, canOpenStaff],
+    [visibleStaffRows, date, dayIsToday, canOpenStaff, dayClosed],
   );
 
   if (!canRead) return <NoAccess />;
@@ -600,6 +603,7 @@ export function StaffViewPage() {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
                   {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+                  {data.closed.length > 0 && <ClosedDaysLegend />}
                 </div>
               </PhoneMore>
             ) : (
@@ -633,6 +637,8 @@ export function StaffViewPage() {
             </AlertDescription>
           </Alert>
         )}
+
+        {mode === 'day' && !unlinkedOwn && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
 
         {query.isError ? (
           <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
@@ -714,6 +720,7 @@ export function StaffViewPage() {
                       selectedId={openId}
                       onCellOpen={openCell}
                       cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
+                      closed={data!.closed}
                     />
                   ) : (
                     <TimeColumns

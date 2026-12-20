@@ -1,4 +1,4 @@
-import { Bell, Building2, CalendarCog, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
 import { allowedTo, type Permission } from '@vitalhis/shared';
 
 /**
@@ -10,6 +10,8 @@ export type SettingsPath =
   | '/settings/roles'
   | '/settings/audit-log'
   | '/settings/scheduling'
+  | '/settings/holidays'
+  | '/settings/cancellations'
   | '/settings/notifications'
   | '/settings/name-rules'
   | '/settings/ask-vitalhis';
@@ -71,6 +73,20 @@ export const SETTINGS_AREAS: SettingsArea[] = [
             icon: CalendarCog,
             permission: 'users.manage',
             keywords: 'where they work siblings together notice days proposal hold days therapist assistant attends',
+          },
+          {
+            to: '/settings/holidays',
+            label: 'Holidays',
+            icon: CalendarOff,
+            permission: 'locations.edit',
+            keywords: 'holidays closures closed days public holiday clinic closed yearly part day',
+          },
+          {
+            to: '/settings/cancellations',
+            label: 'Cancellations',
+            icon: CalendarX2,
+            permission: 'users.manage',
+            keywords: 'cancellation policy billing session status free emergency late fee no show 24h notice',
           },
         ],
       },

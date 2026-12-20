@@ -49,7 +49,7 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
   - **a copy of last week in Clockify**: last week's client sessions a week later, start rounded to 5 minutes and length to whole 5 minutes; non-client work (no client service) and sessions past midnight are left out;
   - **a copy of an earlier draft**, same days and times;
   - **empty**.
-  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify".
+  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Sessions that fall in a [clinic holiday](../holidays/README.md) are also left out (`closed` count), existing drafts show a `clinic_closed` warning, and publishing refuses closed sessions.
 - **Draft sessions** show with a dashed blue outline on top of the week's Clockify sessions (a **Draft** key joins the colour legend). **Only draft sessions** hides the Clockify ones. In Day mode (Staff view) only that day's drafts show.
 - Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, length, location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
 - **Just this week / From now on** on every change and on **Remove**:

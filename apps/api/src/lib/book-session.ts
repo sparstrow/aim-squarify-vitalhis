@@ -1,9 +1,11 @@
 import type { FastifyRequest } from 'fastify';
+import type { ClosedDay } from '@vitalhis/shared';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { norm, roomOccupancy } from '../routes/locations.ts';
+import { closedMessage } from './holidays.ts';
 
 /**
  * Books one session in Clockify: checks for a live duplicate in our mirror, optionally checks room
@@ -15,7 +17,7 @@ import { norm, roomOccupancy } from '../routes/locations.ts';
 /** Matches no session: room checks for a session that doesn't exist yet. */
 const NO_SESSION = '00000000-0000-0000-0000-000000000000';
 
-export type BookSessionErrorCode = 'room_full' | 'unconfirmed' | 'plan_date_range' | 'locked' | 'clockify_failed';
+export type BookSessionErrorCode = 'clinic_closed' | 'room_full' | 'unconfirmed' | 'plan_date_range' | 'locked' | 'clockify_failed';
 
 export type BookSessionResult =
   | { status: 'created'; id: string; clockifyId: string; created: ApiEntry }
@@ -38,6 +40,10 @@ export interface BookSessionInput {
   location: string | null;
   room: string | null;
   customFields: EntryUpdate['customFields'];
+  /** The session status sent in `customFields`, for our mirror. */
+  status: string | null;
+  /** The clinic holiday this session falls in, if any: an entry already in Clockify is still found, a new one is refused. */
+  closed?: ClosedDay;
   /** Check room capacity before creating (default true). Programs skip this. */
   checkRoom?: boolean;
   /** Runs right after Clockify confirms the create and before mirroring (e.g. to persist the entry id first). */
@@ -63,6 +69,8 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
     location,
     room,
     customFields,
+    status,
+    closed,
     checkRoom = true,
     onCreated,
     auditMetadata,
@@ -84,6 +92,8 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       message: 'This session is already booked.',
     };
   }
+
+  if (closed) return { status: 'failed', code: 'clinic_closed', message: closedMessage(closed) };
 
   // A known room must have space (an assistant, supervisor or dyad joins one already there).
   if (checkRoom && location && room) {
@@ -135,6 +145,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       customFields,
       location,
       room,
+      status,
     });
     await writeAudit(tx, {
       ...auditContext(req),
