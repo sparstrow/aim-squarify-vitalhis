@@ -20,6 +20,7 @@ export * from './service-locations.ts';
 export * from './access.ts';
 export * from './users.ts';
 export * from './staff-profile.ts';
+export * from './staff-missing.ts';
 export * from './locations.ts';
 export * from './schedule.ts';
 export * from './standing-sessions.ts';

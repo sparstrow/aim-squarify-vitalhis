@@ -7,6 +7,7 @@ import {
   APPOINTMENT_READ_PERMISSIONS,
   availabilityMinutes,
   ROLE_LABELS,
+  staffMissing,
   STAFF_RECENT_DAYS,
   TIME_OFF_LABELS,
   yearsOfExperience,
@@ -15,6 +16,7 @@ import {
   type Role,
   type StaffAccess,
   type StaffMember,
+  type StaffMissing,
   type TimeOffList,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -27,9 +29,10 @@ import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
 import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staff-profile/hours-badge';
-import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
+import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, todayIso, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
+import { StaffMissingCard, openFill } from '@/components/missing-info';
 import { GenderCard } from '@/components/gender/gender-value';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
@@ -423,7 +426,14 @@ function OverviewTab({
   const today = sessions.filter((s) => isToday(new Date(s.startAt))).length;
   const upcoming = timeOff ? upcomingTimeOff(timeOff.timeOff) : [];
   // Shown only while the feature is on (Settings page).
-  const whereTheyWork = useClinicSettings().data?.whereTheyWork ?? false;
+  const settings = useClinicSettings();
+  const whereTheyWork = settings.data?.whereTheyWork ?? false;
+  // Wait for the settings, so an item doesn't appear late; without them, the switch counts as off.
+  const missing = settings.isPending ? [] : staffMissing(member, { today: todayIso(), whereTheyWork });
+  const toFill = (key: StaffMissing) => {
+    if (key === 'services' || key === 'hours') onTab(key === 'hours' ? 'availability' : 'services');
+    openFill(key);
+  };
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
@@ -434,6 +444,7 @@ function OverviewTab({
         <Stat icon={<Stethoscope />} value={member.services.length} label="Services offered" />
         <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
+      {missing.length > 0 && <StaffMissingCard missing={missing} onFill={toFill} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="min-w-0 space-y-4">
           <Card>

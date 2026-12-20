@@ -614,6 +614,17 @@ describe('clients export', () => {
 });
 
 describe('staff export', () => {
+  it('writes the scheduling columns, with Not set where nothing is filled in', async () => {
+    await t.db.query(`UPDATE staff SET min_week_hours = 20, max_week_hours = 30 WHERE id = $1`, [anaId]);
+    const res = await exportStaff({ scope: 'selected', columns: ['name', 'availability', 'weekHours', 'booking', 'gender', 'missing'], ids: [anaId] });
+    await t.db.query(`UPDATE staff SET min_week_hours = NULL, max_week_hours = NULL WHERE id = $1`, [anaId]);
+    const [header, row] = parseXlsx(res.rawPayload).rows;
+    expect(header!.map((c) => c?.value)).toEqual(['Name', 'Full name', 'Availability', 'Weekly hours goal', 'Booking', 'Gender', 'Missing information']);
+    expect(row!.slice(2, 6).map((c) => c?.value)).toEqual(['Not set', '20–30 h', 'Open', 'Not set']);
+    expect(row![6]?.value).toContain('Availability, ');
+    expect(row![6]?.value).not.toContain('Weekly hours goal');
+  });
+
   it('exports staff in ids order with Name + Full name, numbers, dates, skips deleted/other workspace, and audits safely', async () => {
     const res = await exportStaff({
       scope: 'all',

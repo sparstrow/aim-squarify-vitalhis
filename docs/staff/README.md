@@ -9,6 +9,22 @@ Screen: **Staff** (`/staff`), with **Cards** (default) and **List** views switch
 
 **Profile:** click a card in Cards view, double-click a row in List view, or press **View profile** in the pane, to open the full staff profile (`/staff/:id`) with Overview, Schedule, Availability, Services, Time off and Access tabs. See [staff-profile](../staff-profile/README.md).
 
+## Missing information
+What scheduling needs to know about a therapist and nobody has filled in, in one list like the one for [clients](../clients/README.md#missing-information): `STAFF_MISSING` and `staffMissing()` in `packages/shared/src/staff-missing.ts`. It's worked out from the staff record, so the page, the profile and the export use the same function.
+
+| Item | Missing when |
+|---|---|
+| Services offered | none |
+| Availability | no approved hours in effect today or starting later |
+| Weekly hours goal | neither a least nor a most |
+| Where they work | no settings picked (only while the clinic setting is on) |
+| Gender | not set |
+
+- Nothing counts as missing for people who are inactive, Not bookable or past their last day.
+- **Staff page:** columns **Missing info** (sorts by how many), **Availability** (weekdays of the hours in effect, or the next ones) and **Weekly hours goal**; Booking, Gender, Where they work, Job title, Joined the clinic and Last day under Display. Each has a filter except Job title. Cards show a "N missing" badge. All are in the Excel export.
+- **Profile, Overview tab:** the **Missing information** card; clicking an item opens the tab or pop-up where it's filled in (`apps/web/src/components/missing-info.tsx`).
+- Which things count is clinic policy, kept in code for now; it could become a setting.
+
 ## Where staff come from
 - **Every Clockify sync** (scheduled, manual, CLI) upserts staff from the entries it fetched, inside the same transaction as the sessions. New staff start **active**.
 - **Renames:** a staff member is keyed on their **Clockify user id**, which never changes. Clockify reports carry the user's *current* name on every entry, so after a rename the next sync that fetches any of their entries updates the name. A name is only replaced by one read from a newer-or-equal session (`name_seen_at`), so a backfill of old history never overwrites a newer name. Someone renamed in Clockify who hasn't logged a session in the sync window keeps their old name until they do (or until `staff:discover` is run over a range that includes their sessions).
@@ -37,7 +53,7 @@ The **App account** column links a staff member to someone who signs in to Vital
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }] }] }`, sorted by name. |
+| GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }], hoursSchedules: [{ startsOn, endsOn, days }], … }] }`, sorted by name. `days` are the ISO weekdays with approved hours. |
 | GET | `/api/staff/:id/sessions` | `staff.read` | `{ recent (10, newest first), upcoming (5, soonest first) }`, each `{ id, startAt, endAt, durationSeconds, clientName, serviceName }`. Names clients, so audited (`staff.sessions_viewed`: counts only). 404 if the staff member is gone. |
 | PUT | `/api/staff/:id/services` | `staff.edit` | Body `{ serviceIds }` (≤ 100), replaces the set. New picks must be active client services; one already there may stay. 400 `bad_choice` otherwise. No-op (no audit) when unchanged. Returns the member. |
 | GET | `/api/staff/linkable-users` | `staff.edit` | `{ users: [{ id, name, email, role }] }`: active app accounts, for the picker. |

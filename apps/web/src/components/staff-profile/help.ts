@@ -73,6 +73,16 @@ export const STAFF_HELP = {
     body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and Not bookable and turns their app account off. A date already past does this when you save.',
     note: 'Can’t be before the day they joined.',
   },
+  missing: {
+    title: 'Missing information',
+    body: 'What scheduling needs to know about this person and nobody has filled in yet. Each gap turns off a check or leaves them out of something, so filling it in can change what the app suggests and warns about.',
+    note: 'Open their profile: the same list is on Overview, and clicking an item takes you to where it’s filled in. Nothing counts as missing for people who are inactive, Not bookable or past their last day.',
+  },
+  availabilityDays: {
+    title: 'Availability',
+    body: 'The weekdays they have working hours on, from their schedule in effect today, or the next one to start. “Not set” means they have no hours, or the ones they had have ended.',
+    note: 'The hours themselves are on the Availability tab of their profile.',
+  },
   whereTheyWork: {
     title: 'Where they work',
     body: 'The settings this person works in, and the locations their hours are at. Booking, the session form and the calendars warn when a session is in a setting they don’t work in.',

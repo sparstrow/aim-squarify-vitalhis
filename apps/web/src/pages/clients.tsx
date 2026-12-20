@@ -105,6 +105,7 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
@@ -313,16 +314,6 @@ function ParentEmailCell({ contact }: { contact: ClientListRow['contact'] }) {
   );
 }
 
-/** A value, or a grey "Not set". */
-function ValueCell({ value }: { value: string | null | undefined }) {
-  if (!value) return <span className="text-muted-foreground">Not set</span>;
-  return (
-    <span className="block truncate" title={value}>
-      {value}
-    </span>
-  );
-}
-
 const GOALS_SHOWN = 2;
 
 /** The first weekly goals, then how many more. */
@@ -338,21 +329,6 @@ function GoalsCell({ goals }: { goals: NonNullable<ClientListRow['plan']>['goals
           <span className="sr-only"> more</span>
         </Badge>
       )}
-    </span>
-  );
-}
-
-/** How many things scheduling needs aren't filled in, and which. */
-function MissingCell({ client }: { client: ClientListRow }) {
-  if (!needsClientInfo(client)) return <span className="text-muted-foreground">—</span>;
-  if (!client.missing.length) return <span className="text-muted-foreground">Nothing missing</span>;
-  const names = client.missing.map((k) => CLIENT_MISSING_LABELS[k]).join(', ');
-  return (
-    <span className="flex items-center gap-1.5 overflow-hidden" title={names}>
-      <Badge variant="outline" className="shrink-0 border-transparent bg-warning/15 font-normal text-foreground tabular-nums">
-        {client.missing.length}
-      </Badge>
-      <span className="truncate">{names}</span>
     </span>
   );
 }
@@ -1008,7 +984,7 @@ export function ClientsPage() {
       case 'nextSession':
         return <SessionCell iso={c.nextSessionAt} empty="None booked" />;
       case 'missing':
-        return <MissingCell client={c} />;
+        return <MissingCell needed={needsClientInfo(c)} labels={c.missing.map((k) => CLIENT_MISSING_LABELS[k])} />;
       case 'dyad':
         return <ValueCell value={c.dyad && DYAD_LABELS[c.dyad]} />;
       case 'goal':
@@ -1126,11 +1102,7 @@ export function ClientsPage() {
               Archived
             </Badge>
           )}
-          {c.missing.length > 0 && (
-            <Badge variant="outline" className="border-transparent bg-warning/15 font-normal text-foreground" title={c.missing.map((k) => CLIENT_MISSING_LABELS[k]).join(', ')}>
-              {c.missing.length} missing
-            </Badge>
-          )}
+          <MissingBadge labels={c.missing.map((k) => CLIENT_MISSING_LABELS[k])} />
         </>
       ),
       secondary: secondaryParts.join(' · ') || 'No services',
@@ -1543,7 +1515,7 @@ export function ClientsPage() {
                               align={col.align}
                             />
                           ) : (
-                            <span className="block truncate">{col.label}</span>
+                            <span className="block truncate">{COLUMN_HELP[col.key] ? <HelpTarget help={COLUMN_HELP[col.key]!}>{col.label}</HelpTarget> : col.label}</span>
                           )}
                         </TableHead>
                       );

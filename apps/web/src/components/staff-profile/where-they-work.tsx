@@ -30,7 +30,7 @@ export function WhereTheyWorkCard({ member, canEdit, locations, onHours }: { mem
           <HelpTarget help={STAFF_HELP.whereTheyWork}>Where they work</HelpTarget>
         </CardTitle>
         {canEdit && (
-          <Button variant="link" size="sm" className="h-auto gap-1 p-0" onClick={() => setEditing(true)}>
+          <Button variant="link" size="sm" className="h-auto gap-1 p-0" data-fill="workSettings" onClick={() => setEditing(true)}>
             {set.length ? (
               <>
                 <Pencil className="size-3" aria-hidden="true" />

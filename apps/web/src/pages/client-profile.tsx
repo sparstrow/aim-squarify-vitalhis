@@ -19,7 +19,7 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
-import { MissingInfoCard, openFill } from '@/components/missing-info';
+import { ClientMissingCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -455,7 +455,7 @@ function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; 
   return (
     <div className="space-y-4">
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
-      {c.missing.length > 0 && <MissingInfoCard missing={c.missing} onFill={onFill} />}
+      {c.missing.length > 0 && <ClientMissingCard missing={c.missing} onFill={onFill} />}
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />

@@ -5,6 +5,10 @@ import {
   Activity,
   Calendar,
   CalendarClock,
+  CalendarDays,
+  CircleAlert,
+  Gauge,
+  MapPin,
   Command as CommandIcon,
   Download,
   History,
@@ -38,6 +42,15 @@ import {
   type TableViewConfig,
   GENDER_LABELS,
   GENDER_NOT_SET,
+  hoursNowOrNext,
+  needsStaffInfo,
+  STAFF_MISSING,
+  STAFF_MISSING_LABELS,
+  staffMissing,
+  WEEKDAYS_SHORT,
+  weekHoursLabel,
+  WORK_SETTING_LABELS,
+  WORK_SETTINGS,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -85,6 +98,11 @@ import {
   type ProfileLayout,
 } from '@/components/profile-card-grid';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
+import { GENDER_HELP } from '@/components/gender/help';
+import type { HelpEntry } from '@/components/help/types';
+import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info';
+import { todayIso } from '@/components/staff-profile/time-off';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api, apiBlob } from '@/lib/api';
@@ -99,7 +117,7 @@ import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane,
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
 
-type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'services' | 'account' | 'serviceCheck' | 'gender' | 'lastSession' | 'recentSessions' | 'recentHours' | 'nextSession';
+type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'services' | 'account' | 'serviceCheck' | 'gender' | 'missing' | 'availability' | 'weekHours' | 'workSettings' | 'joined' | 'lastDay' | 'lastSession' | 'recentSessions' | 'recentHours' | 'nextSession';
 type StaffFilterTree = FilterTree<StaffFilterField>;
 type StaffSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -107,6 +125,28 @@ const TAB_LABELS: Record<StaffTab, string> = { active: 'Active', inactive: 'Inac
 
 const GROUP_BY_LABELS: Record<StaffGroupBy, string> = { none: 'None', status: 'Status' };
 const GROUP_BY_OPTIONS: GroupByOption<StaffGroupBy>[] = STAFF_GROUP_BY.map((key) => ({ key, label: GROUP_BY_LABELS[key] }));
+
+/** ⓘ beside the column headers that need explaining. */
+const COLUMN_HELP: Record<string, HelpEntry> = {
+  missing: STAFF_HELP.missing,
+  services: STAFF_HELP.services,
+  availability: STAFF_HELP.availabilityDays,
+  weekHours: STAFF_HELP.weekHours,
+  booking: STAFF_HELP.booking,
+  gender: GENDER_HELP.gender,
+  workSettings: STAFF_HELP.workSettings,
+  joined: STAFF_HELP.joined,
+  lastDay: STAFF_HELP.lastDay,
+  account: STAFF_HELP.appAccount,
+};
+
+const SET_OPTIONS = [
+  { value: 'set', label: 'Set' },
+  { value: 'not_set', label: 'Not set' },
+];
+const setOrNot = (v: unknown) => (v ? 'set' : 'not_set');
+const weekGoal = (s: StaffMember) => weekHoursLabel(s.minWeekHours, s.maxWeekHours);
+const dateText = (iso: string | null) => iso && formatDate(`${iso}T12:00:00`);
 
 const localDay = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('sv-SE') : null);
 const hoursOf = (s: StaffMember) => s.recentSeconds / 3600;
@@ -175,25 +215,41 @@ export function StaffPage() {
   const query = useQuery({ ...staffQuery, enabled: allowed });
   const data = query.data;
 
+  const settings = useClinicSettings();
+  const whereTheyWork = settings.data?.whereTheyWork ?? false;
+  const today = todayIso();
+  const missingOf = useCallback((s: StaffMember) => staffMissing(s, { today, whereTheyWork }), [today, whereTheyWork]);
+  const missingLabels = (s: StaffMember) => missingOf(s).map((k) => STAFF_MISSING_LABELS[k]);
+
   const allColumns = useMemo<TableColumnDef[]>(
     () => [
       { key: 'name', label: 'Name', width: 240, locked: true, sortKey: 'name' },
       { key: 'status', label: 'Status', width: 140, sortKey: 'status' },
+      { key: 'missing', label: 'Missing info', width: 248, sortKey: 'missing' },
       { key: 'services', label: 'Services offered', width: 280, sortKey: 'services' },
+      { key: 'availability', label: 'Availability', width: 208 },
+      { key: 'weekHours', label: 'Weekly hours goal', width: 190, sortKey: 'weekHours' },
       { key: 'account', label: 'App account', width: 200, sortKey: 'account' },
       { key: 'lastSession', label: 'Last session', width: 150, sortKey: 'lastSession' },
       { key: 'nextSession', label: 'Next session', width: 150, sortKey: 'nextSession' },
       { key: 'sessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, width: 140, align: 'end', sortKey: 'sessions' },
       { key: 'hours', label: `Hours (${STAFF_RECENT_DAYS} d)`, width: 130, align: 'end', sortKey: 'hours' },
+      // Picked under Display.
+      { key: 'booking', label: 'Booking', width: 144, sortKey: 'booking', optional: true },
+      { key: 'gender', label: 'Gender', width: 112, sortKey: 'gender', optional: true },
+      ...(whereTheyWork ? [{ key: 'workSettings', label: 'Where they work', width: 208, optional: true }] : []),
+      { key: 'jobTitle', label: 'Job title', width: 208, sortKey: 'jobTitle', optional: true },
+      { key: 'joined', label: 'Joined the clinic', width: 168, sortKey: 'joined', optional: true },
+      { key: 'lastDay', label: 'Last day', width: 136, sortKey: 'lastDay', optional: true },
     ],
-    [],
+    [whereTheyWork],
   );
 
   const prefs = useTablePrefs<StaffGroupBy>({
     tableKey: 'staff',
     allColumns,
     validGroupBys: STAFF_GROUP_BY,
-    ready: !!data,
+    ready: !!data && !settings.isPending,
   });
 
   const viewsQuery = useTableViews('staff', allowed);
@@ -241,12 +297,18 @@ export function StaffPage() {
       account: { kind: 'text', getValue: (s) => s.user?.name ?? null },
       serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
       gender: { kind: 'text', getValue: (s) => (s.gender ? GENDER_LABELS[s.gender] : GENDER_NOT_SET) },
+      missing: { kind: 'list', getValue: missingOf },
+      availability: { kind: 'text', getValue: (s) => setOrNot(hoursNowOrNext(s.hoursSchedules, today)) },
+      weekHours: { kind: 'text', getValue: (s) => setOrNot(weekGoal(s)) },
+      workSettings: { kind: 'list', getValue: (s) => s.workSettings },
+      joined: { kind: 'date', getValue: (s) => s.clinicStartOn },
+      lastDay: { kind: 'date', getValue: (s) => s.lastDay },
       lastSession: { kind: 'date', getValue: (s) => localDay(s.lastSessionAt) },
       recentSessions: { kind: 'number', getValue: (s) => s.recentSessions },
       recentHours: { kind: 'number', getValue: (s) => s.recentSeconds / 3600 },
       nextSession: { kind: 'date', getValue: (s) => localDay(s.nextSessionAt) },
     }),
-    [],
+    [missingOf, today],
   );
 
   const fieldLabels = useMemo<Record<string, string>>(
@@ -259,6 +321,12 @@ export function StaffPage() {
       account: 'App account',
       serviceCheck: 'Service check',
       gender: 'Gender',
+      missing: 'Missing info',
+      availability: 'Availability',
+      weekHours: 'Weekly hours goal',
+      workSettings: 'Where they work',
+      joined: 'Joined the clinic',
+      lastDay: 'Last day',
       lastSession: 'Last session',
       recentSessions: `Sessions (${STAFF_RECENT_DAYS} d)`,
       recentHours: `Hours (${STAFF_RECENT_DAYS} d)`,
@@ -282,6 +350,7 @@ export function StaffPage() {
       const options = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([value, count]) => ({ value, label: value, count }));
       return empty ? [...options, { value: '', label: none, count: empty }] : options;
     };
+    const setCounts = (has: (s: StaffMember) => unknown) => SET_OPTIONS.map((o) => ({ ...o, count: all.filter((s) => setOrNot(has(s)) === o.value).length }));
     return [
       { key: 'name', label: 'Name', kind: 'text', icon: UserCog },
       {
@@ -332,12 +401,39 @@ export function StaffPage() {
         ops: ['is', 'is_not'],
         options: [GENDER_LABELS.female, GENDER_LABELS.male, GENDER_NOT_SET].map((v) => ({ value: v, label: v, count: all.filter((s) => (s.gender ? GENDER_LABELS[s.gender] : GENDER_NOT_SET) === v).length })),
       },
+      {
+        key: 'missing',
+        label: 'Missing info',
+        kind: 'enum',
+        icon: CircleAlert,
+        ops: ['is', 'is_not', 'is_empty', 'is_not_empty'],
+        options: STAFF_MISSING.filter((k) => whereTheyWork || k !== 'workSettings').map((k) => ({ value: k, label: STAFF_MISSING_LABELS[k], count: all.filter((s) => missingOf(s).includes(k)).length })),
+      },
+      { key: 'availability', label: 'Availability', kind: 'enum', icon: CalendarDays, ops: ['is'], options: setCounts((s) => hoursNowOrNext(s.hoursSchedules, today)) },
+      { key: 'weekHours', label: 'Weekly hours goal', kind: 'enum', icon: Gauge, ops: ['is'], options: setCounts(weekGoal) },
+      ...(whereTheyWork
+        ? [
+            {
+              key: 'workSettings' as const,
+              label: 'Where they work',
+              kind: 'enum' as const,
+              icon: MapPin,
+              ops: ['is' as const, 'is_not' as const],
+              options: [
+                ...WORK_SETTINGS.map((w) => ({ value: w, label: WORK_SETTING_LABELS[w], count: all.filter((s) => s.workSettings.includes(w)).length })),
+                { value: '', label: 'Not set', count: all.filter((s) => !s.workSettings.length).length },
+              ],
+            },
+          ]
+        : []),
+      { key: 'joined', label: 'Joined the clinic', kind: 'date', icon: CalendarDays },
+      { key: 'lastDay', label: 'Last day', kind: 'date', icon: CalendarDays },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
       { key: 'recentSessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Calendar },
       { key: 'recentHours', label: `Hours (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Clock, unit: 'h' },
       { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },
     ];
-  }, [data]);
+  }, [data, missingOf, today, whereTheyWork]);
 
   // Filtered by search + filterTree (minus the tab), used for tab counts.
   const baseFiltered = useMemo(() => {
@@ -372,6 +468,20 @@ export function StaffPage() {
         return s.lastSessionAt;
       case 'nextSession':
         return s.nextSessionAt;
+      case 'missing':
+        return needsStaffInfo(s, today) ? missingOf(s).length : null;
+      case 'weekHours':
+        return s.maxWeekHours ?? s.minWeekHours;
+      case 'booking':
+        return BOOKING_STATUSES.indexOf(s.bookingStatus);
+      case 'gender':
+        return s.gender;
+      case 'jobTitle':
+        return s.jobTitle;
+      case 'joined':
+        return s.clinicStartOn;
+      case 'lastDay':
+        return s.lastDay;
       case 'sessions':
         return s.recentSessions;
       case 'hours':
@@ -379,7 +489,7 @@ export function StaffPage() {
       default:
         return null;
     }
-  }, []);
+  }, [missingOf, today]);
 
   const rows = useMemo(() => {
     const out = baseFiltered.filter((s) => matchesTab(s, tab));
@@ -563,7 +673,7 @@ export function StaffPage() {
 
   const toggleSort = (key: string) => {
     setActiveViewId(null);
-    const defaultDir = key === 'name' || key === 'status' || key === 'services' ? 'asc' : 'desc';
+    const defaultDir = ['name', 'status', 'services', 'booking', 'gender', 'jobTitle'].includes(key) ? 'asc' : 'desc';
     const otherDir = defaultDir === 'desc' ? 'asc' : 'desc';
     setSort((cur) => {
       if (!cur || cur.key !== key) return { key, dir: defaultDir };
@@ -628,6 +738,25 @@ export function StaffPage() {
             <ServicesCell member={s} canEdit={canEdit} />
           </span>
         );
+      case 'missing':
+        return <MissingCell needed={needsStaffInfo(s, today)} labels={missingLabels(s)} />;
+      case 'availability':
+        return <ValueCell value={hoursNowOrNext(s.hoursSchedules, today)?.days.map((d) => WEEKDAYS_SHORT[d - 1]).join(', ')} />;
+      case 'weekHours':
+        return <ValueCell value={weekGoal(s)} />;
+      case 'booking':
+        return <ValueCell value={BOOKING_STATUS_LABELS[s.bookingStatus]} />;
+      case 'gender':
+        return <ValueCell value={s.gender && GENDER_LABELS[s.gender]} />;
+      case 'workSettings':
+        return <ValueCell value={s.workSettings.map((w) => WORK_SETTING_LABELS[w]).join(', ')} />;
+      case 'jobTitle':
+        return <ValueCell value={s.jobTitle} />;
+      case 'joined':
+        return <ValueCell value={dateText(s.clinicStartOn)} />;
+      case 'lastDay':
+        // Empty is normal: they aren't leaving.
+        return s.lastDay ? <ValueCell value={dateText(s.lastDay)} /> : <span className="text-muted-foreground">—</span>;
       case 'account':
         return (
           <span className="block" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.stopPropagation()}>
@@ -734,7 +863,12 @@ export function StaffPage() {
       id: s.id,
       name: s.name,
       subtitle: s.fullName && s.fullName !== s.name ? s.fullName : undefined,
-      status: <StatusBadge active={s.active} />,
+      status: (
+        <>
+          <StatusBadge active={s.active} />
+          <MissingBadge labels={missingLabels(s)} />
+        </>
+      ),
       secondary: servicesText || 'No services',
       secondaryMuted: !servicesText,
       footerLeft: {
@@ -1131,9 +1265,9 @@ export function StaffPage() {
                           )}
                         >
                           {col.sortKey ? (
-                            <SortHeader label={col.label} dir={isSorted ? sort.dir : null} onToggle={() => toggleSort(col.sortKey!)} align={col.align} />
+                            <SortHeader label={col.label} dir={isSorted ? sort.dir : null} onToggle={() => toggleSort(col.sortKey!)} help={COLUMN_HELP[col.key]} align={col.align} />
                           ) : (
-                            <span className="block truncate">{col.label}</span>
+                            <span className="block truncate">{COLUMN_HELP[col.key] ? <HelpTarget help={COLUMN_HELP[col.key]!}>{col.label}</HelpTarget> : col.label}</span>
                           )}
                         </TableHead>
                       );
