@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Loader2, PauseCircle } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CalendarClock, Loader2, PauseCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import type { ClientDetail, LinkedService } from '@vitalhis/shared';
+import type { AppointmentBulkDeleteResult, ClientDetail, LinkedService, ServiceEndPreview } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -99,6 +99,8 @@ export function ServiceHoldLine({ c, s, canEdit }: { c: ClientDetail; s: LinkedS
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 function HoldDialog({
   c,
   s,
@@ -113,19 +115,40 @@ function HoldDialog({
   onSaved: (next: ClientDetail, message: string) => void;
 }) {
   const id = useId();
+  const qc = useQueryClient();
   const [value, setValue] = useState(mode === 'hold' ? (s.hold?.until ?? '') : today());
   const hold = mode === 'hold';
+  // Ending: what is still planned after the last day, so it can be cleared in the same step.
+  const preview = useQuery({
+    queryKey: ['service-end-preview', c.id, s.id, value],
+    queryFn: () => api<ServiceEndPreview>(`/clients/${c.id}/services/${s.id}/end-preview`, { method: 'POST', body: { endedOn: value } }),
+    enabled: !hold && !!value,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const p = preview.data;
+  const planned = p ? p.standing + p.drafts + p.booked : 0;
   const save = useMutation({
-    mutationFn: () =>
-      hold
-        ? api<ClientDetail>(`/clients/${c.id}/services/${s.id}/hold`, { method: 'PUT', body: { until: value || null } })
-        : api<ClientDetail>(`/clients/${c.id}/services/${s.id}/end`, { method: 'PUT', body: { endedOn: value } }),
-    onSuccess: (next) => {
+    mutationFn: async (deleteThem: boolean) => {
+      if (hold) return { next: await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/hold`, { method: 'PUT', body: { until: value || null } }), failed: 0, deleted: 0 };
+      const next = await api<ClientDetail>(`/clients/${c.id}/services/${s.id}/end`, { method: 'PUT', body: { endedOn: value, cleanup: deleteThem && !!p?.canPlan } });
+      // Booked sessions are in Clockify: they go through the normal delete, which audits each one.
+      if (deleteThem && p?.bookedIds.length) {
+        const res = await api<AppointmentBulkDeleteResult>('/appointments/bulk-delete', { method: 'POST', body: { ids: p.bookedIds } });
+        return { next, failed: res.failed, deleted: res.deleted };
+      }
+      return { next, failed: 0, deleted: 0 };
+    },
+    onSuccess: ({ next, failed, deleted }, deleteThem) => {
       onSaved(next, hold ? 'Service paused' : 'Service ended');
+      if (deleteThem) void qc.invalidateQueries();
+      if (failed) toast.error(`${plural(failed, 'booked session', 'booked sessions')} couldn’t be deleted. Delete ${failed === 1 ? 'it' : 'them'} from the calendar.`);
+      else if (deleted) toast.success(`${plural(deleted, 'booked session', 'booked sessions')} deleted`);
       onClose();
     },
     onError: (err) => toast.error(err.message),
   });
+  const waiting = !hold && (preview.isLoading || preview.isError);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -141,14 +164,43 @@ function HoldDialog({
           <Label htmlFor={id}>{hold ? 'Expected back on (optional)' : 'Last day of this service'}</Label>
           <Input id={id} type="date" min={hold ? today() : undefined} value={value} onChange={(e) => setValue(e.target.value)} className="w-44" />
         </div>
+        {!hold && preview.isError && <p className="text-sm text-destructive">Couldn’t check what is still planned. Try again.</p>}
+        {!hold && p && planned > 0 && (
+          <div role="alert" className="space-y-1.5 rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">
+            <p className="flex items-center gap-1.5 font-medium text-amber-800 dark:text-warning">
+              <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+              Sessions are still planned after {day(value)}
+            </p>
+            <ul className="list-disc pl-5 text-muted-foreground">
+              {p.booked > 0 && <li>{plural(p.booked, 'booked session', 'booked sessions')} that haven’t happened yet</li>}
+              {p.drafts > 0 && <li>{plural(p.drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
+              {p.standing > 0 && <li>{plural(p.standing, 'standing session', 'standing sessions')} that carry on (they’ll be ended on {day(value)})</li>}
+            </ul>
+            <p>Can these be deleted?</p>
+            {p.booked > 0 && !p.canDeleteBooked && <p className="text-xs text-muted-foreground">You can’t delete booked sessions. Ask someone who can, or delete them from the calendar.</p>}
+            {(p.drafts > 0 || p.standing > 0) && !p.canPlan && <p className="text-xs text-muted-foreground">Drafts and standing sessions need schedule access.</p>}
+          </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={save.isPending || (!hold && !value)} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            {hold ? (s.hold ? 'Save' : 'Pause') : 'End service'}
-          </Button>
+          {!hold && p && planned > 0 && (p.canPlan || p.canDeleteBooked) ? (
+            <>
+              <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate(false)}>
+                End, keep them
+              </Button>
+              <Button variant="destructive" disabled={save.isPending} onClick={() => save.mutate(true)}>
+                {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+                End and delete them
+              </Button>
+            </>
+          ) : (
+            <Button disabled={save.isPending || waiting || (!hold && !value)} onClick={() => save.mutate(false)}>
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {hold ? (s.hold ? 'Save' : 'Pause') : 'End service'}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

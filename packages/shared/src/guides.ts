@@ -934,7 +934,7 @@ export const GUIDES: Guide[] = [
         text: 'Open the client’s profile and find the Services list. Under the service, click Pause. Pick the day they expect to restart (you can leave it empty if nobody knows yet) and click Pause.',
       },
       {
-        text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it.',
+        text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it. If sessions are still planned after that day (booked, in a draft, or standing), the pop-up lists them and asks whether they can be deleted: End and delete them, or End, keep them.',
       },
       {
         text: 'A week before the return date a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
@@ -948,6 +948,8 @@ export const GUIDES: Guide[] = [
       { when: 'You pause with no return date', shows: 'It reads “On hold”. No reminder is raised until you give a date.' },
       { when: 'The return date is already within a week when you save', shows: 'The reminder is raised straight away.' },
       { when: 'You pause or end a service that still has standing sessions', shows: 'New drafts and Make sessions ahead leave those sessions out. Sessions already made stay as they are: remove them from the calendar if they shouldn’t happen.' },
+      { when: 'You end a service and sessions are still planned after its last day', shows: 'A warning in the pop-up with how many booked sessions, draft sessions and standing sessions, and “Can these be deleted?”. Delete removes them; keep leaves them for you to handle.' },
+      { when: 'You can’t delete booked sessions, or don’t have schedule access', shows: 'The warning says what you can’t clear. Ask someone who can, or delete them from the calendar.' },
       { when: 'You end a service that was paused', shows: 'The pause is cleared, the reminder closes, and it reads “Ended on …”.' },
       { when: 'You don’t have Edit clients', shows: 'You can see what is paused or ended, but not change it.' },
     ],

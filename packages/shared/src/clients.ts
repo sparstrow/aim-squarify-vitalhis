@@ -120,8 +120,13 @@ export type ServiceReviewAction = z.infer<typeof serviceReviewActionSchema>;
 export const serviceHoldSchema = z.object({ until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
 export type ServiceHold = z.infer<typeof serviceHoldSchema>;
 /** End one service of a client on a day (they keep what they had up to then); null brings it back. */
-export const serviceEndSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
+export const serviceEndSchema = z.object({
+  endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Also end the standing sessions and remove the draft sessions after that day (needs schedule access). Booked sessions are deleted separately. */
+  cleanup: z.boolean().optional(),
+});
 export type ServiceEnd = z.infer<typeof serviceEndSchema>;
+export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 /** Days before a held service's return date that the reminder to confirm with the family is raised. A policy value: could be a setting. */
 export const RESUME_REMINDER_DAYS = 7;
 
@@ -300,3 +305,18 @@ export const clientBulkUpdateSchema = z.object({
 export type ClientBulkUpdate = z.infer<typeof clientBulkUpdateSchema>;
 export const clientBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
 export type ClientBulkResult = z.infer<typeof clientBulkResultSchema>;
+
+/** What is still planned for a service after the day it ends (shown before ending it). */
+export const serviceEndPreviewSchema = z.object({
+  /** Standing sessions that carry on past that day (they would be ended on it). Needs schedule access, else 0. */
+  standing: z.number().int(),
+  /** Sessions in unpublished drafts after that day. Needs schedule access, else 0. */
+  drafts: z.number().int(),
+  /** Sessions already booked (in Clockify) after that day that haven't happened yet. */
+  booked: z.number().int(),
+  /** The booked ones this user may delete (empty without delete access). Capped; `booked` is the full count. */
+  bookedIds: z.array(z.string().uuid()),
+  canPlan: z.boolean(),
+  canDeleteBooked: z.boolean(),
+});
+export type ServiceEndPreview = z.infer<typeof serviceEndPreviewSchema>;

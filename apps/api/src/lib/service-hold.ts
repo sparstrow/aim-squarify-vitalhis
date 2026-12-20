@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import { RESUME_REMINDER_DAYS } from '@vitalhis/shared';
+import { BULK_EDIT_MAX, RESUME_REMINDER_DAYS, type ServiceEndPreview } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { clinicToday } from './clinic-time.ts';
@@ -84,11 +84,92 @@ export async function resumeService(tx: DbClient, req: FastifyRequest, clientId:
   });
 }
 
-/** End a service on a day (null brings it back). Ending clears a hold. */
-export async function endService(tx: DbClient, req: FastifyRequest, clientId: string, serviceId: string, endedOn: string | null): Promise<void> {
+/**
+ * What is still planned for this client's service after `endedOn`: standing sessions that carry on,
+ * sessions in drafts that aren't published, and sessions already booked in Clockify that haven't
+ * happened yet. Counts only; ids of booked sessions go to someone who may delete them.
+ */
+export async function previewServiceEnd(
+  q: DbClient,
+  timeZone: string,
+  clientId: string,
+  serviceId: string,
+  endedOn: string,
+  access: { canPlan: boolean; canDeleteBooked: boolean },
+): Promise<ServiceEndPreview> {
+  const standing = access.canPlan
+    ? (await q.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM standing_sessions WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL AND (ends_on IS NULL OR ends_on > $3::date)`,
+        [clientId, serviceId, endedOn],
+      )).rows[0]!.n
+    : 0;
+  const drafts = access.canPlan
+    ? (await q.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM draft_sessions d JOIN schedule_weeks w ON w.id = d.week_id
+          WHERE d.client_id = $1 AND d.service_id = $2 AND d.deleted_at IS NULL AND w.deleted_at IS NULL AND w.status <> 'published'
+            AND d.clockify_entry_id IS NULL AND d.on_date > $3::date`,
+        [clientId, serviceId, endedOn],
+      )).rows[0]!.n
+    : 0;
+  // Booked sessions: after the end day, and not in the past.
+  const booked = await q.query<{ id: string }>(
+    `SELECT e.id FROM clockify_time_entries e
+       JOIN clients c ON c.id = $1 JOIN services sv ON sv.id = $2
+      WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = c.workspace_id AND e.clockify_project_id = c.clockify_project_id
+        AND e.task_name = sv.name
+        AND e.start_at >= greatest(now(), (($3::date + 1)::timestamp AT TIME ZONE $4))
+      ORDER BY e.start_at, e.id`,
+    [clientId, serviceId, endedOn, timeZone],
+  );
+  return {
+    standing,
+    drafts,
+    booked: booked.rows.length,
+    bookedIds: access.canDeleteBooked ? booked.rows.slice(0, BULK_EDIT_MAX).map((r) => r.id) : [],
+    canPlan: access.canPlan,
+    canDeleteBooked: access.canDeleteBooked,
+  };
+}
+
+/** Stop the standing sessions of a service after `endedOn` and remove its unpublished draft sessions after it. */
+async function cleanUp(tx: DbClient, req: FastifyRequest, clientId: string, serviceId: string, endedOn: string) {
+  const userId = req.auth!.user.id;
+  const removed = await tx.query<{ id: string }>(
+    `UPDATE standing_sessions SET deleted_at = now(), updated_by = $4
+      WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL AND starts_on > $3::date RETURNING id`,
+    [clientId, serviceId, endedOn, userId],
+  );
+  const ended = await tx.query<{ id: string }>(
+    `UPDATE standing_sessions SET ends_on = $3::date, updated_by = $4
+      WHERE client_id = $1 AND service_id = $2 AND deleted_at IS NULL AND starts_on <= $3::date AND (ends_on IS NULL OR ends_on > $3::date) RETURNING id`,
+    [clientId, serviceId, endedOn, userId],
+  );
+  const drafts = await tx.query<{ id: string }>(
+    `UPDATE draft_sessions d SET deleted_at = now(), updated_by = $4
+       FROM schedule_weeks w
+      WHERE w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published' AND d.clockify_entry_id IS NULL
+        AND d.client_id = $1 AND d.service_id = $2 AND d.deleted_at IS NULL AND d.on_date > $3::date RETURNING d.id`,
+    [clientId, serviceId, endedOn, userId],
+  );
+  return { standingRemoved: removed.rowCount ?? 0, standingEnded: ended.rowCount ?? 0, draftsRemoved: drafts.rowCount ?? 0 };
+}
+
+/** End a service on a day (null brings it back). Ending clears a hold. `cleanup` also ends its standing sessions and removes its draft sessions after that day. */
+export async function endService(
+  tx: DbClient,
+  req: FastifyRequest,
+  clientId: string,
+  serviceId: string,
+  endedOn: string | null,
+  opts: { cleanup?: boolean } = {},
+): Promise<void> {
   if (endedOn && Number.isNaN(Date.parse(endedOn))) throw new HttpError(400, 'bad_date', 'Pick a valid last day.');
   const cur = await lock(tx, clientId, serviceId);
-  if (cur.ended_on === endedOn) return;
+  const cleaned = endedOn && opts.cleanup ? await cleanUp(tx, req, clientId, serviceId, endedOn) : null;
+  if (cur.ended_on === endedOn) {
+    if (cleaned) await auditCleanup(tx, req, clientId, serviceId, cleaned);
+    return;
+  }
   await tx.query(
     `UPDATE client_services SET ended_on = $3::date, on_hold = false, hold_until = NULL, hold_reminded = false WHERE client_id = $1 AND service_id = $2`,
     [clientId, serviceId, endedOn],
@@ -100,9 +181,12 @@ export async function endService(tx: DbClient, req: FastifyRequest, clientId: st
     outcome: 'success',
     entityType: 'clients',
     entityId: clientId,
-    metadata: { serviceId, ended: !!endedOn, wasHeld: cur.on_hold, notificationId: closed },
+    metadata: { serviceId, ended: !!endedOn, wasHeld: cur.on_hold, notificationId: closed, ...(cleaned ?? {}) },
   });
 }
+
+const auditCleanup = (tx: DbClient, req: FastifyRequest, clientId: string, serviceId: string, cleaned: object) =>
+  writeAudit(tx, { ...auditContext(req), action: 'client.service_ended', outcome: 'success', entityType: 'clients', entityId: clientId, metadata: { serviceId, ended: true, wasHeld: false, notificationId: null, ...cleaned } });
 
 /**
  * Held services due back within RESUME_REMINDER_DAYS get one notification ("confirm they're ready to

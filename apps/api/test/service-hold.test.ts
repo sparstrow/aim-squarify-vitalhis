@@ -130,3 +130,69 @@ describe('service hold', () => {
     expect((await hold(c, await addService('Other'), day(10))).statusCode).toBe(404);
   });
 });
+
+describe('ending a service checks what is still planned', () => {
+  const preview = (c: string, svcId: string, endedOn: string, headers = owner) =>
+    t.app.inject({ method: 'POST', url: `/api/clients/${c}/services/${svcId}/end-preview`, headers, payload: { endedOn } });
+
+  /** A client whose service has a standing session, a draft session (week of `weekStart`) and a booked session. */
+  async function planned() {
+    const name = `Speech ${++n}`;
+    const svcId = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name) VALUES ($1, $2) RETURNING id`, [WS, name])).rows[0]!.id;
+    const c = await addClient(svcId);
+    const project = (await t.db.query<{ clockify_project_id: string }>(`SELECT clockify_project_id FROM clients WHERE id = $1`, [c])).rows[0]!.clockify_project_id;
+    const staff = (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, active) VALUES ($1, $2, 'Ther', now(), true) RETURNING id`, [WS, `u-${n}`])).rows[0]!.id;
+    const standing = (await t.db.query<{ id: string }>(
+      `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 2, '10:00', 60, $4::date) RETURNING id`,
+      [c, svcId, staff, day(-30)],
+    )).rows[0]!.id;
+    const weekStart = (() => {
+      const d = new Date(Date.parse(`${day(14)}T00:00:00Z`));
+      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+      return d.toISOString().slice(0, 10);
+    })();
+    const week = (await t.db.query<{ id: string }>(`INSERT INTO schedule_weeks (week_start, status, source) VALUES ($1::date, 'draft', 'empty') ON CONFLICT DO NOTHING RETURNING id`, [weekStart])).rows[0]?.id
+      ?? (await t.db.query<{ id: string }>(`SELECT id FROM schedule_weeks WHERE week_start = $1::date AND deleted_at IS NULL`, [weekStart])).rows[0]!.id;
+    const draft = (await t.db.query<{ id: string }>(
+      `INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes) VALUES ($1, $2, $3, $4, $5, $6::date, '10:00', 60) RETURNING id`,
+      [week, standing, c, svcId, staff, day(14)],
+    )).rows[0]!.id;
+    const booked = (await t.db.query<{ id: string }>(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '20 days', now() + interval '20 days 1 hour', '{}', 'h') RETURNING id`,
+      [WS, `e-${n}`, project, `u-${n}`, name],
+    )).rows[0]!.id;
+    return { c, svcId, standing, draft, booked };
+  }
+
+  it('lists what is planned after the last day, and nothing before it', async () => {
+    const x = await planned();
+    const res = await preview(x.c, x.svcId, day(5));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ standing: 1, drafts: 1, booked: 1, bookedIds: [x.booked], canPlan: true, canDeleteBooked: true });
+    // Ending after all of it: nothing left to clear.
+    expect(await preview(x.c, x.svcId, day(60)).then((r) => r.json())).toMatchObject({ standing: 1, drafts: 0, booked: 0, bookedIds: [] });
+    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_end_previewed' AND entity_id = $1`, [x.c]);
+    expect(audit.rows[0].metadata).toMatchObject({ standing: 1, drafts: 1, booked: 1 });
+  });
+
+  it('ending without cleanup leaves the plans alone; with cleanup it ends the standing session and removes the draft', async () => {
+    const x = await planned();
+    expect((await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'end'), headers: owner, payload: { endedOn: day(5) } })).statusCode).toBe(200);
+    expect((await t.db.query(`SELECT ends_on FROM standing_sessions WHERE id = $1`, [x.standing])).rows[0].ends_on).toBeNull();
+
+    const res = await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'end'), headers: owner, payload: { endedOn: day(5), cleanup: true } });
+    expect(res.statusCode).toBe(200);
+    expect((await t.db.query(`SELECT to_char(ends_on, 'YYYY-MM-DD') AS e FROM standing_sessions WHERE id = $1`, [x.standing])).rows[0].e).toBe(day(5));
+    expect((await t.db.query(`SELECT deleted_at FROM draft_sessions WHERE id = $1`, [x.draft])).rows[0].deleted_at).not.toBeNull();
+    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.service_ended' AND entity_id = $1 ORDER BY occurred_at DESC LIMIT 1`, [x.c]);
+    expect(audit.rows[0].metadata).toMatchObject({ standingEnded: 1, draftsRemoved: 1 });
+  });
+
+  it('cleanup needs schedule access; a therapist can’t preview', async () => {
+    const x = await planned();
+    expect((await preview(x.c, x.svcId, day(5), therapist)).statusCode).toBe(403);
+    expect((await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'end'), headers: therapist, payload: { endedOn: day(5), cleanup: true } })).statusCode).toBe(403);
+  });
+});
+

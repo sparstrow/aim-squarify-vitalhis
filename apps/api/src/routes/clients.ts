@@ -49,6 +49,7 @@ import {
   serviceReviewActionSchema,
   serviceHoldSchema,
   serviceEndSchema,
+  serviceEndPreviewRequestSchema,
   can,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -61,7 +62,7 @@ import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
-import { closeReminders, endService, holdService, resumeService } from '../lib/service-hold.ts';
+import { closeReminders, endService, holdService, previewServiceEnd, resumeService } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -931,13 +932,38 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   /** End one service on a day (it stays listed as "Ended on"), or bring it back with null. */
   app.put('/api/clients/:id/services/:serviceId/end', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
     const { id, serviceId } = linkParams.parse(req.params);
-    const { endedOn } = serviceEndSchema.parse(req.body);
+    const { endedOn, cleanup } = serviceEndSchema.parse(req.body);
+    if (cleanup && !can(req.auth!.user.permissions, 'schedule.plan')) throw new HttpError(403, 'forbidden', 'You need schedule access to remove planned sessions.');
     await loadDetail(id, seesMoney(req));
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
-      await endService(tx, req, id, serviceId, endedOn);
+      await endService(tx, req, id, serviceId, endedOn, { cleanup });
     });
     return loadDetail(id, seesMoney(req));
+  });
+
+  /** Before ending a service: how many sessions are still planned after its last day. Counts only. */
+  app.post('/api/clients/:id/services/:serviceId/end-preview', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { endedOn } = serviceEndPreviewRequestSchema.parse(req.body);
+    await loadDetail(id, seesMoney(req));
+    const granted = req.auth!.user.permissions;
+    const body = await withTransaction(db, async (tx) => {
+      const preview = await previewServiceEnd(tx, config.timeZone, id, serviceId, endedOn, {
+        canPlan: can(granted, 'schedule.plan'),
+        canDeleteBooked: can(granted, 'appointments.delete'),
+      });
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.service_end_previewed',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { serviceId, standing: preview.standing, drafts: preview.drafts, booked: preview.booked },
+      });
+      return preview;
+    });
+    return body;
   });
 
   /** Put a client on a price group (or clear it). The group must be live and in the client's workspace. */
