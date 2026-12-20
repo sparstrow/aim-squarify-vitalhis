@@ -23,6 +23,7 @@ import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { loadDyadServices } from './dyad.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 
 /**
@@ -116,6 +117,7 @@ export interface Booking {
   projectId: string | null;
   dyad: DyadSetting | null;
   serviceName: string | null;
+  dyadService: boolean;
   location: string | null;
   /** Minutes from midnight. */
   from: number;
@@ -136,9 +138,10 @@ const booking = (
   workspaceId: string,
   projectId: string | null,
   serviceName: string | null,
+  dyadService: boolean,
   from: number,
   to: number,
-): Booking => ({ clientId: r.client_id, clientName: r.client_name, dyad: r.dyad, location: r.location, workspaceId, projectId, serviceName, from, to });
+): Booking => ({ clientId: r.client_id, clientName: r.client_name, dyad: r.dyad, location: r.location, workspaceId, projectId, serviceName, dyadService, from, to });
 const clock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): Promise<SlotEvaluation> {
@@ -152,7 +155,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
 
   const {
     rows: [service],
-  } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
+  } = await db.query<{ id: string; name: string; dyad_allowed: boolean }>(`SELECT id, name, dyad_allowed FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
   if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
   const setting = sessionSetting(service.name);
 
@@ -218,11 +221,17 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const weekHours = new Map(weekly.map((w) => [`${w.workspace_id}|${w.clockify_user_id}|${w.week}`, w.hours]));
   // Other clients' standing sessions: weekly commitments, even in weeks not drafted or synced yet.
   const { rows: standing } = await db.query<
-    { staff_id: string; weekday: number; minutes: number; starts_on: string; ends_on: string | null } & Omit<BookedRow, 'to_min' | 'client_id'> & { client_id: string; workspace_id: string; project_id: string; service_name: string }
+    { staff_id: string; weekday: number; minutes: number; starts_on: string; ends_on: string | null } & Omit<BookedRow, 'to_min' | 'client_id'> & {
+      client_id: string;
+      workspace_id: string;
+      project_id: string;
+      service_name: string;
+      dyad_allowed: boolean;
+    }
   >(
     `SELECT ss.staff_id, ss.client_id, ss.weekday, (extract(epoch FROM ss.start_time) / 60)::int AS from_min, ss.minutes,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
-            c.name AS client_name, c.dyad, c.workspace_id, c.clockify_project_id AS project_id, ss.location, sv.name AS service_name
+            c.name AS client_name, c.dyad, c.workspace_id, c.clockify_project_id AS project_id, ss.location, sv.name AS service_name, sv.dyad_allowed
        FROM standing_sessions ss
        JOIN clients c ON c.id = ss.client_id
        JOIN services sv ON sv.id = ss.service_id
@@ -232,13 +241,13 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     [ids, [...new Set(dates.map(isoWeekday))], toMin(q.start), q.end === '24:00' ? 1440 : toMin(q.end), client?.id ?? null],
   );
   // For cover: what's drafted on the day, and standing sessions that won't happen then.
-  let drafted: ({ staff_id: string; d: string; client_id: string; workspace_id: string; project_id: string; service_name: string } & BookedRow)[] = [];
+  let drafted: ({ staff_id: string; d: string; client_id: string; workspace_id: string; project_id: string; service_name: string; dyad_allowed: boolean } & BookedRow)[] = [];
   let clientAway = new Map<string, Awaited<ReturnType<typeof loadClientTimeOff>>>();
   let cancelled: { staff_id: string; client_id: string; d: string }[] = [];
   if (cover) {
     ({ rows: drafted } = await db.query<(typeof drafted)[number]>(
       `SELECT d.staff_id, to_char(d.on_date, 'YYYY-MM-DD') AS d, d.client_id, c.name AS client_name, c.dyad, c.workspace_id,
-              c.clockify_project_id AS project_id, sv.name AS service_name, d.location,
+              c.clockify_project_id AS project_id, sv.name AS service_name, sv.dyad_allowed, d.location,
               (extract(epoch FROM d.start_time) / 60)::int AS from_min, (extract(epoch FROM d.start_time) / 60)::int + d.minutes AS to_min
          FROM draft_sessions d
          JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
@@ -278,16 +287,26 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const myDyad = client
     ? ((await db.query<{ dyad: DyadSetting | null }>(`SELECT dyad FROM clients WHERE id = $1`, [client.id])).rows[0]?.dyad ?? null)
     : null;
-  const mySide: DyadSide = { client: client?.id ?? null, dyad: myDyad, assistant: isAssistantService(service.name), start: startMin, end: endMin, location: q.location };
+  const dyadService = busy.length ? await loadDyadServices(db, ws) : () => false;
+  const mySide: DyadSide = {
+    client: client?.id ?? null,
+    dyad: myDyad,
+    assistant: isAssistantService(service.name),
+    service: service.name,
+    dyadService: service.dyad_allowed,
+    start: startMin,
+    end: endMin,
+    location: q.location,
+  };
   const bookedOn = (s: StaffRow, date: string): Booking[] => {
     const all: Booking[] = [
       ...busy
         .filter((b) => b.d === date && b.workspace_id === s.workspace_id && b.clockify_user_id === s.clockify_user_id)
-        .map((b) => booking(b, b.workspace_id, b.clockify_project_id, b.task_name, b.from_min, b.to_min)),
-      ...drafted.filter((r) => r.staff_id === s.id && r.d === date).map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.from_min, r.to_min)),
+        .map((b) => booking(b, b.workspace_id, b.clockify_project_id, b.task_name, dyadService(b.workspace_id, b.task_name), b.from_min, b.to_min)),
+      ...drafted.filter((r) => r.staff_id === s.id && r.d === date).map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.to_min)),
       ...standing
         .filter((r) => r.staff_id === s.id && r.weekday === isoWeekday(date) && r.starts_on <= date && (r.ends_on === null || date <= r.ends_on) && happens(r, date))
-        .map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.from_min, r.from_min + r.minutes)),
+        .map((r) => booking(r, r.workspace_id, r.project_id, r.service_name, r.dyad_allowed, r.from_min, r.from_min + r.minutes)),
     ];
     // The same session can be booked, drafted and standing: once is enough.
     return all.filter((b, i) => !b.clientId || all.findIndex((o) => o.clientId === b.clientId && o.from === b.from && o.to === b.to) === i);
@@ -336,7 +355,16 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       if (there.length) {
         ok = false;
         add({ kind: 'booked', dates: [] }, date);
-        const sides = there.map((b) => ({ client: b.clientId, dyad: b.dyad, assistant: isAssistantService(b.serviceName), start: b.from, end: b.to, location: b.location }));
+        const sides: DyadSide[] = there.map((b) => ({
+          client: b.clientId,
+          dyad: b.dyad,
+          assistant: isAssistantService(b.serviceName),
+          service: b.serviceName,
+          dyadService: b.dyadService,
+          start: b.from,
+          end: b.to,
+          location: b.location,
+        }));
         // One partner only: a third client is never a dyad.
         if (there[0]!.clientId && there.every((b) => b.clientId === there[0]!.clientId) && sides.every((o) => pairing(mySide, [o])?.kind === 'dyad')) {
           const lasting = there.find((b) => b.from <= startMin && b.to >= endMin);
@@ -393,5 +421,5 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       a.name.localeCompare(b.name),
   );
   for (const id of noPair) pairs.delete(id);
-  return { service, setting, candidates, busy, pairs, bookings };
+  return { service: { id: service.id, name: service.name }, setting, candidates, busy, pairs, bookings };
 }

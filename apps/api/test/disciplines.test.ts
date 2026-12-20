@@ -53,13 +53,13 @@ describe('disciplines', () => {
     const aba = await disciplineId('ABA');
     const sid = await serviceId('ABA Direct');
     const res = await t.app.inject({ method: 'PATCH', url: `/api/services/${sid}`, headers: owner, payload: { disciplineId: aba } });
-    expect(res.json()).toEqual({ id: sid, kind: 'client', disciplineId: aba });
+    expect(res.json()).toEqual({ id: sid, kind: 'client', disciplineId: aba, dyadAllowed: false });
     expect((await lastAudit('service.updated'))).toEqual({ entity_id: sid, metadata: { changed: ['discipline'], disciplineId: aba } });
     expect((await catalog()).disciplines.find((d) => d.name === 'ABA')!.serviceCount).toBe(1);
 
     // Type and discipline together; then clearing.
     const both = await t.app.inject({ method: 'PATCH', url: `/api/services/${sid}`, headers: owner, payload: { kind: 'internal', disciplineId: null } });
-    expect(both.json()).toEqual({ id: sid, kind: 'internal', disciplineId: null });
+    expect(both.json()).toEqual({ id: sid, kind: 'internal', disciplineId: null, dyadAllowed: false });
     expect((await lastAudit('service.updated'))!.metadata).toEqual({ changed: ['kind', 'discipline'], kind: 'internal', disciplineId: null });
     await t.app.inject({ method: 'PATCH', url: `/api/services/${sid}`, headers: owner, payload: { kind: 'client', disciplineId: aba } });
   });

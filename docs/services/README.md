@@ -25,6 +25,7 @@ The **Services** page (`/services`) has two parts.
 - **Type** is **Client service** or **Internal**. Internal means staff time that isn't charged to clients but is paid to the therapist, such as Admin Hours, IT Assistance and Lead IT Hours. With `services.edit` the type is a select that saves on change.
 - Internal services aren't offered in a client's services multi-select.
 - **Bulk edit:** with `services.edit`, a checkbox column (header checkbox selects every row shown, group header checkboxes select the group, and `X` / `Shift+X` toggle selection from the keyboard). **Edit services** opens a dialog to set the discipline and/or type of all selected services at once.
+- **Details pane:** clicking a service opens its side pane with status, type, discipline, **Can be a dyad** (whether two clients with one therapist at the same time in this service count as a [dyad](../dyads/README.md) rather than a double-booking; on by default for `ABA Direct - Clinic` and `ABA Direct - In home`), sessions last week, clients taking, hourly rates, and notes.
 - Only the table rows scroll; the price group cards and toolbar stay put.
 
 States: loading, no services yet, error with retry, no matches, and no access.
@@ -48,8 +49,9 @@ At the first sync (Dec 2026) the counts were:
 | Custom rates | 5 |
 | No comparable rates | 2 |
 
-## Data model (`apps/api/migrations/0006_price_groups.sql`)
+## Data model (`apps/api/migrations/0006_price_groups.sql`, `0061_service_dyad.sql`)
 - `services.kind`: `client` (default) or `internal`.
+- `services.dyad_allowed`: `boolean NOT NULL DEFAULT false` (`true` for `ABA Direct - Clinic` and `ABA Direct - In home`).
 - `price_groups`: `workspace_id`, `name`, `kind`, `clockify_project_id`, timestamps and `deleted_at`. Not PHI.
   - `kind` is `template` (with `clockify_project_id`) or `custom`. There is one custom group per workspace, named "Custom rates".
   - A template project that disappears or is archived in Clockify gets `deleted_at`.
@@ -70,8 +72,8 @@ Rates with no amount, such as the template's Floater Session, are skipped.
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, disciplines: [{ id, name, serviceCount }], services: [{ id, name, active, kind, disciplineId, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
-| PATCH | `/api/services/:id` | `services.edit` | Body `{ kind?: 'client' \| 'internal', disciplineId?: uuid \| null }` (at least one). Returns `{ id, kind, disciplineId }`. |
+| GET | `/api/services/catalog` | `services.read` | `{ priceGroups: [{ id, name, kind, clientCount }], lastWeek: { from, to }, disciplines: [{ id, name, serviceCount }], services: [{ id, name, active, kind, disciplineId, dyadAllowed, rates: { [groupId]: cents }, currency, sessionsLastWeek, clientCount }], rateCheck: { unassigned, suggested: { [groupId]: n }, noSuggestion, mismatched } }`. Names, rates and counts only, so not audited. |
+| PATCH | `/api/services/:id` | `services.edit` | Body `{ kind?: 'client' \| 'internal', disciplineId?: uuid \| null, dyadAllowed?: boolean }` (at least one). Returns `{ id, kind, disciplineId, dyadAllowed }`. |
 | POST | `/api/services/bulk-update` | `services.edit` | Body `{ ids: uuid[] (1–200), kind?, disciplineId? }` (at least one change). Returns `{ updated, unchanged }`. 404 if any id is unknown (nothing changes). |
 | GET | `/api/services` | `clients.read` | The catalogue for the clients multi-select: `{ id, name, active, kind }`. |
 
@@ -79,7 +81,7 @@ The client endpoints for price groups (`/api/price-groups`, `PUT /api/clients/:i
 
 ## Access & audit
 - **Roles:** owner and admin have `services.read` and `services.edit`. Staff have neither.
-- **Audited:** changing a service's type (`service.updated`, `{ changed: ['kind'], kind }`, plus `via: 'bulk'` from a bulk edit), and one `services.bulk_updated` per bulk edit (`{ requested, updated, kind }`). Price group changes on clients are audited as described in [clients](../clients/README.md#access--audit).
+- **Audited:** changing a service's type, discipline, or dyad setting (`service.updated`, `{ changed, ... }`, plus `via: 'bulk'` from a bulk edit), and one `services.bulk_updated` per bulk edit (`{ requested, updated, kind }`). Price group changes on clients are audited as described in [clients](../clients/README.md#access--audit).
 
 ## Notes / not yet built
 - Rates can't be edited here. Change them in Clockify: on the template for a group, or on the client's project for Custom rates.

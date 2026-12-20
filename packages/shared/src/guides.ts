@@ -750,9 +750,13 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Set who can be in a dyad',
     summary:
-      'A dyad is one therapist with two clients at the same time. Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
-    who: 'Scheduling team, admins and owners (edit clients)',
+      'A dyad is one therapist with two clients at the same time in a service that allows dyads (such as ABA Direct). Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
+    who: 'Scheduling team, admins and owners (edit clients, edit services)',
     steps: [
+      {
+        text: 'Check which services allow dyads on the Services page. Click a service to open its details pane and toggle Can be a dyad. ABA Direct - Clinic and ABA Direct - In home are on by default; speech, OT, supervision and group programs stay one-on-one.',
+        shot: { src: 'dyad-service.png', caption: 'The Can be a dyad switch in the service details pane.' },
+      },
       {
         text: 'Open the client’s profile and go to the Preferences tab. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
         shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card.' },
@@ -768,12 +772,13 @@ export const GUIDES: Guide[] = [
       { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
     ],
     situations: [
-      { when: 'Both clients are Yes, at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
+      { when: 'Both clients are Yes, in the same service that allows dyads (such as ABA Direct), at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
       { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
+      { when: 'The sessions are in a service that doesn’t allow dyads (such as Speech, OT, Supervision or a group program), or are different services', shows: 'The usual double-booked warning.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
-      { when: 'You look for who can take a client and a therapist is booked with a client who could share', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
+      { when: 'You look for who can take a client and a therapist is booked with a client who could share in that service', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
     ],
   },
   {

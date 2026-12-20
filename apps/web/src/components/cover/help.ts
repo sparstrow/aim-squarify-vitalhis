@@ -43,7 +43,7 @@ export const COVER_HELP = {
   },
   dyads: {
     title: 'Dyad options',
-    body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, at the same place, and one session lasts the whole of the other.',
+    body: 'Shown when nobody is free: ways two clients could share one therapist. Both clients sharing are set to Yes on their profile, in the same service that allows dyads (such as ABA Direct), at the same place, and one session lasts the whole of the other.',
     note: 'Suggestions only. Check with the therapists and families, then change the sessions yourself.',
   },
   hours: {
