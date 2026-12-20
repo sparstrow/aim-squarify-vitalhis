@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
-import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT } from '@vitalhis/shared';
+import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT, travelGapText } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -62,9 +62,10 @@ export function AvailabilityWarning({
   const excluded = body ? !!check.data?.excluded : false;
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, onConflict]);
+  const travel = body ? (check.data?.travel ?? null) : null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep || !!travel), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, travel, onConflict]);
   useEffect(() => onClosed?.(closed), [closed, onClosed]);
-  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
+  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice && !travel) return null;
   return (
     <div className="space-y-2">
       {closed && (
@@ -118,6 +119,13 @@ export function AvailabilityWarning({
                 }`
               : `${conflictText(conflict)}. You can still save if the session really happened.`}
           </AlertDescription>
+        </Alert>
+      )}
+      {travel && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>Not much time to travel</AlertTitle>
+          <AlertDescription>{travelGapText(travel)}. Check before saving.</AlertDescription>
         </Alert>
       )}
       {dyad === 'ok' && (

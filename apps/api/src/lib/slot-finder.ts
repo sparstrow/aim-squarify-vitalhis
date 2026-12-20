@@ -8,6 +8,7 @@ import {
   sessionSetting,
   settingMismatch,
   slotGroup,
+  travelGapConflict,
   type BookingStatus,
   type SlotCandidate,
   type SlotProblem,
@@ -21,7 +22,7 @@ import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
-import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { loadDyadServices } from './dyad.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
@@ -56,6 +57,7 @@ interface StaffRow {
   max_week_hours: number | null;
   offers: boolean;
   excluded: boolean;
+  one_location: boolean;
   sees_client: boolean;
   preferred: boolean;
 }
@@ -148,6 +150,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const slotHours = (endMin - startMin) / 60;
   const cover = !!q.cover;
   const rules = await loadNameRules(db);
+  const travelGap = (await loadClinicSettings(db)).travelGapMinutes;
 
   const {
     rows: [service],
@@ -158,7 +161,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const { rows: staff } = await db.query<StaffRow>(
     `SELECT st.id, st.name, st.job_title, st.workspace_id, st.clockify_user_id, st.booking_status,
             ${workSettingsSql('st.work_settings')} AS work_settings,
-            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
+            to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.one_location_per_day AS one_location,
             st.min_week_hours::float8 AS min_week_hours, st.max_week_hours::float8 AS max_week_hours,
             EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = st.id AND ss.service_id = $2 AND ss.deleted_at IS NULL) AS offers,
             ($3::uuid IS NOT NULL AND ${excludedSql('st.id', '$3::uuid')}) AS excluded,
@@ -203,6 +206,22 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
        LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL`,
     [ws, dates, q.start, q.end, tz],
   );
+  // Travel: sessions just before or after the slot at another location (within the travel time of it).
+  // Someone who prefers one location a day looks at the whole day, not just the travel time around the slot.
+  const anyOne = staff.some((s) => s.one_location);
+  const { rows: nearby } = (travelGap > 0 || anyOne) && q.location
+    ? await db.query<{ workspace_id: string; clockify_user_id: string; d: string; location: string; from_min: number; to_min: number }>(
+        `SELECT e.workspace_id, e.clockify_user_id, to_char(s.d, 'YYYY-MM-DD') AS d, e.location,
+                (extract(epoch FROM (e.start_at AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS from_min,
+                (extract(epoch FROM (e.end_at AT TIME ZONE $5) - s.d::timestamp) / 60)::int AS to_min
+           FROM unnest($2::date[]) AS s(d)
+           JOIN clockify_time_entries e
+             ON e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND coalesce(e.location, '') <> ''
+            AND e.start_at < ((s.d + $4::time) AT TIME ZONE $5) + make_interval(mins => $6) AND e.end_at > ((s.d + $3::time) AT TIME ZONE $5) - make_interval(mins => $6)
+            ${cover ? `AND NOT ${cancelledSql('e', rules)}` : ''}`,
+        [ws, dates, q.start, q.end === '24:00' ? '23:59:59' : q.end, tz, anyOne ? Math.max(travelGap, 24 * 60) : travelGap],
+      )
+    : { rows: [] };
   // Booked hours per therapist per week (Monday-start, clinic time).
   const weeks = [...new Set(dates.map(weekOf))];
   const { rows: weekly } = await db.query<{ workspace_id: string; clockify_user_id: string; week: string; hours: number }>(
@@ -345,6 +364,19 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
       } else if (!mine.some((h) => (h.startsOn === null || h.startsOn <= date) && (h.endsOn === null || date <= h.endsOn))) {
         ok = false;
         add({ kind: 'no_hours', dates: [] }, date);
+      }
+      if (q.location) {
+        const travel = travelGapConflict(
+          { startMin, endMin },
+          q.location,
+          nearby.filter((n) => n.d === date && n.workspace_id === s.workspace_id && n.clockify_user_id === s.clockify_user_id).map((n) => ({ start: n.from_min, end: n.to_min, location: n.location })),
+          travelGap,
+          s.one_location ? { dayStart: 0, dayEnd: 1440 } : null,
+        );
+        if (travel) {
+          ok = false;
+          add({ kind: 'travel_gap', dates: [], travel: { location: travel.location, gap: travel.gap, needed: travel.needed, side: travel.side, ...(travel.oneLocation ? { oneLocation: true } : {}) } }, date);
+        }
       }
       const there = bookedOn(s, date);
       if (date === dates[0]) bookings.set(s.id, there);

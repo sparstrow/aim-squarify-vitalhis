@@ -23,6 +23,7 @@ import {
   type WorkSetting,
   DYAD_TEXT,
   dyadRefusedText,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -297,7 +298,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold || c.travel)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -1072,6 +1073,7 @@ function SessionList(p: {
       !!c?.clientAway ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
+      !!c?.travel ||
       c?.hoursSet === false ||
       !!ac?.conflict ||
       !!ac?.booked ||
@@ -1124,7 +1126,9 @@ function SessionList(p: {
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
                       ? 'On hold for a proposal'
-                      : null;
+                      : c?.travel
+                        ? travelGapText(c.travel)
+                        : null;
           // Not warnings: a dyad, or nothing to check this day against.
           const dyadNote = !r && !note && c?.dyad === 'ok';
           const noHours = !r && !note && c && !c.hoursSet;
@@ -1159,7 +1163,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

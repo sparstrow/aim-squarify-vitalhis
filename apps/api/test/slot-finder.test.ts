@@ -180,3 +180,35 @@ describe('dyad offers', () => {
     expect(audit.rows[0]!.metadata.dyads).toBe(1);
   });
 });
+
+describe('travel between locations', () => {
+  const makeZed = async (name: string, location: string) => {
+    const sid = (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, `u-${name.toLowerCase()}`, name])).rows[0]!.id;
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [sid, inHome]);
+    const sch = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [sid])).rows[0]!.id;
+    await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, weekday, start_time, end_time) VALUES ($1, $2, 2, '09:00', '19:00')`, [sid, sch]);
+    // 3–4:30 PM local (UTC-4) at `location`: 0 min before a 4:30 slot.
+    await t.db.query(
+      `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, location, raw, source_hash)
+       VALUES ($1, gen_random_uuid()::text, 'p2', $2, 'ABA Direct - In home', '2027-04-06T19:00:00Z', '2027-04-06T20:15:00Z', $3, '{}', 'h')`,
+      [WS, `u-${name.toLowerCase()}`, location],
+    );
+  };
+
+  it('a session at another location too close before the slot is an almost, with the details', async () => {
+    await makeZed('Zed', 'Brampton');
+    await makeZed('Zoe', 'Mississauga');
+    const r = (await find(h.scheduler!, { location: 'Mississauga' })).json() as SlotFinderResult;
+    expect(by(r, 'Zed')).toMatchObject({ group: 'almost', problems: [{ kind: 'travel_gap', dates: [TUE], travel: { location: 'Brampton', gap: 15, needed: 45, side: 'before' } }] });
+    expect(by(r, 'Zoe').problems.map((p) => p.kind)).not.toContain('travel_gap');
+  });
+
+  it('is not checked when the slot has no location, or the setting is 0', async () => {
+    const any = (await find(h.scheduler!, {})).json() as SlotFinderResult;
+    expect(by(any, 'Zed').problems.map((p) => p.kind)).not.toContain('travel_gap');
+    await t.db.query(`UPDATE clinic_settings SET travel_gap_minutes = 0`);
+    const off = (await find(h.scheduler!, { location: 'Mississauga' })).json() as SlotFinderResult;
+    expect(by(off, 'Zed').problems.map((p) => p.kind)).not.toContain('travel_gap');
+    await t.db.query(`UPDATE clinic_settings SET travel_gap_minutes = 45`);
+  });
+});

@@ -4,6 +4,7 @@ import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
+import { travelGapSchema } from './travel.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
@@ -276,6 +277,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('new_client') }),
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
+  travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   z.object({ kind: z.literal('no_hours') }),
   /** A note, not a problem: the therapist's other session then makes a dyad. */
   z.object({ kind: z.literal('dyad') }),
@@ -495,6 +497,7 @@ export const weekStartSchema = isoDate.refine((d) => new Date(`${d}T00:00:00Z`).
  * - `not_bookable` / `new_client`: the therapist's booking status;
  * - `staff_booked`: the therapist has other sessions then (other drafts, and sessions in Clockify);
  * - `client_booked`: the client has sessions then with someone else;
+ * - `travel_gap`: another session of theirs at a different location is closer than the travel time;
  * - `room_full`: the room has no space left then (Clockify sessions and other drafts in it).
  */
 export const draftWarningSchema = z.union([
@@ -505,6 +508,8 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('staff_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
+  /** The therapist's session at another location is too close to leave time to travel. */
+  travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   clientAwayWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,

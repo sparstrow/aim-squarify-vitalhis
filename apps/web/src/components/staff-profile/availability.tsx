@@ -10,6 +10,8 @@ import {
   rangesOverlap,
   scheduleOn,
   toMinutes,
+  multiLocationDays,
+  travelBlockGaps,
   WEEKDAY_LABELS,
   WEEKDAYS,
   type Availability,
@@ -28,6 +30,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { EmptyState, ErrorState } from '@/components/states';
 import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
@@ -38,6 +41,8 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
 import { todayIso } from './time-off';
+import { useClinicSettings } from '@/lib/clinic-settings';
+import { formatHm } from '@/lib/locations';
 
 /**
  * Availability tab of a staff profile: the weekly hours someone can work, one card per location
@@ -127,6 +132,16 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
   const save = useMutation({
     mutationFn: (body: AvailabilityScheduleInput) => saveSchedule(selected?.id ?? null, body),
     onSuccess: (next) => onSaved(next, 'Availability saved', selected?.id ?? next.schedules[0]?.id ?? null),
+    onError: (err) => toast.error(err.message),
+  });
+
+  const prefer = useMutation({
+    mutationFn: (oneLocationPerDay: boolean) => api<Availability>(`/staff/${member.id}/availability/preference`, { method: 'PUT', body: { oneLocationPerDay } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(availabilityQuery(member.id).queryKey, next);
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      toast.success(next.oneLocationPerDay ? 'Set to one location per day' : 'Can work at more than one location a day');
+    },
     onError: (err) => toast.error(err.message),
   });
 
@@ -279,6 +294,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
         )}
       </div>
 
+      <TravelNote blocks={current.blocks} oneLocation={saved.oneLocationPerDay} canEdit={canEdit} pending={prefer.isPending} onChange={(v) => prefer.mutate(v)} />
       {locations.length === 0 ? (
         <EmptyState
           icon={<CalendarClock />}
@@ -527,6 +543,59 @@ function ScheduleDialog({
 }
 
 // ─── Timeline: one track per weekday, bars where they can work ───
+
+/**
+ * Whether this person works at one location a day or can move between locations (needing the
+ * clinic's travel time between them), and a note on hours that don't fit that. Viewers see it only
+ * when it's on, or when hours name two or more locations.
+ */
+function TravelNote({ blocks, oneLocation, canEdit, pending, onChange }: { blocks: AvailabilityBlock[]; oneLocation: boolean; canEdit: boolean; pending: boolean; onChange: (v: boolean) => void }) {
+  const needed = useClinicSettings().data?.travelGapMinutes ?? 0;
+  const places = new Set(blocks.flatMap((b) => (b.location ? [b.location.trim().toLowerCase()] : [])));
+  if (!canEdit && !oneLocation && places.size < 2) return null;
+  const several = multiLocationDays(blocks);
+  const tight = oneLocation ? [] : travelBlockGaps(blocks, needed);
+  const warn = oneLocation ? several.length > 0 : tight.length > 0;
+  return (
+    <div className={cn('rounded-md border px-3 py-2 text-sm', warn && 'border-warning/40')} role="status">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <MapPin className={cn('size-4 shrink-0', warn ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
+            <HelpTarget help={STAFF_HELP.oneLocationPerDay}>
+              <Label htmlFor="one-location-per-day">One location per day</Label>
+            </HelpTarget>
+          </div>
+          <p className="text-muted-foreground">
+            {oneLocation
+              ? 'Prefers one location a day: a session at another location the same day is flagged.'
+              : needed > 0
+                ? `Can work at more than one location a day, with ${needed} min to travel between them.`
+                : 'Can work at more than one location a day.'}
+          </p>
+          {warn && oneLocation && (
+            <p className="mt-1">
+              Hours name two locations on {several.map((d) => WEEKDAY_LABELS[d]).join(', ')}: check which one they work that day.
+            </p>
+          )}
+          {tight.length > 0 && (
+            <>
+              <p className="mt-1">Hours at two locations closer than that, so a session at the start of the second is flagged:</p>
+              <ul className="list-disc pl-5">
+                {tight.map((t) => (
+                  <li key={`${t.weekday}-${t.to}`}>
+                    {WEEKDAY_LABELS[t.weekday]}: {t.gap === 0 ? 'back to back' : `${t.gap} min`} at {formatHm(t.from)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <Switch id="one-location-per-day" checked={oneLocation} disabled={!canEdit || pending} onCheckedChange={onChange} />
+      </div>
+    </div>
+  );
+}
 
 function WeekTimeline({ blocks, canEdit, onDay }: { blocks: AvailabilityBlock[]; canEdit: boolean; onDay: (d: Weekday) => void }) {
   // 06:00–21:00, widened to fit any block.

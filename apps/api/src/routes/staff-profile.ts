@@ -9,6 +9,7 @@ import {
   availabilityConflict,
   closedAt,
   workLocationAt,
+  availabilityPreferenceSchema,
   availabilityScheduleInputSchema,
   rangesOverlap,
   staffDetailsUpdateSchema,
@@ -48,6 +49,7 @@ import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
+import { travelAtSpans } from '../lib/travel-checks.ts';
 import { loadDyads } from '../lib/dyad.ts';
 import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
 
@@ -187,8 +189,8 @@ export async function loadTimeOff(db: DbClient, id: string, timeZone: string): P
 }
 
 async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZone: string): Promise<Availability> {
-  const { rows: staffRows } = await db.query<{ primary_location: string | null }>(
-    `SELECT primary_location FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+  const { rows: staffRows } = await db.query<{ primary_location: string | null; one_location_per_day: boolean }>(
+    `SELECT primary_location, one_location_per_day FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
     [id, ws],
   );
   if (!staffRows[0]) throw staffNotFound();
@@ -238,7 +240,7 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZ
     lockedUntil: r.locked_until,
   }));
   const requests = await loadHoursRequests(db, timeZone, `h.staff_id = $2 AND h.status = 'pending'`, [ws, id]);
-  return { schedules, primaryLocation: staffRows[0].primary_location, knownLocations, requests };
+  return { schedules, primaryLocation: staffRows[0].primary_location, oneLocationPerDay: staffRows[0].one_location_per_day, knownLocations, requests };
 }
 
 /**
@@ -528,7 +530,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -558,6 +561,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
       ),
       booked,
+      travel: travel ?? null,
       dyad: dyad!,
       keep,
       notice,
@@ -628,6 +632,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
+    const travel = await travelAtSpans(
+      db,
+      staff.workspace_id,
+      staff.clockify_user_id,
+      q.sessions.map((s) => ({ start: new Date(s.start), end: new Date(s.end) })),
+      q.location,
+      config.timeZone,
+    );
     const overlaps = q.sessions.map((_, i) => booked.rows.filter((r) => r.i === i + 1));
     const service = q.service ?? null;
     const dyad = await dyadAtSpans(
@@ -653,10 +665,35 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         closed: closedAt(closedDays, span, q.location)?.name ?? null,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,
+        travel: travel[i] ?? null,
         workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
       })),
     };
     return body;
+  });
+
+  /** Prefers one location per day (staff.edit): a session at another location the same day is then flagged. Not PHI. */
+  app.put('/api/staff/:id/availability/preference', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { oneLocationPerDay } = availabilityPreferenceSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ one_location_per_day: boolean }>(
+        `SELECT one_location_per_day FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!rows[0]) throw staffNotFound();
+      if (rows[0].one_location_per_day === oneLocationPerDay) return;
+      await tx.query(`UPDATE staff SET one_location_per_day = $2 WHERE id = $1`, [id, oneLocationPerDay]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['oneLocationPerDay'], oneLocationPerDay },
+      });
+    });
+    return loadAvailability(db, ws, id, config.timeZone);
   });
 
   app.get('/api/staff/:id/availability', { preHandler: requirePermission(db, 'staff.read') }, async (req) => {

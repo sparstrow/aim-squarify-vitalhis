@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
+import { travelGapSchema } from './travel.ts';
 
 /**
  * Staff profile (/staff/:id): availability (when someone can work, per location) and time off.
@@ -56,10 +57,16 @@ export const availabilitySchema = z.object({
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
+  /** Prefers to work at one location per day: a session at another location the same day is flagged. */
+  oneLocationPerDay: z.boolean(),
   /** New hours the person sent that wait for approval (they don't count yet). */
   requests: z.array(z.lazy(() => hoursRequestSchema)),
 });
 export type Availability = z.infer<typeof availabilitySchema>;
+
+/** PUT /api/staff/:id/availability/preference (staff.edit). */
+export const availabilityPreferenceSchema = z.object({ oneLocationPerDay: z.boolean() }).strict();
+export type AvailabilityPreference = z.infer<typeof availabilityPreferenceSchema>;
 
 /**
  * Create or replace one schedule: its dates and all its hours. Hours on the same weekday may not
@@ -659,6 +666,8 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
+  /** Another session of theirs at a different location is too close to leave time to travel. */
+  travel: travelGapSchema.nullable(),
   /** Those sessions as a dyad with this client: null when nothing overlaps. */
   dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
@@ -719,6 +728,8 @@ export const availabilityCheckManySchema = z.object({
       outsideAvailability: z.boolean(),
       /** The therapist's time is held for another client's proposed schedule (a warning). */
       onHold: z.boolean(),
+      /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
+      travel: travelGapSchema.nullable(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

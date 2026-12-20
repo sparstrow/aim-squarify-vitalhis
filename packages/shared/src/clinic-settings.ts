@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ASSISTANT_COVERAGE } from './assistant.ts';
 import { nameRulesSchema } from './name-rules.ts';
 import { statusBillingSchema } from './status-billing.ts';
+import { TRAVEL_GAP_MAX } from './travel.ts';
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -16,6 +17,8 @@ export const clinicSettingsSchema = z.object({
   proposalHoldDays: z.number().int().min(1).max(60),
   /** Weeks ahead the Make sessions ahead job creates sessions from standing sessions (Scheduled jobs). */
   autoSessionWeeks: z.number().int().min(1).max(12),
+  /** Minutes a therapist needs to travel between two clinic locations; 0 turns the travel warning off. */
+  travelGapMinutes: z.number().int().min(0).max(TRAVEL_GAP_MAX),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */
