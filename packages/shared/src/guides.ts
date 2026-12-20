@@ -352,6 +352,27 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'client-start-date',
+    area: 'Clients',
+    title: 'Enter a client’s start date',
+    summary:
+      'The day a client starts service. Their standing sessions start from it, and the sessions made ahead every week never come before it.',
+    who: 'Admins and owners (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and click the pencil beside Start date in the top card (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
+        shot: { src: 'client-start-date.png', caption: 'Setting a start date.' },
+      },
+      {
+        text: 'Add their standing sessions: From fills in with the start date. A standing session that begins earlier shows “Starts before the client’s start date” under To check.',
+      },
+    ],
+    situations: [
+      { when: 'The start date is after the last day', shows: 'It isn’t saved, and a message says the start date can’t be after the last day.' },
+      { when: 'No start date is set', shows: 'Nothing changes: standing sessions start today by default.' },
+    ],
+  },
+  {
     id: 'staff-full-name',
     area: 'Staff',
     title: 'Add a staff member’s full name',
@@ -498,6 +519,109 @@ export const GUIDES: Guide[] = [
       { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
       { when: 'A client isn’t listed in New standing session', shows: 'They have no services taken. Add their services on the Clients page first.' },
       { when: 'You want the same list again later', shows: 'Set the filters, grouping and columns, then save them under Views. Export downloads the list to Excel if you may export data.' },
+    ],
+  },
+  {
+    id: 'make-sessions-ahead',
+    area: 'Scheduling',
+    title: 'Have each week’s sessions made ahead, and handle changes as they come in',
+    summary:
+      'Every Sunday the app creates the coming weeks’ sessions in Clockify from each client’s standing sessions, five weeks ahead by default. When a cancellation, a day off or a note arrives by email, change that session straight away: there is nothing to remember until the week is planned.',
+    who: 'Owners and admins switch it on; the scheduling team works with the sessions it makes',
+    prereqs: [
+      { guide: 'standing-sessions', text: 'Check the standing sessions first: the job copies them into Clockify exactly as they are.' },
+      { guide: 'client-start-date', text: 'Give new clients a start date, so nothing is made for them before they begin.' },
+    ],
+    steps: [
+      {
+        text: 'Open Settings, then Organization → Scheduled jobs. Switch on Make sessions ahead and confirm. It ships switched off.',
+        shot: { src: 'jobs-turn-on.png', caption: 'Turning on Make sessions ahead asks to confirm.' },
+      },
+      {
+        text: 'How far ahead is a clinic setting: Settings → Configuration → Scheduling rules → Weeks of sessions ahead (5 unless you change it).',
+        shot: { src: 'weeks-ahead-setting.png', caption: 'Weeks of sessions ahead.' },
+      },
+      {
+        text: 'The job runs on the day and time under Schedule (Sunday, 1:00 AM unless you change it). Run now does it straight away. Last run says what it did: weeks, sessions created, sessions already in Clockify (linked), failures and how many have warnings.',
+        shot: { src: 'jobs-auto-sessions.png', caption: 'After a run: 5 weeks, 124 created, 38 with warnings.' },
+      },
+      {
+        text: 'Click “with warnings” (or turn on Has warnings on the Appointments page) to list the upcoming sessions that have a problem, such as time off, a double booking or a closed day.',
+        shot: { src: 'appointments-has-warnings.png', caption: 'Appointments with Has warnings on.' },
+      },
+      {
+        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change: the app asks whether the change is for this session only, the ones after it, or ones you pick.',
+        shot: { src: 'session-warnings.png', caption: 'A session after the therapist’s last day.' },
+      },
+    ],
+    situations: [
+      { when: 'A new standing session is added after the weeks were made', shows: 'The next run adds it to every week that’s already made, and creates it in Clockify.' },
+      { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
+      { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
+      { when: 'A day is a clinic holiday or the client is away', shows: 'No session is made that day. If the holiday or time off is removed later, the next run adds it.' },
+      { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
+      { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
+      { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
+    ],
+  },
+  {
+    id: 'edit-made-sessions',
+    area: 'Scheduling',
+    title: 'Change one session, the ones after it, or the ones you pick',
+    summary:
+      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: only this session, this one and every later one (which also changes the standing session), or the sessions you tick.',
+    who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
+    steps: [
+      {
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which sessions to change.',
+        shot: { src: 'scope-dialog.png', caption: 'Only this session, This and following, or Choose sessions.' },
+      },
+      {
+        text: 'Only this session changes just this one: right for a one-off cancellation or a day off. This and following changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good.',
+      },
+      {
+        text: 'Choose sessions lists the sessions already made; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        shot: { src: 'scope-choose.png', caption: 'Ticking two weeks to give them another therapist.' },
+      },
+      {
+        text: 'Deleting asks the same question. This and following also ends the standing session, so nothing is made for those weeks again.',
+      },
+      {
+        text: 'When you change a standing session itself (on Standing sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
+        shot: { src: 'standing-made-prompt.png', caption: 'A new start time, offered for the four weeks already made.' },
+      },
+    ],
+    situations: [
+      { when: 'You change the therapist', shows: 'Clockify can’t move a session to someone else, so the app creates it for the new therapist and deletes the old one. It needs the rights to book and delete sessions.' },
+      { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why.' },
+      { when: 'The session wasn’t made from a standing session', shows: 'No question: only that session changes, as before.' },
+      { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
+      { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
+    ],
+  },
+  {
+    id: 'scheduled-jobs',
+    area: 'Admin',
+    title: 'See and change what the app does by itself',
+    summary:
+      'Scheduled jobs lists the work the app does on its own: making sessions ahead, bringing in Clockify, and acting on last days. Each can be switched off, given another time, or run now.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings, then Organization → Scheduled jobs. Each job says what it does, when it runs, when it runs next and how its last run went. Recent runs lists the last ten.',
+        shot: { src: 'jobs-auto-sessions.png', caption: 'The Make sessions ahead job.' },
+      },
+      {
+        text: 'To change when a job runs, pick a new day, time or interval under Schedule and click Save schedule. The switch turns a job on or off at once; two of them ask to confirm first.',
+        shot: { src: 'jobs-turn-on.png', caption: 'The confirmation before turning on Make sessions ahead.' },
+      },
+    ],
+    situations: [
+      { when: 'You switch off Last days', shows: 'It asks to confirm: until it runs again, staff and clients past their last day keep their access and status.' },
+      { when: 'Clockify isn’t connected on the server', shows: 'Clockify sync says so and can’t be run or scheduled. Make sessions ahead makes drafts only.' },
+      { when: 'A run failed', shows: 'Failed beside it, with a short reason code. The next run tries again.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar.' },
     ],
   },
   {
@@ -803,9 +927,13 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Set who can be in a dyad',
     summary:
-      'A dyad is one therapist with two clients at the same time. Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
-    who: 'Scheduling team, admins and owners (edit clients)',
+      'A dyad is one therapist with two clients at the same time in a service that allows dyads (such as ABA Direct). Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
+    who: 'Scheduling team, admins and owners (edit clients, edit services)',
     steps: [
+      {
+        text: 'Check which services allow dyads on the Services page. Click a service to open its details pane and toggle Can be a dyad. ABA Direct - Clinic and ABA Direct - In home are on by default; speech, OT, supervision and group programs stay one-on-one.',
+        shot: { src: 'dyad-service.png', caption: 'The Can be a dyad switch in the service details pane.' },
+      },
       {
         text: 'Open the client’s profile and go to the Preferences tab. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
         shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card.' },
@@ -821,12 +949,13 @@ export const GUIDES: Guide[] = [
       { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
     ],
     situations: [
-      { when: 'Both clients are Yes, at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
+      { when: 'Both clients are Yes, in the same service that allows dyads (such as ABA Direct), at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
       { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
+      { when: 'The sessions are in a service that doesn’t allow dyads (such as Speech, OT, Supervision or a group program), or are different services', shows: 'The usual double-booked warning.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
-      { when: 'You look for who can take a client and a therapist is booked with a client who could share', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
+      { when: 'You look for who can take a client and a therapist is booked with a client who could share in that service', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
     ],
   },
   {
@@ -986,8 +1115,8 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Find your way around Settings',
     summary:
-      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
-    who: 'Owners and admins (anyone who can see the audit log sees just that)',
+      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
+    who: 'Owners and admins only',
     steps: [
       {
         text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
@@ -1007,7 +1136,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
-      { when: 'Your role can see only some pages', shows: 'The menu shows only those; an area with none isn’t listed, and Settings isn’t in the sidebar if you can open none.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
       { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },

@@ -73,10 +73,11 @@ async function loadServicesCatalog(db: Db, ws: readonly string[], tz: string, mo
       active: boolean;
       kind: 'client' | 'internal';
       disciplineId: string | null;
+      dyadAllowed: boolean;
       sessionsLastWeek: number;
       clientCount: number;
     }>(
-      `SELECT s.id, s.name, s.active, s.kind, s.discipline_id AS "disciplineId",
+      `SELECT s.id, s.name, s.active, s.kind, s.discipline_id AS "disciplineId", s.dyad_allowed AS "dyadAllowed",
               (SELECT count(*)::int FROM clockify_time_entries e
                 WHERE e.workspace_id = s.workspace_id AND e.task_name = s.name AND e.deleted_in_source_at IS NULL
                   AND e.start_at >= $2 AND e.start_at < $3) AS "sessionsLastWeek",
@@ -237,8 +238,8 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
     const { id } = idParams.parse(req.params);
     const change = serviceUpdateSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ kind: 'client' | 'internal'; discipline_id: string | null }>(
-        `SELECT kind, discipline_id FROM services WHERE id = $1 AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+      const { rows } = await tx.query<{ kind: 'client' | 'internal'; discipline_id: string | null; dyad_allowed: boolean }>(
+        `SELECT kind, discipline_id, dyad_allowed FROM services WHERE id = $1 AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
       const cur = rows[0];
@@ -246,19 +247,29 @@ export async function serviceRoutes(app: FastifyInstance, { config, db }: { conf
       await checkDiscipline(tx, change.disciplineId);
       const kind = change.kind ?? cur.kind;
       const disciplineId = change.disciplineId === undefined ? cur.discipline_id : change.disciplineId;
-      const changed = [...(kind !== cur.kind ? ['kind'] : []), ...(disciplineId !== cur.discipline_id ? ['discipline'] : [])];
+      const dyadAllowed = change.dyadAllowed ?? cur.dyad_allowed;
+      const changed = [
+        ...(kind !== cur.kind ? ['kind'] : []),
+        ...(disciplineId !== cur.discipline_id ? ['discipline'] : []),
+        ...(dyadAllowed !== cur.dyad_allowed ? ['dyadAllowed'] : []),
+      ];
       if (changed.length) {
-        await tx.query(`UPDATE services SET kind = $2, discipline_id = $3 WHERE id = $1`, [id, kind, disciplineId]);
+        await tx.query(`UPDATE services SET kind = $2, discipline_id = $3, dyad_allowed = $4 WHERE id = $1`, [id, kind, disciplineId, dyadAllowed]);
         await writeAudit(tx, {
           ...auditContext(req),
           action: 'service.updated',
           outcome: 'success',
           entityType: 'services',
           entityId: id,
-          metadata: { changed, ...(changed.includes('kind') ? { kind } : {}), ...(changed.includes('discipline') ? { disciplineId } : {}) },
+          metadata: {
+            changed,
+            ...(changed.includes('kind') ? { kind } : {}),
+            ...(changed.includes('discipline') ? { disciplineId } : {}),
+            ...(changed.includes('dyadAllowed') ? { dyadAllowed } : {}),
+          },
         });
       }
-      const body: ServiceUpdateResult = { id, kind, disciplineId };
+      const body: ServiceUpdateResult = { id, kind, disciplineId, dyadAllowed };
       return body;
     });
   });

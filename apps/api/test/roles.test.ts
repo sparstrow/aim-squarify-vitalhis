@@ -47,9 +47,9 @@ describe('roles & access', () => {
     expect((await req('GET', '/api/auth/session', h.scheduler!)).json().user.permissions).not.toContain('billing.read');
 
     // billing.edit needs billing.read; it is added.
-    const res = await req('PUT', '/api/roles', h.admin!, { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'audit.read', 'billing.edit'] } });
+    const res = await req('PUT', '/api/roles', h.admin!, { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'audit.read', 'settings.access', 'billing.edit'] } });
     expect(res.statusCode).toBe(200);
-    expect(roleOf(res.json(), 'scheduler').permissions).toEqual(expect.arrayContaining(['audit.read', 'billing.read', 'billing.edit']));
+    expect(roleOf(res.json(), 'scheduler').permissions).toEqual(expect.arrayContaining(['audit.read', 'settings.access', 'billing.read', 'billing.edit']));
 
     // The scheduler's existing session picks it up at once.
     expect((await req('GET', '/api/audit-events', h.scheduler!)).statusCode).toBe(200);
@@ -57,7 +57,7 @@ describe('roles & access', () => {
 
     const { rows } = await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = 'role.permissions_changed' ORDER BY id DESC LIMIT 1`);
     expect(rows[0]).toMatchObject({ entity_type: 'role', entity_id: 'scheduler' });
-    expect(rows[0].metadata).toEqual({ role: 'scheduler', added: ['audit.read', 'billing.read', 'billing.edit'], removed: [] });
+    expect(rows[0].metadata).toEqual({ role: 'scheduler', added: ['audit.read', 'billing.read', 'billing.edit', 'settings.access'], removed: [] });
 
     // Taking it away again.
     const back = await req('PUT', '/api/roles', h.owner!, { grants: { scheduler: [...DEFAULT_GRANTS.scheduler] } });

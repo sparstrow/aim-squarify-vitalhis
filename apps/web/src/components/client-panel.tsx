@@ -175,6 +175,7 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">New, active, on hold, or stopped service. Kept in VitalHIS only.</p>
+      <StartDateField key={`${c.id}-s-${c.startDate ?? ''}`} c={c} canEdit={canEdit} />
       <LastDayField key={`${c.id}-${c.lastDay ?? ''}`} c={c} canEdit={canEdit} />
     </section>
   );
@@ -395,6 +396,116 @@ function useSetLastDay(c: ClientDetail, onDone?: () => void) {
     },
     onError: (err) => toast.error(err.message),
   });
+}
+
+function useSetStartDate(c: ClientDetail, onDone?: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (startDate: string | null) => api<ClientDetail>(`/clients/${c.id}/start-date`, { method: 'PUT', body: { startDate } }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['clients', 'detail', c.id], next);
+      void queryClient.invalidateQueries({ queryKey: ['clients'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      toast.success(next.startDate ? 'Start date saved' : 'Start date cleared');
+      onDone?.();
+    },
+    onError: (err) => toast.error(err.message),
+  });
+}
+
+/** The day the client starts service. */
+function StartDateField({ c, canEdit }: { c: ClientDetail; canEdit: boolean }) {
+  const [value, setValue] = useState(c.startDate ?? '');
+  const save = useSetStartDate(c);
+  const dirty = value !== (c.startDate ?? '');
+  return (
+    <div className="space-y-2 pt-2">
+      <Label htmlFor={`sd-${c.id}`} className="flex items-center gap-2">
+        <CalendarDays className="size-4 text-primary" aria-hidden="true" />
+        <HelpTarget help={CLIENTS_HELP.startDate}>Start date</HelpTarget>
+      </Label>
+      {canEdit ? (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dirty) save.mutate(value || null);
+          }}
+        >
+          <Input id={`sd-${c.id}`} type="date" value={value} max={c.lastDay ?? undefined} onChange={(e) => setValue(e.target.value)} className="w-44 max-md:min-w-0 max-md:flex-1" />
+          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
+            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            Save
+          </Button>
+          {!!c.startDate && (
+            <Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => save.mutate(null)}>
+              Clear
+            </Button>
+          )}
+        </form>
+      ) : (
+        <p className="text-sm">{c.startDate ? formatDate(`${c.startDate}T12:00:00`) : <span className="text-muted-foreground">None</span>}</p>
+      )}
+    </div>
+  );
+}
+
+/** The start date, with a pencil that opens a pop-up to set or clear it (the profile's header). */
+export function StartDateValue({ c }: { c: ClientDetail }) {
+  const canEdit = useCan('clients.edit');
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="flex min-w-0 items-center gap-1 max-md:flex-wrap max-md:gap-y-0">
+      <span className="min-w-0 truncate">{c.startDate ? formatDate(`${c.startDate}T12:00:00`) : <span className="text-muted-foreground">None set</span>}</span>
+      {canEdit && (
+        <Button variant="ghost" size="icon" className="size-6 shrink-0 text-muted-foreground max-md:-my-1.5 max-md:-mr-1" aria-label={c.startDate ? 'Change the start date' : 'Set a start date'} onClick={() => setOpen(true)}>
+          <Pencil className="size-3" aria-hidden="true" />
+        </Button>
+      )}
+      {open && <StartDateDialog c={c} onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+function StartDateDialog({ c, onClose }: { c: ClientDetail; onClose: () => void }) {
+  const [value, setValue] = useState(c.startDate ?? '');
+  const save = useSetStartDate(c, onClose);
+  const dirty = value !== (c.startDate ?? '');
+  return (
+    <Dialog open onOpenChange={(o) => !o && !save.isPending && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (dirty) save.mutate(value || null);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Start date</DialogTitle>
+            <DialogDescription>Standing sessions start from it, and sessions made ahead automatically never come before it.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor={`sdd-${c.id}`}>Start date of therapy</Label>
+            <Input id={`sdd-${c.id}`} type="date" value={value} max={c.lastDay ?? undefined} onChange={(e) => setValue(e.target.value)} />
+          </div>
+          <DialogFooter>
+            {!!c.startDate && (
+              <Button type="button" variant="ghost" className="sm:mr-auto" disabled={save.isPending} onClick={() => save.mutate(null)}>
+                Clear
+              </Button>
+            )}
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!dirty || save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** The client's last day of service. The day after it, the app sets them to stopped service. */

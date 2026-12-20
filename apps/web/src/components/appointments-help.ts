@@ -12,6 +12,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Whether the session counts toward invoices. Billable sessions carry an amount; non-billable ones don’t.',
     note: 'Saved in Clockify. Staff who only see their own sessions don’t see amounts.',
   },
+  changeTherapist: {
+    title: 'Therapist',
+    body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
+    note: 'Needs the right to book and to delete sessions. For a session from a standing session you are asked which sessions the change reaches.',
+  },
   tags: {
     title: 'Tags',
     body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',
@@ -128,6 +133,16 @@ export const APPOINTMENTS_HELP = {
   matchLogic: {
     title: 'Match All or Any',
     body: '“All” keeps sessions that meet every rule; “Any” keeps sessions that meet at least one. Groups have their own setting.',
+  },
+  warnings: {
+    title: 'Warnings',
+    body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
+    note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
+  },
+  hasWarnings: {
+    title: 'Has warnings',
+    body: 'Shows only the sessions from today to 12 weeks ahead that have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day.',
+    note: 'The date range is replaced while this is on; search and filters still apply. Pick a date range or turn it off to see the full list again.',
   },
   export: {
     title: 'Export appointments',

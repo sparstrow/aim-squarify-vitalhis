@@ -34,6 +34,11 @@ export const SERVICES_HELP = {
       { value: 'internal', label: 'Internal', desc: 'Staff time, not charged to clients; not offered on client profiles.' },
     ],
   },
+  dyadAllowed: {
+    title: 'Can be a dyad',
+    body: 'When on, two clients with one therapist at the same time in this service count as a dyad, not a double-booking. On by default for ABA Direct - Clinic and ABA Direct - In home (for siblings at home).',
+    note: 'Speech, OT, ABA Supervision and group programs stay one-on-one.',
+  },
   bulkEdit: {
     title: 'Edit several services',
     body: 'Set the discipline, the type, or both for all the selected services at once. A field left on “Leave as is” isn’t changed.',

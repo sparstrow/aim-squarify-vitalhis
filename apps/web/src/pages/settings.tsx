@@ -31,7 +31,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { api } from '@/lib/api';
 import { useAiChatStatus } from '@/lib/ai-chat';
 import { clinicSettingsKey, useClinicSettings } from '@/lib/clinic-settings';
-import { useCan } from '@/lib/session';
+import { useCanAll } from '@/lib/session';
 
 /** Saves clinic settings; the server applies them to everyone at once. */
 function useSaveSettings() {
@@ -52,7 +52,7 @@ function useSaveSettings() {
 
 /** Settings → Configuration → Scheduling rules: the scheduling switches and numbers. */
 export function SchedulingSettingsPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const settings = useClinicSettings();
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
@@ -133,6 +133,19 @@ export function SchedulingSettingsPage() {
               onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
             />
           )}
+          {settings.data && (
+            <NumberSetting
+              id="setting-auto-session-weeks"
+              label="Weeks of sessions ahead"
+              help={SETTINGS_HELP.autoSessionWeeks}
+              description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+              min={1}
+              max={12}
+              value={settings.data.autoSessionWeeks}
+              disabled={save.isPending}
+              onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
+            />
+          )}
         </CardContent>
       </Card>
       <Card className="max-w-2xl">
@@ -181,7 +194,7 @@ export function SchedulingSettingsPage() {
 
 /** Settings → Configuration → Ask VitalHIS. */
 export function AskSettingsPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const settings = useClinicSettings();
   const save = useSaveSettings();
   const ai = useAiChatStatus().data;
@@ -229,7 +242,7 @@ export function AskSettingsPage() {
 
 /** Settings → Configuration → Scheduling → Holidays. */
 export function HolidaysSettingsPage() {
-  const allowed = useCan('locations.edit');
+  const allowed = useCanAll(['locations.edit', 'settings.access']);
   if (!allowed) return <NoAccess />;
   return (
     <div className="space-y-6">
@@ -245,7 +258,7 @@ export function HolidaysSettingsPage() {
 
 /** Settings → Configuration → Scheduling → Cancellations. */
 export function CancellationsSettingsPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const settings = useClinicSettings();
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
@@ -263,7 +276,7 @@ export function CancellationsSettingsPage() {
 
 /** Settings → Configuration → Clockify names. */
 export function NameRulesSettingsPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const settings = useClinicSettings();
   const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
@@ -277,7 +290,7 @@ export function NameRulesSettingsPage() {
 
 /** Settings → Configuration → Notifications. */
 export function NotificationSettingsPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   if (!allowed) return <NoAccess />;
   return (
     <div className="space-y-6">

@@ -117,6 +117,7 @@ interface StandingRow {
   client_id: string;
   service_id: string;
   service_name: string;
+  dyad_allowed: boolean;
   staff_id: string;
   staff_name: string;
   weekday: number;
@@ -128,12 +129,13 @@ interface StandingRow {
   ends_on: string | null;
   staff_starts_on: string | null;
   last_day: string | null;
+  client_start: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
   excluded: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
-  therapist_others: { client: string; dyad: DyadSetting | null; service: string; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
+  therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
   client_clash: number;
 }
 
@@ -149,15 +151,16 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const today = clinicToday(config.timeZone);
   const rules = await loadNameRules(q);
   const { rows } = await q.query<StandingRow>(
-    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
+    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, sv.dyad_allowed, ss.staff_id, st.name AS staff_name,
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
             st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
             (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
+            (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
-                      'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name,
+                      'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name, 'dyadAllowed', osv.dyad_allowed,
                       'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
                       'from', to_char(o.starts_on, 'YYYY-MM-DD'), 'to', to_char(o.ends_on, 'YYYY-MM-DD'))), '[]')
                FROM standing_sessions o
@@ -230,6 +233,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     const warnings: StandingWarning[] = [];
     // Clients to avoid (added after it was saved): drafts made from it can't be published.
     if (r.excluded) warnings.push({ kind: 'client_excluded' });
+    // Starts before the client's start date.
+    if (r.client_start && r.starts_on < r.client_start) warnings.push({ kind: 'before_client_start', date: r.client_start });
     if (checkedOn) {
       const schedules = hours.filter((h) => h.staffId === r.staff_id);
       const span = {
@@ -254,12 +259,12 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
       const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules);
       if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
-      const side = (client: string, dyad: DyadSetting | null, service: string, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
-        client, dyad, assistant: isAssistantService(service, rules), start, end: start + minutes, location, from, to,
+      const side = (client: string, dyad: DyadSetting | null, service: string, dyadService: boolean, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
+        client, dyad, assistant: isAssistantService(service, rules), service, dyadService, start, end: start + minutes, location, from, to,
       });
       const pair = pairing(
-        side(r.client_id, r.dyad, r.service_name, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
-        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.start, o.minutes, o.location, o.from, o.to)),
+        side(r.client_id, r.dyad, r.service_name, r.dyad_allowed, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
+        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.dyadAllowed, o.start, o.minutes, o.location, o.from, o.to)),
       );
       if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
       else if (pair) {
@@ -365,6 +370,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const flags = (await loadClientFlags(q, [], [client.id])).of(client.id);
   return {
     noticeBeforeChange: flags?.notice ?? false,
+    clientStartDate: (await q.query<{ d: string | null }>(`SELECT to_char(start_date, 'YYYY-MM-DD') AS d FROM clients WHERE id = $1`, [client.id])).rows[0]?.d ?? null,
     serviceLocations,
     assistant: {
       serviceIds: assistantServiceIds,

@@ -17,6 +17,7 @@ import { healthRoutes } from './routes/health.ts';
 import { appointmentRoutes } from './routes/appointments.ts';
 import { clockifyConfigured, type Jobs } from './jobs/index.ts';
 import { appointmentEditRoutes } from './routes/appointment-edit.ts';
+import { sessionWarningRoutes } from './routes/session-warnings.ts';
 import { clientRoutes } from './routes/clients.ts';
 import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
@@ -38,6 +39,7 @@ import { createClockifyClient, type ClockifyClient } from './clockify/client.ts'
 import { accessRoutes } from './routes/access.ts';
 import { userRoutes } from './routes/users.ts';
 import { rolesRoutes } from './routes/roles.ts';
+import { jobRoutes } from './routes/jobs.ts';
 import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
 import { slotFinderRoutes } from './routes/slot-finder.ts';
@@ -60,7 +62,7 @@ export async function buildApp({
   config: Config;
   db: Db;
   /** Background jobs; null when Clockify isn't configured (and in most tests). */
-  jobs?: Pick<Jobs, 'requestClockifySync'> | null;
+  jobs?: (Pick<Jobs, 'requestClockifySync'> & Partial<Pick<Jobs, 'applySchedules' | 'requestRun'>>) | null;
   /** Clockify API for edits. Defaults to the real one when configured; tests pass a fake. */
   clockify?: ClockifyClient | null;
   /** Sends invite emails. Defaults to SMTP when configured; tests pass a fake. */
@@ -152,6 +154,7 @@ export async function buildApp({
   await app.register(authRoutes, { config, db });
   await app.register(auditRoutes, { config, db });
   await app.register(appointmentRoutes, { config, db, jobs });
+  await app.register(sessionWarningRoutes, { config, db });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
   await app.register(staffRoutes, { config, db });
@@ -172,6 +175,7 @@ export async function buildApp({
   await app.register(tableViewRoutes, { db });
   await app.register(rolesRoutes, { config, db });
   await app.register(clinicSettingsRoutes, { db });
+  await app.register(jobRoutes, { config, db, jobs });
   await app.register(exclusionRoutes, { config, db });
   await app.register(slotFinderRoutes, { config, db });
   await app.register(coverRoutes, { config, db });

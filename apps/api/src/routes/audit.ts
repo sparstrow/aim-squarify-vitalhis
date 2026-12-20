@@ -17,7 +17,7 @@ import {
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateTimeCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -120,7 +120,7 @@ function auditExportColumns(timeZone: string): XlsxColumn<Row>[] {
 }
 
 export async function auditRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
-  app.get('/api/audit-events', { preHandler: requirePermission(db, 'audit.read') }, async (req) => {
+  app.get('/api/audit-events', { preHandler: requireAllPermissions(db, ['audit.read', 'settings.access']) }, async (req) => {
     const { before, limit } = auditListQuerySchema.parse(req.query);
 
     // Keyset pagination: stays fast however large the log grows.
@@ -150,7 +150,7 @@ export async function auditRoutes(app: FastifyInstance, { config, db }: { config
   });
 
   // The Audit log page: any column filtered and sorted. Offset paging over a fixed newest event.
-  app.post('/api/audit-events/query', { preHandler: requirePermission(db, 'audit.read') }, async (req) => {
+  app.post('/api/audit-events/query', { preHandler: requireAllPermissions(db, ['audit.read', 'settings.access']) }, async (req) => {
     const q = auditQuerySchema.parse(req.body);
     const upTo = q.upTo ?? (await db.query<{ id: string | null }>('SELECT max(id) AS id FROM audit_log')).rows[0]!.id;
     const search = auditSearchSql(q, config.timeZone);
@@ -178,7 +178,7 @@ export async function auditRoutes(app: FastifyInstance, { config, db }: { config
 
   app.post(
     '/api/audit-events/export',
-    { preHandler: [requirePermission(db, 'audit.read'), requirePermission(db, 'data.export')] },
+    { preHandler: [requireAllPermissions(db, ['audit.read', 'settings.access']), requirePermission(db, 'data.export')] },
     async (req, reply) => {
       const body = auditExportSchema.parse(req.body);
 

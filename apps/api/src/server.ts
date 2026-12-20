@@ -11,7 +11,11 @@ let jobs: Jobs | null = null;
 const app = await buildApp({
   config,
   db,
-  jobs: { requestClockifySync: (userId) => (jobs ? jobs.requestClockifySync(userId) : Promise.reject(new Error('jobs not started'))) },
+  jobs: {
+    requestClockifySync: (userId) => (jobs ? jobs.requestClockifySync(userId) : Promise.reject(new Error('jobs not started'))),
+    applySchedules: () => (jobs ? jobs.applySchedules() : Promise.reject(new Error('jobs not started'))),
+    requestRun: (job, userId) => (jobs ? jobs.requestRun(job, userId) : Promise.reject(new Error('jobs not started'))),
+  },
 });
 jobs = await startJobs({ config, db, log: app.log });
 

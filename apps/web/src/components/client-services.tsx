@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { Switch } from '@/components/ui/switch';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
@@ -438,18 +439,15 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
                     ))}
                   </ul>
                 )}
-                <Select value="" disabled={save.isPending || addable.length === 0} onValueChange={(staffId) => staffId && setTeam([...team, { staffId, note: '' }])}>
-                  <SelectTrigger id={`${ids}-staff`} className="w-full">
-                    <SelectValue placeholder={therapistPrompt} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {addable.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Combobox
+                  id={`${ids}-staff`}
+                  value=""
+                  options={addable}
+                  placeholder={therapistPrompt}
+                  searchPlaceholder="Search therapists…"
+                  disabled={save.isPending || addable.length === 0}
+                  onChange={(staffId) => staffId && setTeam([...team, { staffId, note: '' }])}
+                />
               </div>
 
               <div className="space-y-3 rounded-md border px-3 py-2.5">

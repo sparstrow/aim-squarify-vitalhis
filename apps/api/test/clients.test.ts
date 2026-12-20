@@ -215,7 +215,7 @@ describe('price groups', () => {
   it('marks a service internal and keeps the multi-select list to client services', async () => {
     const admin = await serviceId('Admin Hours');
     const res = await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'internal' } });
-    expect(res.json()).toEqual({ id: admin, kind: 'internal', disciplineId: null });
+    expect(res.json()).toEqual({ id: admin, kind: 'internal', disciplineId: null, dyadAllowed: false });
     const list = (await t.app.inject({ method: 'GET', url: '/api/services', headers: owner })).json().services;
     expect(list.find((s: { id: string }) => s.id === admin).kind).toBe('internal');
     expect((await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'other' } })).statusCode).toBe(400);

@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { allowedTo, can, type Permission, type SessionResponse } from '@vitalhis/shared';
+import { allowedTo, can, canAll, type Permission, type SessionResponse } from '@vitalhis/shared';
 import { api, ApiRequestError } from './api';
 
 export const sessionQuery = queryOptions({
@@ -24,6 +24,12 @@ export function useSession() {
 export function useCan(permission: Permission): boolean {
   const { data } = useSession();
   return data ? can(data.user.permissions, permission) : false;
+}
+
+/** True if the signed-in user holds every one of the permissions. */
+export function useCanAll(permissions: readonly Permission[]): boolean {
+  const { data } = useSession();
+  return data ? canAll(data.user.permissions, permissions) : false;
 }
 
 /** True if the signed-in user holds any of the permissions. */

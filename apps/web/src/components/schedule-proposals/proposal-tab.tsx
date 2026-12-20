@@ -38,7 +38,8 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
@@ -681,40 +682,24 @@ function SessionDialog({
                 <HelpTarget help={PROPOSAL_HELP.therapist}>{null}</HelpTarget>
                 {finder.isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Checking who can take it" />}
               </span>
-              <Select value={staffId} onValueChange={setStaffId}>
-                <SelectTrigger id={`${ids}-staff`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  <SelectItem value={NONE}>
-                    <UserRound aria-hidden="true" />
-                    No therapist yet
-                  </SelectItem>
-                  {current && <SelectItem value={current.staffId!}>{current.staffName}</SelectItem>}
-                  {fits.length > 0 && (
-                    <SelectGroup>
-                      <SelectLabel>Fits</SelectLabel>
-                      {fits.map((c) => (
-                        <SelectItem key={c.staffId} value={c.staffId}>
-                          {c.name}
-                          {c.preferred && <span className="text-xs text-muted-foreground"> · preferred</span>}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  )}
-                  {almost.length > 0 && (
-                    <SelectGroup>
-                      <SelectLabel>Almost fits</SelectLabel>
-                      {almost.map((c) => (
-                        <SelectItem key={c.staffId} value={c.staffId}>
-                          {c.name}
-                          <span className="text-xs text-muted-foreground"> · {c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : ''}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  )}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-staff`}
+                value={staffId}
+                options={[
+                  { id: NONE, name: 'No therapist yet', icon: <UserRound className="text-muted-foreground" aria-hidden="true" /> },
+                  ...(current ? [{ id: current.staffId!, name: current.staffName ?? '' }] : []),
+                ]}
+                groups={[
+                  { heading: 'Fits', options: fits.map((c) => ({ id: c.staffId, name: c.name, note: c.preferred ? 'preferred' : undefined })) },
+                  {
+                    heading: 'Almost fits',
+                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : undefined })),
+                  },
+                ]}
+                placeholder="No therapist yet"
+                searchPlaceholder="Search therapists…"
+                onChange={setStaffId}
+              />
               {finder.isError && <p className="text-xs text-destructive">Couldn’t check who can take it: {finder.error.message}</p>}
               {finder.data && !fits.length && <p className="text-xs text-muted-foreground">No one is free with nothing in the way at this time.</p>}
             </div>

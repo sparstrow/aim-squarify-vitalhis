@@ -39,6 +39,8 @@ export const catalogServiceSchema = z.object({
   active: z.boolean(),
   kind: z.enum(SERVICE_KINDS),
   disciplineId: z.string().uuid().nullable(),
+  /** Two clients with one therapist at once can be a dyad in this service (both on this service). */
+  dyadAllowed: z.boolean(),
   /** Hourly rate in cents per template price group id; a group that doesn't price it is absent. */
   rates: z.record(z.string(), z.number().int()),
   currency: z.string().nullable(),
@@ -73,17 +75,18 @@ export const servicesCatalogSchema = z.object({
 });
 export type ServicesCatalog = z.infer<typeof servicesCatalogSchema>;
 
-/** What a service edit may change: its type, its discipline (null clears it), or both. */
+/** What a service edit may change: its type, its discipline (null clears it), whether it allows dyads. */
 const serviceChanges = {
   kind: z.enum(SERVICE_KINDS).optional(),
   disciplineId: z.string().uuid().nullable().optional(),
 };
-const someChange = (b: { kind?: unknown; disciplineId?: unknown }) => b.kind !== undefined || b.disciplineId !== undefined;
+const someChange = (b: { kind?: unknown; disciplineId?: unknown; dyadAllowed?: unknown }) =>
+  b.kind !== undefined || b.disciplineId !== undefined || b.dyadAllowed !== undefined;
 const someChangeMessage = { message: 'Pick a type or a discipline to change.' };
 
-export const serviceUpdateSchema = z.object(serviceChanges).refine(someChange, someChangeMessage);
+export const serviceUpdateSchema = z.object({ ...serviceChanges, dyadAllowed: z.boolean().optional() }).refine(someChange, someChangeMessage);
 export type ServiceUpdate = z.infer<typeof serviceUpdateSchema>;
-export const serviceUpdateResultSchema = z.object({ id: z.string().uuid(), kind: z.enum(SERVICE_KINDS), disciplineId: z.string().uuid().nullable() });
+export const serviceUpdateResultSchema = z.object({ id: z.string().uuid(), kind: z.enum(SERVICE_KINDS), disciplineId: z.string().uuid().nullable(), dyadAllowed: z.boolean() });
 export type ServiceUpdateResult = z.infer<typeof serviceUpdateResultSchema>;
 
 export const assignSuggestedResultSchema = z.object({ assigned: z.number().int() });

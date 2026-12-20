@@ -35,7 +35,7 @@ export const SLOT_FINDER_HELP = {
   almost: {
     title: 'Almost fits',
     body: 'One thing is in the way, said in words (for example outside their hours, or away one week). Worth a look if no one fits.',
-    note: '“Could be a dyad with …” means they’re booked with one client then, and both that client and yours are set to Yes for dyads. Whether to do it is your call.',
+    note: '“Could be a dyad with …” means they’re booked with one client then in the same service that allows dyads (such as ABA Direct), and both that client and yours are set to Yes for dyads. Whether to do it is your call.',
   },
   cant: {
     title: 'Can’t',

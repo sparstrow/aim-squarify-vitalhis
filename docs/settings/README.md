@@ -8,6 +8,7 @@
 | Organization | People & access | Users | `/settings/users` | `users.manage` |
 | Organization | People & access | Roles & access | `/settings/roles` | `users.manage` |
 | Organization | Security & data | Audit log | `/settings/audit-log` | `audit.read` |
+| Organization | Security & data | Scheduled jobs | `/settings/scheduled-jobs` | `settings.access` |
 | Configuration | Scheduling | Scheduling rules | `/settings/scheduling` | `users.manage` |
 | Configuration | Scheduling | Holidays | `/settings/holidays` | `locations.read` / `locations.edit` |
 | Configuration | Communications | Notifications | `/settings/notifications` | `users.manage` |
@@ -27,6 +28,9 @@ Under **Features**:
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
+### Scheduled jobs
+Every automatic job (Make sessions ahead, Clockify sync, Last days) with an on/off switch, a preset schedule, next and last run, recent runs and Run now. See [scheduled-jobs](../scheduled-jobs/README.md).
+
 ### Holidays
 One list of closed days (whole clinic or one location, all day or part of it, optionally yearly). Nothing is scheduled in a closed time, calendars show the holiday, and sessions already booked can be marked with the Holiday status from here. See [holidays](../holidays/README.md).
 
@@ -42,7 +46,7 @@ How the app reads Clockify service, tag, and Session Status names (the therapist
 ### Notifications
 Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
 
-States: loading skeleton, error with retry, no-access for roles without `users.manage`. A change shows a toast and refreshes what depends on it.
+States: loading skeleton, error with retry, no-access for roles without Settings access (`settings.access`) and the page's own permission. A change shows a toast and refreshes what depends on it.
 
 ## Data model
 `clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
@@ -53,11 +57,12 @@ Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/s
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/settings` | signed in | `{ whereTheyWork, siblingsTogether, noticeDays, … }`. The app reads it to hide what's off. |
-| `PUT /api/settings` | `users.manage` | Change one or more switches; unknown keys are `400`. Returns the settings. |
+| `PUT /api/settings` | `users.manage` + `settings.access` | Change one or more switches; unknown keys are `400`. Returns the settings. |
 
 The server applies the switches itself, not just the UI: with Where they work off, every query that reads a therapist's settings for a check sees none (`workSettingsSql` in `apps/api/src/lib/clinic-settings.ts`).
 
 ## Access & audit
+- **The whole Settings area is for Owners and Admins only**: every page and every route behind it needs the `settings.access` permission ("Settings access") in addition to the page's own permission (`users.manage`, `audit.read`, `locations.edit`). Admin (no billing) never has it. The sidebar entry and all `/settings/*` pages are hidden or show the no-access state without it. `GET /api/settings` and holiday reads stay open to what they were, because other pages read them.
 - Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing.
 
 ## Notes

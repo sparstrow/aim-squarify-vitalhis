@@ -261,6 +261,7 @@ export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
  * The availability kinds are those of the booking checks; then:
+ * - before_client_start: it starts before the client's start date (date);
  * - last_day: it runs past the therapist's last day (date);
  * - not_bookable / new_client: the therapist's booking status (takes no sessions / no new clients and
  *   has had no session with this client);
@@ -269,6 +270,7 @@ export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w
  */
 export const standingWarningSchema = z.union([
   availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('before_client_start'), date: z.string() }),
   z.object({ kind: z.literal('last_day'), date: z.string() }),
   z.object({ kind: z.literal('not_bookable') }),
   z.object({ kind: z.literal('new_client') }),
@@ -339,6 +341,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 export const agreedScheduleSchema = z.object({
   /** Client flag: remind the user to tell the family before changing a session. */
   noticeBeforeChange: z.boolean(),
+  /** The client's start date (YYYY-MM-DD), or null: a new standing session's From defaults to it when it's later than today. */
+  clientStartDate: z.string().nullable(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
   /** Where the client has each service, when they differ. */
