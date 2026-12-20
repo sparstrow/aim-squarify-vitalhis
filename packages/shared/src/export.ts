@@ -32,7 +32,25 @@ export const CLIENT_EXPORT_COLUMNS = [
 ] as const;
 export type ClientExportColumn = (typeof CLIENT_EXPORT_COLUMNS)[number];
 
-export const STAFF_EXPORT_COLUMNS = ['name', 'status', 'services', 'account', 'lastSession', 'nextSession', 'sessions', 'hours'] as const;
+export const STAFF_EXPORT_COLUMNS = [
+  'name',
+  'status',
+  'missing',
+  'services',
+  'availability',
+  'weekHours',
+  'booking',
+  'gender',
+  'workSettings',
+  'jobTitle',
+  'joined',
+  'lastDay',
+  'account',
+  'lastSession',
+  'nextSession',
+  'sessions',
+  'hours',
+] as const;
 export type StaffExportColumn = (typeof STAFF_EXPORT_COLUMNS)[number];
 
 const columnsOf = <T extends readonly [string, ...string[]]>(keys: T) =>

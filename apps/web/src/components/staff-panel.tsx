@@ -319,6 +319,7 @@ export function ServicesEditorBody({ editor, id }: { editor: ServicesEditor; id:
         ) : (
           <TagPicker
             id={id}
+            fill="services"
             value={picked}
             options={options}
             onChange={setPicked}

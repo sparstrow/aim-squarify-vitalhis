@@ -358,6 +358,8 @@ export function TagPicker(props: {
   searchPlaceholder?: string;
   unknownLabel?: string;
   disabled?: boolean;
+  /** Name for openFill (missing-info.tsx). */
+  fill?: string;
   /** Optional symbol and hover text per picked badge (e.g. where a service came from). */
   tagDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
 }) {
@@ -368,7 +370,7 @@ export function TagPicker(props: {
     <div className="space-y-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+          <Button id={props.id} data-fill={props.fill} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
             <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Add tags')}</span>
             <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
           </Button>

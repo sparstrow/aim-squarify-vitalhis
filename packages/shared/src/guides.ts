@@ -261,6 +261,45 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'staff-missing-info',
+    area: 'Staff',
+    title: 'Find what’s missing on staff and fill it in',
+    summary:
+      'Booking works better the more it knows about a therapist. The Staff table shows their availability and weekly hours goal, or “Not set”, and how much is missing for each person. Open someone’s profile and Overview lists what’s missing; click an item to go straight to where it’s filled in.',
+    who: 'Anyone who can read staff. Filling things in needs “Edit staff”.',
+    steps: [
+      {
+        text: 'Open Staff and switch to List. Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
+        shot: { src: 'staff-missing-column.png', caption: 'The Missing info column.' },
+      },
+      {
+        text: 'Scroll right for Availability (the weekdays they have hours on) and Weekly hours goal. Anything not filled in says “Not set”. Booking, Gender, Where they work, Job title, Joined the clinic and Last day can be switched on under Display.',
+        shot: { src: 'staff-missing-values.png', caption: 'Availability and weekly hours goal, or “Not set”.' },
+      },
+      {
+        text: 'To work through one thing at a time, click Filter, choose Missing info and tick it, for example Weekly hours goal. The number beside each is how many people miss it.',
+        shot: { src: 'staff-missing-filter.png', caption: 'Only the people with no weekly hours goal.' },
+      },
+      {
+        text: 'Double-click someone. On Overview, Missing information lists each thing and why it matters.',
+        shot: { src: 'staff-missing-overview.png', caption: 'Missing information on the Overview tab.' },
+      },
+      {
+        text: 'Click an item. The right tab opens, with the pop-up to add it or the field outlined. Fill it in and save. Back on Overview, it’s gone from the list. Use Next at the top for the next person in your filtered list.',
+        shot: { src: 'staff-missing-fill.png', caption: 'Clicking Services offered opens its tab with the field outlined.' },
+      },
+    ],
+    situations: [
+      { when: 'Nothing is missing', shows: '“Nothing missing” in the table, and no Missing information card on Overview.' },
+      { when: 'They’re inactive, Not bookable or past their last day', shows: 'A dash. Nobody is booking them, so nothing counts as missing.' },
+      { when: 'Their hours have ended', shows: 'Availability is missing again. Hours that start later count as filled in.' },
+      { when: 'New hours are still waiting for approval', shows: 'Availability stays missing until they’re approved.' },
+      { when: 'Where they work is switched off in Settings', shows: 'It isn’t a column, and it isn’t asked for.' },
+      { when: 'Only a least or a most is set for the week', shows: 'The goal counts as filled in, such as “up to 30 h”.' },
+      { when: 'You can’t edit staff', shows: 'The list is there to read, without links.' },
+    ],
+  },
+  {
     id: 'staff-last-day',
     area: 'Staff',
     title: 'Enter a therapist’s last day',

@@ -83,8 +83,8 @@ export const staffMemberSchema = z.object({
   workSettings: z.array(z.enum(WORK_SETTINGS)),
   /** Set on the profile; null = not set (the gender rule then checks nothing). */
   gender: z.enum(GENDERS).nullable(),
-  /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
-  hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
+  /** Their approved availability schedules: dates, and the ISO weekdays with hours (the hours themselves are on the profile). */
+  hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable(), days: z.array(z.number().int()) })),
 });
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 

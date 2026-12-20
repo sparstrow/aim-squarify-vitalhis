@@ -238,7 +238,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
             );
           })}
           {canEdit && (
-            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setDatesFor('new')} disabled={dirty}>
+            <Button variant="ghost" size="sm" className="h-7 text-xs" data-fill={locations.length > 0 ? 'hours' : undefined} onClick={() => setDatesFor('new')} disabled={dirty}>
               <Plus aria-hidden="true" />
               New schedule
             </Button>
@@ -301,7 +301,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
           title={selected ? 'No hours in this schedule' : 'No availability set'}
           action={
             canEdit && (
-              <Button size="sm" onClick={() => setAdding(true)}>
+              <Button size="sm" data-fill="hours" onClick={() => setAdding(true)}>
                 <Plus aria-hidden="true" />
                 Add hours
               </Button>
