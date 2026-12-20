@@ -24,6 +24,7 @@ export * from './schedule.ts';
 export * from './standing-sessions.ts';
 export * from './clinic-settings.ts';
 export * from './exclusions.ts';
+export * from './gender.ts';
 export * from './slot-finder.ts';
 export * from './cover.ts';
 export * from './dyad.ts';

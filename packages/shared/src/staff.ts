@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { linkedServiceSchema } from './clients.ts';
+import { GENDERS } from './gender.ts';
 import { ROLES } from './rbac.ts';
 
 /**
@@ -80,6 +81,8 @@ export const staffMemberSchema = z.object({
   maxWeekHours: z.number().nullable(),
   /** Settings they work in (Clinic, In-home…); empty = not set. */
   workSettings: z.array(z.enum(WORK_SETTINGS)),
+  /** Set on the profile; null = not set (the gender rule then checks nothing). */
+  gender: z.enum(GENDERS).nullable(),
   /** Dates of their availability schedules (hours themselves are on the profile): for the "hours end" badge. */
   hoursSchedules: z.array(z.object({ startsOn: z.string().nullable(), endsOn: z.string().nullable() })),
 });

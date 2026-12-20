@@ -79,6 +79,7 @@ describe('client goals (agreed schedule)', () => {
       staff: [],
       timeOff: [],
       excludedStaffIds: [],
+      genderBlockedStaffIds: [],
       availability: [],
       serviceStaff: [],
       services: [

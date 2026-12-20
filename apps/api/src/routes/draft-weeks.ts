@@ -28,6 +28,7 @@ import type { ClockifyClient } from '../clockify/client.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { workSettingsSql } from '../lib/clinic-settings.ts';
 import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
+import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 import { createDraftWeek, editableWeek, findWeek, publishWeek, type WeekRow } from '../lib/auto-sessions.ts';
 
 /**
@@ -189,6 +190,7 @@ export async function draftWeekRoutes(
     if (!rows[0] || (!rows[0].active && staffId !== keep)) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
     // Clients to avoid: a new pair is refused; one already in the draft may stay (publishing refuses it).
     if (staffId !== keep && (await isExcluded(tx, staffId, client.id))) throw clientExcluded();
+    if (staffId !== keep && (await isGenderBlocked(tx, staffId, client.id))) throw genderBlocked();
   }
 
   const inWeek = (weekStart: string, date: string) => {

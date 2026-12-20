@@ -50,6 +50,7 @@ import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
+import { isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { travelAtSpans } from '../lib/travel-checks.ts';
 import { loadDyads } from '../lib/dyad.ts';
 import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
@@ -521,6 +522,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const closed = closedAt(await loadClosedDays(db, span.date, span.date), span, location)?.name ?? null;
     const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
+    const genderRule = !!(rows[0].clockify_user_id && projectId && (await isGenderBlockedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
     const service = q.service ?? rows[0].task_name;
     const mine = { start: q.start, end: q.end, projectId, service, location: q.location ?? null };
     const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
@@ -533,7 +535,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
     const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded, genderRule } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -555,6 +557,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       outsideAvailability: !!outsideAvailability,
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
       excluded,
+      genderRule,
       hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
         schedules,
@@ -660,6 +663,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       keep,
       wrongSetting: settingMismatch(q.setting ?? null, staff.work_settings),
       excluded: !!q.projectId && (await isExcludedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
+      genderRule: !!q.projectId && (await isGenderBlockedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
       results: spans.map((span, i) => ({
         conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
         hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),

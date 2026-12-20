@@ -48,6 +48,7 @@ import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldO
 import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
+import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { createStandingScope } from './standing-scope.ts';
 
 /**
@@ -433,6 +434,10 @@ export async function appointmentEditRoutes(
     if (changed.includes('client') && t.projectId && row.clockify_user_id && (await isExcludedInClockify(db, ws, row.clockify_user_id, t.projectId))) {
       await writeAudit(db, audit('failure', { reason: 'client_excluded', changed }));
       throw clientExcluded();
+    }
+    if (changed.includes('client') && t.projectId && row.clockify_user_id && (await isGenderBlockedInClockify(db, ws, row.clockify_user_id, t.projectId))) {
+      await writeAudit(db, audit('failure', { reason: 'gender_rule', changed }));
+      throw genderBlocked();
     }
 
     // Moving onto a closed day or location (status/tags/service/billing edits on a holiday stay allowed).
@@ -927,7 +932,7 @@ export async function appointmentEditRoutes(
 
       serviceNames = flaggedRes.rows.map((r) => r.name);
       const flaggedIds = flaggedRes.rows.map((r) => r.id);
-      const excludedIds = new Set(excludedRes.rows.map((r) => r.staff_id));
+      const excludedIds = new Set([...excludedRes.rows.map((r) => r.staff_id), ...(await genderBlockedStaff(db, client.id))]);
       const preferredIds = new Set(preferredRes.rows.map((r) => r.id));
 
       const byId = new Map<string, { id: string; name: string }>();
@@ -995,6 +1000,11 @@ export async function appointmentEditRoutes(
     if (await isExcludedInClockify(db, ws, staff.clockify_user_id, c.projectId)) {
       await writeAudit(db, { ...auditContext(req), action: 'appointment.created', outcome: 'failure', entityType: 'staff', entityId: staff.id, metadata: { reason: 'client_excluded' } });
       throw clientExcluded();
+    }
+    // The gender rule: a male therapist isn't booked with a female client.
+    if (await isGenderBlockedInClockify(db, ws, staff.clockify_user_id, c.projectId)) {
+      await writeAudit(db, { ...auditContext(req), action: 'appointment.created', outcome: 'failure', entityType: 'staff', entityId: staff.id, metadata: { reason: 'gender_rule' } });
+      throw genderBlocked();
     }
     const task = await findIn((f) => tasks(ws, c.projectId, f), c.taskId);
     if (!task) throw new HttpError(400, 'bad_choice', 'Pick a service for this client from the list.');

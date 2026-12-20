@@ -54,6 +54,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Excel export: Export button on every table (Clients, Staff, Appointments, Services, Location rooms, Notes, Audit log, Roles & access) to download `.xlsx` files, gated by `data.export` with audit logging | Built | [export](export/README.md) |
 | Therapist assistant: per client, the services that need one and preferred assistants; booking saves the therapist's and the assistant's sessions from one form; warnings where the assistant is missing | Built | [therapist-assistant](therapist-assistant/README.md) |
 | Locations per service: for clients who have services at different clinics, a location per service that booking and standing sessions fill in and check (rates unchanged) | Built | [service-locations](service-locations/README.md) |
+| Gender rule: a male therapist isn’t booked with a female client (clinic switch, on by default); gender on client and staff profiles, refused in every booking path, warnings on sessions that already break it, and a pop-up before a change that affects sessions | Built | [gender-rule](gender-rule/README.md) |
 | Scheduling plan (therapist limits and client time off): steps 1–3, client time off, where they work, clients to avoid and notice rules / new hours built; the email-file import is on hold; Slot Finder (step 10) built; next caseload, travel and Schedule Proposals | Planned | [scheduling-plan](scheduling-plan.md) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.

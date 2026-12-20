@@ -258,6 +258,8 @@ export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_end
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
+/** The clinic's gender rule: a male therapist with a female client. Publishing refuses it. */
+export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule') });
 
 /** Warnings that are only worth knowing: they don't count as something to check. */
 export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
@@ -301,6 +303,7 @@ export const standingWarningSchema = z.union([
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
@@ -379,6 +382,8 @@ export const agreedScheduleSchema = z.object({
   timeOff: z.array(clientTimeOffSchema),
   /** Therapists on this client's avoid list: they can't be picked for a new session (never the reason). */
   excludedStaffIds: z.array(z.string().uuid()),
+  /** Therapists the gender rule keeps from this client: they can't be picked for a new session. */
+  genderBlockedStaffIds: z.array(z.string().uuid()),
   /** When the client can come (step 11a), by weekday then start. */
   availability: z.array(clientAvailabilitySchema),
   /** Preferred and kept therapists, per service. */
@@ -520,6 +525,7 @@ export const draftWarningSchema = z.union([
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
   z.object({ kind: z.literal('dyad') }),
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
@@ -596,6 +602,7 @@ export const PUBLISH_ERRORS = {
   service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another draft.',
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
+  gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   clinic_closed: 'The clinic is closed then. Move or remove this session.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',

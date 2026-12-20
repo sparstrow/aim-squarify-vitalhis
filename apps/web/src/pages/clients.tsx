@@ -142,6 +142,7 @@ const FIELD_LABELS: Record<ClientFilterField, string> = {
   rateMatch: 'Rate match',
   priceCheck: 'Price check',
   serviceCheck: 'Service check',
+  gender: 'Gender',
   lastSession: 'Last session',
   nextSession: 'Next session',
 };
@@ -201,9 +202,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Map deep links into a filter tree: `/clients?priceGroup=<id | none | review>` from Services, and
- * `/clients?services=review` from notifications.
+ * `/clients?services=review` from notifications, and `/clients?gender=not_set` from Settings.
  */
-function filterTreeFromLinkedGroup(linked: string | undefined, services?: string): ClientFilterTree {
+function filterTreeFromLinkedGroup(linked: string | undefined, services?: string, gender?: string): ClientFilterTree {
+  if (gender === 'not_set') return { match: 'all', items: [{ field: 'gender', op: 'is', values: ['not_set'] }] };
   if (services === 'review') return { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] };
   if (!linked) return emptyFilterTree<ClientFilterField>();
   if (linked === 'review') {
@@ -408,12 +410,13 @@ export function ClientsPage() {
   const canExport = useCan('data.export');
   const seesMoney = useCan('billing.read');
   const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
-  const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string };
+  const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string; gender?: string };
   const linkedGroup = linkedSearch.priceGroup;
   const linkedServices = linkedSearch.services;
+  const linkedGender = linkedSearch.gender;
 
-  const [tab, setTab] = useState<ClientTab>(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
-  const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
+  const [tab, setTab] = useState<ClientTab>(linkedGroup || linkedServices === 'review' || linkedGender ? 'all' : 'active');
+  const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices, linkedGender));
   const filterTree = useMemo(() => (seesMoney ? rawFilterTree : withoutPricing(rawFilterTree)), [rawFilterTree, seesMoney]);
   const [sort, setSort] = useState<ClientSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
@@ -451,16 +454,16 @@ export function ClientsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Sync URL deep link (?priceGroup=) whenever it changes.
-  const linkKey = `${linkedGroup ?? ''}|${linkedServices ?? ''}`;
+  const linkKey = `${linkedGroup ?? ''}|${linkedServices ?? ''}|${linkedGender ?? ''}`;
   const prevLinkedRef = useRef(linkKey);
   useEffect(() => {
     if (prevLinkedRef.current !== linkKey) {
       prevLinkedRef.current = linkKey;
-      setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices));
-      setTab(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
+      setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices, linkedGender));
+      setTab(linkedGroup || linkedServices === 'review' || linkedGender ? 'all' : 'active');
       setActiveViewId(null);
     }
-  }, [linkKey, linkedGroup, linkedServices]);
+  }, [linkKey, linkedGroup, linkedServices, linkedGender]);
 
   const prefs = useTablePrefs<ClientGroupBy>({
     tableKey: 'clients',
@@ -584,6 +587,14 @@ export function ClientsPage() {
           facets.data?.serviceCheck.map((o) => ({ value: o.value ?? '', label: o.label, count: o.count })) ?? [
             { value: 'needs_review', label: 'Needs review' },
           ],
+      },
+      {
+        key: 'gender',
+        label: 'Gender',
+        kind: 'enum',
+        icon: UserRound,
+        ops: ['is', 'is_not'],
+        options: mapFacet(facets.data?.gender),
       },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
       { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },

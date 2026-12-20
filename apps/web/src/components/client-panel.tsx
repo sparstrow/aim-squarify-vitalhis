@@ -20,6 +20,8 @@ import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { HelpTarget } from '@/components/help/help-target';
 import { ClientServicesSection } from '@/components/client-services';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { GenderValue } from '@/components/gender/gender-value';
+import { GENDER_HELP } from '@/components/gender/help';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
@@ -178,6 +180,18 @@ export function CareStatusSection({ c }: { c: ClientDetail }) {
       <StartDateField key={`${c.id}-s-${c.startDate ?? ''}`} c={c} canEdit={canEdit} />
       <LastDayField key={`${c.id}-${c.lastDay ?? ''}`} c={c} canEdit={canEdit} />
     </section>
+  );
+}
+
+/** The client's gender, for the clinic's rule on male therapists and female clients. */
+function GenderSection({ c }: { c: ClientDetail }) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm">
+      <HelpTarget help={GENDER_HELP.gender}>
+        <span className="font-medium">Gender</span>
+      </HelpTarget>
+      <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
+    </div>
   );
 }
 
@@ -735,6 +749,8 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
           </Button>
 
           <CareStatusSection c={c} />
+
+          <GenderSection c={c} />
 
           <ClientFlagsSection key={c.id} c={c} />
 

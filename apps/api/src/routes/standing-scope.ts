@@ -16,6 +16,7 @@ import type { Config } from '../config.ts';
 import type { ClockifyClient, EntryUpdate } from '../clockify/client.ts';
 import { bookSession } from '../lib/book-session.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
+import { genderBlocked, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
@@ -183,6 +184,7 @@ export function createStandingScope(kit: EditKit) {
     if (!st) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
     if (!target.projectId || !target.taskId || !row.project_name) throw new HttpError(400, 'service_required', 'A session needs a client and a service to change its therapist.');
     if (await isExcludedInClockify(db, row.workspace_id, st.clockify_user_id, target.projectId)) throw clientExcluded();
+    if (await isGenderBlockedInClockify(db, row.workspace_id, st.clockify_user_id, target.projectId)) throw genderBlocked();
     await kit.preflight(req, row);
 
     const taskName =

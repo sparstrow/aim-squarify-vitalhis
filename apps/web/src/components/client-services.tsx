@@ -305,7 +305,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   const asksLocation = details && !!placed?.enabled;
   const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? 'Former staff';
   const addable = (schedule?.staff ?? []).filter(
-    (s) => s.serviceIds.includes(serviceId) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
+    (s) => s.serviceIds.includes(serviceId) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && !schedule!.genderBlockedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
   );
   const ready = !!serviceId && (!asksLocation || location !== undefined);
   const therapistPrompt = addable.length ? (team.length ? 'Add another therapist' : 'Pick a therapist') : team.length ? 'Nobody else offers this service' : 'No therapist offers this service';

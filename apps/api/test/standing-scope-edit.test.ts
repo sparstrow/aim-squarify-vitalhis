@@ -520,6 +520,18 @@ describe('changing the therapist', () => {
     expect(fake.creates).toEqual([]);
   });
 
+  it('refuses a male therapist for a female client', async () => {
+    const [a] = await made('THER1');
+    fake.creates = [];
+    await t.db.query(`UPDATE staff SET gender = 'male' WHERE id = $1`, [ben]);
+    await t.db.query(`UPDATE clients SET gender = 'female' WHERE id = $1`, [ids.THER1]);
+    const res = await edit('THER1', a!, { date: a!.date, start: a!.start }, { staffId: ben }, owner);
+    expect([res.statusCode, res.json().error.code]).toEqual([409, 'gender_rule']);
+    expect(fake.creates).toEqual([]);
+    await t.db.query(`UPDATE staff SET gender = NULL`);
+    await t.db.query(`UPDATE clients SET gender = NULL`);
+  });
+
   it('creates the session for the new therapist, deletes the old one and links the new one', async () => {
     const [a] = await made('THER1');
     fake.creates = [];

@@ -309,6 +309,13 @@ describe('schedule proposals: accept', () => {
   });
 
   it('accepts: standing sessions from the start date, holds ended, Accepted', async () => {
+    // The gender rule came in the way since it was proposed: refused, nothing made.
+    await t.db.query(`UPDATE staff SET gender = 'male' WHERE id = $1`, [proposal.sessions[0]!.staffId]);
+    await t.db.query(`UPDATE clients SET gender = 'female' WHERE id = $1`, [client]);
+    const refused = await req('POST', `/api/proposals/${proposal.id}/accept`, h.scheduler!, { startDate: WEEK });
+    expect([refused.statusCode, refused.json().error.code]).toEqual([409, 'gender_rule']);
+    await t.db.query(`UPDATE staff SET gender = NULL`);
+    await t.db.query(`UPDATE clients SET gender = NULL`);
     const res = await req('POST', `/api/proposals/${proposal.id}/accept`, h.scheduler!, { startDate: WEEK });
     expect(res.statusCode).toBe(200);
     const n = proposal.sessions.length;

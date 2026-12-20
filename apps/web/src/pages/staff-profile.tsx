@@ -30,6 +30,7 @@ import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staf
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
+import { GenderCard } from '@/components/gender/gender-value';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -471,6 +472,7 @@ function OverviewTab({
         <div className="min-w-0 space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
+        <GenderCard id={member.id} gender={member.gender} name={member.name} />
         <AvoidListCard side="staff" id={member.id} name={member.name} />
         </div>
       </div>

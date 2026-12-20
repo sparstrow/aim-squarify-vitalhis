@@ -687,6 +687,8 @@ export const availabilityCheckSchema = z.object({
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
   excluded: z.boolean(),
+  /** A male therapist with a female client, and the clinic's gender rule is on (a new pair is refused). */
+  genderRule: z.boolean(),
   /** The client keeps their therapist and this isn't them: who they keep. */
   keep: z.array(z.string()).nullable(),
   /** The time or client is changing for a family that wants notice. */
@@ -752,6 +754,8 @@ export const availabilityCheckManySchema = z.object({
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
   /** The therapist and the client sent are on the clients-to-avoid list (booking is refused). */
   excluded: z.boolean(),
+  /** A male therapist with a female client, and the clinic's gender rule is on (a new pair is refused). */
+  genderRule: z.boolean(),
   /** The client sent keeps their therapist and this isn't them: who they keep. */
   keep: z.array(z.string()).nullable(),
 });

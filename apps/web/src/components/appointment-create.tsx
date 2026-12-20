@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleChe
 import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
-  CLIENT_EXCLUDED_TEXT, keepTherapistText,
+  GENDER_RULE_TEXT, type GenderForClient, CLIENT_EXCLUDED_TEXT, keepTherapistText,
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
@@ -26,7 +26,7 @@ import {
   dyadRefusedText,
   travelGapText,
 } from '@vitalhis/shared';
-import { useNameRules } from '@/lib/clinic-settings';
+import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -209,6 +209,15 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  // The gender rule: therapists this client isn't booked with are greyed out before they're picked.
+  const genderRuleOn = useClinicSettings().data?.genderRule ?? false;
+  const blocked = useQuery({
+    queryKey: ['gender-rule', 'for-client', form.clientId],
+    queryFn: () => api<GenderForClient>('/gender-rule/for-client', { method: 'POST', body: { projectId: form.clientId } }),
+    enabled: genderRuleOn && !!form.clientId,
+    staleTime: 5 * 60_000,
+  });
+  const genderBlocked = new Set(form.clientId ? blocked.data?.blockedStaffIds : []);
   // From the Slot Finder: pick its service once the client's services are known.
   useEffect(() => {
     if (!defaults.serviceName || form.serviceId || !services.data) return;
@@ -307,10 +316,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const wrongSetting = form.staffId && check.data && !bookingOutcome ? check.data.wrongSetting : null;
   // Clients to avoid: the server refuses the booking, so it can't be sent.
   const excluded = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.excluded);
+  const genderRule = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.genderRule);
   const keep = form.staffId && form.clientId && check.data && !bookingOutcome ? check.data.keep : null;
   const assistantBookingNote = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.bookingNote : null;
   const assistantWrongSetting = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.wrongSetting : null;
   const assistantExcluded = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.excluded);
+  const assistantGenderRule = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.genderRule);
   const assistantMissingPick = alsoBookAssistant && !assistantStaffId;
   // Therapists who work in the service's setting first, then those with none set, then the rest.
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
@@ -425,7 +436,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
   // Don't book before we know whether this client needs an assistant.
   const assistantLoading = !!form.clientId && assistantOptions.isLoading;
-  const canSubmit = !!body && !roomBlocked && !excluded && !assistantLoading && !assistantMissingPick && !assistantExcluded && !locked;
+  const canSubmit = !!body && !roomBlocked && !excluded && !genderRule && !assistantLoading && !assistantMissingPick && !assistantExcluded && !assistantGenderRule && !locked;
 
   return (
     <form
@@ -458,7 +469,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <Combobox
                 id={`${ids}-staff`}
                 value={form.staffId}
-                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable')}
+                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && !genderBlocked.has(s.id))}
+                groups={[
+                  {
+                    heading: 'Male therapists aren’t booked with female clients',
+                    options: staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && genderBlocked.has(s.id)).map((s) => ({ ...s, disabled: true })),
+                  },
+                ]}
                 // Supervisors and managers who don't do sessions: only when searched for by name.
                 hidden={{ heading: 'Not bookable', options: staffOptions.filter((s) => s.bookingStatus === 'not_bookable') }}
                 placeholder="Pick a therapist"
@@ -486,6 +503,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                 <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
+              </p>
+            )}
+            {genderRule && (
+              <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {GENDER_RULE_TEXT}. Pick another therapist.
               </p>
             )}
             {keep && (
@@ -624,6 +647,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                       <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                       {CLIENT_EXCLUDED_TEXT}. Pick another assistant.
+                    </p>
+                  )}
+                  {assistantGenderRule && (
+                    <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                      <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                      {GENDER_RULE_TEXT}. Pick another assistant.
                     </p>
                   )}
                   {assistantWrongSetting && (
@@ -933,11 +962,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         : 'No sessions to book'
                       : excluded
                         ? 'Can’t be booked with this client'
+                        : genderRule
+                        ? GENDER_RULE_TEXT
                         : assistantMissingPick
                           ? assistantChoices.length
                             ? 'Pick a therapist assistant'
                             : 'No assistant available. Untick to book without one'
-                          : assistantExcluded
+                          : assistantExcluded || assistantGenderRule
                             ? 'Assistant can’t be booked with this client'
                             : totalWarnings
                               ? `${totalWarnings} with a warning`

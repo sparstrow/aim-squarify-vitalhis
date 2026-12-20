@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DYAD_SETTINGS } from './dyad.ts';
+import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
 import { clientGroupingSchema } from './grouping.ts';
 import { filterTreeSchema } from './table-filter.ts';
@@ -40,6 +41,7 @@ export const CLIENT_FILTER_FIELDS = [
   'rateMatch',
   'priceCheck',
   'serviceCheck',
+  'gender',
   'lastSession',
   'nextSession',
 ] as const;
@@ -159,6 +161,8 @@ export const clientSchema = z.object({
   lastDay: z.string().nullable(),
   /** The day they start service (YYYY-MM-DD), or null. Standing sessions start from it by default. */
   startDate: z.string().nullable(),
+  /** Set on the profile; null = not set (the gender rule then checks nothing). */
+  gender: z.enum(GENDERS).nullable(),
   services: z.array(linkedServiceSchema),
   /** The price group the client is on (set here), or null. */
   priceGroup: priceGroupRefSchema.nullable(),
@@ -230,6 +234,7 @@ export const clientsFacetsResponseSchema = z.object({
   rateMatch: z.array(clientFacetOptionSchema),
   priceCheck: z.array(clientFacetOptionSchema),
   serviceCheck: z.array(clientFacetOptionSchema),
+  gender: z.array(clientFacetOptionSchema),
 });
 export type ClientsFacetsResponse = z.infer<typeof clientsFacetsResponseSchema>;
 
@@ -298,17 +303,24 @@ export const clientBulkUpdateSchema = z.object({
       careStatus: z.enum(CARE_STATUSES).optional(),
       /** A price group id, or null to clear. */
       priceGroupId: z.string().uuid().nullable().optional(),
+      /** null clears it. */
+      gender: z.enum(GENDERS).nullable().optional(),
       /** Add these services to every client, or remove them. */
       services: z
         .object({ mode: z.enum(['add', 'remove']), serviceIds: z.array(z.string().uuid()).min(1).max(50) })
         .optional(),
     })
-    .refine((c) => c.careStatus !== undefined || c.priceGroupId !== undefined || c.services !== undefined, {
+    .refine((c) => c.careStatus !== undefined || c.priceGroupId !== undefined || c.services !== undefined || c.gender !== undefined, {
       message: 'Pick at least one change.',
     }),
 });
 export type ClientBulkUpdate = z.infer<typeof clientBulkUpdateSchema>;
-export const clientBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
+export const clientBulkResultSchema = z.object({
+  updated: z.number().int(),
+  unchanged: z.number().int(),
+  /** Sessions ahead the gender rule flags because of this edit. */
+  flagged: z.number().int(),
+});
 export type ClientBulkResult = z.infer<typeof clientBulkResultSchema>;
 
 /**

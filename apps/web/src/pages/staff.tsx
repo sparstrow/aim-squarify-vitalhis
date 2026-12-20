@@ -12,7 +12,7 @@ import {
   Minimize2,
   Search,
   Stethoscope,
-  UserCog,
+  UserCog, UserRound,
   X,
   KeyRound,
   Clock,
@@ -36,6 +36,8 @@ import {
   type StaffTab,
   type TableView,
   type TableViewConfig,
+  GENDER_LABELS,
+  GENDER_NOT_SET,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -96,7 +98,7 @@ import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane,
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
 
-type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'services' | 'account' | 'serviceCheck' | 'lastSession' | 'recentSessions' | 'recentHours' | 'nextSession';
+type StaffFilterField = 'name' | 'status' | 'booking' | 'leaving' | 'services' | 'account' | 'serviceCheck' | 'gender' | 'lastSession' | 'recentSessions' | 'recentHours' | 'nextSession';
 type StaffFilterTree = FilterTree<StaffFilterField>;
 type StaffSort = { key: string; dir: 'asc' | 'desc' };
 
@@ -137,9 +139,11 @@ export function StaffPage() {
   };
 
   // `/staff?services=review` (from notifications) opens on staff with services to review.
-  const linkedServices = (useSearch({ strict: false }) as { services?: string }).services;
+  // `/staff?gender=not_set` (from Settings) opens on staff with no gender filled in.
+  const linked = useSearch({ strict: false }) as { services?: string; gender?: string };
+  const linkedServices = linked.services;
   const reviewTree = (): StaffFilterTree =>
-    linkedServices === 'review' ? { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] } : emptyFilterTree<StaffFilterField>();
+    linkedServices === 'review' ? { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] } : linked.gender === 'not_set' ? { match: 'all', items: [{ field: 'gender', op: 'is', values: [GENDER_NOT_SET] }] } : emptyFilterTree<StaffFilterField>();
   const [tab, setTab] = useState<StaffTab>(linkedServices === 'review' ? 'all' : 'active');
   const [filterTree, setFilterTree] = useState<StaffFilterTree>(reviewTree);
   const prevLinked = useRef(linkedServices);
@@ -236,6 +240,7 @@ export function StaffPage() {
       services: { kind: 'list', getValue: (s) => s.services.map((x) => x.name) },
       account: { kind: 'text', getValue: (s) => s.user?.name ?? null },
       serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
+      gender: { kind: 'text', getValue: (s) => (s.gender ? GENDER_LABELS[s.gender] : GENDER_NOT_SET) },
       lastSession: { kind: 'date', getValue: (s) => localDay(s.lastSessionAt) },
       recentSessions: { kind: 'number', getValue: (s) => s.recentSessions },
       recentHours: { kind: 'number', getValue: (s) => s.recentSeconds / 3600 },
@@ -253,6 +258,7 @@ export function StaffPage() {
       services: 'Service',
       account: 'App account',
       serviceCheck: 'Service check',
+      gender: 'Gender',
       lastSession: 'Last session',
       recentSessions: `Sessions (${STAFF_RECENT_DAYS} d)`,
       recentHours: `Hours (${STAFF_RECENT_DAYS} d)`,
@@ -317,6 +323,14 @@ export function StaffPage() {
         icon: Stethoscope,
         ops: ['is', 'is_not'],
         options: [{ value: 'needs_review', label: 'Needs review', count: all.filter((s) => s.services.some((x) => x.needsReview)).length }],
+      },
+      {
+        key: 'gender',
+        label: 'Gender',
+        kind: 'enum',
+        icon: UserRound,
+        ops: ['is', 'is_not'],
+        options: [GENDER_LABELS.female, GENDER_LABELS.male, GENDER_NOT_SET].map((v) => ({ value: v, label: v, count: all.filter((s) => (s.gender ? GENDER_LABELS[s.gender] : GENDER_NOT_SET) === v).length })),
       },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
       { key: 'recentSessions', label: `Sessions (${STAFF_RECENT_DAYS} d)`, kind: 'number', icon: Calendar },

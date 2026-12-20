@@ -36,6 +36,8 @@ export const SLOT_PROBLEMS = [
   'not_bookable',
   'new_client',
   'excluded',
+  /** The clinic's gender rule: a male therapist with a female client. */
+  'gender_rule',
   'wrong_setting',
   'not_employed',
   'time_off',
@@ -54,7 +56,7 @@ export const SLOT_PROBLEMS = [
 export type SlotProblemKind = (typeof SLOT_PROBLEMS)[number];
 
 /** Problems that rule someone out on their own, whatever else fits. */
-export const SLOT_HARD_PROBLEMS: readonly SlotProblemKind[] = ['no_service', 'not_bookable', 'excluded'];
+export const SLOT_HARD_PROBLEMS: readonly SlotProblemKind[] = ['no_service', 'not_bookable', 'excluded', 'gender_rule'];
 
 export const slotProblemSchema = z.object({
   kind: z.enum(SLOT_PROBLEMS),

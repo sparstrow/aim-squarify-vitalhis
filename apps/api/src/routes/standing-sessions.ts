@@ -8,6 +8,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clientTakes, findClient, loadSchedule, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
+import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
 
 /**
  * Scheduling assistant step 3: each client's standing weekly sessions (how the agreed schedule is
@@ -48,6 +49,7 @@ async function checkStaff(tx: DbClient, client: AgreedClient, staffId: string, k
   if (!rows[0] || (!rows[0].active && staffId !== keep)) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
   // Clients to avoid: a new pair is refused; one already saved may stay (it shows a warning).
   if (staffId !== keep && (await isExcluded(tx, staffId, client.id))) throw clientExcluded();
+  if (staffId !== keep && (await isGenderBlocked(tx, staffId, client.id))) throw genderBlocked();
 }
 
 const audit = (

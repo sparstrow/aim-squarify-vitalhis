@@ -114,6 +114,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   service_ended: 'Service ended',
   wrong_setting: 'Therapist doesn’t work in this setting',
   client_excluded: 'Can’t be booked together',
+  gender_rule: 'Male therapist with a female client',
   outside_availability: 'Outside when the client can come',
 };
 

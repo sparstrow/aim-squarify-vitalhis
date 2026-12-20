@@ -27,7 +27,7 @@ import {
   type DraftWeek,
   type DraftWeekList,
   type DraftPublishResult,
-  CLIENT_EXCLUDED_TEXT,
+  GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   DYAD_TEXT,
   dyadRefusedText, keepTherapistText, groupingText,
@@ -116,6 +116,8 @@ export function draftWarningText(w: DraftWarning): string {
       return wrongSettingText(w.setting);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
+    case 'gender_rule':
+      return GENDER_RULE_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
     case 'clinic_closed':
@@ -692,7 +694,10 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   };
   const notBookable = staff.filter((x) => x.bookingStatus === 'not_bookable');
   // Clients to avoid: can't be picked (the server refuses); one already on this session stays.
-  const avoid = new Set((data?.excludedStaffIds ?? []).filter((id) => id !== s?.staffId));
+  const avoid = new Map<string, string>();
+  for (const id of data?.genderBlockedStaffIds ?? []) avoid.set(id, 'male therapist, female client');
+  for (const id of data?.excludedStaffIds ?? []) avoid.set(id, 'can’t be booked with this client');
+  if (s) avoid.delete(s.staffId);
   const error = save.error ?? remove.error;
 
   return (
@@ -789,12 +794,12 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                   .map((x) => ({
                     ...x,
                     disabled: avoid.has(x.id),
-                    note: avoid.has(x.id) ? 'can’t be booked with this client' : x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+                    note: avoid.get(x.id) ?? (x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined),
                   }))}
                 groups={[
                   {
                     heading: 'Not taking sessions',
-                    options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+                    options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.get(x.id) ?? 'not taking sessions' })),
                   },
                 ]}
                 placeholder="Pick a therapist"

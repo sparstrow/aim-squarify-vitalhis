@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserX, Users, UsersRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,8 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { GenderValue } from '@/components/gender/gender-value';
+import { GENDER_HELP } from '@/components/gender/help';
 import { ScheduleCalendar } from '@/pages/calendar';
 import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
@@ -295,6 +297,7 @@ function DetailsTab({ c }: { c: ClientDetail }) {
               { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
               { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
               { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
+              { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} /> },
               { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
               { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
               {
@@ -360,10 +363,13 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         </div>
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.4fr)_repeat(4,minmax(0,1fr))]">
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_repeat(4,minmax(0,1fr))]">
         <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-1">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
+        <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="col-span-2 @lg:col-span-4 @5xl:col-span-1">
+          <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
+        </Fact>
         <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate}>
           <StartDateValue c={c} />
         </Fact>

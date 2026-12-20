@@ -35,10 +35,11 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     assistant_coverage: AssistantCoverage;
     siblings_together: boolean;
     ai_chat: boolean;
+    gender_rule: boolean;
     name_rules: unknown;
     status_billing: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, assistant_coverage, siblings_together, ai_chat, name_rules, status_billing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -49,6 +50,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     assistantCoverage: rows[0]?.assistant_coverage ?? 'whole',
     siblingsTogether: rows[0]?.siblings_together ?? true,
     aiChat: rows[0]?.ai_chat ?? false,
+    genderRule: rows[0]?.gender_rule ?? true,
     nameRules: parseNameRules(rows[0]?.name_rules),
     statusBilling: parseStatusBilling(rows[0]?.status_billing),
   };
