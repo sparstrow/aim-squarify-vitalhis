@@ -683,7 +683,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
-        text: 'Pick the day, from and to (End of day is allowed), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+        text: 'Pick the day, type the from and to times (or turn on Until end of day), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
       },
       {
         text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
@@ -1049,7 +1049,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
       },
       {
-        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day: type the From time, and leave Until end of day on or turn it off to type a To time. For a holiday on the same date each year, turn on Every year. Click Add holiday.',
         shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
       },
       {

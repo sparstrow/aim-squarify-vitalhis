@@ -26,6 +26,7 @@ import { useNewSession } from '@/components/appointment-create';
 import { draftWeekKey } from '@/components/schedule/draft-week';
 import { HelpTarget } from '@/components/help/help-target';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { TimeField, offStep } from '@/components/time-field';
 import { SLOT_FINDER_HELP } from '@/components/slot-finder/help';
 import { day, hours, problemText } from '@/components/slot-finder/problem-text';
 import { api } from '@/lib/api';
@@ -263,15 +264,29 @@ export function SlotFinderPage() {
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={`${ids}-start`}>Start</Label>
-                <Input id={`${ids}-start`} type="time" step={900} value={form.start} onChange={(e) => set({ start: e.target.value })} />
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={15}
+                  value={form.start}
+                  onChange={(start) => set({ start })}
+                  aria-invalid={!timesOk || offStep(form.start, 15) || undefined}
+                  aria-describedby={!timesOk || !quarter ? `${ids}-time-error` : undefined}
+                />
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor={`${ids}-end`}>End</Label>
-                <Input id={`${ids}-end`} type="time" step={900} value={form.end} onChange={(e) => set({ end: e.target.value })} aria-invalid={!timesOk || !quarter} />
+                <TimeField
+                  id={`${ids}-end`}
+                  stepMinutes={15}
+                  value={form.end}
+                  onChange={(end) => set({ end })}
+                  aria-invalid={!timesOk || !quarter || undefined}
+                  aria-describedby={!timesOk || !quarter ? `${ids}-time-error` : undefined}
+                />
                 {!timesOk ? (
-                  <p className="text-xs text-destructive">The end must be after the start.</p>
+                  <p id={`${ids}-time-error`} className="text-xs text-destructive">The end must be after the start.</p>
                 ) : (
-                  !quarter && <p className="text-xs text-destructive">Use times on the quarter hour.</p>
+                  !quarter && <p id={`${ids}-time-error`} className="text-xs text-destructive">Use times on the quarter hour.</p>
                 )}
               </div>
               <div className="min-w-0 space-y-1.5 max-md:col-span-2">

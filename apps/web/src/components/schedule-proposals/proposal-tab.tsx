@@ -46,6 +46,7 @@ import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
 import { problemText } from '@/components/slot-finder/problem-text';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { usePhone } from '@/lib/use-media';
@@ -59,7 +60,6 @@ import { cn } from '@/lib/utils';
 export const proposalKey = (clientId: string) => ['proposal', clientId] as const;
 const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOUR_PX = 52;
-const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const NONE = '__none__';
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const addDays = (iso: string, n: number) => {
@@ -495,8 +495,21 @@ function SessionDialog({
   const [location, setLocation] = useState(session?.location ?? '');
   const [error, setError] = useState<string | null>(null);
 
+  const startBlank = !start;
+  const endBlank = !end;
+  const startOffStep = offStep(start, 15);
+  const endOffStep = offStep(end, 15);
+  const rangeBad = !startBlank && !endBlank && !startOffStep && !endOffStep && start >= end;
+  const timeError = startOffStep || endOffStep
+    ? 'Use times on a 15-minute step.'
+    : startBlank || endBlank
+      ? 'Enter both a start and end time.'
+      : rangeBad
+        ? 'The end must be after the start.'
+        : null;
+
   // Who could take it: the Slot Finder for this slot.
-  const valid = !!serviceId && start < end;
+  const valid = !!serviceId && !timeError;
   const finder = useQuery({
     queryKey: ['proposal-slot', proposal.id, weekday, start, end, serviceId, location],
     queryFn: () =>
@@ -543,6 +556,7 @@ function SessionDialog({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (timeError) return;
     const parsed = proposalSessionInputSchema.safeParse({
       weekday,
       start,
@@ -599,35 +613,53 @@ function SessionDialog({
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-start`}>From</Label>
-                <Select value={start} onValueChange={setStart}>
-                  <SelectTrigger id={`${ids}-start`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {TIMES.map((v) => (
-                      <SelectItem key={v} value={v}>
-                        {formatHm(v)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={15}
+                  value={start}
+                  aria-invalid={startBlank || rangeBad || undefined}
+                  aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                  onChange={(v) => {
+                    setStart(v);
+                    setError(null);
+                  }}
+                />
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-end`}>To</Label>
-                <Select value={end} onValueChange={setEnd}>
-                  <SelectTrigger id={`${ids}-end`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {TIMES.slice(1).map((v) => (
-                      <SelectItem key={v} value={v}>
-                        {formatHm(v)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {end === '24:00' ? (
+                  <EndTimeField
+                    id={`${ids}-end`}
+                    stepMinutes={15}
+                    start={start}
+                    value={end}
+                    aria-invalid={endBlank || rangeBad || undefined}
+                    aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                    onChange={(v) => {
+                      setEnd(v);
+                      setError(null);
+                    }}
+                  />
+                ) : (
+                  <TimeField
+                    id={`${ids}-end`}
+                    stepMinutes={15}
+                    value={end}
+                    aria-invalid={endBlank || rangeBad || undefined}
+                    aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                    onChange={(v) => {
+                      setEnd(v);
+                      setError(null);
+                    }}
+                  />
+                )}
               </div>
             </div>
+            {timeError && (
+              <p id={`${ids}-time-error`} role="alert" className="-mt-2 text-xs text-destructive">
+                {timeError}
+              </p>
+            )}
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
               <Select value={serviceId} onValueChange={setServiceId}>

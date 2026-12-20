@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
+import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
@@ -443,7 +444,14 @@ export function StandingForm({
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
+            <TimeField
+              id={`${ids}-start`}
+              stepMinutes={5}
+              value={start}
+              onChange={setStart}
+              aria-invalid={!!startBad || undefined}
+              aria-describedby={startBad ? `${ids}-time-error` : undefined}
+            />
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-length`}>Length</Label>
@@ -461,7 +469,11 @@ export function StandingForm({
             </Select>
           </div>
         </div>
-        {(startBad || lengthBad) && <p className="text-xs text-destructive">{startBad || lengthBad}</p>}
+        {(startBad || lengthBad) && (
+          <p id={`${ids}-time-error`} className="text-xs text-destructive">
+            {startBad || lengthBad}
+          </p>
+        )}
 
         <PlacePicker
           idPrefix={ids}

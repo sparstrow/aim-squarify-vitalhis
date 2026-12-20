@@ -29,6 +29,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { WaitingHours } from '@/components/hours/hours';
@@ -628,7 +629,8 @@ function DayDialog({
   const setRange = (i: number, patch: Partial<Range>) => setRanges((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const sorted = [...ranges].sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
   const error = (() => {
-    for (const r of sorted) if (!/^\d\d:(00|15|30|45)$/.test(r.start) || !/^\d\d:(00|15|30|45)$/.test(r.end)) return 'Use times on a 15-minute step.';
+    for (const r of sorted) if (offStep(r.start, 15) || offStep(r.end, 15)) return 'Use times on a 15-minute step.';
+    for (const r of sorted) if (!/^\d\d:(00|15|30|45)$/.test(r.start) || !/^\d\d:(00|15|30|45)$/.test(r.end)) return 'Enter both a start and end time.';
     for (const r of sorted) if (toMinutes(r.start) >= toMinutes(r.end)) return 'Each start must be before its end.';
     for (let i = 1; i < sorted.length; i++) if (toMinutes(sorted[i]!.start) < toMinutes(sorted[i - 1]!.end)) return 'These hours overlap.';
     // Other locations on the same days: one person can't be in two places.
@@ -644,7 +646,7 @@ function DayDialog({
   /** The picked days in week order: "Sat", "Mon, Thu", "Mon–Fri". */
   const picked = [...days].sort((a, b) => a - b);
   const daysText = picked.length === 5 && picked.every((d, i) => d === i + 1) ? 'Mon–Fri' : picked.map((d) => WEEKDAY_LABELS[d]).join(', ');
-  const hoursText = sorted.length ? sorted.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ') : 'Off';
+  const hoursText = error ? '' : sorted.length ? sorted.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ') : 'Off';
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -662,12 +664,38 @@ function DayDialog({
               <Label htmlFor={`avail-start-${i}`} className="sr-only">
                 From
               </Label>
-              <Input id={`avail-start-${i}`} type="time" step={900} value={r.start} onChange={(e) => setRange(i, { start: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" />
+              <TimeField
+                id={`avail-start-${i}`}
+                stepMinutes={15}
+                value={r.start}
+                onChange={(start) => setRange(i, { start })}
+                className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                aria-describedby={error ? 'avail-day-error' : undefined}
+              />
               <span className="text-muted-foreground">–</span>
               <Label htmlFor={`avail-end-${i}`} className="sr-only">
                 To
               </Label>
-              <Input id={`avail-end-${i}`} type="time" step={900} value={r.end} onChange={(e) => setRange(i, { end: e.target.value })} className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1" />
+              {r.end === '24:00' ? (
+                <EndTimeField
+                  id={`avail-end-${i}`}
+                  stepMinutes={15}
+                  start={r.start}
+                  value={r.end}
+                  onChange={(end) => setRange(i, { end })}
+                  className="min-w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                  aria-describedby={error ? 'avail-day-error' : undefined}
+                />
+              ) : (
+                <TimeField
+                  id={`avail-end-${i}`}
+                  stepMinutes={15}
+                  value={r.end}
+                  onChange={(end) => setRange(i, { end })}
+                  className="w-32 max-md:w-auto max-md:min-w-0 max-md:flex-1"
+                  aria-describedby={error ? 'avail-day-error' : undefined}
+                />
+              )}
               <Button variant="ghost" size="icon" onClick={() => setRanges((x) => x.filter((_, j) => j !== i))} aria-label="Remove these hours">
                 <X aria-hidden="true" />
               </Button>
@@ -707,7 +735,7 @@ function DayDialog({
           </Button>
         </fieldset>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p id="avail-day-error" role="alert" className="text-sm text-destructive">
             {error}
           </p>
         ) : days.length === 0 ? (

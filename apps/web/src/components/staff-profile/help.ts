@@ -180,7 +180,7 @@ export const STAFF_HELP = {
   },
   partOfDay: {
     title: 'Part of the day',
-    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; use “End of day” as the last To. Up to 8 blocks that can’t overlap.',
+    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; turn on “Until end of day” for the last To. Up to 8 blocks that can’t overlap.',
   },
   shortNotice: {
     title: 'Short notice',
