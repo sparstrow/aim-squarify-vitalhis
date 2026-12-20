@@ -50,18 +50,23 @@ export async function holidayRoutes(
   const read = requirePermission(db, ['locations.read', 'locations.edit']);
   const edit = requirePermission(db, 'locations.edit');
 
-  async function resolveHolidayStatus(name: string): Promise<string | null> {
-    if (!clockify || !config.clockify.statusFieldId || !ws.length) return null;
+  async function resolveHolidayStatus(name: string): Promise<Pick<HolidayList, 'holidayStatus' | 'holidayStatusProblem'>> {
+    const none = (holidayStatusProblem: NonNullable<HolidayList['holidayStatusProblem']>) => ({ holidayStatus: null, holidayStatusProblem });
+    if (!clockify || !config.clockify.statusFieldId || !ws.length) return none('not_set_up');
+    let unreadable = false;
+    let fieldFound = false;
     for (const w of ws) {
       try {
         const { values } = await fetchStatusOptions(clockify, w, config.clockify.statusFieldId);
+        if (values.length) fieldFound = true;
         const hit = pickStatus(values, name, true) ?? pickStatus(values, name, false);
-        if (hit) return hit;
+        if (hit) return { holidayStatus: hit, holidayStatusProblem: null };
       } catch {
         // Never fail the list if Clockify can't be read.
+        unreadable = true;
       }
     }
-    return null;
+    return none(unreadable ? 'unreadable' : fieldFound ? 'no_match' : 'not_set_up');
   }
 
   /** Non-deleted, non-cancelled sessions starting on any of `dates` (clinic-local), in one query. */
@@ -97,7 +102,7 @@ export async function holidayRoutes(
     ]);
     const withNext = rows.map((r) => ({ row: r, next: nextHolidayDate({ date: r.date, repeatsYearly: r.repeats_yearly }, today) }));
     const nextDates = withNext.map((x) => x.next).filter((d): d is string => d !== null);
-    const [sessions, holidayStatus] = await Promise.all([loadSessionsOnDates(q, nextDates, rules), resolveHolidayStatus(rules.holidayStatus)]);
+    const [sessions, status] = await Promise.all([loadSessionsOnDates(q, nextDates, rules), resolveHolidayStatus(rules.holidayStatus)]);
 
     const byDate = new Map<string, typeof sessions>();
     for (const s of sessions) {
@@ -137,7 +142,7 @@ export async function holidayRoutes(
       return b.date.localeCompare(a.date) || Number(a.locationId !== null) - Number(b.locationId !== null) || (a.start ?? '').localeCompare(b.start ?? '') || a.name.localeCompare(b.name);
     });
 
-    return { holidays, locations: locsRes.rows, holidayStatus };
+    return { holidays, locations: locsRes.rows, ...status };
   }
 
   async function checkLocation(tx: DbClient, locationId: string | null) {

@@ -134,6 +134,7 @@ export function HolidaysCard() {
                         date={h.next!}
                         locationName={locationName(h.locationId)}
                         holidayStatus={data.holidayStatus}
+                        statusProblem={data.holidayStatusProblem}
                         canEditAppointments={canEditAppointments}
                         canManageUsers={canManageUsers}
                         onEdit={() => setEditing({ holiday: h })}
@@ -167,6 +168,7 @@ export function HolidaysCard() {
                           date={h.date}
                           locationName={locationName(h.locationId)}
                           holidayStatus={data.holidayStatus}
+                          statusProblem={data.holidayStatusProblem}
                           canEditAppointments={canEditAppointments}
                           canManageUsers={canManageUsers}
                           onEdit={() => setEditing({ holiday: h })}
@@ -221,6 +223,7 @@ function HolidayRow({
   date,
   locationName,
   holidayStatus,
+  statusProblem,
   canEditAppointments,
   canManageUsers,
   onEdit,
@@ -231,6 +234,7 @@ function HolidayRow({
   date: string;
   locationName: string | null;
   holidayStatus: string | null;
+  statusProblem: HolidayList['holidayStatusProblem'];
   canEditAppointments: boolean;
   canManageUsers: boolean;
   onEdit: () => void;
@@ -297,9 +301,18 @@ function HolidayRow({
                 {h.booked === 1 ? '1 session is still booked then.' : `${h.booked.toLocaleString()} sessions are still booked then.`}
               </span>
             </p>
-            {holidayStatus === null && (
+            {statusProblem === 'not_set_up' && (
               <p className="text-muted-foreground">
-                The holiday status isn’t a choice in Clockify (
+                They can’t be marked from here yet: this server isn’t connected to the Session Status field in Clockify. Whoever manages the server needs to set
+                CLOCKIFY_STATUS_FIELD_ID.
+              </p>
+            )}
+            {statusProblem === 'unreadable' && (
+              <p className="text-muted-foreground">They can’t be marked right now: Clockify couldn’t be reached. Reload the page to try again.</p>
+            )}
+            {statusProblem === 'no_match' && (
+              <p className="text-muted-foreground">
+                They can’t be marked yet: Clockify’s Session Status field has no choice with the holiday status name. Check the name (
                 {canManageUsers ? (
                   <Link to="/settings/name-rules" className="underline underline-offset-4 hover:text-foreground">
                     Settings → Clockify names
@@ -307,7 +320,7 @@ function HolidayRow({
                 ) : (
                   'Settings → Clockify names'
                 )}
-                ).
+                ) or add the choice in Clockify.
               </p>
             )}
           </div>
