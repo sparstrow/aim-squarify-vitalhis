@@ -17,6 +17,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
+import { ServiceHoldLine } from '@/components/service-hold';
 import { ServiceBadge, ServiceLegend, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
@@ -164,6 +165,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                           ))}
                       </span>
                     )}
+                    {!plain && <ServiceHoldLine c={c} s={s} canEdit={canEdit} />}
                   </div>
                   {schedule && showLocation && (
                     <div className={cn('min-w-0 truncate', (plain || !locationName(s.id)) && 'text-muted-foreground')}>

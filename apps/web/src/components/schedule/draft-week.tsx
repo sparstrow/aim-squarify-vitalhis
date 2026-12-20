@@ -482,7 +482,7 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
       queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
-      const away = next.away ? ` · ${count(next.away, 'left out: client away', 'left out: client away')}` : '';
+      const away = next.away ? ` · ${count(next.away, 'left out: client away or service paused', 'left out: client away or service paused')}` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
       toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}`);
       onClose();

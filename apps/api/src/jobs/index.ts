@@ -7,6 +7,7 @@ import { runClockifySync, type SyncTrigger } from '../clockify/sync.ts';
 import { withTransaction } from '../db/pool.ts';
 import { processDepartures } from '../lib/staff-departures.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
+import { processResumeReminders } from '../lib/service-hold.ts';
 import { runAutoSessions } from '../lib/auto-sessions.ts';
 import { scheduleToCron, type JobId } from '@vitalhis/shared';
 import { ensureSyncSetting, loadJobSettings } from './settings.ts';
@@ -67,7 +68,9 @@ export async function startJobs({ config, db, log }: { config: Config; db: Db; l
       if (done.length) log.info({ staff: done.length, accountsTurnedOff: done.filter((d) => d.accountTurnedOff).length }, 'staff: last days processed');
       const clients = await withTransaction(db, (tx) => processClientDepartures(tx, { timeZone: config.timeZone, workspaceIds: config.clockify.workspaceIds, via: 'job' }));
       if (clients.length) log.info({ clients: clients.length }, 'clients: last days processed');
-      return { counts: { staff: done.length, clients: clients.length } };
+      const reminders = await withTransaction(db, (tx) => processResumeReminders(tx, { timeZone: config.timeZone, workspaceIds: config.clockify.workspaceIds }));
+      if (reminders) log.info({ reminders }, 'clients: resume reminders raised');
+      return { counts: { staff: done.length, clients: clients.length, resumeReminders: reminders } };
     });
   });
 

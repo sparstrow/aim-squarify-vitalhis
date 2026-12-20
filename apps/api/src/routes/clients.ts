@@ -47,6 +47,8 @@ import {
   type Service,
   type ServicesResponse,
   serviceReviewActionSchema,
+  serviceHoldSchema,
+  serviceEndSchema,
   can,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
@@ -59,6 +61,7 @@ import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { closeReminders, endService, holdService, resumeService } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -874,6 +877,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
           [id, added, req.auth!.user.id],
         );
       }
+      if (removed.length) await closeReminders(tx, id, removed);
       // Counts for what was added; a review whose service was removed here closes as 'removed'.
       await refreshServiceState(tx, current.workspaceId);
       await writeAudit(tx, {
@@ -897,6 +901,41 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await reviewServiceLink(tx, req, 'client', id, serviceId, action);
       await refreshServiceState(tx, current.workspaceId);
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Pause one service (optionally until a day), or change the return day. */
+  app.put('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { until } = serviceHoldSchema.parse(req.body);
+    await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await holdService(tx, req, config.timeZone, id, serviceId, until);
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** Confirmed with the family: the paused service is back. */
+  app.delete('/api/clients/:id/services/:serviceId/hold', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await resumeService(tx, req, id, serviceId);
+    });
+    return loadDetail(id, seesMoney(req));
+  });
+
+  /** End one service on a day (it stays listed as "Ended on"), or bring it back with null. */
+  app.put('/api/clients/:id/services/:serviceId/end', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { endedOn } = serviceEndSchema.parse(req.body);
+    await loadDetail(id, seesMoney(req));
+    await withTransaction(db, async (tx) => {
+      await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
+      await endService(tx, req, id, serviceId, endedOn);
     });
     return loadDetail(id, seesMoney(req));
   });

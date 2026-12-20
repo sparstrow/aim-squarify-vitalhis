@@ -72,6 +72,13 @@ export function useReviewFromNotification() {
 
 /** The headline and the problem, in plain words. */
 export function describeNotification(n: Notification): { title: string; problem: string } {
+  if (n.kind === 'service_resume') {
+    const day = n.resumeOn ? formatDate(`${n.resumeOn}T12:00:00`) : 'soon';
+    return {
+      title: `${n.service!.name} is due back ${day}`,
+      problem: `${n.service!.name} is on hold and the family expects to restart on ${day}. Confirm with them that they’re ready, then Resume it so sessions are made again. If the date changed, change it on the client’s services.`,
+    };
+  }
   if (n.kind === 'client_left') {
     const day = n.left ? formatDate(`${n.left.lastDay}T12:00:00`) : 'their last day';
     return {

@@ -52,7 +52,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
   },
   last_days: {
     name: 'Last days',
-    description: 'Once a staff member’s or client’s last day has passed, sets them inactive, turns off staff accounts and tells owners and admins.',
+    description: 'Once a staff member’s or client’s last day has passed, sets them inactive, turns off staff accounts and tells owners and admins. Also reminds them a week ahead when a paused service is due back.',
     kinds: ['daily'],
     defaultEnabled: true,
     defaultSchedule: { kind: 'daily', time: '00:05' },

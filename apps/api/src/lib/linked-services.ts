@@ -17,13 +17,19 @@ export type LinkKind = keyof typeof LINKS;
  */
 export function linkedServicesJson(kind: LinkKind, ownerExpr: string): string {
   const { table, owner } = LINKS[kind];
+  const hold =
+    kind === 'client'
+      ? `'hold', CASE WHEN lsl_.on_hold THEN json_build_object('until', to_char(lsl_.hold_until, 'YYYY-MM-DD')) END,
+             'endedOn', to_char(lsl_.ended_on, 'YYYY-MM-DD')`
+      : `'hold', NULL, 'endedOn', NULL`;
   // Aliases are prefixed (lsv_, lsl_, lsu_) so they can't shadow the caller's (e.g. staff s).
   return `coalesce((
     SELECT json_agg(json_build_object(
              'id', lsv_.id, 'name', lsv_.name, 'active', lsv_.active, 'kind', lsv_.kind,
              'source', lsl_.source, 'sessions', lsl_.session_count, 'lastSessionAt', lsl_.last_session_at,
              'needsReview', (lsl_.source = 'sessions' AND lsl_.session_count = 0),
-             'addedBy', CASE WHEN lsl_.source = 'user' THEN lsu_.name END
+             'addedBy', CASE WHEN lsl_.source = 'user' THEN lsu_.name END,
+             ${hold}
            ) ORDER BY lower(lsv_.name))
       FROM ${table} lsl_
       JOIN services lsv_ ON lsv_.id = lsl_.service_id

@@ -923,6 +923,36 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'service-hold',
+    area: 'Clients',
+    title: 'Pause or end one service',
+    summary:
+      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised a week before its return date so you can confirm with the family before resuming.',
+    who: 'Scheduling team, admins and owners (edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and find the Services list. Under the service, click Pause. Pick the day they expect to restart (you can leave it empty if nobody knows yet) and click Pause.',
+      },
+      {
+        text: 'For a service that is finished, click End instead and pick its last day. It stays listed as “Ended on …” so you know what they used to take. Sessions after that day aren’t made. Bring back undoes it.',
+      },
+      {
+        text: 'A week before the return date a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
+      },
+      {
+        text: 'The app never resumes a service by itself. Until you press Resume, its sessions stay out of new drafts, even after the return date; the service reads “confirm and resume” in amber.',
+      },
+    ],
+    situations: [
+      { when: 'One service is paused and the client has others', shows: 'Only that service reads “On hold until …”. Their other services and sessions are untouched.' },
+      { when: 'You pause with no return date', shows: 'It reads “On hold”. No reminder is raised until you give a date.' },
+      { when: 'The return date is already within a week when you save', shows: 'The reminder is raised straight away.' },
+      { when: 'You pause or end a service that still has standing sessions', shows: 'New drafts and Make sessions ahead leave those sessions out. Sessions already made stay as they are: remove them from the calendar if they shouldn’t happen.' },
+      { when: 'You end a service that was paused', shows: 'The pause is cleared, the reminder closes, and it reads “Ended on …”.' },
+      { when: 'You don’t have Edit clients', shows: 'You can see what is paused or ended, but not change it.' },
+    ],
+  },
+  {
     id: 'dyads',
     area: 'Scheduling',
     title: 'Set who can be in a dyad',
