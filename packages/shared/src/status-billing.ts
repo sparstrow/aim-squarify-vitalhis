@@ -29,9 +29,9 @@ export const statusBillingSchema = z
     /** A client cancels this many hours or more before the session: "enough notice". Fewer: late. Used when a service is paused or ended and its booked sessions are cancelled for the client. */
     noticeHours: z.number().int().min(1).max(168).default(24),
     /** The status saved on those sessions when there is enough notice (exact name; must be a choice in Clockify). */
-    clientCancelStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - More than 24hr Notice'),
+    clientCancelStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - More than 24hr Notice (Non-Billable)'),
     /** The status saved when there isn't. The late-cancellation rules above then decide free or fee. */
-    clientLateStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - Less than 24hr Notice'),
+    clientLateStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - Less than 24hr Notice (Billable)'),
     /** Which fee service replaces which service (service: start of its name; the longest match wins). */
     fees: z.array(z.object({ service: name, fee: name }).strict()).max(FEE_RULES_MAX),
   })
@@ -47,8 +47,8 @@ export const DEFAULT_STATUS_BILLING: StatusBilling = {
   freeCovers: 'day',
   freeStatus: 'Free Emergency Cancellation',
   noticeHours: 24,
-  clientCancelStatus: 'Cancellation - More than 24hr Notice',
-  clientLateStatus: 'Cancellation - Less than 24hr Notice',
+  clientCancelStatus: 'Cancellation - More than 24hr Notice (Non-Billable)',
+  clientLateStatus: 'Cancellation - Less than 24hr Notice (Billable)',
   fees: [
     { service: 'ABA Direct - Clinic', fee: 'Cancellation Fee - ABA Clinic' },
     { service: 'ABA Direct - In home', fee: 'Cancellation Fee - ABA In home' },

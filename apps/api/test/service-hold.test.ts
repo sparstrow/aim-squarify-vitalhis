@@ -176,6 +176,13 @@ describe('ending a service checks what is still planned', () => {
     expect(audit.rows[0].metadata).toMatchObject({ standing: 1, drafts: 1, booked: 1 });
   });
 
+  it('sessions already cancelled are not listed again', async () => {
+    const x = await planned();
+    expect((await preview(x.c, x.svcId, day(5)).then((r) => r.json())).booked).toBe(1);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Cancellation - More than 24hr Notice (Non-Billable)' WHERE id = $1`, [x.booked]);
+    expect(await preview(x.c, x.svcId, day(5)).then((r) => r.json())).toMatchObject({ booked: 0, bookedIds: [] });
+  });
+
   it('ending without cleanup leaves the plans alone; with cleanup it ends the standing session and removes the draft', async () => {
     const x = await planned();
     expect((await t.app.inject({ method: 'PUT', url: url(x.c, x.svcId, 'end'), headers: owner, payload: { endedOn: day(5) } })).statusCode).toBe(200);
@@ -207,7 +214,7 @@ describe('ending a service checks what is still planned', () => {
     // Back in 10 days: the draft (day 14) and the booked session (day 20) are after it; only the one 5 hours away is in the pause.
     const short = (await holdPreview(day(10))).json();
     expect(short).toMatchObject({ standing: 0, drafts: 0, booked: 1, bookedLate: 1, bookedIds: [soon], lateIds: [soon], noticeHours: 24 });
-    expect(short.statuses).toEqual({ onTime: 'Cancellation - More than 24hr Notice', late: 'Cancellation - Less than 24hr Notice' });
+    expect(short.statuses).toEqual({ onTime: 'Cancellation - More than 24hr Notice (Non-Billable)', late: 'Cancellation - Less than 24hr Notice (Billable)' });
     // No return day: everything ahead.
     expect(await holdPreview(null).then((r) => r.json())).toMatchObject({ drafts: 1, booked: 2, bookedLate: 1 });
 
@@ -221,7 +228,7 @@ describe('ending a service checks what is still planned', () => {
 
   it('the notice hours and the two cancellation statuses are in the cancellation policy, with defaults for older saved policies', async () => {
     const got = (await t.app.inject({ method: 'GET', url: '/api/settings', headers: owner })).json();
-    expect(got.statusBilling).toMatchObject({ noticeHours: 24, clientCancelStatus: 'Cancellation - More than 24hr Notice', clientLateStatus: 'Cancellation - Less than 24hr Notice' });
+    expect(got.statusBilling).toMatchObject({ noticeHours: 24, clientCancelStatus: 'Cancellation - More than 24hr Notice (Non-Billable)', clientLateStatus: 'Cancellation - Less than 24hr Notice (Billable)' });
     const bad = await t.app.inject({ method: 'PUT', url: '/api/settings', headers: owner, payload: { statusBilling: { ...got.statusBilling, noticeHours: 0 } } });
     expect(bad.statusCode).toBe(400);
   });

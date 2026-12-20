@@ -38,4 +38,6 @@ States: loading, error and no-access come from the client page; the buttons need
 - **Drafts:** `lib/auto-sessions.ts` counts a candidate session as `away` (left out) when its service is on hold or the session falls after `ended_on`. The draft message reads "left out: client away or service paused".
 - **Settings:** the notice hours (default 24) and the two cancellation statuses live in the cancellation policy (`statusBilling.noticeHours`, `clientCancelStatus`, `clientLateStatus`; **Settings → Cancellations → Client cancellations**). Older saved policies get the defaults.
 - **Not built:** a warning on sessions already in a draft or on the calendar when a service is paused later (sessions added by hand after pausing); the client's care status isn't derived from its services ("Partly on hold" is not shown); the reminder lead time is a constant, not a setting.
+- Sessions already cancelled (status, cancellation fee service or tag) aren't listed again by the check.
+- Checked in the demo clinic in the browser: pause with cancel (incl. late ones), end with cancel, the reminder and Resume, and the Settings card. The screenshots in the guide come from it.
 - Tests: `apps/api/test/service-hold.test.ts`.

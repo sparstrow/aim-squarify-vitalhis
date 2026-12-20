@@ -951,9 +951,9 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       const { id, serviceId } = linkParams.parse(req.params);
       await loadDetail(id, seesMoney(req));
       const granted = req.auth!.user.permissions;
-      const rules = (await loadClinicSettings(db)).statusBilling;
+      const settings = await loadClinicSettings(db);
       return withTransaction(db, async (tx) => {
-        const preview = await previewServicePlans(tx, config.timeZone, rules, id, serviceId, window(req), {
+        const preview = await previewServicePlans(tx, config.timeZone, settings.statusBilling, settings.nameRules, id, serviceId, window(req), {
           canPlan: can(granted, 'schedule.plan'),
           canDeleteBooked: can(granted, 'appointments.delete'),
           canCancelBooked: can(granted, 'appointments.edit') && !!config.clockify.statusFieldId,

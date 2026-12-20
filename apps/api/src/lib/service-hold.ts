@@ -1,8 +1,9 @@
 import type { FastifyRequest } from 'fastify';
-import { BULK_EDIT_MAX, RESUME_REMINDER_DAYS, type ServicePlans, type StatusBilling } from '@vitalhis/shared';
+import { BULK_EDIT_MAX, RESUME_REMINDER_DAYS, type NameRules, type ServicePlans, type StatusBilling } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { clinicToday } from './clinic-time.ts';
+import { cancelledSql } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
 
 /**
@@ -111,6 +112,7 @@ export async function previewServicePlans(
   q: DbClient,
   timeZone: string,
   rules: StatusBilling,
+  nameRules: NameRules,
   clientId: string,
   serviceId: string,
   win: PlanWindow,
@@ -140,7 +142,7 @@ export async function previewServicePlans(
        FROM clockify_time_entries e
        JOIN clients c ON c.id = $1 JOIN services sv ON sv.id = $2
       WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = c.workspace_id AND e.clockify_project_id = c.clockify_project_id
-        AND e.task_name = sv.name
+        AND e.task_name = sv.name AND NOT ${cancelledSql('e', nameRules)}
         AND e.start_at >= greatest(now(), CASE WHEN $3::date IS NULL THEN now() ELSE (($3::date + 1)::timestamp AT TIME ZONE $6) END)
         AND ($4::date IS NULL OR e.start_at < ($4::date::timestamp AT TIME ZONE $6))
       ORDER BY e.start_at, e.id`,

@@ -161,12 +161,12 @@ export const SETTINGS_HELP = {
   },
   clientCancelStatus: {
     title: 'Status with enough notice',
-    body: 'The exact Clockify Session Status name saved on a session cancelled with enough notice (for example, “Cancellation - More than 24hr Notice”).',
+    body: 'The exact Clockify Session Status name saved on a session cancelled with enough notice (for example, “Cancellation - More than 24hr Notice (Non-Billable)”).',
     note: 'Must match a choice in Clockify’s Session Status field.',
   },
   clientLateStatus: {
     title: 'Status with short notice',
-    body: 'The exact Clockify Session Status name saved on a session cancelled inside the notice hours (for example, “Cancellation - Less than 24hr Notice”). The late-cancellation rules then decide whether it is free or billed a fee.',
+    body: 'The exact Clockify Session Status name saved on a session cancelled inside the notice hours (for example, “Cancellation - Less than 24hr Notice (Billable)”). The late-cancellation rules then decide whether it is free or billed a fee.',
     note: 'Must match a choice in Clockify’s Session Status field.',
   },
   cancellationFees: {

@@ -215,7 +215,11 @@ function HoldDialog({
                 </li>
               )}
               {p.drafts > 0 && <li>{plural(p.drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
-              {p.standing > 0 && <li>{plural(p.standing, 'standing session', 'standing sessions')} that carry on (they’ll be ended on {day(value)})</li>}
+              {p.standing > 0 && (
+                <li>
+                  {plural(p.standing, 'standing session', 'standing sessions')} {p.standing === 1 ? 'carries' : 'carry'} on (ended on {day(value)} if you cancel or delete)
+                </li>
+              )}
             </ul>
             {canAct && (
               <fieldset className="space-y-1.5">
