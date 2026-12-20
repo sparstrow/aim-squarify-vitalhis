@@ -123,6 +123,10 @@ export const STAFF_HELP = {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
   },
+  travelTime: {
+    title: 'Travel between locations',
+    body: 'This person has hours at more than one location. Hours at different locations on the same day need the clinic’s travel time between them (Settings), or a session booked at the start of the second one is flagged. Nothing is blocked.',
+  },
   scheduleDates: {
     title: 'Schedule dates',
     body: 'The first and last day these hours apply to. Leave a date empty for no limit. The dates can’t overlap another schedule for the same person.',

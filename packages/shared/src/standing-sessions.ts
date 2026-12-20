@@ -105,6 +105,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   not_stacked: 'Not stacked',
   split_days: 'Day split',
   client_clash: 'Client double-booked',
+  travel_gap: 'Too little time to travel between locations',
   no_hours: 'No hours set',
   needs_assistant: 'Needs a therapist assistant',
   other_location: 'Not the client’s usual location',

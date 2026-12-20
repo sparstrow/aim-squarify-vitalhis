@@ -48,6 +48,7 @@ import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
+import { travelAtSpans } from '../lib/travel-checks.ts';
 import { loadDyads } from '../lib/dyad.ts';
 import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
 
@@ -528,7 +529,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
+    const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, q.appointmentId);
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -558,6 +560,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
       ),
       booked,
+      travel: travel ?? null,
       dyad: dyad!,
       keep,
       notice,
@@ -628,6 +631,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
+    const travel = await travelAtSpans(
+      db,
+      staff.workspace_id,
+      staff.clockify_user_id,
+      q.sessions.map((s) => ({ start: new Date(s.start), end: new Date(s.end) })),
+      q.location,
+    );
     const overlaps = q.sessions.map((_, i) => booked.rows.filter((r) => r.i === i + 1));
     const service = q.service ?? null;
     const dyad = await dyadAtSpans(
@@ -653,6 +663,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         closed: closedAt(closedDays, span, q.location)?.name ?? null,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,
+        travel: travel[i] ?? null,
         workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
       })),
     };

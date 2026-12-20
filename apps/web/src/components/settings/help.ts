@@ -31,6 +31,11 @@ export const SETTINGS_HELP = {
     body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
     note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
   },
+  travelGapMinutes: {
+    title: 'Travel time between locations',
+    body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, standing sessions and the Slot Finder.',
+    note: 'Set 0 to turn the travel warning off. Warnings only; nothing is blocked.',
+  },
   therapistAssistant: {
     title: 'Therapist assistant',
     body: 'Clinic-wide rule for how therapist assistants cover sessions when a client needs one alongside a service.',

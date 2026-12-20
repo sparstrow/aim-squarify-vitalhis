@@ -31,6 +31,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
@@ -101,6 +102,8 @@ export function draftWarningText(w: DraftWarning): string {
       const parts = [w.drafts ? `${w.drafts} in this draft` : null, w.clockify ? `${w.clockify} in Clockify` : null].filter(Boolean).join(', ');
       return `Client already has a session then with someone else (${parts})`;
     }
+    case 'travel_gap':
+      return travelGapText(w);
     case 'room_full':
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
     case 'client_away':

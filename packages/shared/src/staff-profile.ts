@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
+import { travelGapSchema } from './travel.ts';
 
 /**
  * Staff profile (/staff/:id): availability (when someone can work, per location) and time off.
@@ -659,6 +660,8 @@ export const availabilityCheckSchema = z.object({
     .nullable(),
   /** Their other sessions overlapping the new time (count only). */
   booked: z.number().int(),
+  /** Another session of theirs at a different location is too close to leave time to travel. */
+  travel: travelGapSchema.nullable(),
   /** Those sessions as a dyad with this client: null when nothing overlaps. */
   dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
@@ -719,6 +722,8 @@ export const availabilityCheckManySchema = z.object({
       outsideAvailability: z.boolean(),
       /** The therapist's time is held for another client's proposed schedule (a warning). */
       onHold: z.boolean(),
+      /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
+      travel: travelGapSchema.nullable(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

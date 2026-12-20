@@ -7,6 +7,7 @@ import {
   isOtherLocation,
   sessionSetting,
   settingMismatch,
+  travelGapConflict,
   type WorkSetting,
   type AgreedSchedule,
   type BookingStatus,
@@ -28,7 +29,7 @@ import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
-import { loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
+import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 
 /**
@@ -226,6 +227,19 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     [clientIds],
   );
   const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
+  // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
+  const travelGap = (await loadClinicSettings(q)).travelGapMinutes;
+  const placed = travelGap > 0 && rows.length
+    ? (
+        await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
+          `SELECT id, staff_id, weekday, (extract(epoch FROM start_time) / 60)::int AS start, minutes, location,
+                  to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+             FROM standing_sessions
+            WHERE deleted_at IS NULL AND location IS NOT NULL AND location <> '' AND staff_id = ANY($1::uuid[])`,
+          [[...new Set(rows.map((r) => r.staff_id))]],
+        )
+      ).rows
+    : [];
 
   return rows.map((r) => {
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
@@ -273,6 +287,13 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       }
       warnings.push(...(grouped.get(r.id) ?? []));
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
+      const travel = travelGapConflict(
+        span,
+        r.location,
+        placed.filter((o) => o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
+        travelGap,
+      );
+      if (travel) warnings.push({ kind: 'travel_gap', ...travel });
       if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name, rules)) {
         const covered = rows.some(
           (a) =>

@@ -10,6 +10,7 @@ import {
   rangesOverlap,
   scheduleOn,
   toMinutes,
+  travelBlockGaps,
   WEEKDAY_LABELS,
   WEEKDAYS,
   type Availability,
@@ -38,6 +39,8 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
 import { todayIso } from './time-off';
+import { useClinicSettings } from '@/lib/clinic-settings';
+import { formatHm } from '@/lib/locations';
 
 /**
  * Availability tab of a staff profile: the weekly hours someone can work, one card per location
@@ -279,6 +282,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
         )}
       </div>
 
+      <TravelNote blocks={current.blocks} />
       {locations.length === 0 ? (
         <EmptyState
           icon={<CalendarClock />}
@@ -527,6 +531,40 @@ function ScheduleDialog({
 }
 
 // ─── Timeline: one track per weekday, bars where they can work ───
+
+/**
+ * Hours at two locations: says how much time the clinic allows to travel between them, and lists the
+ * days where the hours are closer than that. Shown only when there are hours at 2+ locations.
+ */
+function TravelNote({ blocks }: { blocks: AvailabilityBlock[] }) {
+  const needed = useClinicSettings().data?.travelGapMinutes ?? 0;
+  const places = new Set(blocks.flatMap((b) => (b.location ? [b.location.trim().toLowerCase()] : [])));
+  if (needed <= 0 || places.size < 2) return null;
+  const tight = travelBlockGaps(blocks, needed);
+  return (
+    <div className={cn('rounded-md border px-3 py-2 text-sm', tight.length ? 'border-warning/40' : 'text-muted-foreground')} role="status">
+      <div className="flex items-start gap-2">
+        <MapPin className={cn('mt-0.5 size-4 shrink-0', tight.length ? 'text-warning' : 'text-muted-foreground')} aria-hidden="true" />
+        <div className="min-w-0">
+          <HelpTarget help={STAFF_HELP.travelTime}>Works at more than one location</HelpTarget>
+          <p className="text-muted-foreground">
+            Sessions at a different location than the one before or after need {needed} min to travel.
+            {tight.length > 0 && ' These days are tighter than that, so a session at the start of the second location is flagged:'}
+          </p>
+          {tight.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {tight.map((t) => (
+                <li key={`${t.weekday}-${t.to}`}>
+                  {WEEKDAY_LABELS[t.weekday]}: {t.gap === 0 ? 'back to back' : `${t.gap} min`} at {formatHm(t.from)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function WeekTimeline({ blocks, canEdit, onDay }: { blocks: AvailabilityBlock[]; canEdit: boolean; onDay: (d: Weekday) => void }) {
   // 06:00–21:00, widened to fit any block.

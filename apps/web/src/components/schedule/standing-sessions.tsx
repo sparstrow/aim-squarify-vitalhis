@@ -27,6 +27,7 @@ import {
   dyadRefusedText,
   isWarningNote,
   NOTICE_TEXT, groupingText,
+  travelGapText,
 } from '@vitalhis/shared';
 import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
@@ -101,6 +102,8 @@ export function warningText(w: StandingWarning): string {
       return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
     case 'client_clash':
       return 'Client has another standing session then';
+    case 'travel_gap':
+      return travelGapText(w);
     case 'dyad':
       return DYAD_TEXT;
     case 'sibling_apart':
