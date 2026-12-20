@@ -53,6 +53,8 @@ export const holidayListSchema = z.object({
   locations: z.array(z.object({ id: z.uuid(), name: z.string() })),
   /** The Session Status that marks a session as a holiday, or null when Clockify doesn't offer it. */
   holidayStatus: z.string().nullable(),
+  /** Why `holidayStatus` is null: the server has no (known) status field, Clockify couldn't be read, or no choice has that name. */
+  holidayStatusProblem: z.enum(['not_set_up', 'unreadable', 'no_match']).nullable(),
 });
 export type HolidayList = z.infer<typeof holidayListSchema>;
 

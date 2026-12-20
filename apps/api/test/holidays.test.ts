@@ -293,16 +293,20 @@ describe('clinic holidays API and scheduling rules', () => {
     it('resolves holidayStatus canonically and never fails GET when Clockify is missing or errors', async () => {
       statusChoices = ['Completed', 'HOLIDAY', 'Cancellation'];
       const r1 = (await req('GET', '/api/holidays', owner)).json<HolidayList>();
-      expect(r1.holidayStatus).toBe('HOLIDAY');
+      expect(r1).toMatchObject({ holidayStatus: 'HOLIDAY', holidayStatusProblem: null });
 
       statusChoices = ['Completed', 'Cancellation'];
       const r2 = (await req('GET', '/api/holidays', owner)).json<HolidayList>();
-      expect(r2.holidayStatus).toBeNull();
+      expect(r2).toMatchObject({ holidayStatus: null, holidayStatusProblem: 'no_match' });
+
+      statusChoices = [];
+      const r2b = (await req('GET', '/api/holidays', owner)).json<HolidayList>();
+      expect(r2b).toMatchObject({ holidayStatus: null, holidayStatusProblem: 'not_set_up' });
 
       failCustomFields = true;
       const r3 = await req('GET', '/api/holidays', owner);
       expect(r3.statusCode).toBe(200);
-      expect(r3.json<HolidayList>().holidayStatus).toBeNull();
+      expect(r3.json<HolidayList>()).toMatchObject({ holidayStatus: null, holidayStatusProblem: 'unreadable' });
 
       failCustomFields = false;
       statusChoices = ['Completed', 'Holiday', 'Cancellation', 'To Be Confirmed'];

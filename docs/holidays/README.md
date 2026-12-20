@@ -43,7 +43,7 @@ Sessions already booked before a holiday is added are **never changed automatica
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| `GET` | `/api/holidays` | `locations.read` or `locations.edit` | Returns `holidayListSchema`: `{ holidays, locations, holidayStatus }`, sorted by `next` date then past holidays (latest first). |
+| `GET` | `/api/holidays` | `locations.read` or `locations.edit` | Returns `holidayListSchema`: `{ holidays, locations, holidayStatus, holidayStatusProblem }` (the problem says why the status is null: `not_set_up` when `CLOCKIFY_STATUS_FIELD_ID` is empty or unknown, `unreadable` when Clockify can't be read, `no_match` when no choice has that name), sorted by `next` date then past holidays (latest first). |
 | `POST` | `/api/holidays` | `locations.edit` | Body: `holidayInputSchema`. Returns `holidayListSchema`. `409 holiday_exists` ("There is already a holiday on this date. Change that one instead."), `400` for an unknown location or over `HOLIDAYS_MAX`. |
 | `PUT` | `/api/holidays/:id` | `locations.edit` | Body: `holidayInputSchema`. Returns `holidayListSchema`. `404 not_found`, `409 holiday_exists`, `400` for an unknown location. |
 | `DELETE` | `/api/holidays/:id` | `locations.edit` | Soft-deletes the holiday and returns `holidayListSchema`. `404 not_found`. |
