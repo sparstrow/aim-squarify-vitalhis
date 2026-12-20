@@ -36,7 +36,6 @@ import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -46,6 +45,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
@@ -821,7 +821,14 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-start`}>Start</Label>
-                <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} />
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={5}
+                  value={start}
+                  onChange={setStart}
+                  aria-invalid={(!check.success && check.error.issues.some((i) => i.path[0] === 'start')) || undefined}
+                  aria-describedby={issue ? `${ids}-time-error` : undefined}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-length`}>Length</Label>
@@ -839,7 +846,11 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 </Select>
               </div>
             </div>
-            {issue && <p className="text-xs text-destructive">{issue}</p>}
+            {issue && (
+              <p id={`${ids}-time-error`} className="text-xs text-destructive">
+                {issue}
+              </p>
+            )}
 
             <PlacePicker
               idPrefix={ids}

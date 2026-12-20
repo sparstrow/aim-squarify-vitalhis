@@ -39,7 +39,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -47,6 +46,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
@@ -624,18 +624,17 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+            <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-end`}>End</Label>
-            <Input
+            <TimeField
               id={`${ids}-end`}
-              type="time"
-              step={60}
+              stepMinutes={1}
               value={end ? hhmmOf(end) : ''}
               disabled={!start}
-              onChange={(e) => {
-                const durationMinutes = durationTo(form.startTime, e.target.value);
+              onChange={(v) => {
+                const durationMinutes = durationTo(form.startTime, v);
                 if (durationMinutes !== null) set({ durationMinutes });
               }}
               required

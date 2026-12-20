@@ -5,8 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { TimeField } from '@/components/time-field';
 import { cn } from '@/lib/utils';
 import { endHhmmOf, formatMinutesShort, formatShortDay, hhmmToMinutes, minutesBetween, type DraftDay } from './draft';
 import { BookedBadge, LOCKED_BOOKED_DAY_REASON, LOCKED_BOOKED_ROW_REASON, LockedHint } from './locked-hint';
@@ -176,26 +176,24 @@ export function DayTimeEditor({
   return (
     <LockedHint locked={locked} reason={LOCKED_BOOKED_DAY_REASON}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Input
-          type="time"
-          step={60}
+        <TimeField
+          stepMinutes={1}
           value={day.start}
           disabled={locked}
           aria-label={`Start time on ${formatShortDay(day.date)}`}
-          className="h-8 w-32 px-2 text-xs tabular-nums max-md:w-36"
-          onChange={(e) => handleStart(e.target.value)}
+          className="h-8 w-32 px-2 text-xs max-md:w-36"
+          onChange={handleStart}
         />
         <span className="text-xs text-muted-foreground" aria-hidden="true">
           –
         </span>
-        <Input
-          type="time"
-          step={60}
+        <TimeField
+          stepMinutes={1}
           value={endVal}
           disabled={locked}
           aria-label={`End time on ${formatShortDay(day.date)}`}
-          className="h-8 w-32 px-2 text-xs tabular-nums max-md:w-36"
-          onChange={(e) => handleEnd(e.target.value)}
+          className="h-8 w-32 px-2 text-xs max-md:w-36"
+          onChange={handleEnd}
         />
         <span className="text-xs text-muted-foreground tabular-nums">{formatMinutesShort(day.minutes)}</span>
       </div>
