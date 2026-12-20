@@ -769,30 +769,26 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
             <div className="space-y-2">
               <Label htmlFor={`${ids}-staff`}>Therapist</Label>
-              <Select value={staffId} onValueChange={setStaffId}>
-                <SelectTrigger id={`${ids}-staff`} className="w-full">
-                  <SelectValue placeholder="Pick a therapist" />
-                </SelectTrigger>
-                <SelectContent>
-                  {staff
-                    .filter((x) => x.bookingStatus !== 'not_bookable')
-                    .map((x) => (
-                      <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
-                        {x.name}
-                        {avoid.has(x.id) ? (
-                          <span className="text-muted-foreground"> · can’t be booked with this client</span>
-                        ) : (
-                          x.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
-                        )}
-                      </SelectItem>
-                    ))}
-                  {notBookable.map((x) => (
-                    <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
-                      {x.name} <span className="text-muted-foreground"> · {avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-staff`}
+                value={staffId}
+                options={staff
+                  .filter((x) => x.bookingStatus !== 'not_bookable')
+                  .map((x) => ({
+                    ...x,
+                    disabled: avoid.has(x.id),
+                    note: avoid.has(x.id) ? 'can’t be booked with this client' : x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+                  }))}
+                groups={[
+                  {
+                    heading: 'Not taking sessions',
+                    options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+                  },
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={setStaffId}
+              />
               {avoid.has(staffId) && (
                 <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                   <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />

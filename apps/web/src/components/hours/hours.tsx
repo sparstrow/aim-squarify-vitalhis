@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState } from '@/components/states';
@@ -428,18 +429,7 @@ function SendHoursDialog({ data, onClose }: { data: MyHours; onClose: () => void
           {data.staff.length > 1 && (
             <div className="space-y-2">
               <Label htmlFor="hours-staff">For</Label>
-              <Select value={staffId} onValueChange={setStaffId}>
-                <SelectTrigger id="hours-staff" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {data.staff.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox id="hours-staff" value={staffId} options={data.staff} placeholder="Pick who" searchPlaceholder="Search…" onChange={setStaffId} />
             </div>
           )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

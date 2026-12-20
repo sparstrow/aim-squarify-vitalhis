@@ -213,31 +213,63 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
   );
 }
 
-/** Searchable single choice (clients can number in the hundreds). */
+/** A choice in a {@link Combobox}: a name, plus an optional muted note, icon or disabled state. */
+export type ComboOption = NamedOption & {
+  /** Muted text after the name, e.g. "no new clients". Not searched. */
+  note?: string;
+  disabled?: boolean;
+  icon?: ReactNode;
+};
+
+/**
+ * Case-insensitive "contains" match on the option's name only (passed as the cmdk keyword).
+ * cmdk's default fuzzy match would also match the id kept in the item value, so typing a few
+ * letters could match every row.
+ */
+export function matchesName(_value: string, search: string, keywords?: string[]): number {
+  const q = search.trim().toLowerCase();
+  if (!q) return 1;
+  return (keywords ?? []).some((k) => k.toLowerCase().includes(q)) ? 1 : 0;
+}
+
+/** Searchable single choice: type to narrow the list (clients and staff can number in the hundreds). */
 export function Combobox(props: {
-  id: string;
+  id?: string;
   value: string;
-  options: NamedOption[];
+  options: ComboOption[];
+  /** More options under their own headings, after the main list. */
+  groups?: { heading: string; options: ComboOption[] }[];
   /** Options listed (under their heading) only once something is typed in the search. */
-  hidden?: { heading: string; options: NamedOption[] };
+  hidden?: { heading: string; options: ComboOption[] };
   placeholder: string;
+  searchPlaceholder?: string;
   onChange: (id: string) => void;
   disabled?: boolean;
+  'aria-label'?: string;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const selected = props.options.find((o) => o.id === props.value) ?? props.hidden?.options.find((o) => o.id === props.value);
-  const item = (o: NamedOption) => (
+  const all = [...props.options, ...(props.groups ?? []).flatMap((g) => g.options), ...(props.hidden?.options ?? [])];
+  const selected = all.find((o) => o.id === props.value);
+  const item = (o: ComboOption) => (
     <CommandItem
       key={o.id}
       value={`${o.name} ${o.id}`}
+      keywords={[o.name]}
+      disabled={o.disabled}
       onSelect={() => {
         props.onChange(o.id);
         setOpen(false);
+        setSearch('');
       }}
     >
       <Check className={cn(o.id === props.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-      <span className="truncate">{o.name}</span>
+      {o.icon}
+      <span className="truncate">
+        {o.name}
+        {o.note && <span className="text-muted-foreground"> · {o.note}</span>}
+      </span>
     </CommandItem>
   );
   return (
@@ -249,17 +281,26 @@ export function Combobox(props: {
       }}
     >
       <PopoverTrigger asChild>
-        <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+        <Button
+          id={props.id}
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={props['aria-label']}
+          className={cn('w-full justify-between font-normal', props.className)}
+          disabled={props.disabled}
+        >
           <span className={cn('truncate', !selected && 'text-muted-foreground')}>{selected?.name ?? props.placeholder}</span>
           <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
-        <Command>
-          <CommandInput placeholder="Search…" value={search} onValueChange={setSearch} />
+      <PopoverContent className="w-(--radix-popover-trigger-width) min-w-56 p-0" align="start">
+        <Command filter={matchesName}>
+          <CommandInput placeholder={props.searchPlaceholder ?? 'Search…'} value={search} onValueChange={setSearch} />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>
-            <CommandGroup>{props.options.map(item)}</CommandGroup>
+            {props.options.length > 0 && <CommandGroup>{props.options.map(item)}</CommandGroup>}
+            {props.groups?.map((g) => g.options.length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{g.options.map(item)}</CommandGroup>)}
             {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
           </CommandList>
         </Command>
