@@ -8,7 +8,7 @@ import type { HelpMap } from '@/components/help/types';
 import { staffQuery } from '@/components/staff-panel';
 import { api } from '@/lib/api';
 import { useProfileClientId } from '@/lib/client-profile';
-import { listState, useProfileList } from '@/lib/profile-list';
+import { listState, scheduleDayState, useProfileList } from '@/lib/profile-list';
 import { useCan } from '@/lib/session';
 
 /**
@@ -61,7 +61,7 @@ function ClientPager({ compact }: { compact: boolean }) {
       id={clientId}
       noun="client"
       compact={compact}
-      onGo={(id) => void navigate({ to: '/clients/profile', search: tab ? { tab } : {}, state: { clientId: id, ...listState(listKey) } })}
+      onGo={(id) => void navigate({ to: '/clients/profile', search: tab ? { tab } : {}, state: { clientId: id, ...listState(listKey), ...scheduleDayState() } })}
     />
   );
 }
@@ -86,7 +86,7 @@ function StaffPager({ staffId, compact }: { staffId: string; compact: boolean })
       id={staffId}
       noun="staff member"
       compact={compact}
-      onGo={(id) => void navigate({ to: '/staff/$staffId', params: { staffId: id }, search: tab ? { tab } : {}, state: listState(listKey) })}
+      onGo={(id) => void navigate({ to: '/staff/$staffId', params: { staffId: id }, search: tab ? { tab } : {}, state: { ...listState(listKey), ...scheduleDayState() } })}
     />
   );
 }
