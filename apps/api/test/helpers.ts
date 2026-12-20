@@ -22,7 +22,7 @@ export interface TestCtx {
 
 export async function setup(
   env: Record<string, string> = {},
-  jobs: Pick<Jobs, 'requestClockifySync'> | null = null,
+  jobs: (Pick<Jobs, 'requestClockifySync'> & Partial<Pick<Jobs, 'applySchedules' | 'requestRun'>>) | null = null,
   clockify: ClockifyClient | null = null,
   ai: Ai | null = null,
 ): Promise<TestCtx> {

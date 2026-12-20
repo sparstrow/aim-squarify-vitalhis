@@ -133,6 +133,19 @@ export function SchedulingSettingsPage() {
               onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
             />
           )}
+          {settings.data && (
+            <NumberSetting
+              id="setting-auto-session-weeks"
+              label="Weeks of sessions ahead"
+              help={SETTINGS_HELP.autoSessionWeeks}
+              description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+              min={1}
+              max={12}
+              value={settings.data.autoSessionWeeks}
+              disabled={save.isPending}
+              onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
+            />
+          )}
         </CardContent>
       </Card>
       <Card className="max-w-2xl">

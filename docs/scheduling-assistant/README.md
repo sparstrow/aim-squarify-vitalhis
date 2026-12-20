@@ -1,6 +1,6 @@
 # Scheduling assistant
 
-Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
+Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can also be built and published ahead of time by a scheduled job: [auto-sessions](../auto-sessions/README.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
 
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
@@ -46,6 +46,7 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
 - **Draft switch** in the Staff and Client week views (toolbar; remembered in the browser as a display choice, no data). When it's on, a **Draft week** bar shows under the toolbar.
 - **New draft** for the week shown, starting from:
   - **standing sessions** (the default): each standing session in effect on its day that week;
+    A client only gets a session on a day they are receiving service: not before their **start date**, not after their **last day**, and not while their care status is **On hold** or **Discharged**. The same rules apply when the "Make sessions ahead" job builds weeks ([auto-sessions](../auto-sessions/README.md)); the other sources are not filtered this way.
   - **a copy of last week in Clockify**: last week's client sessions a week later, start rounded to 5 minutes and length to whole 5 minutes; non-client work (no client service) and sessions past midnight are left out;
   - **a copy of an earlier draft**, same days and times;
   - **empty**.

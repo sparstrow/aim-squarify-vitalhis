@@ -1,4 +1,4 @@
-import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, Clock, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, type LucideIcon } from 'lucide-react';
 import { allowedTo, type Permission } from '@vitalhis/shared';
 
 /**
@@ -9,6 +9,7 @@ export type SettingsPath =
   | '/settings/users'
   | '/settings/roles'
   | '/settings/audit-log'
+  | '/settings/scheduled-jobs'
   | '/settings/scheduling'
   | '/settings/holidays'
   | '/settings/cancellations'
@@ -54,7 +55,10 @@ export const SETTINGS_AREAS: SettingsArea[] = [
       },
       {
         label: 'Security & data',
-        pages: [{ to: '/settings/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read', keywords: 'who did what history events' }],
+        pages: [
+          { to: '/settings/audit-log', label: 'Audit log', icon: ScrollText, permission: 'audit.read', keywords: 'who did what history events' },
+          { to: '/settings/scheduled-jobs', label: 'Scheduled jobs', icon: Clock, permission: 'settings.access', keywords: 'automatic make sessions ahead clockify sync last days schedule run now cron timer' },
+        ],
       },
     ],
   },

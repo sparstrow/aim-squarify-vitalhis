@@ -37,3 +37,4 @@ export * from './guides.ts';
 export * from './ai-chat.ts';
 export * from './programs.ts';
 export * from './session-warnings.ts';
+export * from './jobs.ts';

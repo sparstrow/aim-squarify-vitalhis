@@ -8,6 +8,7 @@
 | Organization | People & access | Users | `/settings/users` | `users.manage` |
 | Organization | People & access | Roles & access | `/settings/roles` | `users.manage` |
 | Organization | Security & data | Audit log | `/settings/audit-log` | `audit.read` |
+| Organization | Security & data | Scheduled jobs | `/settings/scheduled-jobs` | `settings.access` |
 | Configuration | Scheduling | Scheduling rules | `/settings/scheduling` | `users.manage` |
 | Configuration | Scheduling | Holidays | `/settings/holidays` | `locations.read` / `locations.edit` |
 | Configuration | Communications | Notifications | `/settings/notifications` | `users.manage` |
@@ -26,6 +27,9 @@ Under **Features**:
 - **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
+
+### Scheduled jobs
+Every automatic job (Make sessions ahead, Clockify sync, Last days) with an on/off switch, a preset schedule, next and last run, recent runs and Run now. See [scheduled-jobs](../scheduled-jobs/README.md).
 
 ### Holidays
 One list of closed days (whole clinic or one location, all day or part of it, optionally yearly). Nothing is scheduled in a closed time, calendars show the holiday, and sessions already booked can be marked with the Holiday status from here. See [holidays](../holidays/README.md).

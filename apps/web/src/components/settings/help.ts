@@ -26,6 +26,11 @@ export const SETTINGS_HELP = {
     body: 'Linked brothers and sisters are picked up at the same time, so no child waits for the other and the family isn’t billed for waiting. Any services can fill the time, and they can arrive at different times.',
     note: 'Link siblings on a client’s profile. Warnings only; nothing is blocked.',
   },
+  autoSessionWeeks: {
+    title: 'Weeks of sessions ahead',
+    body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
+    note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
+  },
   therapistAssistant: {
     title: 'Therapist assistant',
     body: 'Clinic-wide rule for how therapist assistants cover sessions when a client needs one alongside a service.',

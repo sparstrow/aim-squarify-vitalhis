@@ -78,7 +78,7 @@ Tested against the real workspace (Test Client, Aim Pediatric Therapy account, S
 pg-boss keeps its queue in its own `pgboss` schema in the same database.
 
 ## Sync
-- **Schedule:** every 15 minutes (`CLOCKIFY_SYNC_CRON`, clinic time zone `CLINIC_TIME_ZONE`), via pg-boss. The queue allows one queued and one running sync, so extra requests collapse. An advisory lock per workspace also stops the CLI and the schedule from overlapping.
+- **Schedule:** every 15 minutes by default, editable in Settings → Scheduled jobs (`CLOCKIFY_SYNC_CRON` is only the first default; see [scheduled-jobs](../scheduled-jobs/README.md)); clinic time zone `CLINIC_TIME_ZONE`, via pg-boss. The queue allows one queued and one running sync, so extra requests collapse. An advisory lock per workspace also stops the CLI and the schedule from overlapping.
 - **Window:** each run re-reads the last 60 days (`CLOCKIFY_SYNC_LOOKBACK_DAYS`) to 400 days ahead (`CLOCKIFY_SYNC_LOOKAHEAD_DAYS`), so sessions booked ahead stay in step with Clockify. Requests go in 26-day chunks, each padded by 2 days on both sides (30 days per request), in pages of 1,000. 429 and 5xx responses are retried with backoff.
 - **Clockify quirks handled** (found against real data):
   - The report API snaps a range to whole calendar days in the workspace time zone, so it returns more or less than the exact instants asked for. The 2-day padding guarantees the window is fully covered before anything is judged removed.
