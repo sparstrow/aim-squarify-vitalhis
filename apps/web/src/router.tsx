@@ -79,7 +79,7 @@ const appointmentsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/appointments',
   // ?warnings=1 opens the list on the upcoming sessions that have warnings.
-  validateSearch: z.object({ warnings: z.literal('1').optional().catch(undefined) }),
+  validateSearch: z.object({ warnings: z.coerce.number().pipe(z.literal(1)).optional().catch(undefined) }),
   component: AppointmentsPage,
 });
 const standingRoute = createRoute({ getParentRoute: () => appRoute, path: '/standing-sessions', component: StandingSessionsPage });

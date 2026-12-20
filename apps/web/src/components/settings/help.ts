@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const SETTINGS_HELP = {
   areas: {
     title: 'Settings',
-    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles and the audit log) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
+    body: 'Everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, cancellations, notifications, Clockify names and Ask VitalHIS). Click the area name to switch, or search to find a page in either area.',
     note: 'You only see the pages your role can open.',
   },
   page: {

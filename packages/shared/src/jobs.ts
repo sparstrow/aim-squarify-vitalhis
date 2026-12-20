@@ -72,10 +72,16 @@ export function scheduleToCron(s: Schedule): string {
 export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
 /** "Every 15 minutes", "Daily at 00:05", "Sundays at 01:00". */
+/** "13:05" → "1:05 PM", as times are shown across the app. */
+function clock(time: string): string {
+  const [h, m] = time.split(':').map(Number) as [number, number];
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
 export function describeSchedule(s: Schedule): string {
   if (s.kind === 'every') return s.minutes === 60 ? 'Every hour' : `Every ${s.minutes} minutes`;
-  if (s.kind === 'daily') return `Daily at ${s.time}`;
-  return `${WEEKDAY_NAMES[s.weekday - 1]}s at ${s.time}`;
+  if (s.kind === 'daily') return `Daily at ${clock(s.time)}`;
+  return `${WEEKDAY_NAMES[s.weekday - 1]}s at ${clock(s.time)}`;
 }
 
 export const JOB_OUTCOMES = ['success', 'failed', 'skipped'] as const;

@@ -500,11 +500,11 @@ export function AppointmentsPage() {
   // and go to the usual list query, so search, filters, sorting, grouping and paging all keep working.
   const navigate = useNavigate();
   const linked = useSearch({ from: '/app/appointments' });
-  const [warningsOn, setWarningsOn] = useState(linked.warnings === '1');
+  const [warningsOn, setWarningsOn] = useState(linked.warnings === 1);
   const onlyWarnings = canPlan && warningsOn;
   const setOnlyWarnings = (on: boolean) => {
     setWarningsOn(on);
-    void navigate({ to: '/appointments', search: on ? { warnings: '1' as const } : {}, replace: true });
+    void navigate({ to: '/appointments', search: on ? { warnings: 1 as const } : {}, replace: true });
   };
   const warnWindow = useMemo(() => {
     const first = new Date();
@@ -1181,7 +1181,7 @@ export function AppointmentsPage() {
 
             <DateRangePicker
               id="appt-range"
-              preset={rangePrefs.preset}
+              preset={onlyWarnings ? 'custom' : rangePrefs.preset}
               from={onlyWarnings ? warnWindow.first : rangeOk ? range.from : null}
               to={onlyWarnings ? warnWindow.last : rangeOk ? range.to : null}
               onPreset={(preset) => {

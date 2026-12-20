@@ -64,7 +64,7 @@ function RunResult({ job, run }: { job: JobId; run: JobRun }) {
       <>
         {plural(n('weeks'), 'week')} · {n('added')} created · {n('matched')} linked · {n('failed')} failed ·{' '}
         {n('withWarnings') > 0 ? (
-          <Link to="/appointments" search={{ warnings: '1' }} className="underline underline-offset-2">
+          <Link to="/appointments" search={{ warnings: 1 }} className="underline underline-offset-2">
             {n('withWarnings')} with warnings
           </Link>
         ) : (
@@ -224,9 +224,9 @@ function JobCard({ job }: { job: JobStatus }) {
               <ul className="divide-y text-sm">
                 {job.runs.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2">
-                    <span className="w-44 shrink-0">{when(r.startedAt)}</span>
+                    <span className="shrink-0">{when(r.startedAt)}</span>
                     <OutcomeBadge run={r} />
-                    <span className="min-w-0 flex-1 text-muted-foreground">
+                    <span className="w-full text-muted-foreground">
                       <RunResult job={job.id} run={r} />
                     </span>
                   </li>
@@ -280,9 +280,9 @@ function ScheduleControl({ schedule, onChange, disabled }: { schedule: Schedule;
     <Input type="time" step={300} value={schedule.time} disabled={disabled} className="w-32" aria-label="Time"
       onChange={(e) => e.target.value && onChange({ ...schedule, time: e.target.value })} />
   );
-  if (schedule.kind === 'daily') return <div className="flex items-center gap-2"><span className="text-sm">Every day at</span>{time}</div>;
+  if (schedule.kind === 'daily') return <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Every day at</span>{time}</div>;
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Select value={String(schedule.weekday)} disabled={disabled} onValueChange={(v) => onChange({ ...schedule, weekday: Number(v) })}>
         <SelectTrigger className="w-36" aria-label="Day of the week"><SelectValue /></SelectTrigger>
         <SelectContent>

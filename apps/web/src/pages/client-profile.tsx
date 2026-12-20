@@ -360,14 +360,14 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         </div>
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-3 @5xl:grid-cols-[minmax(0,2.4fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.1fr)]">
-        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-3 @5xl:col-span-1">
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.4fr)_repeat(4,minmax(0,1fr))]">
+        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-1">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
-        <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate} className="col-span-2 @lg:col-span-1">
+        <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate}>
           <StartDateValue c={c} />
         </Fact>
-        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 @lg:col-span-1">
+        <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay}>
           <LastDayValue c={c} />
         </Fact>
         <Fact icon={<History />} label="Last session" help={CLIENTS_HELP.lastSession}>
