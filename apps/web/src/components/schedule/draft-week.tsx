@@ -18,6 +18,7 @@ import {
   sessionSetting,
   settingMismatch,
   type DraftSession,
+  type NameRules,
   type DraftWarning,
   type DraftSessionCreate,
   type DraftSessionUpdate,
@@ -31,6 +32,7 @@ import {
   dyadRefusedText, keepTherapistText, groupingText,
   isWarningNote,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -108,6 +110,8 @@ export function draftWarningText(w: DraftWarning): string {
       return CLIENT_EXCLUDED_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
+    case 'clinic_closed':
+      return `Clinic closed: ${w.name}`;
     default:
       return conflictText(w);
   }
@@ -131,7 +135,7 @@ export function publishSummary(r: DraftPublishResult): string {
 }
 
 /** A draft session as a calendar session (dashed "draft" chip; red outline when it has warnings). */
-export const draftToCalendar = (d: DraftSession): CalendarSession => ({
+export const draftToCalendar = (d: DraftSession, rules: NameRules): CalendarSession => ({
   id: d.id,
   startAt: d.startAt,
   endAt: d.endAt,
@@ -143,7 +147,8 @@ export const draftToCalendar = (d: DraftSession): CalendarSession => ({
   staffName: d.staffName,
   location: d.location,
   room: d.room,
-  setting: sessionSetting(d.serviceName),
+  status: null,
+  setting: sessionSetting(d.serviceName, [], rules),
   draft: true,
   warnings: draftIssues(d),
 });
@@ -474,11 +479,12 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const away = next.away ? ` · ${count(next.away, 'left out: client away', 'left out: client away')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}`);
+      const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}`);
       onClose();
     },
   });
@@ -604,6 +610,7 @@ export function DraftSessionSheet({
 }
 
 function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: string; state: DraftSheetState; clients: { id: string; name: string }[]; onDone: () => void }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const s = state.session;
@@ -642,7 +649,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
   ].sort((a, b) => a - b);
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
-  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name), staff.find((x) => x.id === staffId)?.workSettings);
+  const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
   const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
   const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
@@ -762,30 +769,26 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
             <div className="space-y-2">
               <Label htmlFor={`${ids}-staff`}>Therapist</Label>
-              <Select value={staffId} onValueChange={setStaffId}>
-                <SelectTrigger id={`${ids}-staff`} className="w-full">
-                  <SelectValue placeholder="Pick a therapist" />
-                </SelectTrigger>
-                <SelectContent>
-                  {staff
-                    .filter((x) => x.bookingStatus !== 'not_bookable')
-                    .map((x) => (
-                      <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
-                        {x.name}
-                        {avoid.has(x.id) ? (
-                          <span className="text-muted-foreground"> · can’t be booked with this client</span>
-                        ) : (
-                          x.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
-                        )}
-                      </SelectItem>
-                    ))}
-                  {notBookable.map((x) => (
-                    <SelectItem key={x.id} value={x.id} disabled={avoid.has(x.id)}>
-                      {x.name} <span className="text-muted-foreground"> · {avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-staff`}
+                value={staffId}
+                options={staff
+                  .filter((x) => x.bookingStatus !== 'not_bookable')
+                  .map((x) => ({
+                    ...x,
+                    disabled: avoid.has(x.id),
+                    note: avoid.has(x.id) ? 'can’t be booked with this client' : x.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+                  }))}
+                groups={[
+                  {
+                    heading: 'Not taking sessions',
+                    options: notBookable.map((x) => ({ ...x, disabled: avoid.has(x.id), note: avoid.has(x.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+                  },
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={setStaffId}
+              />
               {avoid.has(staffId) && (
                 <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                   <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />

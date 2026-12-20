@@ -629,6 +629,8 @@ export const availabilityCheckQuerySchema = z
     projectId: z.string().trim().min(1).max(64).nullish(),
     /** The form's service name (for "keep this therapist"); left out = the session's own. */
     service: z.string().trim().max(200).nullish(),
+    /** The form's therapist (our staff id), when it may change them; left out = the session's own. */
+    staffId: z.string().uuid().optional(),
   })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;
@@ -661,6 +663,8 @@ export const availabilityCheckSchema = z.object({
   dyad: dyadCheckSchema,
   /** The session's client has time off at the new time. */
   clientAway: z.boolean(),
+  /** The clinic is closed then: the holiday's name (saving the new time is refused). */
+  closed: z.string().nullable(),
   /** The new time is outside when the client can come (their availability is set and doesn't cover it). */
   outsideAvailability: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
@@ -709,6 +713,8 @@ export const availabilityCheckManySchema = z.object({
       dyad: dyadCheckSchema,
       /** The client (projectId sent) has time off then. */
       clientAway: z.boolean(),
+      /** The clinic is closed then: the holiday's name (booking is refused). */
+      closed: z.string().nullable(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
       outsideAvailability: z.boolean(),
       /** The therapist's time is held for another client's proposed schedule (a warning). */

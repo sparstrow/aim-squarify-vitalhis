@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
+import { SESSION_STATUS_KINDS } from './name-rules.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -15,13 +16,13 @@ export const APPOINTMENT_TABS = ['all', 'billable', 'non_billable'] as const;
 export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
 
 /** `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access. */
-export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
 export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
 
-export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'date', 'billable'] as const;
+export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'status', 'date', 'billable'] as const;
 export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
 
-export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'billable', 'tags', 'duration', 'amount'] as const;
+export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'billable', 'tags', 'duration', 'amount'] as const;
 export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
 
 export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
@@ -44,6 +45,8 @@ export const appointmentsQuerySchema = z
     room: z.string().trim().min(1).max(100).nullable().optional(),
     tab: z.enum(APPOINTMENT_TABS).default('all'),
     filter: appointmentFilterTreeSchema.optional(),
+    /** Only these sessions (e.g. the ones with warnings, from `GET /api/appointments/warnings`). Omit for all. */
+    ids: z.array(z.string().uuid()).max(5000).optional(),
     groupBy: z.enum(APPOINTMENT_GROUP_BY).default('none'),
     sort: appointmentSortSchema.optional(),
     /** 1-based page number. */
@@ -70,6 +73,8 @@ export const appointmentSchema = z.object({
   staffName: z.string().nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** What to show (`shownStatus`), without "(Billable)" words for people without billing.status. Null: not known. */
+  status: z.object({ label: z.string(), kind: z.enum(SESSION_STATUS_KINDS) }).nullable(),
   tags: z.array(z.string()),
   /** Null without billing.status. */
   billable: z.boolean().nullable(),
@@ -144,6 +149,7 @@ export const appointmentsFacetsResponseSchema = z.object({
   staff: z.array(facetBucketSchema),
   location: z.array(facetBucketSchema),
   room: z.array(facetBucketSchema),
+  status: z.array(facetBucketSchema),
   tags: z.array(facetBucketSchema),
   startTime: z.array(facetBucketSchema),
   endTime: z.array(facetBucketSchema),
@@ -196,6 +202,8 @@ export const appointmentDetailSchema = appointmentSchema.extend({
   projectId: z.string().nullable(),
   taskId: z.string().nullable(),
   tagIds: z.array(z.string()),
+  /** The Session Status saved in Clockify (same words left out as `status`), or null when blank. */
+  savedStatus: z.string().nullable(),
   /** Locked in Clockify (approved, or in a locked period): can't be edited here. */
   locked: z.boolean(),
 });
@@ -221,6 +229,13 @@ export const appointmentUpdateSchema = z
     tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,
+    /** One of the edit options' statuses, as listed there. Left out to keep it as it is. */
+    status: z.string().trim().min(1).max(100).optional(),
+    /**
+     * A new therapist (our staff id). Clockify can't move an entry to another user, so the session is
+     * created for them and the old one deleted. Needs appointments.create and appointments.delete too.
+     */
+    staffId: z.string().uuid().optional(),
   })
   .refine((u) => new Date(u.start) < new Date(u.end), { message: 'end must be after start', path: ['end'] })
   .refine((u) => new Date(u.end).getTime() - new Date(u.start).getTime() <= 24 * 3_600_000, {
@@ -244,6 +259,7 @@ export const appointmentBulkChangesSchema = z
     /** null clears the field. */
     location: optionalText.optional(),
     room: optionalText.optional(),
+    status: z.string().trim().min(1).max(100).optional(),
     tags: z.object({ mode: z.enum(TAG_MODES), tagIds: z.array(clockifyId).max(50) }).optional(),
   })
   .refine((c) => Object.values(c).some((v) => v !== undefined), { message: 'pick at least one field to change' })
@@ -297,7 +313,14 @@ export const namedOptionSchema = z.object({ id: z.string(), name: z.string() });
 export type NamedOption = z.infer<typeof namedOptionSchema>;
 
 /** Choices for the edit form: Clockify projects (clients) and tags. Services come per client. */
-export const editOptionsSchema = z.object({ clients: z.array(namedOptionSchema), tags: z.array(namedOptionSchema) });
+export const editOptionsSchema = z.object({
+  clients: z.array(namedOptionSchema),
+  tags: z.array(namedOptionSchema),
+  /** Session Status choices, in Clockify's order. Empty when the field isn't set up: hide the control. */
+  statuses: z.array(z.string()),
+  /** The one a new session gets unless another is picked; null when the field isn't set up. */
+  defaultStatus: z.string().nullable(),
+});
 export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({
   /** `usualLocation`: where this client has the service (locations per service), when set. */
@@ -331,6 +354,8 @@ export const appointmentCreateSchema = z
     tagIds: z.array(clockifyId).max(50),
     location: optionalText,
     room: optionalText,
+    /** Left out: the default status. */
+    status: z.string().trim().min(1).max(100).optional(),
     sessions: z.array(sessionTime).min(1).max(APPOINTMENT_CREATE_MAX),
   })
   .superRefine((c, ctx) => {

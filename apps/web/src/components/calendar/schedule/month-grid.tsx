@@ -1,11 +1,12 @@
 import { format, isSameMonth } from 'date-fns';
-import type { CalendarResponse, CalendarSession } from '@vitalhis/shared';
+import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { dayKey, isToday, toneFor } from '@/lib/calendar';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 import { SessionChip } from '@/components/calendar/session-chip';
 import { PENDING_OFF_CHIP, TIME_OFF_TEXT, dayOffText, dayStatus, partOffText, useStaffAvailability } from '@/components/calendar/availability';
 import { ClientDayLabels, clientDay, type ClientDays } from '@/components/calendar/client-days';
+import { closedAccessibleText, ClosedDayBadges, closedLabel, closedOnDay, hasClinicClosure } from '@/components/calendar/closed-days';
 
 const MAX_CHIPS = 3;
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -25,6 +26,7 @@ export function MonthGrid({
   selectedId,
   staffId,
   client,
+  closed,
 }: {
   days: Date[];
   /** Any date in the month being shown; days outside it are dimmed. */
@@ -38,6 +40,8 @@ export function MonthGrid({
   staffId?: string;
   /** One client's month (client profile): mark the days they've left and their time off. */
   client?: ClientDays;
+  /** Clinic or location closures in the shown range. */
+  closed?: readonly ClosedDay[];
 }) {
   const av = useStaffAvailability(staffId);
   const phone = usePhone();
@@ -60,18 +64,29 @@ export function MonthGrid({
             const status = dayStatus(av, d);
             const off = status?.timeOff;
             const clientStatus = clientDay(client, d);
+            const dayClosed = closedOnDay(closed, d);
+            const clinicClosed = hasClinicClosure(dayClosed);
+            const closedText = closedAccessibleText(dayClosed);
             const dots =
               list.length <= 3
                 ? list.map((s) => toneFor(disciplines, s.disciplineId).dot)
                 : [...new Set(list.map((s) => s.disciplineId))].slice(0, 3).map((id) => toneFor(disciplines, id).dot);
             const countText = list.length ? `, ${list.length} ${list.length === 1 ? 'session' : 'sessions'}` : '';
-            const statusNote = off
-              ? `, ${TIME_OFF_TEXT[off.status]}`
-              : status?.dayOff
-                ? `, ${dayOffText(status)}`
-                : clientStatus
-                  ? `, ${clientStatus.left ? 'Left' : 'Away'}`
-                  : '';
+            const statusNote = [
+              closedText,
+              off
+                ? TIME_OFF_TEXT[off.status]
+                : status?.dayOff
+                  ? dayOffText(status)
+                  : clientStatus
+                    ? clientStatus.left
+                      ? 'Left'
+                      : 'Away'
+                    : null,
+            ]
+              .filter(Boolean)
+              .map((s) => `, ${s}`)
+              .join('');
             return (
               <button
                 key={dayKey(d)}
@@ -82,6 +97,7 @@ export function MonthGrid({
                   'flex min-h-14 min-w-0 flex-col items-center justify-start gap-1 border-r border-b px-0.5 py-1.5 text-center transition-colors duration-(--dur-fast) ease-(--ease-standard) hover:bg-muted/50 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0',
                   focusRing,
                   !inMonth && 'bg-muted/30',
+                  clinicClosed && 'bg-closed',
                   (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
                   off?.status === 'pending' && 'bg-warning/[0.06]',
                   off?.status === 'approved' && 'bg-destructive/10',
@@ -106,6 +122,10 @@ export function MonthGrid({
                     {list.length > 3 && (
                       <span className="text-[10px] leading-none font-medium text-muted-foreground tabular-nums">{list.length}</span>
                     )}
+                  </span>
+                ) : dayClosed.length > 0 ? (
+                  <span className="max-w-full truncate rounded px-1 text-[9px] leading-tight font-medium text-foreground/80">
+                    {closedLabel(dayClosed[0]!)}
                   </span>
                 ) : off ? (
                   <span className={cn('max-w-full truncate rounded px-1 text-[9px] leading-tight font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : PENDING_OFF_CHIP)}>
@@ -145,12 +165,15 @@ export function MonthGrid({
             const status = dayStatus(av, d);
             const off = status?.timeOff;
             const clientStatus = clientDay(client, d);
+            const dayClosed = closedOnDay(closed, d);
+            const clinicClosed = hasClinicClosure(dayClosed);
             return (
               <div
                 key={dayKey(d)}
                 className={cn(
                   'flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-r border-b p-1 [&:nth-child(7n)]:border-r-0',
                   !inMonth && 'bg-muted/30',
+                  clinicClosed && 'bg-closed',
                   (off?.status === 'approved' || status?.dayOff || clientStatus?.allDay) && 'bg-unavailable',
                   off?.status === 'pending' && 'bg-warning/[0.06]',
                   off?.status === 'approved' && 'bg-destructive/10',
@@ -169,6 +192,7 @@ export function MonthGrid({
                 >
                   {format(d, 'd')}
                 </button>
+                <ClosedDayBadges closed={dayClosed} className="mt-0" />
                 {off ? (
                   <span className={cn('truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold', off.status === 'approved' ? 'bg-destructive text-white' : PENDING_OFF_CHIP)}>
                     {TIME_OFF_TEXT[off.status]}

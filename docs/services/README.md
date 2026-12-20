@@ -49,7 +49,7 @@ At the first sync (Dec 2026) the counts were:
 | Custom rates | 5 |
 | No comparable rates | 2 |
 
-## Data model (`apps/api/migrations/0006_price_groups.sql`, `0061_service_dyad.sql`)
+## Data model (`apps/api/migrations/0006_price_groups.sql`, `0070_service_dyad.sql`)
 - `services.kind`: `client` (default) or `internal`.
 - `services.dyad_allowed`: `boolean NOT NULL DEFAULT false` (`true` for `ABA Direct - Clinic` and `ABA Direct - In home`).
 - `price_groups`: `workspace_id`, `name`, `kind`, `clockify_project_id`, timestamps and `deleted_at`. Not PHI.

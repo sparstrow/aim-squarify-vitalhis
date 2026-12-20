@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
@@ -297,18 +297,7 @@ function Mine() {
               <Label htmlFor="timeoff-staff">
                 <HelpTarget help={STAFF_HELP.requestFor}>For</HelpTarget>
               </Label>
-              <Select value={chosen} onValueChange={setStaffId}>
-                <SelectTrigger id="timeoff-staff" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {linked.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox id="timeoff-staff" value={chosen} options={linked} placeholder="Pick who" searchPlaceholder="Search…" onChange={setStaffId} />
             </div>
           )}
         </TimeOffDialog>

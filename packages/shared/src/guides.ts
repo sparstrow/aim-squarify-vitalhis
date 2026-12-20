@@ -245,8 +245,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-notification.png', caption: 'Notifications: a therapist has left, with their last day and the account turned off.' },
       },
       {
-        text: 'To stop these notifications, open Settings. Under Notifications, Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
-        shot: { src: 'last-day-settings.png', caption: 'Settings: notification settings, grouped by module.' },
+        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Therapists, switch off “A therapist’s last day has passed”. The therapist still goes inactive; only the notification stops.',
+        shot: { src: 'last-day-settings.png', caption: 'Settings → Notifications: switches grouped by module.' },
       },
     ],
     situations: [
@@ -339,8 +339,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-last-day-schedule.png', caption: 'A last day of Wednesday: Thursday onwards shows Left.' },
       },
       {
-        text: 'To stop these notifications, open Settings. Under Notifications, Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
-        shot: { src: 'client-last-day-settings.png', caption: 'Settings: the client notification switch.' },
+        text: 'To stop these notifications, open Settings in the sidebar, choose Configuration, then Notifications. Under Clients, switch off “A client’s last day has passed”. The status still changes; only the notification stops.',
+        shot: { src: 'client-last-day-settings.png', caption: 'Settings → Notifications: the client switch.' },
       },
     ],
     situations: [
@@ -349,6 +349,27 @@ export const GUIDES: Guide[] = [
       { when: 'They are already on Stopped service', shows: 'The date is saved and no notification is sent.' },
       { when: 'You look for them on Clients', shows: 'They’re under the Stopped service tab, not Active.' },
       { when: 'They have sessions booked in Clockify after that day', shows: 'Those are not removed. Take them out in Clockify or the Schedule.' },
+    ],
+  },
+  {
+    id: 'client-start-date',
+    area: 'Clients',
+    title: 'Enter a client’s start date',
+    summary:
+      'The day a client starts service. Their standing sessions start from it, and the sessions made ahead every week never come before it.',
+    who: 'Admins and owners (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile and click the pencil beside Start date in the top card (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
+        shot: { src: 'client-start-date.png', caption: 'Setting a start date.' },
+      },
+      {
+        text: 'Add their standing sessions: From fills in with the start date. A standing session that begins earlier shows “Starts before the client’s start date” under To check.',
+      },
+    ],
+    situations: [
+      { when: 'The start date is after the last day', shows: 'It isn’t saved, and a message says the start date can’t be after the last day.' },
+      { when: 'No start date is set', shows: 'Nothing changes: standing sessions start today by default.' },
     ],
   },
   {
@@ -377,7 +398,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners and admins (Manage accounts and access)',
     steps: [
       {
-        text: 'Open Users in the sidebar and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
+        text: 'Open Settings in the sidebar, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
         shot: { src: 'users-add.png', caption: 'The Add a user form, with what the Therapist role can do.' },
       },
       {
@@ -402,7 +423,7 @@ export const GUIDES: Guide[] = [
       { when: 'Someone was invited from their staff profile', shows: 'Invited. They’re connected on their own when they accept.' },
       { when: 'You open your own account, or an admin opens an owner’s', shows: 'You can look but not change it.' },
       { when: 'Someone should run the office but not see money', shows: 'Pick the Admin (no billing) role.' },
-      { when: 'You want one role to do more or less', shows: 'Change it on Roles & access. It changes for everyone with that role.' },
+      { when: 'You want one role to do more or less', shows: 'Change it in Settings, Organization, Roles & access. It changes for everyone with that role.' },
     ],
   },
   {
@@ -414,7 +435,7 @@ export const GUIDES: Guide[] = [
     who: 'Owners and admins (Manage accounts and access)',
     steps: [
       {
-        text: 'Open Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
+        text: 'Open Settings, Organization, Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
         shot: { src: 'no-billing-add.png', caption: 'The box under the role lists everything it can do. Nothing about billing is there.' },
       },
       {
@@ -501,6 +522,162 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'make-sessions-ahead',
+    area: 'Scheduling',
+    title: 'Have each week’s sessions made ahead, and handle changes as they come in',
+    summary:
+      'Every Sunday the app creates the coming weeks’ sessions in Clockify from each client’s standing sessions, five weeks ahead by default. When a cancellation, a day off or a note arrives by email, change that session straight away: there is nothing to remember until the week is planned.',
+    who: 'Owners and admins switch it on; the scheduling team works with the sessions it makes',
+    prereqs: [
+      { guide: 'standing-sessions', text: 'Check the standing sessions first: the job copies them into Clockify exactly as they are.' },
+      { guide: 'client-start-date', text: 'Give new clients a start date, so nothing is made for them before they begin.' },
+    ],
+    steps: [
+      {
+        text: 'Open Settings, then Organization → Scheduled jobs. Switch on Make sessions ahead and confirm. It ships switched off.',
+        shot: { src: 'jobs-turn-on.png', caption: 'Turning on Make sessions ahead asks to confirm.' },
+      },
+      {
+        text: 'How far ahead is a clinic setting: Settings → Configuration → Scheduling rules → Weeks of sessions ahead (5 unless you change it).',
+        shot: { src: 'weeks-ahead-setting.png', caption: 'Weeks of sessions ahead.' },
+      },
+      {
+        text: 'The job runs on the day and time under Schedule (Sunday, 1:00 AM unless you change it). Run now does it straight away. Last run says what it did: weeks, sessions created, sessions already in Clockify (linked), failures and how many have warnings.',
+        shot: { src: 'jobs-auto-sessions.png', caption: 'After a run: 5 weeks, 124 created, 38 with warnings.' },
+      },
+      {
+        text: 'Click “with warnings” (or turn on Has warnings on the Appointments page) to list the upcoming sessions that have a problem, such as time off, a double booking or a closed day.',
+        shot: { src: 'appointments-has-warnings.png', caption: 'Appointments with Has warnings on.' },
+      },
+      {
+        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change: the app asks whether the change is for this session only, the ones after it, or ones you pick.',
+        shot: { src: 'session-warnings.png', caption: 'A session after the therapist’s last day.' },
+      },
+    ],
+    situations: [
+      { when: 'A new standing session is added after the weeks were made', shows: 'The next run adds it to every week that’s already made, and creates it in Clockify.' },
+      { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
+      { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
+      { when: 'A day is a clinic holiday or the client is away', shows: 'No session is made that day. If the holiday or time off is removed later, the next run adds it.' },
+      { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
+      { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
+      { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
+    ],
+  },
+  {
+    id: 'edit-made-sessions',
+    area: 'Scheduling',
+    title: 'Change one session, the ones after it, or the ones you pick',
+    summary:
+      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: only this session, this one and every later one (which also changes the standing session), or the sessions you tick.',
+    who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
+    steps: [
+      {
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which sessions to change.',
+        shot: { src: 'scope-dialog.png', caption: 'Only this session, This and following, or Choose sessions.' },
+      },
+      {
+        text: 'Only this session changes just this one: right for a one-off cancellation or a day off. This and following changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good.',
+      },
+      {
+        text: 'Choose sessions lists the sessions already made; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        shot: { src: 'scope-choose.png', caption: 'Ticking two weeks to give them another therapist.' },
+      },
+      {
+        text: 'Deleting asks the same question. This and following also ends the standing session, so nothing is made for those weeks again.',
+      },
+      {
+        text: 'When you change a standing session itself (on Standing sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
+        shot: { src: 'standing-made-prompt.png', caption: 'A new start time, offered for the four weeks already made.' },
+      },
+    ],
+    situations: [
+      { when: 'You change the therapist', shows: 'Clockify can’t move a session to someone else, so the app creates it for the new therapist and deletes the old one. It needs the rights to book and delete sessions.' },
+      { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why.' },
+      { when: 'The session wasn’t made from a standing session', shows: 'No question: only that session changes, as before.' },
+      { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
+      { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
+    ],
+  },
+  {
+    id: 'scheduled-jobs',
+    area: 'Admin',
+    title: 'See and change what the app does by itself',
+    summary:
+      'Scheduled jobs lists the work the app does on its own: making sessions ahead, bringing in Clockify, and acting on last days. Each can be switched off, given another time, or run now.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings, then Organization → Scheduled jobs. Each job says what it does, when it runs, when it runs next and how its last run went. Recent runs lists the last ten.',
+        shot: { src: 'jobs-auto-sessions.png', caption: 'The Make sessions ahead job.' },
+      },
+      {
+        text: 'To change when a job runs, pick a new day, time or interval under Schedule and click Save schedule. The switch turns a job on or off at once; two of them ask to confirm first.',
+        shot: { src: 'jobs-turn-on.png', caption: 'The confirmation before turning on Make sessions ahead.' },
+      },
+    ],
+    situations: [
+      { when: 'You switch off Last days', shows: 'It asks to confirm: until it runs again, staff and clients past their last day keep their access and status.' },
+      { when: 'Clockify isn’t connected on the server', shows: 'Clockify sync says so and can’t be run or scheduled. Make sessions ahead makes drafts only.' },
+      { when: 'A run failed', shows: 'Failed beside it, with a short reason code. The next run tries again.' },
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar.' },
+    ],
+  },
+  {
+    id: 'programs',
+    area: 'Scheduling',
+    title: 'Run a camp or group program',
+    summary:
+      'Plan a camp or multi-day group program (its days, therapists and clients) in one place, then book therapist hours and regular client sessions in Clockify.',
+    who: 'Scheduling team, admins and owners (Plan schedules); therapists see their own days',
+    prereqs: [
+      { text: 'The program’s shared project, service and tag must already exist in Clockify.' },
+    ],
+    steps: [
+      {
+        text: 'Open Programs & events in the sidebar to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
+        shot: { src: 'programs-list.png', caption: 'The Programs & events list with booking status and New program.' },
+      },
+      {
+        text: 'Give it a name and pick the shared Clockify project, service, tag, location and room (you can also set or change these later). Click Create program.',
+        shot: { src: 'programs-new.png', caption: 'New program form with shared Clockify project, service, tag and place.' },
+      },
+      {
+        text: 'Click Add days, pick the dates and the start and end time they share, then adjust any day’s time or optional label afterwards. Use Add therapist on a day and Copy therapists to… to fill the other days.',
+        shot: { src: 'programs-days.png', caption: 'Program days with times, labels, therapists and Copy therapists to….' },
+      },
+      {
+        text: 'Click Add clients, choose Prepaid or Regular session for each client (nothing is chosen for you), and tick the days they come. Regular session clients also need a service and therapist for each ticked day, then click Save.',
+        shot: { src: 'programs-clients.png', caption: 'Clients with Prepaid or Regular session chosen, ticked days and session details.' },
+      },
+      {
+        text: 'Click Book in Clockify, check the counts (therapist entries to create, prepaid not billed, and regular sessions with billable hours), and click Book in Clockify to confirm.',
+        shot: { src: 'programs-book.png', caption: 'Booking preview showing therapist entries, prepaid count and regular sessions.' },
+      },
+      {
+        text: 'Booked rows show a Booked badge and are locked against changes. Clicking Book in Clockify again later skips what is already booked and only adds what is missing.',
+        shot: { src: 'programs-booked.png', caption: 'Booked therapist and regular client rows marked and locked.' },
+      },
+      {
+        text: 'Therapists see only the programs and days they are assigned to, with the time, place, therapists and clients for each day. Clockify details, billing choices and edit controls are hidden.',
+        shot: { src: 'programs-therapist.png', caption: 'What a therapist sees: only their own assigned days.' },
+      },
+    ],
+    situations: [
+      { when: 'A client has no billing choice', shows: 'A Choose billing badge appears on the client, and Book in Clockify stays off until Prepaid or Regular session is picked.' },
+      { when: 'A client already paid (Prepaid)', shows: 'No Clockify entry is created or touched, and nothing goes on their calendar. If they already have an overlapping session in Clockify, a warning notes it.' },
+      { when: 'Extra clients only come for one day', shows: 'Add them to the program and untick the days they don’t attend. Only ticked days are counted or booked.' },
+      { when: 'Two regular clients share one therapist (dyad)', shows: 'Each gets their own billable session on their own project with that therapist. The row notes the dyad (or warns if a client refuses dyads).' },
+      { when: 'A therapist’s camp entry overlaps their client sessions', shows: 'Both are booked in Clockify and the row marks the overlap. Any pay calculation from Clockify hours must count that overlapping time once.' },
+      { when: 'A session is already in Clockify', shows: 'Booking links the existing entry instead of creating a duplicate. If a linked entry lacks the tag or isn’t billable, the row flags it.' },
+      { when: 'A day falls on a clinic holiday', shows: 'The day shows a Clinic closed warning and its rows aren’t booked. Change the day, or the holiday in Settings.' },
+      { when: 'A row couldn’t be booked', shows: 'The summary shows how many failed and marks each failed row in red with the reason so you can fix it and book again. If Clockify didn’t confirm, wait for the next sync first.' },
+      { when: 'You need to change something already booked', shows: 'Booked rows, their day’s time and the shared Clockify details are locked. Delete the session on Appointments first, then sync or edit.' },
+      { when: 'Someone else changed the program', shows: 'Saving or booking stops with Program changed elsewhere (or Couldn’t book) and a Reload button. Click Reload to load the latest version first.' },
+    ],
+  },
+  {
     id: 'accept-schedule',
     area: 'Scheduling',
     title: 'Accept a schedule',
@@ -572,7 +749,7 @@ export const GUIDES: Guide[] = [
       { when: 'A hold has two days or less left', shows: '“Hold ends soon” on the Schedule Proposals page. Follow up with the family, or the times are freed for others when it ends.' },
       { when: 'The family declines', shows: 'The proposal ends and is listed as Declined. You can start a new one from the Proposal tab.' },
       { when: 'You withdraw a proposal', shows: 'It ends, its holds are released, and it’s listed as Withdrawn.' },
-      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days on the Settings page (1–60, default 14).' },
+      { when: 'You want a longer or shorter hold', shows: 'Owners and admins change Proposal hold days in Settings, Configuration, Scheduling rules (1–60, default 14).' },
       { when: 'You don’t have Plan schedules', shows: 'Schedule Proposals isn’t in the sidebar and the Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
   },
@@ -828,8 +1005,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'grouping-standing.png', caption: 'A session picked up at a different time from his linked brothers and sisters.' },
       },
       {
-        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off on the Settings page, under Keep siblings together.',
-        shot: { src: 'grouping-setting.png', caption: 'The sibling rule on the Settings page.' },
+        text: 'The sibling rule is on for the whole clinic. Owners and admins can turn it off in Settings, Configuration, Scheduling rules, under Keep siblings together.',
+        shot: { src: 'grouping-setting.png', caption: 'The sibling rule in Settings → Scheduling rules.' },
       },
       {
         text: 'On a sick day, Sick-day cover says when a brother or sister also comes that day.',
@@ -934,6 +1111,38 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'find-settings',
+    area: 'Admin',
+    title: 'Find your way around Settings',
+    summary:
+      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
+    who: 'Owners and admins only',
+    steps: [
+      {
+        text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
+        shot: { src: 'settings-menu.png', caption: 'The Settings menu in the sidebar.' },
+      },
+      {
+        text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
+        shot: { src: 'settings-organization.png', caption: 'Organization: People & access, and Security & data.' },
+      },
+      {
+        text: 'To switch area, click the area name (Organization or Configuration) at the top of the settings menu.',
+        shot: { src: 'settings-configuration.png', caption: 'Configuration: Scheduling, Communications and Integrations.' },
+      },
+      {
+        text: 'Not sure where something is? Type in Search settings: it finds pages in both areas, and says which area and group each is in. Press Esc to clear it.',
+        shot: { src: 'settings-search.png', caption: 'Searching “audit” from Configuration finds the Audit log.' },
+      },
+    ],
+    situations: [
+      { when: 'You aren’t an owner or admin', shows: 'Settings isn’t in your sidebar, and its pages say you don’t have access. Admin (no billing) can’t be given it either.' },
+      { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
+      { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
+      { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
+    ],
+  },
+  {
     id: 'notice-rule',
     area: 'Admin',
     title: 'Set the notice rule',
@@ -941,7 +1150,10 @@ export const GUIDES: Guide[] = [
       'The clinic asks for two weeks’ notice for time off and new hours. The number of days is a clinic setting: requests sent later are marked “Short notice”, and new hours can’t start sooner.',
     who: 'Owners and admins',
     steps: [
-      { text: 'Open Settings in the sidebar.', shot: { src: 'settings-page.png', caption: 'The Settings page.' } },
+      {
+        text: 'Open Settings in the sidebar and choose Configuration. Scheduling rules opens first.',
+        shot: { src: 'settings-configuration.png', caption: 'Settings → Configuration → Scheduling rules.' },
+      },
       {
         text: 'In Notice days, type the number of days (0 to 90). 14 is two weeks; 0 turns the rule off. Click outside the box or press Enter: “Settings saved” confirms it.',
         shot: { src: 'settings-notice.png', caption: 'Notice days, set to 14.' },
@@ -951,6 +1163,180 @@ export const GUIDES: Guide[] = [
       { when: 'A time-off request comes in with less notice', shows: 'A red “Short notice” badge on the request, for the scheduling team only. Therapists can still send it.' },
       { when: 'A therapist sends new hours', shows: 'The start date can’t be earlier than today plus the notice days. The form shows the earliest start; the server refuses earlier ones.' },
       { when: 'You type a number outside 0–90', shows: 'The box goes back to the saved number. Nothing is saved.' },
+    ],
+  },
+  {
+    id: 'holidays',
+    area: 'Admin',
+    title: 'Add a clinic holiday',
+    summary:
+      'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Nothing can be booked, moved or published during a holiday, new drafts and Slot Finder skip it, and the calendar shows it. Sessions already booked are never changed automatically.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
+        shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
+      },
+      {
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
+      },
+      {
+        text: 'If sessions were already booked before you added the holiday, click Mark as Holiday beside that holiday to mark them all with the Holiday status. Nothing is marked automatically, and marking changes billing only if the cancellation policy is on.',
+        shot: { src: 'holidays-mark.png', caption: 'Marking sessions still booked on a holiday.' },
+      },
+      {
+        text: 'Open the Calendar: the closed day or hours are shaded with the holiday’s name. Whole-clinic holidays cover in-home and online sessions too. Sessions booked directly in Clockify aren’t stopped.',
+        shot: { src: 'holidays-calendar.png', caption: 'The calendar showing a clinic holiday.' },
+      },
+    ],
+    situations: [
+      { when: 'Someone tries to book a session on a holiday', shows: 'Booking is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'A weekly series crosses a holiday', shows: 'The session on the holiday is skipped, while the rest of the series is booked as usual.' },
+      { when: 'You start a draft week that has a holiday', shows: 'New drafts leave out sessions that fall in the closed time. Existing drafts show a warning and publishing refuses them.' },
+      { when: 'Someone tries to move an existing session onto a holiday', shows: 'Saving is refused with “The clinic is closed then” and the holiday name.' },
+      { when: 'Sessions were already booked before the holiday was added', shows: 'They stay as they are until you mark them from Settings → Holidays. Marking sets their status to Holiday and changes billing only if the cancellation policy is on.' },
+      { when: 'The clinic is closed for only half a day', shows: 'Only sessions overlapping those hours are blocked and marked; the rest of the day stays open.' },
+      { when: 'Only one location is closed', shows: 'Only sessions at that location are blocked and shown as closed. Whole-clinic holidays cover in-home and online sessions too.' },
+      { when: 'A holiday moves each year, like Good Friday', shows: 'Leave Every year off and add it each year. Every year is for fixed dates only.' },
+      { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions already marked with the Holiday status stay marked.' },
+    ],
+  },
+  {
+    id: 'session-status',
+    area: 'Calendar and sessions',
+    title: 'Mark a session cancelled, no-show or to be confirmed',
+    summary:
+      'Use Session Status to record when a session didn’t happen, won’t happen or still needs confirming. Nobody needs to mark each session completed—only mark the exceptions.',
+    who: 'Owners, admins and schedulers (anyone who can edit appointments)',
+    steps: [
+      {
+        text: 'Open Appointments (or click a session on the calendar), click the row to open its details, and click Edit. Pick the Status (such as No Show, a cancellation option, or To Be Confirmed) and click Save changes.',
+        shot: { src: 'session-status-edit.png', caption: 'Editing a session’s Status in the appointment edit sheet.' },
+      },
+      {
+        text: 'To update several sessions at once, tick their rows on the Appointments table, click Edit sessions, switch on Status, pick the new status and click Update.',
+      },
+      {
+        text: 'The status appears in the Status column on the Appointments list and on each session in the calendar.',
+        shot: { src: 'session-status-list.png', caption: 'Session statuses shown in the Appointments list.' },
+      },
+      {
+        text: 'Use Filter → Status on the Appointments page to narrow the list to cancelled, no-show, unconfirmed or scheduled sessions.',
+      },
+    ],
+    situations: [
+      {
+        when: 'An upcoming session is set to Completed or left blank',
+        shows: 'It shows as Scheduled until the session ends.',
+      },
+      {
+        when: 'Nobody marks a finished session Completed',
+        shows: 'Once the session ends, a blank status with no tags shows as Completed automatically.',
+      },
+      {
+        when: 'An older session has tags from before Session Status existed',
+        shows: 'It shows a dash when it has tags and no saved status, or Cancelled if it has a cancellation tag or cancellation fee service.',
+      },
+      {
+        when: 'A session is marked cancelled',
+        shows: 'The therapist counts as free at that time in Slot Finder, Sick-day cover and schedule checks.',
+      },
+      {
+        when: 'You change a session’s status to a cancellation',
+        shows: 'Only the status changes when the cancellation policy is off. When the policy is on, billing and the service update automatically.',
+      },
+    ],
+  },
+  {
+    id: 'cancellation-policy',
+    area: 'Calendar and sessions',
+    title: 'Let the session status set the billing',
+    summary:
+      'When the cancellation policy is on, picking a Session Status in this app also sets whether the session is billed and switches to the matching cancellation fee service when needed. It is off by default, and changes made in Clockify never trigger it.',
+    who: 'Owners and admins for the settings; owners, admins and schedulers for picking a status',
+    prereqs: [{ text: 'Know how to set a session’s status in Appointments or on the calendar.', guide: 'session-status' }],
+    steps: [
+      {
+        text: 'Open Settings → Cancellations and check the two status lists: the ones that are never billed (such as more than 24 hours’ notice, free emergency, or therapist cancellations) and the late ones that charge a fee (such as less than 24 hours’ notice or No Show).',
+        shot: { src: 'cancellation-settings.png', caption: 'Settings → Cancellations: the policy switch and status lists.' },
+      },
+      {
+        text: 'Set how many free emergency cancellations each client gets per calendar month (and whether one free cancellation covers the whole day or one session), and check which Cancellation Fee service replaces each regular service.',
+        shot: { src: 'cancellation-fees.png', caption: 'Free monthly allowance and the fee service mapping.' },
+      },
+      {
+        text: 'Switch the cancellation policy on.',
+      },
+      {
+        text: 'Open a session (or bulk-edit sessions), pick a status, and read the line under the status picker before you save—it tells you whether the session will be free, billed with a fee service, not billed, or restored.',
+        shot: { src: 'cancellation-preview.png', caption: 'The preview line under Status before saving.' },
+      },
+    ],
+    situations: [
+      {
+        when: 'A client has their first late cancellation or no-show this month',
+        shows: 'The status is saved as Free Emergency Cancellation, the session is marked not billed, and the service stays as it was.',
+      },
+      {
+        when: 'The client has none left this month',
+        shows: 'The session is marked billed and switched to the matching Cancellation Fee service (whose 50% rate lives in Clockify).',
+      },
+      {
+        when: 'A client has two late cancellations on the same day',
+        shows: 'When free cancellations cover the day, both are covered by that one free cancellation; when set to one session, the second one uses the fee service.',
+      },
+      {
+        when: 'You picked a cancellation status by mistake and change it back',
+        shows: 'Picking a normal status (such as Completed) restores the original service and billing from before the cancellation.',
+      },
+      {
+        when: 'You changed the service or billing yourself',
+        shows: 'Your manual choice wins—the policy will not overwrite it, and changing the status later will not undo your manual edit.',
+      },
+      {
+        when: 'A fee is due, but there is no matching fee service for that client',
+        shows: 'The preview warns you, and billing and the service stay as they were.',
+      },
+      {
+        when: 'A session’s status is changed in Clockify instead of this app',
+        shows: 'Clockify sync brings in the status only; the cancellation policy never runs on Clockify changes.',
+      },
+    ],
+  },
+  {
+    id: 'name-rules',
+    area: 'Admin',
+    title: 'Set how the app reads Clockify names',
+    summary:
+      'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service, tag and Session Status names, using rules the clinic sets in Settings.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
+        shot: { src: 'name-rules-names.png', caption: 'Name rules: the assistant’s service, cancellations, other fees and Session Statuses.' },
+      },
+      {
+        text: 'Therapist assistant service: type the exact name of the assistant’s service as it is in Clockify. Click outside the box or press Enter: “Settings saved” confirms it.',
+      },
+      {
+        text: 'Cancelled and Other fees: list the start of each service or tag name, separated by commas. “Cancel” matches every tag that starts with it, such as “Cancellation - 24hr Notice”.',
+      },
+      {
+        text: 'Session Statuses: set the exact Completed status name (upcoming sessions with it show as Scheduled), the status prefixes that count as Cancelled (such as Cancellation, Free Emergency Cancellation, Therapist Cancellation or Holiday), and the prefixes that mean To Be Confirmed.',
+      },
+      {
+        text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
+        shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
+      },
+      { text: 'To undo every change, click Restore defaults.' },
+    ],
+    situations: [
+      { when: 'You rename the assistant’s service in Clockify', shows: 'Change the name here too. Until then, sessions of the new name are treated as therapy sessions, and clients who need an assistant show “Needs a therapist assistant”.' },
+      { when: 'A session’s status, service or tag matches a Cancelled rule', shows: 'It counts as cancelled: Sick-day cover doesn’t list it, and the therapist is free at that time.' },
+      { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
+      { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
+      { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
     ],
   },
   {
@@ -1035,6 +1421,32 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'top-bar',
+    area: 'Getting started',
+    title: 'Use the bar at the top',
+    summary:
+      'On a computer, a bar sits across the top of the screen. It shows where you are, lets you jump to any page, switch between light and dark, check notifications and open your account menu.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click VitalHIS (or a parent name like Calendar or Settings) to go back.',
+        shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
+      },
+      {
+        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the light/dark button and the notification bell.',
+      },
+      {
+        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme or sign out.',
+        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme and Sign out.' },
+      },
+    ],
+    situations: [
+      { when: 'On a phone', shows: 'The top bar shows the menu button on the left, and Ask VitalHIS and the notification bell on the right. Your account and Sign out are at the bottom of the menu.' },
+      { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
+      { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
+    ],
+  },
+  {
     id: 'ask-vitalhis',
     area: 'Getting started',
     title: 'Ask VitalHIS a question',
@@ -1043,8 +1455,8 @@ export const GUIDES: Guide[] = [
     who: 'Everyone, once an owner or admin turns it on',
     steps: [
       {
-        text: 'Owners and admins: open Settings, find Ask VitalHIS and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
-        shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch on Settings.' },
+        text: 'Owners and admins: open Settings in the sidebar, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
+        shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
         text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). Pick an example or type your own question and press Enter.',

@@ -1,4 +1,4 @@
-import { isAssistantService } from '@vitalhis/shared';
+import { isAssistantService, type NameRules } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 
 /** A client's flags, for the checks. Only clients with a flag on are loaded. */
@@ -22,8 +22,8 @@ const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
  * it's off, none of them offers the service, or it's an assistant session. With no service known,
  * all of them.
  */
-export function keptFor(flags: FlagSet | undefined, service: { id?: string | null; name?: string | null }): KeptTherapist[] | null {
-  if (!flags?.kept.length || isAssistantService(service.name)) return null;
+export function keptFor(flags: FlagSet | undefined, service: { id?: string | null; name?: string | null }, rules: NameRules): KeptTherapist[] | null {
+  if (!flags?.kept.length || isAssistantService(service.name, rules)) return null;
   const known = !!(service.id || service.name);
   const offering = known
     ? flags.kept.filter((k) => k.services.some((s) => s.id === service.id || (!!service.name && tidy(s.name) === tidy(service.name))))
@@ -32,8 +32,8 @@ export function keptFor(flags: FlagSet | undefined, service: { id?: string | nul
 }
 
 /** Their names when `staffId` isn't one of them (a warning), else null. */
-export function keptInstead(flags: FlagSet | undefined, staffId: string | null, service: { id?: string | null; name?: string | null }): string[] | null {
-  const kept = keptFor(flags, service);
+export function keptInstead(flags: FlagSet | undefined, staffId: string | null, service: { id?: string | null; name?: string | null }, rules: NameRules): string[] | null {
+  const kept = keptFor(flags, service, rules);
   return kept && !kept.some((k) => k.id === staffId) ? kept.map((k) => k.name) : null;
 }
 

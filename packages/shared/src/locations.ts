@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { WEEKDAY_LABELS, WEEKDAYS, toMinutes } from './staff-profile.ts';
 
 /**
- * Locations: the clinic's places, as Location → Unit (optional) → Room, plus opening hours and
- * holidays. Ours only (Clockify has no such thing). Not PHI.
+ * Locations: the clinic's places, as Location → Unit (optional) → Room, plus opening hours. Days the
+ * clinic is closed are in holidays.ts. Ours only (Clockify has no such thing). Not PHI.
  *
  * Clockify link: a location's `clockifyValue` is what sessions carry in Clockify's "Location" field,
  * and a room's `clockifyValue` is what they carry in "Room no.". Matching ignores case and extra spaces.
@@ -15,7 +15,6 @@ import { WEEKDAY_LABELS, WEEKDAYS, toMinutes } from './staff-profile.ts';
 
 export const ROOM_CAPACITY_MAX = 20;
 export const LOCATION_ROOMS_MAX = 100;
-export const HOLIDAYS_MAX = 60;
 
 /** "HH:MM", 24-hour, on 15-minute steps; "24:00" allowed as a close. */
 const hhmm = z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/, 'Use HH:MM on a 15-minute step.');
@@ -53,14 +52,6 @@ export const openingHoursSchema = z
   .refine((h) => toMinutes(h.opens) < toMinutes(h.closes), { message: 'Opening must be before closing.', path: ['closes'] });
 export type OpeningHours = z.infer<typeof openingHoursSchema>;
 
-export const holidaySchema = z.object({
-  name: name(80),
-  date: isoDate,
-  /** Same day every year (the year of `date` is when it starts). */
-  repeatsYearly: z.boolean(),
-});
-export type Holiday = z.infer<typeof holidaySchema>;
-
 export const locationSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -73,8 +64,6 @@ export const locationSchema = z.object({
   rooms: z.array(roomSchema),
   /** Open days only, Monday first. */
   hours: z.array(openingHoursSchema),
-  /** By date. */
-  holidays: z.array(holidaySchema),
 });
 export type Location = z.infer<typeof locationSchema>;
 
@@ -124,16 +113,14 @@ export const roomInputSchema = z.object({
 });
 export type RoomInput = z.input<typeof roomInputSchema>;
 
-/** Replace a location's weekly hours and holidays. One opening per weekday; no two holidays on one date. */
+/** Replace a location's weekly hours. One opening per weekday. */
 export const locationHoursUpdateSchema = z
-  .object({ hours: z.array(openingHoursSchema).max(7), holidays: z.array(holidaySchema).max(HOLIDAYS_MAX) })
+  .object({ hours: z.array(openingHoursSchema).max(7) })
   .superRefine((u, ctx) => {
     for (const d of WEEKDAYS) {
       if (u.hours.filter((h) => h.weekday === d).length > 1)
         ctx.addIssue({ code: 'custom', message: `${WEEKDAY_LABELS[d]} is listed twice.`, path: ['hours'] });
     }
-    const dates = u.holidays.map((h) => h.date);
-    if (new Set(dates).size !== dates.length) ctx.addIssue({ code: 'custom', message: 'Two holidays on the same date.', path: ['holidays'] });
   });
 export type LocationHoursUpdate = z.infer<typeof locationHoursUpdateSchema>;
 

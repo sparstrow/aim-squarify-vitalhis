@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { Loader2, Lock, MapPin, MessageSquare, Pencil, Plus, Stethoscope, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PREFERRED_NOTE_MAX, isAssistantService, type AgreedSchedule, type ClientDetail, type ServiceReviewAction, type ServicesResponse } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { Switch } from '@/components/ui/switch';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
@@ -43,6 +45,7 @@ const keepDetail = (qc: QueryClient, next: ClientDetail) => {
  * The rows are for reading; adding one and changing one each open a pop-up that saves by itself.
  */
 export function ClientServicesSection({ c }: { c: ClientDetail }) {
+  const rules = useNameRules();
   const canEdit = useCan('clients.edit');
   const canPlan = useCan('schedule.plan');
   const queryClient = useQueryClient();
@@ -135,7 +138,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
           <ul className="divide-y">
             {c.services.map((s) => {
               // The assistant goes where the session is, so its own service has nothing to set.
-              const plain = isAssistantService(s.name);
+              const plain = isAssistantService(s.name, rules);
               const team = schedule?.serviceStaff.filter((r) => r.serviceId === s.id) ?? [];
               const only = team.some((r) => r.keep);
               const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
@@ -280,6 +283,7 @@ function LocationSelect({
 
 /** Add a service (`service` null) or change one: its location, therapists and assistant, saved together. */
 function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; schedule: AgreedSchedule | undefined; service: ServiceName | null; onClose: () => void }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const catalog = useQuery({ ...servicesQuery, enabled: !service });
@@ -295,7 +299,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   // The one being added stays listed if a first try saved it but not the rest.
   const choices = (catalog.data?.services ?? []).filter((s) => s.active && s.kind === 'client' && (s.id === serviceId || !c.services.some((x) => x.id === s.id)));
   const name = service?.name ?? choices.find((s) => s.id === serviceId)?.name ?? '';
-  const details = !!schedule && !!serviceId && !isAssistantService(name);
+  const details = !!schedule && !!serviceId && !isAssistantService(name, rules);
   const asksLocation = details && !!placed?.enabled;
   const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? 'Former staff';
   const addable = (schedule?.staff ?? []).filter(
@@ -435,18 +439,15 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
                     ))}
                   </ul>
                 )}
-                <Select value="" disabled={save.isPending || addable.length === 0} onValueChange={(staffId) => staffId && setTeam([...team, { staffId, note: '' }])}>
-                  <SelectTrigger id={`${ids}-staff`} className="w-full">
-                    <SelectValue placeholder={therapistPrompt} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {addable.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Combobox
+                  id={`${ids}-staff`}
+                  value=""
+                  options={addable}
+                  placeholder={therapistPrompt}
+                  searchPlaceholder="Search therapists…"
+                  disabled={save.isPending || addable.length === 0}
+                  onChange={(staffId) => staffId && setTeam([...team, { staffId, note: '' }])}
+                />
               </div>
 
               <div className="space-y-3 rounded-md border px-3 py-2.5">
@@ -492,10 +493,11 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
 
 /** Switching on "different locations per service": every service is answered before anything is saved. */
 function LocationsDialog({ c, schedule, onClose }: { c: ClientDetail; schedule: AgreedSchedule; onClose: () => void }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const { options, services: saved } = schedule.serviceLocations;
-  const services = c.services.filter((s) => !isAssistantService(s.name));
+  const services = c.services.filter((s) => !isAssistantService(s.name, rules));
   const [picked, setPicked] = useState<Record<string, string | null>>(() => Object.fromEntries(saved.map((s) => [s.serviceId, s.locationId])));
   const ready = services.every((s) => picked[s.id] !== undefined);
   const save = useMutation({

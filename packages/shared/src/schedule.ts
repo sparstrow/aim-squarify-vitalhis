@@ -261,6 +261,7 @@ export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
  * The availability kinds are those of the booking checks; then:
+ * - before_client_start: it starts before the client's start date (date);
  * - last_day: it runs past the therapist's last day (date);
  * - not_bookable / new_client: the therapist's booking status (takes no sessions / no new clients and
  *   has had no session with this client);
@@ -269,6 +270,7 @@ export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w
  */
 export const standingWarningSchema = z.union([
   availabilityCheckSchema.shape.conflict.unwrap(),
+  z.object({ kind: z.literal('before_client_start'), date: z.string() }),
   z.object({ kind: z.literal('last_day'), date: z.string() }),
   z.object({ kind: z.literal('not_bookable') }),
   z.object({ kind: z.literal('new_client') }),
@@ -339,6 +341,8 @@ export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 export const agreedScheduleSchema = z.object({
   /** Client flag: remind the user to tell the family before changing a session. */
   noticeBeforeChange: z.boolean(),
+  /** The client's start date (YYYY-MM-DD), or null: a new standing session's From defaults to it when it's later than today. */
+  clientStartDate: z.string().nullable(),
   /** Therapist assistant: which services need one, and who the family prefers. */
   assistant: agreedAssistantSchema,
   /** Where the client has each service, when they differ. */
@@ -514,6 +518,8 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
   z.object({ kind: z.literal('not_stacked') }),
   z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
+  /** The clinic is closed then (a holiday): publishing leaves it out. */
+  z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
 ]);
 export type DraftWarning = z.infer<typeof draftWarningSchema>;
 
@@ -567,6 +573,8 @@ export const draftWeekSchema = z.object({
   linked: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
+  /** Starting a draft: sessions left out because the clinic is closed then. */
+  closed: z.number().int().optional(),
 });
 export type DraftWeek = z.infer<typeof draftWeekSchema>;
 
@@ -576,6 +584,7 @@ export const PUBLISH_ERRORS = {
   service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another draft.',
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
+  clinic_closed: 'The clinic is closed then. Move or remove this session.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',
   unconfirmed: 'Clockify didn’t confirm it. It may exist there: publish again after the next sync to check.',

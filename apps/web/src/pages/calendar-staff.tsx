@@ -4,6 +4,7 @@ import { AlertTriangle, CalendarSearch, CalendarX2, Check, Link2Off, SearchX } f
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
 import { weekHoursLabel, weekHoursStatus } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   CALENDAR_SESSION_LIMIT,
@@ -19,6 +20,7 @@ import { Switch } from '@/components/ui/switch';
 import { CalendarHeader, CalendarToolbar, CalendarWithPane } from '@/components/calendar/calendar-chrome';
 import { DisciplineLegend, type ChipField } from '@/components/calendar/session-chip';
 import { AvailabilityLegend, AvailabilityProvider } from '@/components/calendar/availability';
+import { ClosedDayBanner, ClosedDaysLegend, closedOnDay } from '@/components/calendar/closed-days';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
@@ -242,6 +244,7 @@ function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
 
 /** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
+  const rules = useNameRules();
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canOpenStaff = useCan('staff.read');
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
@@ -317,8 +320,8 @@ export function StaffViewPage() {
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const drafts = useMemo(
-    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map(draftToCalendar),
-    [draftData, mode, targetDayKey],
+    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map((d) => draftToCalendar(d, rules)),
+    [draftData, mode, targetDayKey, rules],
   );
   // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
@@ -460,6 +463,7 @@ export function StaffViewPage() {
   );
 
   const dayIsToday = isToday(date);
+  const dayClosed = useMemo(() => closedOnDay(data?.closed, date), [data?.closed, date]);
   const timeColumns = useMemo<TimeColumn[]>(
     () =>
       visibleStaffRows.map((row) => ({
@@ -469,6 +473,7 @@ export function StaffViewPage() {
         day: date,
         highlight: dayIsToday,
         sessions: row.sessions,
+        closed: dayClosed,
         header: (
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -488,7 +493,7 @@ export function StaffViewPage() {
           </div>
         ),
       })),
-    [visibleStaffRows, date, dayIsToday, canOpenStaff],
+    [visibleStaffRows, date, dayIsToday, canOpenStaff, dayClosed],
   );
 
   if (!canRead) return <NoAccess />;
@@ -598,6 +603,7 @@ export function StaffViewPage() {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <DisciplineLegend disciplines={data.disciplines} draft={draftOn && !!draftData?.week} />
                   {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
+                  {data.closed.length > 0 && <ClosedDaysLegend />}
                 </div>
               </PhoneMore>
             ) : (
@@ -631,6 +637,8 @@ export function StaffViewPage() {
             </AlertDescription>
           </Alert>
         )}
+
+        {mode === 'day' && !unlinkedOwn && !query.isError && dayClosed.length > 0 && <ClosedDayBanner closed={dayClosed} />}
 
         {query.isError ? (
           <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
@@ -712,6 +720,7 @@ export function StaffViewPage() {
                       selectedId={openId}
                       onCellOpen={openCell}
                       cellOpenLabel={addToDraft ? 'Add a draft session' : 'New session'}
+                      closed={data!.closed}
                     />
                   ) : (
                     <TimeColumns

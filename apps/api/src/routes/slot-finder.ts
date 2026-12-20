@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { clientAvailableAt, clientAwayAt, isAssistantService, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { clientAvailableAt, clientAwayAt, closedAt, isAssistantService, sessionSetting, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -8,6 +9,7 @@ import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes } from '../lib/agreed-schedule.ts';
 import { loadClientTimeOff } from '../lib/client-time-off.ts';
 import { loadClientAvailability } from '../lib/client-availability.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotClient } from '../lib/slot-finder.ts';
 
 /**
@@ -52,10 +54,20 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
   });
 
   app.post('/api/slot-finder', { preHandler: plan }, async (req): Promise<SlotFinderResult> => {
+    const rules = await loadNameRules(db);
     const q = slotFinderQuerySchema.parse(req.body);
-    const dates = Array.from({ length: q.weeks }, (_, i) => addDaysIso(q.date, 7 * i));
+    const allDates = Array.from({ length: q.weeks }, (_, i) => addDaysIso(q.date, 7 * i));
     const startMin = toMin(q.start);
     const endMin = toMin(q.end);
+
+    const closedDays = await loadClosedDays(db, allDates[0]!, allDates[allDates.length - 1]!);
+    const dates: string[] = [];
+    const closed: SlotFinderResult['closed'] = [];
+    for (const d of allDates) {
+      const hit = closedAt(closedDays, { date: d, startMin, endMin }, q.location);
+      if (hit) closed.push({ date: d, name: hit.name });
+      else dates.push(d);
+    }
 
     let client: (SlotClient & { name: string }) | undefined;
     if (q.clientId) {
@@ -67,6 +79,35 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
       ]));
       if (!client) throw new HttpError(404, 'not_found', 'This client no longer exists. Pick another.');
     }
+
+    if (!dates.length) {
+      const {
+        rows: [service],
+      } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])`, [q.serviceId, ws]);
+      if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
+      const setting = sessionSetting(service.name, [], rules);
+      let clientNotes: SlotFinderResult['client'] = null;
+      if (client) {
+        clientNotes = {
+          id: client.id,
+          name: client.name,
+          takesService: await clientTakes(db, client.id, service.id),
+          away: [],
+          outside: [],
+          booked: [],
+        };
+        await writeAudit(db, {
+          ...auditContext(req),
+          action: 'slot_finder.searched',
+          outcome: 'success',
+          entityType: 'client',
+          entityId: client.id,
+          metadata: { days: 0, closed: closed.length, fits: 0, almost: 0, dyads: 0 },
+        });
+      }
+      return { dates: [], closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates: [] };
+    }
+
     const evaluated = await evaluateSlot(db, config, { dates, start: q.start, end: q.end, serviceId: q.serviceId, location: q.location, client });
     const { service, setting, busy, pairs } = evaluated;
     // Who could take them as a dyad: the other client's name goes only with the therapist booked then.
@@ -79,7 +120,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
       const windows = await loadClientAvailability(db, [client.id]);
-      const searchAssist = isAssistantService(service.name);
+      const searchAssist = isAssistantService(service.name, rules);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -95,7 +136,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
               b.d === d &&
               b.workspace_id === client!.workspace_id &&
               b.clockify_project_id === client!.clockify_project_id &&
-              isAssistantService(b.task_name) === searchAssist,
+              isAssistantService(b.task_name, rules) === searchAssist,
           ),
         ),
       };
@@ -105,10 +146,16 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
         outcome: 'success',
         entityType: 'client',
         entityId: client.id,
-        metadata: { days: dates.length, fits: candidates.filter((c) => c.group === 'fits').length, almost: candidates.filter((c) => c.group === 'almost').length, dyads: pairs.size },
+        metadata: {
+          days: dates.length,
+          ...(closed.length ? { closed: closed.length } : {}),
+          fits: candidates.filter((c) => c.group === 'fits').length,
+          almost: candidates.filter((c) => c.group === 'almost').length,
+          dyads: pairs.size,
+        },
       });
     }
 
-    return { dates, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates };
+    return { dates, closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates };
   });
 }

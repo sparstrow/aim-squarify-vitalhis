@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { ASSISTANT_COVERAGE } from './assistant.ts';
+import { nameRulesSchema } from './name-rules.ts';
+import { statusBillingSchema } from './status-billing.ts';
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -12,15 +14,21 @@ export const clinicSettingsSchema = z.object({
   noticeDays: z.number().int().min(0).max(90),
   /** Days a proposed schedule holds its slots for the therapists (Schedule Proposals). */
   proposalHoldDays: z.number().int().min(1).max(60),
+  /** Weeks ahead the Make sessions ahead job creates sessions from standing sessions (Scheduled jobs). */
+  autoSessionWeeks: z.number().int().min(1).max(12),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */
   siblingsTogether: z.boolean(),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
+  /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
+  nameRules: nameRulesSchema,
+  /** Cancellation policy: what picking a Session Status does to billing. */
+  statusBilling: statusBillingSchema,
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
-/** Change one or more switches; left out = unchanged. */
+/** Change one or more switches; left out = unchanged. nameRules and statusBilling are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;

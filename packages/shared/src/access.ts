@@ -71,7 +71,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     ops: {
       create: { label: 'Add locations, units and rooms', any: ['locations.edit'] },
       read: { label: 'See locations and rooms', any: ['locations.read'] },
-      update: { label: 'Rooms, capacity, hours and holidays', any: ['locations.edit'] },
+      update: { label: 'Rooms, capacity, hours and clinic holidays', any: ['locations.edit'] },
       delete: { label: 'Remove locations, units and rooms', any: ['locations.edit'] },
     },
   },

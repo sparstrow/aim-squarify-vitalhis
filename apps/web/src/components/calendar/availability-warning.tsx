@@ -20,7 +20,9 @@ export function AvailabilityWarning({
   setting,
   projectId,
   service,
+  staffId,
   onConflict,
+  onClosed,
 }: {
   appointmentId: string;
   start: Date | null;
@@ -32,11 +34,14 @@ export function AvailabilityWarning({
   projectId?: string | null;
   /** The form's service name; null = the session's own. */
   service?: string | null;
+  /** The form's therapist (our staff id), when it may change them; undefined = the session's own. */
+  staffId?: string | null;
   onConflict: (c: boolean) => void;
+  onClosed?: (name: string | null) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
-      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}) }
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}), ...(staffId ? { staffId } : {}) }
       : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
@@ -51,15 +56,24 @@ export function AvailabilityWarning({
   // Sessions that make a dyad aren't a double-booking.
   const booked = dyad === 'ok' ? 0 : sessions;
   const clientAway = body ? !!check.data?.clientAway : false;
+  const closed = body ? (check.data?.closed ?? null) : null;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, outside, wrongSetting, excluded, keep, onConflict]);
-  if (!conflict && !sessions && !clientAway && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, onConflict]);
+  useEffect(() => onClosed?.(closed), [closed, onClosed]);
+  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
   return (
     <div className="space-y-2">
+      {closed && (
+        <Alert variant="destructive" role="alert">
+          <CircleSlash aria-hidden="true" />
+          <AlertTitle>The clinic is closed then: {closed}</AlertTitle>
+          <AlertDescription>A session already booked then can stay, or have its status changed, but a session can’t be moved to a closed time.</AlertDescription>
+        </Alert>
+      )}
       {excluded && (
         <Alert variant="destructive" role="alert">
           <CircleSlash aria-hidden="true" />

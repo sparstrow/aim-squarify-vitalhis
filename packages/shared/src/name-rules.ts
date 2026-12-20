@@ -1,0 +1,152 @@
+import { z } from 'zod';
+import { WORK_SETTINGS, type WorkSetting } from './staff.ts';
+
+/**
+ * Name rules (Settings page): how the app reads Clockify service and tag names. Clockify has no
+ * field for "this is the assistant's service", "this session was cancelled" or "this is in-home",
+ * so the app reads them from names. The clinic sets the names here instead of them being fixed in
+ * code. Not PHI: service and tag names only.
+ *
+ * Matching ignores case and punctuation: "In-home", "in home" and "IN HOME" are the same.
+ */
+
+/** A name as the rules compare it: lower case, anything not a letter or digit becomes one space. */
+export const normName = (s: string | null | undefined): string =>
+  (s ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+export const NAME_RULE_WORD_MAX = 60;
+export const NAME_RULE_LIST_MAX = 20;
+
+const word = z
+  .string()
+  .trim()
+  .min(1)
+  .max(NAME_RULE_WORD_MAX)
+  .refine((s) => normName(s) !== '', 'Use letters or numbers.');
+
+/** A list of words, each once (compared as normName). */
+export const wordList = z
+  .array(word)
+  .max(NAME_RULE_LIST_MAX)
+  .transform((v) => v.filter((w, i) => v.findIndex((x) => normName(x) === normName(w)) === i));
+
+const perSetting = z.object(Object.fromEntries(WORK_SETTINGS.map((s) => [s, wordList])) as Record<WorkSetting, typeof wordList>).strict();
+
+export const nameRulesSchema = z
+  .object({
+    /** The service a therapist assistant's session is booked as (exact name). */
+    assistantService: word.max(120),
+    /** A session whose service starts with one of these is a cancellation fee: a cancelled session. */
+    cancellationServices: wordList,
+    /** A session with a tag starting with one of these was cancelled. */
+    cancellationTags: wordList,
+    /** Other fees (late pick-up…): services that start with these aren't therapy services. */
+    feeServices: wordList,
+    /** Words in a service's name that say its setting ("ABA Direct - In home" is In-home). */
+    settingWords: perSetting,
+    /** Tags that say a session's setting; checked before the service name. */
+    settingTags: perSetting,
+    /** The Session Status that means "went as planned" (exact name). Upcoming sessions with it show as Scheduled. */
+    completedStatus: word.default('Completed'),
+    /** A session whose Session Status starts with one of these was cancelled. */
+    cancelledStatuses: wordList.default(['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday']),
+    /** A session whose Session Status starts with one of these still needs a yes from the family or therapist. */
+    unconfirmedStatuses: wordList.default(['To Be Confirmed']),
+    /** The Session Status sessions get when the clinic is closed that day (exact name). */
+    holidayStatus: word.default('Holiday'),
+  })
+  .strict();
+export type NameRules = z.infer<typeof nameRulesSchema>;
+
+/** What the app read before these were settings; new clinics start here (migration 0061 matches). */
+export const DEFAULT_NAME_RULES: NameRules = {
+  assistantService: 'Therapy Assistance',
+  cancellationServices: ['Cancellation fee'],
+  cancellationTags: ['Cancel'],
+  feeServices: ['Late pick-up', 'Late pickup'],
+  settingWords: { clinic: ['Clinic'], in_home: ['In-home', 'Inhome'], online: ['Online'], community: [], school: [] },
+  settingTags: { clinic: [], in_home: [], online: [], community: ['Community'], school: ['School'] },
+  completedStatus: 'Completed',
+  cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
+  unconfirmedStatuses: ['To Be Confirmed'],
+  holidayStatus: 'Holiday',
+};
+
+/** Does a name start with any of these, as the rules compare them? */
+export const startsWithAny = (name: string | null | undefined, prefixes: readonly string[]) => {
+  const n = normName(name);
+  return n !== '' && prefixes.some((p) => {
+    const q = normName(p);
+    return q !== '' && n.startsWith(q);
+  });
+};
+const hasWord = (name: string, w: string) => {
+  const q = normName(w);
+  return q !== '' && ` ${name} `.includes(` ${q} `);
+};
+
+/** Is this the therapist assistant's service? */
+export const isAssistantService = (name: string | null | undefined, rules: NameRules) =>
+  normName(name) !== '' && normName(name) === normName(rules.assistantService);
+
+/**
+ * Was this session cancelled: its Session Status, a cancellation fee, or (older sessions) a
+ * cancellation tag? `status` is the saved one. Keep in step with the server's `cancelledSql`.
+ */
+export const isCancelledSession = (serviceName: string | null | undefined, tags: readonly string[], rules: NameRules, status: string | null = null) =>
+  startsWithAny(status, rules.cancelledStatuses) ||
+  startsWithAny(serviceName, rules.cancellationServices) ||
+  tags.some((t) => startsWithAny(t, rules.cancellationTags));
+
+/** How a session's status is treated and coloured. `other`: anything else the clinic adds, such as No Show. */
+export const SESSION_STATUS_KINDS = ['scheduled', 'completed', 'cancelled', 'unconfirmed', 'other'] as const;
+export type SessionStatusKind = (typeof SESSION_STATUS_KINDS)[number];
+/** Shown, never saved: an upcoming session with nothing wrong, and an older one cancelled with a tag or fee. */
+export const SCHEDULED_LABEL = 'Scheduled';
+export const CANCELLED_LABEL = 'Cancelled';
+
+/**
+ * What to show for a session's status. Nobody marks each session completed, so a blank status is
+ * read as the completed one, except on a past session with tags: before the field, tags said what
+ * happened ("Booked off"), so it has no status (null) rather than a wrong one.
+ * Keep in step with the server's `shownStatusSql`.
+ */
+export function shownStatus(
+  s: { status: string | null; serviceName: string | null; tags: readonly string[]; ended: boolean },
+  rules: NameRules,
+): { label: string; kind: SessionStatusKind } | null {
+  const isCompleted = (v: string) => normName(v) === normName(rules.completedStatus);
+  if (s.status && !isCompleted(s.status)) {
+    const kind = startsWithAny(s.status, rules.cancelledStatuses) ? 'cancelled' : startsWithAny(s.status, rules.unconfirmedStatuses) ? 'unconfirmed' : 'other';
+    return { label: s.status, kind };
+  }
+  if (!s.status && isCancelledSession(s.serviceName, s.tags, rules)) return { label: CANCELLED_LABEL, kind: 'cancelled' };
+  if (!s.ended) return { label: SCHEDULED_LABEL, kind: 'scheduled' };
+  if (!s.status && s.tags.length) return null;
+  return { label: s.status ?? rules.completedStatus, kind: 'completed' };
+}
+
+/** A fee (cancellation or other), not a therapy service. */
+export const isFeeService = (name: string | null | undefined, rules: NameRules) =>
+  startsWithAny(name, rules.cancellationServices) || startsWithAny(name, rules.feeServices);
+
+/** Tag rules first in this order, then service-name words in this one (matches the old fixed rules). */
+const TAG_ORDER: readonly WorkSetting[] = ['community', 'school', 'in_home', 'online', 'clinic'];
+const WORD_ORDER: readonly WorkSetting[] = ['in_home', 'online', 'clinic', 'community', 'school'];
+
+/**
+ * The setting of a session: a setting tag first, then words in the service name ("ABA Direct -
+ * In home", "Speech Therapy - Clinic"). Fees and services that name no setting give null (nothing
+ * to check).
+ */
+export function sessionSetting(serviceName: string | null | undefined, tagNames: readonly string[], rules: NameRules): WorkSetting | null {
+  const tags = tagNames.map(normName);
+  for (const s of TAG_ORDER) if (rules.settingTags[s].some((t) => tags.includes(normName(t)))) return s;
+  const name = normName(serviceName);
+  if (!name || isFeeService(serviceName, rules)) return null;
+  for (const s of WORD_ORDER) if (rules.settingWords[s].some((w) => hasWord(name, w))) return s;
+  return null;
+}

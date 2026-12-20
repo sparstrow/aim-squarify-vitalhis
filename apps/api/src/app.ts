@@ -17,10 +17,12 @@ import { healthRoutes } from './routes/health.ts';
 import { appointmentRoutes } from './routes/appointments.ts';
 import { clockifyConfigured, type Jobs } from './jobs/index.ts';
 import { appointmentEditRoutes } from './routes/appointment-edit.ts';
+import { sessionWarningRoutes } from './routes/session-warnings.ts';
 import { clientRoutes } from './routes/clients.ts';
 import { staffRoutes } from './routes/staff.ts';
 import { staffProfileRoutes } from './routes/staff-profile.ts';
 import { locationRoutes } from './routes/locations.ts';
+import { holidayRoutes } from './routes/holidays.ts';
 import { timeOffRoutes } from './routes/time-off.ts';
 import { hoursRequestRoutes } from './routes/hours-requests.ts';
 import { clientGoalRoutes } from './routes/client-goals.ts';
@@ -28,6 +30,7 @@ import { clientContactRoutes } from './routes/client-contacts.ts';
 import { standingSessionRoutes } from './routes/standing-sessions.ts';
 import { standingSessionListRoutes } from './routes/standing-session-list.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
+import { programRoutes } from './routes/programs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
@@ -36,6 +39,7 @@ import { createClockifyClient, type ClockifyClient } from './clockify/client.ts'
 import { accessRoutes } from './routes/access.ts';
 import { userRoutes } from './routes/users.ts';
 import { rolesRoutes } from './routes/roles.ts';
+import { jobRoutes } from './routes/jobs.ts';
 import { clinicSettingsRoutes } from './routes/clinic-settings.ts';
 import { exclusionRoutes } from './routes/exclusions.ts';
 import { slotFinderRoutes } from './routes/slot-finder.ts';
@@ -58,7 +62,7 @@ export async function buildApp({
   config: Config;
   db: Db;
   /** Background jobs; null when Clockify isn't configured (and in most tests). */
-  jobs?: Pick<Jobs, 'requestClockifySync'> | null;
+  jobs?: (Pick<Jobs, 'requestClockifySync'> & Partial<Pick<Jobs, 'applySchedules' | 'requestRun'>>) | null;
   /** Clockify API for edits. Defaults to the real one when configured; tests pass a fake. */
   clockify?: ClockifyClient | null;
   /** Sends invite emails. Defaults to SMTP when configured; tests pass a fake. */
@@ -150,11 +154,13 @@ export async function buildApp({
   await app.register(authRoutes, { config, db });
   await app.register(auditRoutes, { config, db });
   await app.register(appointmentRoutes, { config, db, jobs });
+  await app.register(sessionWarningRoutes, { config, db });
   await app.register(appointmentEditRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(clientRoutes, { config, db });
   await app.register(staffRoutes, { config, db });
   await app.register(staffProfileRoutes, { config, db });
   await app.register(locationRoutes, { config, db });
+  await app.register(holidayRoutes, { config, db, clockify: clockifyClient });
   await app.register(timeOffRoutes, { config, db });
   await app.register(hoursRequestRoutes, { config, db });
   await app.register(clientGoalRoutes, { config, db });
@@ -162,12 +168,14 @@ export async function buildApp({
   await app.register(standingSessionRoutes, { config, db });
   await app.register(standingSessionListRoutes, { config, db });
   await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });
+  await app.register(programRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
   await app.register(rolesRoutes, { config, db });
   await app.register(clinicSettingsRoutes, { db });
+  await app.register(jobRoutes, { config, db, jobs });
   await app.register(exclusionRoutes, { config, db });
   await app.register(slotFinderRoutes, { config, db });
   await app.register(coverRoutes, { config, db });

@@ -41,7 +41,7 @@ Pushes to the deployed branch now redeploy automatically.
 | `CLINIC_TIME_ZONE` | `America/Toronto` |
 | `CLOCKIFY_API_KEY` | the Clockify API key (secret) |
 | `CLOCKIFY_WORKSPACE_IDS` | same as the dev `.env` |
-| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID` | same as the dev `.env` |
+| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID` | same as the dev `.env` |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | optional, for [Ask VitalHIS](../ai-chat/README.md) (the key is secret). Needs a health-privacy agreement with the provider first |
 | `SMTP_URL`, `MAIL_FROM` | optional: without them, invite links are shown to copy by hand |
 
@@ -65,6 +65,6 @@ Pushes to the deployed branch now redeploy automatically.
   ```
   It's not a migration because those roles exist only on Supabase; RDS doesn't need it.
 - **Connections.** The API pool holds up to 10 connections and pg-boss up to 3. The Session pooler's limit depends on the Supabase compute size; if you see "max clients reached", raise the pool size in Supabase (Database → Connection pooling).
-- **Clockify sync** runs every 15 min in the container (`CLOCKIFY_SYNC_CRON`). A dev app with the same key syncs into its own database: both only read from Clockify.
+- **Clockify sync** runs every 15 min in the container by default. Its schedule lives in the database (Settings → Scheduled jobs); `CLOCKIFY_SYNC_CRON` is only the first default, read once when no schedule is saved yet. A dev app with the same key syncs into its own database: both only read from Clockify.
 - **Caching.** `/assets/*` (fingerprinted by Vite) is cached for a year; `index.html` and other files are revalidated; `/api` answers are never cached.
 - **Local check of the image:** `docker build -t vitalhis:local .` then run it with a `DATABASE_URL` and `NODE_ENV=development` on port 3000.

@@ -15,7 +15,7 @@ When a session is logged under the wrong service, that service lands on both pro
 | warning (amber) | Added from Clockify sessions, and no session uses it now: **needs review**. |
 
 **Where to act:**
-- **Bell** at the bottom of the sidebar (and top right on mobile): the open count, and the newest open notifications. Each has an **X** to close it for you; it moves to History.
+- **Bell** in the top bar (top right on desktop and mobile): the open count, and the newest open notifications. Each has an **X** to close it for you; it moves to History.
 - **Notifications page** (`/notifications`, also in the command palette): **Open** and **History** tabs. Each notification says what's wrong (the service, the client or staff member, when sessions added it, how many sessions use it now) with **Remove service**, **Keep service**, a link to the clients or staff to review, and **X**.
 - **Client and staff panes:** a "needs review" box lists those services with Remove and Keep.
 - **Filters:** "Service check: Needs review" on Clients and Staff. Deep links `/clients?services=review` and `/staff?services=review` open on them.

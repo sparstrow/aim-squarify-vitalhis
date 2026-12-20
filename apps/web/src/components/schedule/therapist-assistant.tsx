@@ -3,15 +3,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Trash2, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  ASSISTANT_SERVICE_NAME,
   PREFERRED_NOTE_MAX,
   type AgreedSchedule,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { api } from '@/lib/api';
@@ -30,6 +30,7 @@ export function PreferredAssistants({
   schedule: AgreedSchedule;
   onSaved: (next: AgreedSchedule) => void;
 }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -100,7 +101,7 @@ export function PreferredAssistants({
         {schedule.assistant.preferred.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {schedule.assistant.providerStaffIds.length === 0
-              ? `No staff currently provide ${ASSISTANT_SERVICE_NAME}.`
+              ? `No staff currently provide ${rules.assistantService}.`
               : 'None. Add a preferred assistant to prefill when booking.'}
           </p>
         ) : (
@@ -147,18 +148,14 @@ export function PreferredAssistants({
               </DialogHeader>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-assistant`}>Assistant</Label>
-                <Select value={staffId} onValueChange={setStaffId}>
-                  <SelectTrigger id={`${ids}-assistant`} className="w-full">
-                    <SelectValue placeholder="Pick an assistant" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {choices.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Combobox
+                  id={`${ids}-assistant`}
+                  value={staffId}
+                  options={choices}
+                  placeholder="Pick an assistant"
+                  searchPlaceholder="Search assistants…"
+                  onChange={setStaffId}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-note`}>Note (optional)</Label>

@@ -20,7 +20,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes, findClient, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
-import { loadClinicSettings } from '../lib/clinic-settings.ts';
+import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
 import { findOpenProposal, findProposal, loadProposalView, recommend } from '../lib/schedule-proposals.ts';
 import { isoWeekday, toMin } from '../lib/slot-finder.ts';
@@ -57,13 +57,14 @@ export async function scheduleProposalRoutes(app: FastifyInstance, { config, db 
 
   /** The service must be one the client takes; the therapist, active here. */
   const checkSession = async (tx: DbClient, client: AgreedClient, s: z.infer<typeof proposalSessionInputSchema>) => {
+    const rules = await loadNameRules(tx);
     const { rows } = await tx.query<{ name: string }>(`SELECT name FROM services WHERE id = $1 AND workspace_id = $2`, [s.serviceId, client.workspace_id]);
     if (!rows[0] || !(await clientTakes(tx, client.id, s.serviceId))) throw new HttpError(400, 'service_not_taken', 'The client doesn’t take this service. Add it to their services first.');
     if (s.staffId) {
       const { rowCount } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND workspace_id = $2 AND active AND deleted_at IS NULL`, [s.staffId, client.workspace_id]);
       if (!rowCount) throw new HttpError(404, 'not_found', 'This therapist is no longer active. Pick another.');
     }
-    return sessionSetting(rows[0].name);
+    return sessionSetting(rows[0].name, [], rules);
   };
 
   app.get('/api/clients/:id/proposal', { preHandler: plan }, async (req): Promise<ClientProposalResponse> => {

@@ -18,7 +18,7 @@ Two sessions on one therapist are a dyad only when the clients are different, bo
 
 ## Data model
 - `clients.dyad` (migration `0053_client_dyad.sql`): `yes`, `no_parents`, `no_clinician`, or null. Ours only, never sent to Clockify.
-- `services.dyad_allowed` (migration `0061_service_dyad.sql`): `boolean NOT NULL DEFAULT false`, seeded `true` for `ABA Direct - Clinic` and `ABA Direct - In home`. Ours only, never sent to Clockify.
+- `services.dyad_allowed` (migration `0070_service_dyad.sql`): `boolean NOT NULL DEFAULT false`, seeded `true` for `ABA Direct - Clinic` and `ABA Direct - In home`. Ours only, never sent to Clockify.
 - The rules are `pairing()` in `packages/shared/src/dyad.ts`, used by every check above.
 
 ## API

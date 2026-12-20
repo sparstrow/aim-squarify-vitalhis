@@ -60,6 +60,8 @@ export const coverSessionSchema = z.object({
   location: z.string().nullable(),
   /** The client has time off then, so there may be nothing to cover. */
   clientAway: z.boolean(),
+  /** The clinic is closed then (the holiday's name), so there is nothing to cover. */
+  closed: z.string().nullable(),
   /** The therapist's recorded time off that day is for other hours. */
   outsideTimeOff: z.boolean(),
   /** Everyone who fits, or has one kind of problem, best first. */

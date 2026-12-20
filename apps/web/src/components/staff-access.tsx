@@ -263,7 +263,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
         <HelpTarget help={STAFF_HELP.access}>Access</HelpTarget>
       </h3>
       <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
-        <Link to="/roles">What each role can do</Link>
+        <Link to="/settings/roles">What each role can do</Link>
       </Button>
     </div>
   );

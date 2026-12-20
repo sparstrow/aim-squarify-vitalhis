@@ -185,3 +185,8 @@
     transparent 2px 9px
   );
 }
+
+/* Clinic closed (holidays on calendars): quiet muted shading, distinct from red availability and blue today. */
+@utility bg-closed {
+  background-color: color-mix(in oklab, var(--muted-foreground) 11%, transparent);
+}

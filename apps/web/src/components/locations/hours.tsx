@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { format } from 'date-fns';
-import { CalendarOff, Loader2, Plus, Trash2 } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  HOLIDAYS_MAX,
   WEEKDAYS,
   locationHoursUpdateSchema,
-  type Holiday,
   type Location,
   type LocationHoursUpdate,
   type OpeningHours,
@@ -21,7 +19,7 @@ import { ADMIN_HELP } from '@/components/locations/help';
 import { api } from '@/lib/api';
 import { formatHm, locationsKey } from '@/lib/locations';
 
-/** Weekly opening hours and holidays of one location, edited as a draft and saved together. */
+/** Weekly opening hours of one location, edited as a draft and saved together. */
 
 const DAY_NAMES = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday', 7: 'Sunday' } as const;
 const DEFAULT_OPEN = { opens: '08:00', closes: '18:00' };
@@ -35,7 +33,7 @@ export function hoursSummary(hours: readonly OpeningHours[]) {
 }
 
 const sameDraft = (a: LocationHoursUpdate, b: LocationHoursUpdate) => JSON.stringify(a) === JSON.stringify(b);
-const fromLocation = (l: Location): LocationHoursUpdate => ({ hours: l.hours, holidays: l.holidays });
+const fromLocation = (l: Location): LocationHoursUpdate => ({ hours: l.hours });
 
 /** Keyed by location id by the caller, so the draft starts fresh per location. */
 export function HoursTab({ location, canEdit }: { location: Location; canEdit: boolean }) {
@@ -65,10 +63,6 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
   const day = (d: number) => draft.hours.find((h) => h.weekday === d);
   const setDay = (d: number, next: OpeningHours | null) =>
     setDraft((x) => ({ ...x, hours: [...x.hours.filter((h) => h.weekday !== d), ...(next ? [next] : [])].sort((a, b) => a.weekday - b.weekday) }));
-  const setHoliday = (i: number, patch: Partial<Holiday>) => setDraft((x) => ({ ...x, holidays: x.holidays.map((h, j) => (j === i ? { ...h, ...patch } : h)) }));
-  const addHoliday = () =>
-    setDraft((x) => ({ ...x, holidays: [...x.holidays, { name: '', date: format(new Date(), 'yyyy-MM-dd'), repeatsYearly: false }] }));
-  const removeHoliday = (i: number) => setDraft((x) => ({ ...x, holidays: x.holidays.filter((_, j) => j !== i) }));
 
   return (
     <div className="space-y-4">
@@ -114,56 +108,17 @@ export function HoursTab({ location, canEdit }: { location: Location; canEdit: b
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-3">
-          <div className="space-y-1.5">
-            <CardTitle className="text-base"><HelpTarget help={ADMIN_HELP.holidays}>Holidays & closures</HelpTarget></CardTitle>
-            <CardDescription>Days {location.name} is closed. Yearly ones repeat on the same date.</CardDescription>
-          </div>
-          {canEdit && (
-            <Button variant="outline" size="sm" onClick={addHoliday} disabled={draft.holidays.length >= HOLIDAYS_MAX}>
-              <Plus aria-hidden="true" />
-              Add
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          {draft.holidays.length === 0 ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <CalendarOff className="size-4" aria-hidden="true" />
-              No holidays added.
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {draft.holidays.map((h, i) => (
-                <li key={i} className="flex flex-wrap items-center gap-3 py-2">
-                  {canEdit ? (
-                    <>
-                      <Input value={h.name} maxLength={80} placeholder="Name, e.g. Christmas Day" onChange={(e) => setHoliday(i, { name: e.target.value })} className="min-w-48 flex-1 max-md:min-w-0 max-md:basis-full" aria-label="Holiday name" />
-                      <Input type="date" value={h.date} onChange={(e) => setHoliday(i, { date: e.target.value })} className="w-40 max-md:min-w-0 max-md:flex-1" aria-label="Date" />
-                      <label className="flex items-center gap-2 text-sm">
-                        <Switch checked={h.repeatsYearly} onCheckedChange={(v) => setHoliday(i, { repeatsYearly: v })} />
-                        Every year
-                      </label>
-                      <Button variant="ghost" size="icon" onClick={() => removeHoliday(i)} aria-label={`Remove ${h.name || 'holiday'}`}>
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <span className="flex-1 text-sm font-medium">{h.name}</span>
-                      <span className="text-sm text-muted-foreground tabular-nums">
-                        {format(new Date(`${h.date}T00:00:00`), h.repeatsYearly ? 'MMMM d' : 'EEE, MMM d, yyyy')}
-                        {h.repeatsYearly && ' · every year'}
-                      </span>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <p className="text-xs text-muted-foreground">
+        Holidays are in{' '}
+        {canEdit ? (
+          <Link to="/settings/holidays" className="underline underline-offset-4 hover:text-foreground">
+            Settings → Holidays
+          </Link>
+        ) : (
+          'Settings → Holidays'
+        )}
+        .
+      </p>
 
       {canEdit && dirty && (
         <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur">

@@ -1,6 +1,6 @@
 # Scheduling assistant
 
-Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
+Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can also be built and published ahead of time by a scheduled job: [auto-sessions](../auto-sessions/README.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
 
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
@@ -30,7 +30,7 @@ Each week's draft is built from them (step 5). Goals and standing sessions are k
 - **Standing sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
   - One card per standing session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended standing sessions**.
   - Each current goal shows what its standing sessions add up to: "✓ Standing sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the standing sessions that apply in the week the goal is in effect from today.
-  - **Checks**, run on each standing session's next date: the therapist's hours and location (as in booking), before their first day, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another standing session of the therapist at that time (any client), and another standing session of this client with someone else at that time. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
+  - **Checks**, run on each standing session's next date: the therapist's hours and location (as in booking), before their first day, starts before the client's start date, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another standing session of the therapist at that time (any client), and another standing session of this client with someone else at that time. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
   - The form: service, therapist (those not taking sessions are listed last), day, start, length (defaults to the goal's agreed length), location and room (room space shown for the next date), from and until.
   - **Remove** is for mistakes; to stop one, set an end date.
 - **Clients page details pane and client profile Overview:** "N standing sessions a week", with the "to check" badge.
@@ -46,10 +46,11 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
 - **Draft switch** in the Staff and Client week views (toolbar; remembered in the browser as a display choice, no data). When it's on, a **Draft week** bar shows under the toolbar.
 - **New draft** for the week shown, starting from:
   - **standing sessions** (the default): each standing session in effect on its day that week;
+    A client only gets a session on a day they are receiving service: not before their **start date**, not after their **last day**, and not while their care status is **On hold** or **Discharged**. The same rules apply when the "Make sessions ahead" job builds weeks ([auto-sessions](../auto-sessions/README.md)); the other sources are not filtered this way.
   - **a copy of last week in Clockify**: last week's client sessions a week later, start rounded to 5 minutes and length to whole 5 minutes; non-client work (no client service) and sessions past midnight are left out;
   - **a copy of an earlier draft**, same days and times;
   - **empty**.
-  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify".
+  A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Sessions that fall in a [clinic holiday](../holidays/README.md) are also left out (`closed` count), existing drafts show a `clinic_closed` warning, and publishing refuses closed sessions.
 - **Draft sessions** show with a dashed blue outline on top of the week's Clockify sessions (a **Draft** key joins the colour legend). **Only draft sessions** hides the Clockify ones. In Day mode (Staff view) only that day's drafts show.
 - Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, length, location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
 - **Just this week / From now on** on every change and on **Remove**:

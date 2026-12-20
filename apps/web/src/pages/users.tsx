@@ -17,7 +17,7 @@ import { USERS_HELP } from '@/components/users/help';
 import { AddUserDialog, UserDialog, usersKey } from '@/components/users/user-dialogs';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
-import { useCan, useSession } from '@/lib/session';
+import { useCan, useCanAll, useSession } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 
 /**
@@ -79,7 +79,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 export function UsersPage() {
-  const allowed = useCan('users.manage');
+  const allowed = useCanAll(['users.manage', 'settings.access']);
   const me = useSession().data?.user;
   const phone = usePhone();
   const query = useQuery({ queryKey: usersKey, queryFn: () => api<UsersResponse>('/users'), enabled: allowed });
@@ -159,7 +159,7 @@ export function UsersPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link to="/roles">
+              <Link to="/settings/roles">
                 <ShieldCheck aria-hidden="true" />
                 Roles & access
               </Link>

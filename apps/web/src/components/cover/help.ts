@@ -58,6 +58,10 @@ export const COVER_HELP = {
     title: 'Client away',
     body: 'The client has time off then, so there may be nothing to cover.',
   },
+  clinicClosed: {
+    title: 'Clinic closed',
+    body: 'The clinic is closed then for a holiday, so there is nothing to cover.',
+  },
   outsideTimeOff: {
     title: 'Outside their time off',
     body: 'Their recorded time off that day is for other hours, so they may still take this session.',

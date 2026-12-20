@@ -12,7 +12,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 **The sessions listed:**
 - Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
 - Sessions for them in an unpublished week's draft, marked **Draft**.
-- Marked **Client away** when the client has time off then, and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover.
+- Marked **Client away** when the client has time off then, and **Outside their time off** when the therapist's recorded part-day time off is for other hours. Neither counts as needing cover. When the clinic is closed for a [holiday](../holidays/README.md), `closed` gives the holiday's name and there is nothing to cover.
 
 **Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.

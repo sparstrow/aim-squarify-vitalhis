@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { format } from 'date-fns';
+import type { ClosedDay } from '@vitalhis/shared';
 import { dayKey, isToday } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
+import { closedAccessibleText, closedOnDay, hasClinicClosure } from './closed-days';
 
 /**
  * Picks one day of the shown week, defaulting to today when today is in the week, else the first
@@ -28,6 +30,7 @@ export function DayStrip({
   selected,
   onSelect,
   hasSessions,
+  closed,
   className,
 }: {
   days: Date[];
@@ -35,6 +38,7 @@ export function DayStrip({
   onSelect: (day: Date) => void;
   /** Local day keys (YYYY-MM-DD) that have at least one session. */
   hasSessions?: ReadonlySet<string>;
+  closed?: readonly ClosedDay[];
   className?: string;
 }) {
   const selectedKey = dayKey(selected);
@@ -45,8 +49,10 @@ export function DayStrip({
         const isSelected = key === selectedKey;
         const today = isToday(d);
         const hasDot = Boolean(hasSessions?.has(key));
+        const dayClosed = closedOnDay(closed, key);
+        const clinicClosed = hasClinicClosure(dayClosed);
         const fullDate = format(d, 'EEEE, MMMM d, yyyy');
-        const label = [fullDate, today && 'today', hasDot && 'has sessions'].filter(Boolean).join(', ');
+        const label = [fullDate, today && 'today', closedAccessibleText(dayClosed), hasDot && 'has sessions'].filter(Boolean).join(', ');
         return (
           <button
             key={key}
@@ -61,7 +67,9 @@ export function DayStrip({
                 ? cn('border-primary bg-primary text-primary-foreground shadow-xs', today && 'ring-2 ring-primary/30')
                 : today
                   ? 'border-primary/50 bg-primary/5 text-primary hover:bg-primary/10'
-                  : 'border-border bg-card text-foreground hover:bg-muted',
+                  : clinicClosed
+                    ? 'border-border bg-closed text-foreground hover:bg-muted'
+                    : 'border-border bg-card text-foreground hover:bg-muted',
             )}
           >
             <span className={cn('text-[10px] leading-none font-medium uppercase', isSelected ? 'text-primary-foreground/80' : today ? 'text-primary' : 'text-muted-foreground')}>

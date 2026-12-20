@@ -14,10 +14,13 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { ownSessionsSql, ownSessionsUserId } from '../auth/scope.ts';
+import { ownSessionsSql, ownSessionsUserId, seesBillable } from '../auth/scope.ts';
 import { loadScheduleHours, timeOffHoursSql } from './staff-profile.ts';
-import { workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { excludedSql } from '../lib/exclusions.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
+import { rowStatus } from '../lib/session-status.ts';
 
 interface SessionRow {
   id: string;
@@ -31,6 +34,7 @@ interface SessionRow {
   staff_name: string | null;
   location: string | null;
   room: string | null;
+  session_status: string | null;
   tags: string[] | null;
   excluded: boolean;
 }
@@ -44,10 +48,12 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
   const ws = config.clockify.workspaceIds;
 
   app.post('/api/calendar/query', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
+    const rules = await loadNameRules(db);
     const q = calendarQuerySchema.parse(req.body);
     const ownUserId = ownSessionsUserId(req);
     const own = ownUserId !== null;
     const granted = req.auth!.user.permissions;
+    const billable = seesBillable(req);
     const seesExclusions = granted.includes('staff.read') && granted.includes('clients.read');
     const staffId = q.staffId ?? null;
 
@@ -57,7 +63,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
               NULLIF(e.task_name, '') AS task_name, sv.discipline_id,
               st.id AS staff_id, coalesce(st.name, NULLIF(e.user_name, '')) AS staff_name,
               (st.id IS NOT NULL AND c.id IS NOT NULL AND ${excludedSql('st.id', 'c.id')}) AS excluded,
-              e.location, e.room, e.tags
+              e.location, e.room, e.session_status, e.tags
          FROM clockify_time_entries e
          LEFT JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -144,6 +150,10 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       [clients.map((c) => c.id), q.from, q.to, config.timeZone],
     );
 
+    const fromDate = clinicToday(config.timeZone, new Date(q.from));
+    const toDate = clinicToday(config.timeZone, new Date(Date.parse(q.to) - 1));
+    const closed = await loadClosedDays(db, fromDate, toDate);
+
     const { rows: disciplines } = await db.query<{ id: string; name: string }>(
       `SELECT id, name FROM disciplines WHERE deleted_at IS NULL ORDER BY lower(name)`,
     );
@@ -161,6 +171,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         sessions: sessions.length,
         clients: clients.length,
         clientAway: clientAway.length,
+        closed: closed.length,
         staff: staff.length,
         truncated,
         scope: own ? 'own' : 'all',
@@ -190,7 +201,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         staffName: s.staff_name,
         location: s.location,
         room: s.room,
-        setting: sessionSetting(s.task_name, s.tags ?? []),
+        status: rowStatus(s, rules, billable),
+        setting: sessionSetting(s.task_name, s.tags ?? [], rules),
         // Clients to avoid: only for those who may see the list (staff.read and clients.read).
         excluded: seesExclusions && s.excluded,
       })),
@@ -200,6 +212,7 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
       truncated,
       availability,
       clientAway,
+      closed,
       employment: employment.rows,
       workSettings: workSettings.rows,
       timeOff: timeOff.rows,

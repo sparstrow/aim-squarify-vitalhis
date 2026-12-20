@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Check,
   ChevronsUpDown,
+  CircleDot,
   Clock,
   DoorOpen,
   Lock,
@@ -23,10 +24,16 @@ import {
   type AppointmentDetail,
   type AppointmentFilterOptions,
   type AppointmentUpdate,
+  type CreateOptions,
   type EditOptions,
+  type EditScope,
   type NamedOption,
+  type ScopeResult,
   type ServiceOptions,
+  type StatusPreview,
+  type StatusPreviewResponse,
 } from '@vitalhis/shared';
+import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,7 +54,10 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
+import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -56,6 +66,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 export const NO_SERVICE = '__none__';
+const CURRENT_STAFF = '__current__';
 
 // ─── Form state (local time; the browser is expected to be in the clinic's time zone) ───
 
@@ -70,6 +81,10 @@ interface FormState {
   tagIds: string[];
   location: string;
   room: string;
+  /** Non-null only when the person picked a status different from the preselected one. */
+  status: string | null;
+  /** A new therapist (our staff id); null keeps the session's own. */
+  staffId: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -87,6 +102,8 @@ function toForm(a: AppointmentDetail): FormState {
     tagIds: a.tagIds,
     location: a.location ?? '',
     room: a.room ?? '',
+    status: null,
+    staffId: null,
   };
 }
 
@@ -109,6 +126,8 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     tagIds: f.tagIds,
     location: f.location.trim() || null,
     room: f.room.trim() || null,
+    ...(f.status !== null ? { status: f.status } : {}),
+    ...(f.staffId !== null ? { staffId: f.staffId } : {}),
   };
 }
 
@@ -194,31 +213,63 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
   );
 }
 
-/** Searchable single choice (clients can number in the hundreds). */
+/** A choice in a {@link Combobox}: a name, plus an optional muted note, icon or disabled state. */
+export type ComboOption = NamedOption & {
+  /** Muted text after the name, e.g. "no new clients". Not searched. */
+  note?: string;
+  disabled?: boolean;
+  icon?: ReactNode;
+};
+
+/**
+ * Case-insensitive "contains" match on the option's name only (passed as the cmdk keyword).
+ * cmdk's default fuzzy match would also match the id kept in the item value, so typing a few
+ * letters could match every row.
+ */
+export function matchesName(_value: string, search: string, keywords?: string[]): number {
+  const q = search.trim().toLowerCase();
+  if (!q) return 1;
+  return (keywords ?? []).some((k) => k.toLowerCase().includes(q)) ? 1 : 0;
+}
+
+/** Searchable single choice: type to narrow the list (clients and staff can number in the hundreds). */
 export function Combobox(props: {
-  id: string;
+  id?: string;
   value: string;
-  options: NamedOption[];
+  options: ComboOption[];
+  /** More options under their own headings, after the main list. */
+  groups?: { heading: string; options: ComboOption[] }[];
   /** Options listed (under their heading) only once something is typed in the search. */
-  hidden?: { heading: string; options: NamedOption[] };
+  hidden?: { heading: string; options: ComboOption[] };
   placeholder: string;
+  searchPlaceholder?: string;
   onChange: (id: string) => void;
   disabled?: boolean;
+  'aria-label'?: string;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const selected = props.options.find((o) => o.id === props.value) ?? props.hidden?.options.find((o) => o.id === props.value);
-  const item = (o: NamedOption) => (
+  const all = [...props.options, ...(props.groups ?? []).flatMap((g) => g.options), ...(props.hidden?.options ?? [])];
+  const selected = all.find((o) => o.id === props.value);
+  const item = (o: ComboOption) => (
     <CommandItem
       key={o.id}
       value={`${o.name} ${o.id}`}
+      keywords={[o.name]}
+      disabled={o.disabled}
       onSelect={() => {
         props.onChange(o.id);
         setOpen(false);
+        setSearch('');
       }}
     >
       <Check className={cn(o.id === props.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-      <span className="truncate">{o.name}</span>
+      {o.icon}
+      <span className="truncate">
+        {o.name}
+        {o.note && <span className="text-muted-foreground"> · {o.note}</span>}
+      </span>
     </CommandItem>
   );
   return (
@@ -230,17 +281,26 @@ export function Combobox(props: {
       }}
     >
       <PopoverTrigger asChild>
-        <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+        <Button
+          id={props.id}
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={props['aria-label']}
+          className={cn('w-full justify-between font-normal', props.className)}
+          disabled={props.disabled}
+        >
           <span className={cn('truncate', !selected && 'text-muted-foreground')}>{selected?.name ?? props.placeholder}</span>
           <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
-        <Command>
-          <CommandInput placeholder="Search…" value={search} onValueChange={setSearch} />
+      <PopoverContent className="w-(--radix-popover-trigger-width) min-w-56 p-0" align="start">
+        <Command filter={matchesName}>
+          <CommandInput placeholder={props.searchPlaceholder ?? 'Search…'} value={search} onValueChange={setSearch} />
           <CommandList>
             <CommandEmpty>No match.</CommandEmpty>
-            <CommandGroup>{props.options.map(item)}</CommandGroup>
+            {props.options.length > 0 && <CommandGroup>{props.options.map(item)}</CommandGroup>}
+            {props.groups?.map((g) => g.options.length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{g.options.map(item)}</CommandGroup>)}
             {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
           </CommandList>
         </Command>
@@ -314,6 +374,9 @@ export function TagPicker(props: {
 // ─── Edit form ───
 
 function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved?: AppointmentDetail) => void; onDirty: (dirty: boolean) => void }) {
+  const rules = useNameRules();
+  const policyEnabled = useClinicSettings().data?.statusBilling.enabled;
+  const seesBilling = useCan('billing.status') && a.billable !== null;
   const queryClient = useQueryClient();
   const ids = useId();
   const initial = useMemo(() => toForm(a), [a]);
@@ -321,7 +384,14 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const [roomBlocked, setRoomBlocked] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [closedName, setClosedName] = useState<string | null>(null);
   const dirty = !sameForm(form, initial);
+  const moved =
+    form.date !== initial.date ||
+    form.startTime !== initial.startTime ||
+    form.durationMinutes !== initial.durationMinutes ||
+    form.location.trim() !== initial.location.trim();
+  const closedBlocked = !!closedName && moved;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const options = useQuery({
@@ -339,20 +409,74 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
+  const statusPreview = useQuery({
+    queryKey: ['appointments', 'status-preview', [a.id], form.status],
+    queryFn: () =>
+      api<StatusPreviewResponse>('/appointments/status-preview', {
+        method: 'POST',
+        body: { ids: [a.id], status: form.status! } satisfies StatusPreview,
+      }),
+    enabled: form.status !== null,
+    retry: false,
+  });
+
+  // Changing the therapist creates the session for them and deletes the old one: needs both rights.
+  const canCreate = useCan('appointments.create');
+  const canDelete = useCan('appointments.delete');
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId;
+  const staffOptions = useQuery({
+    queryKey: ['appointments', 'create-options'],
+    queryFn: () => api<CreateOptions>('/appointments/create-options'),
+    enabled: canChangeStaff,
+    staleTime: 5 * 60_000,
+  });
+  const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
+
+  // A session made from a standing session asks which sessions the change reaches (only with schedule.plan).
+  const series = useSeries(a.id, 'appointments.edit');
+  const scopeState = useScopeState(a.id);
+  const [asking, setAsking] = useState(false);
+
   const save = useMutation({
-    mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
-    onSuccess: (saved) => {
+    mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
+      api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
+        method: 'PATCH',
+        body: v.scope && v.scope !== 'one' ? { ...v.u, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
+      }),
+    onSuccess: ({ series: result, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
-      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      queryClient.setQueryData(['appointments', 'detail', saved.id], saved);
+      // Other sessions may have changed too: their details are stale.
+      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
-      toast.success('Saved to Clockify.');
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
+      if (result) showScopeResult(result, 'changed');
+      else toast.success('Saved to Clockify.');
+      setAsking(false);
       onDone(saved);
     },
+    onError: () => setAsking(false),
   });
 
   const start = startOf(form);
   const end = start ? new Date(start.getTime() + form.durationMinutes * 60_000) : null;
+  const statuses = options.data?.statuses ?? [];
+  const baseStatus = a.savedStatus ?? options.data?.defaultStatus ?? '';
+  const manualBillingChange =
+    form.clientId !== initial.clientId || form.serviceId !== initial.serviceId || form.billable !== initial.billable;
+  const statusPreviewNote =
+    form.status !== null
+      ? statusPreviewMessage({
+          data: statusPreview.data,
+          isLoading: statusPreview.isPending,
+          isError: statusPreview.isError,
+          seesBilling,
+          manualOverride: manualBillingChange,
+          policyEnabled,
+        })
+      : null;
   const update = toUpdate(form);
+  const waitingForSeries = series.isLoading;
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
   const yesterday = toInputDate(addDays(new Date(), -1));
@@ -364,7 +488,10 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty && !roomBlocked) save.mutate(update);
+        if (!update || !dirty || roomBlocked || closedBlocked || waitingForSeries) return;
+        // Moving it to another client changes only this session.
+        if (series.data?.standingSessionId && form.clientId === initial.clientId) setAsking(true);
+        else save.mutate({ u: update });
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -433,6 +560,34 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             </Select>
           )}
         </div>
+
+        {canChangeStaff && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.changeTherapist}>
+              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+            </HelpTarget>
+            {staffOptions.isPending ? (
+              <Skeleton className="h-9 w-full" />
+            ) : staffOptions.isError ? (
+              <p className="text-xs text-muted-foreground">Couldn’t load therapists. The therapist stays as it is.</p>
+            ) : (
+              <Combobox
+                id={`${ids}-staff`}
+                value={form.staffId ?? CURRENT_STAFF}
+                options={[
+                  { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
+                  ...therapists
+                    .filter((s) => s.name !== a.staffName)
+                    .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+              />
+            )}
+            {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between">
@@ -517,13 +672,16 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
               ? sessionSetting(
                   services.data?.services.find((x) => x.id === form.serviceId)?.name ?? (form.serviceId === a.taskId ? a.serviceName : null),
                   options.data.tags.filter((t) => form.tagIds.includes(t.id)).map((t) => t.name),
+                  rules,
                 )
               : undefined
           }
           // The form's client: moving the session to a client on the avoid list is refused.
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
+          staffId={form.staffId}
           onConflict={setUnavailable}
+          onClosed={setClosedName}
         />
 
         <PlacePicker
@@ -539,6 +697,33 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           onBlocked={setRoomBlocked}
           suggestions={filterOptions}
         />
+
+        {statuses.length > 0 && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.statusEdit}>
+              <Label htmlFor={`${ids}-status`}>Status</Label>
+            </HelpTarget>
+            <StatusSelect
+              id={`${ids}-status`}
+              value={form.status ?? baseStatus}
+              options={statuses}
+              onChange={(v) => set({ status: v === baseStatus ? null : v })}
+            />
+            <p
+              aria-live="polite"
+              className={cn(
+                'text-xs',
+                statusPreviewNote
+                  ? statusPreviewNote.tone === 'warning'
+                    ? 'text-amber-700 dark:text-warning'
+                    : 'text-muted-foreground'
+                  : 'sr-only',
+              )}
+            >
+              {statusPreviewNote?.text ?? ''}
+            </p>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <HelpTarget help={APPOINTMENTS_HELP.tags}>
@@ -565,17 +750,27 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
       <SheetFooter className="flex-row items-center gap-2 border-t max-md:flex-wrap">
         <span className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground max-md:basis-full" aria-live="polite">
-          <span className={cn('size-1.5 rounded-full', dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-          {!update ? 'Pick a client, date and time' : dirty ? 'Unsaved changes' : 'No changes'}
+          <span className={cn('size-1.5 rounded-full', closedBlocked ? 'bg-destructive' : dirty ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+          {!update ? 'Pick a client, date and time' : closedBlocked ? 'The clinic is closed then' : dirty ? 'Unsaved changes' : 'No changes'}
         </span>
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending || waitingForSeries}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
       </SheetFooter>
+      {series.data?.standingSessionId && update && (
+        <ScopeDialog
+          open={asking}
+          series={series.data}
+          pending={save.isPending}
+          state={scopeState}
+          onCancel={() => setAsking(false)}
+          onConfirm={(c) => save.mutate({ u: update, scope: c.scope, ids: c.ids })}
+        />
+      )}
     </form>
   );
 }
@@ -592,6 +787,7 @@ const detailQuery = (id: string | null) => ({
 export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
+  const canPlan = useCan('schedule.plan');
   const [deleting, setDeleting] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
@@ -641,6 +837,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       ) : (
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
+          {canPlan && <SessionWarningsSection id={a.id} />}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">
               <HelpTarget help={APPOINTMENTS_HELP.assistantMissing} label={NEEDS_ASSISTANT_TEXT}>
@@ -667,6 +864,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<CircleDot />} label="Status" help={APPOINTMENTS_HELP.status}>
+              <SessionStatusBadge status={a.status} />
             </DetailRow>
             {a.billable !== null && (
               <DetailRow icon={<ReceiptText />} label="Billing" help={APPOINTMENTS_HELP.detailsBilling}>
@@ -714,8 +914,21 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   );
 }
 
-/** The edit form, sliding over the page. Saves to Clockify. */
-export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+/**
+ * The edit form, sliding over the page. Saves to Clockify. A therapist change replaces the session with
+ * a new one (new id): `onReplaced` lets the page follow it.
+ */
+export function AppointmentEditSheet({
+  id,
+  open,
+  onClose,
+  onReplaced,
+}: {
+  id: string | null;
+  open: boolean;
+  onClose: () => void;
+  onReplaced?: (oldId: string, newId: string) => void;
+}) {
   const [dirty, setDirty] = useState(false);
   useEffect(() => setDirty(false), [id, open]);
   const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
@@ -752,7 +965,15 @@ export function AppointmentEditSheet({ id, open, onClose }: { id: string | null;
             ))}
           </div>
         ) : (
-          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
+          <EditForm
+            key={a.id}
+            a={a}
+            onDirty={setDirty}
+            onDone={(saved) => {
+              if (saved && saved.id !== a.id) onReplaced?.(a.id, saved.id);
+              onClose();
+            }}
+          />
         )}
       </SheetContent>
     </Sheet>

@@ -12,6 +12,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Whether the session counts toward invoices. Billable sessions carry an amount; non-billable ones don’t.',
     note: 'Saved in Clockify. Staff who only see their own sessions don’t see amounts.',
   },
+  changeTherapist: {
+    title: 'Therapist',
+    body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
+    note: 'Needs the right to book and to delete sessions. For a session from a standing session you are asked which sessions the change reaches.',
+  },
   tags: {
     title: 'Tags',
     body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',
@@ -25,6 +30,26 @@ export const APPOINTMENTS_HELP = {
     title: 'Room',
     body: 'The room used for the session, taken from the “Room no.” field on the Clockify entry. You can type any value; suggestions come from rooms already in use.',
     note: 'Booking checks that a known room isn’t already in use at that time.',
+  },
+  status: {
+    title: 'Status',
+    body: 'What happened with the session, from Clockify’s Session Status field. Completed is the default: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
+    note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; tags and times never change.',
+  },
+  statusEdit: {
+    title: 'Status',
+    body: 'What happened with the session in Clockify. Completed is the default (upcoming sessions show as Scheduled), so you only need to change it when a session was cancelled, missed, or still needs confirming.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service (unless you change them yourself). Tags and times never change.',
+  },
+  statusCreate: {
+    title: 'Status',
+    body: 'The Session Status saved in Clockify. Completed is the default and upcoming sessions show as Scheduled, so leave it as is unless the session still needs confirming or another status applies.',
+    note: 'Booking a new session never applies the cancellation policy — choosing a status here only sets this field, not billing, the service, tags or times.',
+  },
+  statusBulk: {
+    title: 'Status',
+    body: 'Sets Clockify’s Session Status on every selected session. Completed is the default, and upcoming sessions with it show as Scheduled.',
+    note: 'When the cancellation policy is on in Settings, changing the status here can also update billing and the service on each session (unless you change them yourself). Tags and times never change.',
   },
   newSession: {
     title: 'New session',
@@ -42,13 +67,13 @@ export const APPOINTMENTS_HELP = {
   },
   therapistAssistant: {
     title: 'Therapist assistant',
-    body: 'This client’s agreed schedule flags this service as needing a therapist assistant. Leave “Also book the assistant” ticked to book a separate Therapy Assistance session at the same time.',
+    body: 'This client’s agreed schedule flags this service as needing a therapist assistant. Leave “Also book the assistant” ticked to book a separate therapist assistant session at the same time.',
     note: 'Untick it to book only the therapist. The assistant’s session is booked and billed separately.',
   },
   assistantMissing: {
     title: 'Needs a therapist assistant',
-    body: 'This client needs a therapist assistant for this service, and no Therapy Assistance session covers this session’s time.',
-    note: 'Warning only. Book a Therapy Assistance session for the same client covering the same time to clear it.',
+    body: 'This client needs a therapist assistant for this service, and no therapist assistant session covers this session’s time.',
+    note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
   repeatDays: {
     title: 'Repeats weekly: days',
@@ -108,6 +133,16 @@ export const APPOINTMENTS_HELP = {
   matchLogic: {
     title: 'Match All or Any',
     body: '“All” keeps sessions that meet every rule; “Any” keeps sessions that meet at least one. Groups have their own setting.',
+  },
+  warnings: {
+    title: 'Warnings',
+    body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
+    note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
+  },
+  hasWarnings: {
+    title: 'Has warnings',
+    body: 'Shows only the sessions from today to 12 weeks ahead that have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day.',
+    note: 'The date range is replaced while this is on; search and filters still apply. Pick a date range or turn it off to see the full list again.',
   },
   export: {
     title: 'Export appointments',

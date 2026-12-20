@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Availability, HoursRequest, HoursRequests, MyHours, TimeOffRequests } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES, DEFAULT_STATUS_BILLING, type Availability, type HoursRequest, type HoursRequests, type MyHours, type TimeOffRequests } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -58,9 +58,9 @@ afterAll(async () => t?.close());
 
 describe('notice rule', () => {
   it('defaults to 14 days, can be changed, and dates every time-off request', async () => {
-    expect((await req('GET', '/api/settings', h.staff!)).json()).toEqual({ whereTheyWork: false, aiChat: false, noticeDays: 14, proposalHoldDays: 14, assistantCoverage: 'whole', siblingsTogether: true });
+    expect((await req('GET', '/api/settings', h.staff!)).json()).toEqual({ whereTheyWork: false, aiChat: false, noticeDays: 14, proposalHoldDays: 14, autoSessionWeeks: 5, assistantCoverage: 'whole', siblingsTogether: true, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
     expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 91 })).statusCode).toBe(400);
-    expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 10 })).json()).toEqual({ whereTheyWork: false, aiChat: false, noticeDays: 10, proposalHoldDays: 14, assistantCoverage: 'whole', siblingsTogether: true });
+    expect((await req('PUT', '/api/settings', h.admin!, { noticeDays: 10 })).json()).toEqual({ whereTheyWork: false, aiChat: false, noticeDays: 10, proposalHoldDays: 14, autoSessionWeeks: 5, assistantCoverage: 'whole', siblingsTogether: true, nameRules: DEFAULT_NAME_RULES, statusBilling: DEFAULT_STATUS_BILLING });
     expect((await audits('settings.updated')).at(-1)!.metadata).toEqual({ changed: ['noticeDays'], noticeDays: 10 });
     await req('PUT', '/api/settings', h.admin!, { noticeDays: 14 });
     // Proposal hold days (Schedule Proposals): 1–60.

@@ -1,7 +1,7 @@
 # Access: roles, invites and dollar values
 
 ## Overview
-Each person who signs in has one **role**. Owners and admins add people and give roles on the **Users** page (`/users`) or from a staff member's profile on the **Staff** page, and decide what each role can do on the **Roles & access** page (`/roles`).
+Each person who signs in has one **role**. Owners and admins add people and give roles on the **Users** page (Settings → Organization, `/settings/users`) or from a staff member's profile on the **Staff** page, and decide what each role can do on the **Roles & access** page (`/settings/roles`).
 
 ### Roles (defaults; editable on Roles & access)
 | Role | For | Can by default |
@@ -13,7 +13,7 @@ Each person who signs in has one **role**. Owners and admins add people and give
 | **Scheduler** | Front desk and scheduling coordinator | Calendar and appointments (see, book and edit), clients (care status, services taken), services and staff (see only), Clockify sync, approving time off, and the scheduling assistant (plan and publish). **No dollar values anywhere.** Sees and sets billable / non-billable. |
 | **Therapist** (`staff`) | Therapists | Only their own sessions (via the staff member their account is linked to), without amounts. |
 
-### Roles & access page (`/roles`; owner and admin only)
+### Roles & access page (`/settings/roles`; owner and admin only)
 Open it from the sidebar, the **Roles & access** button on the Users page, or **What each role can do** in a profile's Access section.
 - A grid of permissions (rows, grouped by area) by role (columns). Tick or untick, then **Save changes**; **Discard** drops unsaved ticks. Changed cells are highlighted, and closing the tab with unsaved ticks asks first.
 - Each column shows how many active accounts have the role, and **Default** when it differs from the defaults below.
@@ -56,7 +56,7 @@ The defaults (`DEFAULT_GRANTS` in `packages/shared/src/rbac.ts`, seeded by migra
 
 Sessions and clients come from Clockify, so nobody creates them in the app.
 
-### Users page (`/users`; owner and admin only)
+### Users page (`/settings/users`; owner and admin only)
 Everyone who can sign in, connected to a staff member or not, with search and the tabs All, Active, Waiting and Turned off. Open it from the sidebar or the **Users** button on the Staff page.
 - **Add user** asks for a name, email and role, and lists what the role can do now. The account is made right away, without a password, so it can be connected to a staff member at once (the **App account** column and pane on the Staff page, unchanged).
 - The person chooses their own password with a one-time link, good for 7 days. It's emailed, or shown once to copy if email isn't set up or failed.
@@ -80,7 +80,7 @@ Everyone who can sign in, connected to a staff member or not, with search and th
   - **Turn off account** (asks first) signs them out everywhere and blocks sign-in. **Turn account back on** undoes it. Nothing is deleted.
   - You can't change your own access, and only an owner can change an Owner account.
 
-**Nobody else sees roles.** The Access section and the Roles & access page aren't shown without `users.manage`. The sidebar shows the role under your name only for owners and admins; everyone else sees their email.
+**Nobody else sees roles.** The Access section and the Roles & access page aren't shown without `users.manage`. The account button in the top bar (and the menu drawer on a phone) shows the role under your name only for owners and admins; everyone else sees their email.
 
 ### Accepting an invite (`/accept-invite`)
 The email holds a link `…/accept-invite#token=…`.
@@ -156,6 +156,7 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
 **Email:** set `SMTP_URL` (e.g. `smtps://user:pass@smtp.example.com:465`), `MAIL_FROM` and `APP_URL` (where the web app is served; defaults to the first `WEB_ORIGIN`). Without `SMTP_URL`, invites aren't emailed and the link is shown to the owner or admin. The email holds a link only: no names, roles or PHI.
 
 ## Access & audit
+- **Settings access** (`settings.access`): the whole Settings area (Users, Roles & access, Audit log, Holidays, Notifications and every Configuration page) needs it on top of each page's own permission. It is default-granted to Owner and Admin only (migration `0066_settings_access.sql`) and is in `NEVER_GRANTED` for Admin (no billing), so Roles & access refuses it there (`never_granted`) and nobody can take it from their own role (`self_lockout`). Admin (no billing) keeps `users.manage`, which still covers inviting from a staff profile (`/api/staff/:id/...`) and reading `GET /api/roles` for the invite form. Routes behind Settings access: `/api/users*`, `PUT /api/roles`, `POST /api/roles/export`, `/api/audit-events*`, `PUT /api/settings`, `/api/notification-settings`, and holiday changes plus `GET /api/holidays/:id/sessions`.
 - Audited, with ids, roles and counts only (never emails, names or tokens):
   - `invite.created` `{ inviteId, role, emailSent, replacedInvite }`.
   - `invite.revoked`.

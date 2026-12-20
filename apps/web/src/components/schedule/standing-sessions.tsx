@@ -4,7 +4,6 @@ import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  ASSISTANT_SERVICE_NAME,
   CLIENT_AWAY_REASON_LABELS,
   GOAL_SESSION_LENGTHS,
   NEEDS_ASSISTANT_TEXT,
@@ -29,15 +28,18 @@ import {
   isWarningNote,
   NOTICE_TEXT, groupingText,
 } from '@vitalhis/shared';
+import { useNameRules } from '@/lib/clinic-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/appointment-panel';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { api } from '@/lib/api';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -85,6 +87,8 @@ function nextOn(from: string, weekday: number): Date {
 
 export function warningText(w: StandingWarning): string {
   switch (w.kind) {
+    case 'before_client_start':
+      return `Starts before the client’s start date (${shortDate(w.date)})`;
     case 'last_day':
       return `Runs past their last day (${shortDate(w.date)})`;
     case 'not_bookable':
@@ -116,7 +120,7 @@ export function warningText(w: StandingWarning): string {
     case 'other_location':
       return usualLocationText(w.location);
     case 'needs_assistant':
-      return `${NEEDS_ASSISTANT_TEXT}: add a standing ${ASSISTANT_SERVICE_NAME} session at the same time`;
+      return `${NEEDS_ASSISTANT_TEXT}: add a standing therapist assistant session at the same time`;
     default:
       return conflictText(w as AvailabilityConflict);
   }
@@ -265,6 +269,7 @@ export function StandingForm({
   onSaved: (next: AgreedSchedule) => void;
   onDone: () => void;
 }) {
+  const rules = useNameRules();
   const ids = useId();
   const queryClient = useQueryClient();
   // A row's service or therapist may no longer be on offer; keep it selectable while editing that row.
@@ -291,12 +296,12 @@ export function StandingForm({
   /** Where the client has a service (locations per service). */
   const usualFor = (id: string) => {
     const { enabled, services: set, options } = schedule.serviceLocations;
-    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name)) return null;
+    if (!enabled || isAssistantService(services.find((s) => s.id === id)?.name, rules)) return null;
     return options.find((o) => o.id === set.find((x) => x.serviceId === id)?.locationId) ?? null;
   };
   const [location, setLocation] = useState(standing ? (standing.location ?? '') : (usualFor(serviceId)?.clockifyValue ?? ''));
   const [room, setRoom] = useState(standing?.room ?? '');
-  const [startsOn, setStartsOn] = useState(standing?.startsOn ?? isoToday());
+  const [startsOn, setStartsOn] = useState(standing?.startsOn ?? (schedule.clientStartDate && schedule.clientStartDate > isoToday() ? schedule.clientStartDate : isoToday()));
   const [endsOn, setEndsOn] = useState(standing?.endsOn ?? '');
 
   const body: StandingSessionInput = {
@@ -326,6 +331,8 @@ export function StandingForm({
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
 
+  const canTouchMade = useCanTouchMade('update');
+  const madePrompt = useMadePrompt(onDone);
   const save = useMutation({
     mutationFn: () =>
       standing
@@ -339,7 +346,9 @@ export function StandingForm({
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success(standing ? 'Standing session saved' : 'Standing session added');
-      onDone();
+      // Sessions already made from it keep their old values unless the person changes them too.
+      if (standing && canTouchMade) madePrompt.ask({ standingSessionIds: [standing.id], from: startsOn > isoToday() ? startsOn : isoToday(), mode: 'update' });
+      else onDone();
     },
   });
   const onSubmit = (e: FormEvent) => {
@@ -398,30 +407,26 @@ export function StandingForm({
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-staff`}>Therapist</Label>
-          <Select value={staffId} onValueChange={setStaffId}>
-            <SelectTrigger id={`${ids}-staff`} className="w-full">
-              <SelectValue placeholder="Pick a therapist" />
-            </SelectTrigger>
-            <SelectContent>
-              {staff
-                .filter((s) => s.bookingStatus !== 'not_bookable')
-                .map((s) => (
-                  <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
-                    {s.name}
-                    {avoid.has(s.id) ? (
-                      <span className="text-muted-foreground"> · can’t be booked with this client</span>
-                    ) : (
-                      s.bookingStatus === 'no_new_clients' && <span className="text-muted-foreground"> · no new clients</span>
-                    )}
-                  </SelectItem>
-                ))}
-              {notBookable.map((s) => (
-                <SelectItem key={s.id} value={s.id} disabled={avoid.has(s.id)}>
-                  {s.name} <span className="text-muted-foreground"> · {avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions'}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            id={`${ids}-staff`}
+            value={staffId}
+            options={staff
+              .filter((s) => s.bookingStatus !== 'not_bookable')
+              .map((s) => ({
+                ...s,
+                disabled: avoid.has(s.id),
+                note: avoid.has(s.id) ? 'can’t be booked with this client' : s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined,
+              }))}
+            groups={[
+              {
+                heading: 'Not taking sessions',
+                options: notBookable.map((s) => ({ ...s, disabled: avoid.has(s.id), note: avoid.has(s.id) ? 'can’t be booked with this client' : 'not taking sessions' })),
+              },
+            ]}
+            placeholder="Pick a therapist"
+            searchPlaceholder="Search therapists…"
+            onChange={setStaffId}
+          />
         </div>
 
         <div className="grid grid-cols-3 gap-3 max-md:grid-cols-2">
@@ -540,6 +545,7 @@ export function StandingForm({
           {standing ? 'Save' : 'Add standing session'}
         </Button>
       </div>
+      {madePrompt.element}
     </form>
   );
 }

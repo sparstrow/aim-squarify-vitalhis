@@ -23,27 +23,24 @@ import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { CancellationsCards } from '@/components/settings/cancellations-cards';
+import { HolidaysCard } from '@/components/settings/holidays-card';
+import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import type { HelpEntry } from '@/components/help/types';
 import { api } from '@/lib/api';
 import { useAiChatStatus } from '@/lib/ai-chat';
 import { clinicSettingsKey, useClinicSettings } from '@/lib/clinic-settings';
-import { useCan } from '@/lib/session';
+import { useCanAll } from '@/lib/session';
 
-/**
- * Settings: clinic-wide switches that turn features on or off. Owners and admins (users.manage)
- * change them; the server applies them to everyone at once.
- */
-export function SettingsPage() {
-  const allowed = useCan('users.manage');
+/** Saves clinic settings; the server applies them to everyone at once. */
+function useSaveSettings() {
   const queryClient = useQueryClient();
-  const settings = useClinicSettings();
-  const ai = useAiChatStatus().data;
-  const save = useMutation({
+  return useMutation({
     mutationFn: (body: ClinicSettingsUpdate) => api<ClinicSettings>('/settings', { method: 'PUT', body }),
     onSuccess: (next) => {
       queryClient.setQueryData(clinicSettingsKey, next);
-      // Checks and lists that depend on a switch are read again.
+      // Checks and lists that depend on a setting are read again.
       void queryClient.invalidateQueries({
         predicate: (q) => q.queryKey[0] !== clinicSettingsKey[0],
       });
@@ -51,12 +48,17 @@ export function SettingsPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+}
 
+/** Settings → Configuration → Scheduling rules: the scheduling switches and numbers. */
+export function SchedulingSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
   if (!allowed) return <NoAccess />;
-
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Turn clinic features on or off for everyone." help={SETTINGS_HELP.page} />
+      <PageHeader title="Scheduling rules" description="Clinic-wide rules for booking, standing sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -131,6 +133,19 @@ export function SettingsPage() {
               onSave={(proposalHoldDays) => save.mutate({ proposalHoldDays })}
             />
           )}
+          {settings.data && (
+            <NumberSetting
+              id="setting-auto-session-weeks"
+              label="Weeks of sessions ahead"
+              help={SETTINGS_HELP.autoSessionWeeks}
+              description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+              min={1}
+              max={12}
+              value={settings.data.autoSessionWeeks}
+              disabled={save.isPending}
+              onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
+            />
+          )}
         </CardContent>
       </Card>
       <Card className="max-w-2xl">
@@ -173,6 +188,20 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Ask VitalHIS. */
+export function AskSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  const ai = useAiChatStatus().data;
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Ask VitalHIS" description="Whether staff can ask the AI chat questions." help={AI_CHAT_HELP.setting} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -207,6 +236,65 @@ export function SettingsPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+/** Settings → Configuration → Scheduling → Holidays. */
+export function HolidaysSettingsPage() {
+  const allowed = useCanAll(['locations.edit', 'settings.access']);
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Holidays"
+        description="Days, or part of a day, the clinic or a location is closed. Nothing is scheduled then."
+        help={SETTINGS_HELP.holidays}
+      />
+      <HolidaysCard />
+    </div>
+  );
+}
+
+/** Settings → Configuration → Scheduling → Cancellations. */
+export function CancellationsSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Cancellations"
+        description="Whether changing a session’s status in VitalHIS updates billing and its cancellation fee service."
+        help={SETTINGS_HELP.cancellations}
+      />
+      <CancellationsCards settings={settings} disabled={save.isPending} onSave={(statusBilling) => save.mutate({ statusBilling })} />
+    </div>
+  );
+}
+
+/** Settings → Configuration → Clockify names. */
+export function NameRulesSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  const settings = useClinicSettings();
+  const save = useSaveSettings();
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Clockify names" description="How the app reads Clockify service and tag names." help={SETTINGS_HELP.nameRules} />
+      <NameRulesCard settings={settings} disabled={save.isPending} onSave={(nameRules) => save.mutate({ nameRules })} />
+    </div>
+  );
+}
+
+/** Settings → Configuration → Notifications. */
+export function NotificationSettingsPage() {
+  const allowed = useCanAll(['users.manage', 'settings.access']);
+  if (!allowed) return <NoAccess />;
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Notifications" description="What owners and admins are told about." help={SETTINGS_HELP.notifications} />
       <NotificationSettingsCard />
     </div>
   );

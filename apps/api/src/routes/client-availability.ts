@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { clientAssistantServicesInputSchema, clientAvailabilityInputSchema, clientPreferredStaffInputSchema, clientServiceLocationsInputSchema, clientServiceStaffInputSchema, isAssistantService } from '@vitalhis/shared';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -106,6 +107,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     const { id } = idParams.parse(req.params);
     const input = clientServiceStaffInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
+      const rules = await loadNameRules(tx);
       const client = await findClient(tx, config, id, true);
       const { rows: taken } = await tx.query<{ id: string; name: string }>(
         `SELECT sv.id, sv.name FROM client_services cs JOIN services sv ON sv.id = cs.service_id
@@ -116,7 +118,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       for (const r of input.rows) {
         const service = services.get(r.serviceId);
         if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
-        if (isAssistantService(service.name)) throw new HttpError(400, 'assistant_service', 'Therapy Assistance goes where the session is, so it has no therapist of its own.');
+        if (isAssistantService(service.name, rules)) throw new HttpError(400, 'assistant_service', 'The therapist assistant’s service goes where the session is, so it has no therapist of its own.');
       }
       const { rows: current } = await tx.query<{ id: string; service_id: string; staff_id: string; keep: boolean; note: string | null }>(
         `SELECT id, service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL`,
@@ -177,6 +179,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     const { id } = idParams.parse(req.params);
     const input = clientAssistantServicesInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
+      const rules = await loadNameRules(tx);
       const client = await findClient(tx, config, id, true);
       if (input.serviceIds.length) {
         const { rows: taken } = await tx.query<{ id: string; name: string }>(
@@ -189,8 +192,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
         if (taken.length !== input.serviceIds.length) {
           throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
         }
-        if (taken.some((s) => isAssistantService(s.name))) {
-          throw new HttpError(400, 'assistant_service', 'Therapy Assistance doesn’t need an assistant of its own.');
+        if (taken.some((s) => isAssistantService(s.name, rules))) {
+          throw new HttpError(400, 'assistant_service', 'The therapist assistant’s service doesn’t need an assistant of its own.');
         }
       }
       const cur = await tx.query<{ service_id: string }>(
@@ -231,6 +234,7 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
     const { id } = idParams.parse(req.params);
     const input = clientServiceLocationsInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
+      const rules = await loadNameRules(tx);
       const client = await findClient(tx, config, id, true);
       const { rows: taken } = await tx.query<{ id: string; name: string; location_id: string | null }>(
         `SELECT sv.id, sv.name, cs.location_id
@@ -243,8 +247,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       for (const l of input.locations) {
         const service = services.get(l.serviceId);
         if (!service) throw new HttpError(400, 'service_not_taken', 'Pick only services this client takes.');
-        if (isAssistantService(service.name)) {
-          throw new HttpError(400, 'assistant_service', 'The assistant goes where the session is, so Therapy Assistance has no location of its own.');
+        if (isAssistantService(service.name, rules)) {
+          throw new HttpError(400, 'assistant_service', 'The assistant goes where the session is, so the therapist assistant’s service has no location of its own.');
         }
       }
       const wanted = [...new Set(input.locations.flatMap((l) => (l.locationId ? [l.locationId] : [])))];

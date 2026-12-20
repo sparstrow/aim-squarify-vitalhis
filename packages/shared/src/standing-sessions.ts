@@ -92,6 +92,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   time_off: 'Therapist on time off',
   outside_hours: 'Outside therapist’s hours',
   wrong_location: 'Therapist works elsewhere then',
+  before_client_start: 'Starts before client’s start date',
   last_day: 'Runs past therapist’s last day',
   not_bookable: 'Therapist not taking sessions',
   new_client: 'Therapist takes no new clients',

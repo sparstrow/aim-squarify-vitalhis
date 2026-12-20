@@ -22,9 +22,12 @@ export function demoEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     DATABASE_URL: url.toString(),
     DATABASE_SSL: 'disable',
     WEB_ORIGIN: DEMO_ORIGIN,
-    CLOCKIFY_API_KEY: '',
+    // A placeholder so the app treats Clockify as connected: the demo server always passes its stand-in,
+    // so no real Clockify client is ever built from it.
+    CLOCKIFY_API_KEY: 'demo-stand-in',
     CLOCKIFY_WORKSPACE_IDS: DEMO_WORKSPACE,
     CLOCKIFY_LOCATION_FIELD_ID: 'demo-location-field',
     CLOCKIFY_ROOM_FIELD_ID: 'demo-room-field',
+    CLOCKIFY_STATUS_FIELD_ID: 'demo-status-field',
   };
 }

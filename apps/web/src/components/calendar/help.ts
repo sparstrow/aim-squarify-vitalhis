@@ -71,6 +71,11 @@ export const CALENDAR_HELP = {
     body: 'Days or times the client is away. New drafts leave those sessions out.',
     note: 'Time off is added on the client’s Agreed schedule.',
   },
+  closed: {
+    title: 'Clinic closed',
+    body: 'A holiday or closure from Settings → Holidays. Whole-clinic closures shade the day or closed hours; a single location’s closure is named in the day header without shading.',
+    note: 'Nothing new can be booked then. Sessions already booked stay shown and clickable.',
+  },
   weekHoursGoal: {
     title: 'Weekly hours goal',
     body: 'The least and most hours a week this therapist should be booked for, set on the Overview of their staff profile. A tick means this week’s booked hours are inside it; “under” means fewer, “over” means more.',

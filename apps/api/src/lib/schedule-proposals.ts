@@ -16,6 +16,7 @@ import {
   type WorkSetting,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
+import { loadNameRules } from './clinic-settings.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
@@ -104,6 +105,7 @@ const windowsOn = (windows: readonly ClientAvailability[], date: string, weekday
   windows.filter((w) => w.weekday === weekday && (w.startsOn === null || w.startsOn <= date) && (w.endsOn === null || date <= w.endsOn));
 
 export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow): Promise<ScheduleProposal> {
+  const rules = await loadNameRules(q);
   const { rows } = await q.query<SessionRow>(
     `SELECT ps.id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start,
             CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end,
@@ -142,7 +144,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       clientAway: checkDates(date).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
       clash: {
         staff: !!r.staff_id && rows.some((o, j) => j !== i && o.staff_id === r.staff_id && overlaps(spans[i]!, spans[j]!)),
-        client: rows.some((o, j) => j !== i && isAssistantService(o.service_name) === isAssistantService(r.service_name) && overlaps(spans[i]!, spans[j]!)),
+        client: rows.some((o, j) => j !== i && isAssistantService(o.service_name, rules) === isAssistantService(r.service_name, rules) && overlaps(spans[i]!, spans[j]!)),
       },
       dyad,
       otherFits: ev.candidates.filter((c) => c.group === 'fits' && c.staffId !== r.staff_id).length,
@@ -242,6 +244,7 @@ export async function recommend(
   weekOf: string,
 ): Promise<{ sessions: RecommendedSession[]; notes: { serviceId: string; note: string }[] }> {
   const goals = await loadWeekGoals(q, client.id, weekOf);
+  const rules = await loadNameRules(q);
   const windows = await loadClientAvailability(q, [client.id]);
   const placed: RecommendedSession[] = [];
   const assistPlaced = new Set<RecommendedSession>();
@@ -258,10 +261,10 @@ export async function recommend(
       [grouping.siblings.map((s) => s.id), weekOf, addDaysIso(weekOf, 6)],
     );
     for (const s of grouping.siblings)
-      siblings.push({ name: s.name, sessions: rows.filter((r) => r.client_id === s.id).map((r) => groupSession(String(r.weekday), r.start, r.start + r.minutes, r.location, r.service)) });
+      siblings.push({ name: s.name, sessions: rows.filter((r) => r.client_id === s.id).map((r) => groupSession(rules, String(r.weekday), r.start, r.start + r.minutes, r.location, r.service)) });
   }
   const names = new Map(goals.map((g) => [g.serviceId, g.serviceName]));
-  const asGroup = (serviceId: string, weekday: number, s: number, e: number, location: string | null) => groupSession(String(weekday), s, e, location, names.get(serviceId) ?? null);
+  const asGroup = (serviceId: string, weekday: number, s: number, e: number, location: string | null) => groupSession(rules, String(weekday), s, e, location, names.get(serviceId) ?? null);
   const cache = new Map<string, SlotEvaluation>();
 
   // Bigger goals first: they have fewer ways to fit.
@@ -269,7 +272,7 @@ export async function recommend(
   for (const g of order) {
     const lengths = sessionLengths(g);
     if (!lengths.length) continue;
-    const setting = sessionSetting(g.serviceName);
+    const setting = sessionSetting(g.serviceName, [], rules);
     const len = lengths[0]!;
 
     // Every slot inside the windows (on the half hour), with who fits it.
@@ -298,7 +301,7 @@ export async function recommend(
     }
 
     // The therapist fits, and the client has nothing else placed then (except an assistant alongside a therapist session).
-    const gAssist = isAssistantService(g.serviceName);
+    const gAssist = isAssistantService(g.serviceName, rules);
     const free = (slot: Slot, staffId: string) =>
       slot.fits.includes(staffId) && !placed.some((p) => (p.staffId === staffId || assistPlaced.has(p) === gAssist) && overlaps(span(p), slot));
 

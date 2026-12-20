@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { clinicSettingsUpdateSchema, type ClinicSettings } from '@vitalhis/shared';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requireAuth, requirePermission } from '../auth/plugin.ts';
+import { requireAuth, requirePermission, requireAllPermissions } from '../auth/plugin.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 
 /**
@@ -11,7 +11,7 @@ import { loadClinicSettings } from '../lib/clinic-settings.ts';
  * change is audited with the names of the switches changed.
  */
 export async function clinicSettingsRoutes(app: FastifyInstance, { db }: { db: Db }) {
-  const manage = requirePermission(db, 'users.manage');
+  const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
 
   app.get('/api/settings', { preHandler: requireAuth }, async () => loadClinicSettings(db));
 
@@ -21,18 +21,19 @@ export async function clinicSettingsRoutes(app: FastifyInstance, { db }: { db: D
       await tx.query(`SELECT 1 FROM clinic_settings WHERE id FOR UPDATE`);
       const cur = await loadClinicSettings(tx);
       const next: ClinicSettings = { ...cur, ...body };
-      const changed = (Object.keys(next) as (keyof ClinicSettings)[]).filter((k) => next[k] !== cur[k]);
+      const changed = (Object.keys(next) as (keyof ClinicSettings)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(cur[k]));
       if (changed.length === 0) return cur;
       await tx.query(
-        `UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, proposal_hold_days = $3, assistant_coverage = $4, siblings_together = $5, ai_chat = $6, updated_at = now(), updated_by = $7 WHERE id`,
-        [next.whereTheyWork, next.noticeDays, next.proposalHoldDays, next.assistantCoverage, next.siblingsTogether, next.aiChat, req.auth!.user.id],
+        `UPDATE clinic_settings SET where_they_work = $1, notice_days = $2, proposal_hold_days = $3, assistant_coverage = $4, siblings_together = $5, ai_chat = $6, name_rules = $8, status_billing = $9, auto_session_weeks = $10, updated_at = now(), updated_by = $7 WHERE id`,
+        [next.whereTheyWork, next.noticeDays, next.proposalHoldDays, next.assistantCoverage, next.siblingsTogether, next.aiChat, req.auth!.user.id, JSON.stringify(next.nameRules), JSON.stringify(next.statusBilling), next.autoSessionWeeks],
       );
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'settings.updated',
         outcome: 'success',
         entityType: 'clinic_settings',
-        metadata: { changed, ...Object.fromEntries(changed.map((k) => [k, next[k]])) },
+        // Name rules and cancellation policy are service/status names (not PHI), but only the switch values are kept here.
+        metadata: { changed, ...Object.fromEntries(changed.filter((k) => k !== 'nameRules' && k !== 'statusBilling').map((k) => [k, next[k]])) },
       });
       return next;
     });

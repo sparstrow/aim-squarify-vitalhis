@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,6 +8,7 @@ import {
   Calendar,
   CalendarX2,
   CircleDollarSign,
+  CircleDot,
   Clock,
   CloudOff,
   Command as CommandIcon,
@@ -47,6 +49,8 @@ import {
   type AppointmentSort,
   type AppointmentSortKey,
   type AppointmentsExport,
+  type SessionWarningsList,
+  WARNINGS_MAX_WEEKS,
   type AppointmentsFacetsResponse,
   type AppointmentsResponse,
   type AppointmentTab,
@@ -65,6 +69,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
+import { SessionStatusBadge } from '@/components/session-status';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
@@ -111,6 +116,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 const COLUMN_HELP: Record<string, HelpEntry> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
+  status: APPOINTMENTS_HELP.status,
   billable: APPOINTMENTS_HELP.billable,
   tags: APPOINTMENTS_HELP.tags,
 };
@@ -355,6 +361,7 @@ const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
   staff: 'Staff',
   location: 'Location',
   room: 'Room',
+  status: 'Status',
   date: 'Date',
   billable: 'Billable',
 };
@@ -369,6 +376,7 @@ const FIELD_LABELS: Record<AppointmentFilterField, string> = {
   staff: 'Staff',
   location: 'Location',
   room: 'Room',
+  status: 'Status',
   billable: 'Billable',
   duration: 'Duration',
   date: 'Date',
@@ -393,6 +401,8 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
       return row.location || null;
     case 'room':
       return row.room || null;
+    case 'status':
+      return row.status?.label ?? null;
     case 'date':
       return toInputDate(new Date(row.startAt));
     case 'billable':
@@ -427,6 +437,7 @@ export function AppointmentsPage() {
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canExport = useCan('data.export');
+  const canPlan = useCan('schedule.plan');
   const canSelect = canEdit || canDelete;
   const phone = usePhone();
 
@@ -483,8 +494,33 @@ export function AppointmentsPage() {
   const updateRange = (patch: Partial<RangePrefs>) => setRangePrefs((r) => ({ ...r, ...patch }));
   const range = useMemo(() => resolveRange(rangePrefs), [rangePrefs]);
   const rangeOk = 'from' in range;
-  const fromIso = rangeOk ? range.from.toISOString() : '';
-  const toIso = rangeOk ? range.to.toISOString() : '';
+
+  // "Has warnings": upcoming sessions (today to 12 weeks ahead) that the checks flag. It can be turned on
+  // from a link (?warnings=1) and replaces the date range while on. The ids come from the warnings list
+  // and go to the usual list query, so search, filters, sorting, grouping and paging all keep working.
+  const navigate = useNavigate();
+  const linked = useSearch({ from: '/app/appointments' });
+  const [warningsOn, setWarningsOn] = useState(linked.warnings === 1);
+  const onlyWarnings = canPlan && warningsOn;
+  const setOnlyWarnings = (on: boolean) => {
+    setWarningsOn(on);
+    void navigate({ to: '/appointments', search: on ? { warnings: 1 as const } : {}, replace: true });
+  };
+  const warnWindow = useMemo(() => {
+    const first = new Date();
+    first.setHours(0, 0, 0, 0);
+    return { first, last: addDays(first, WARNINGS_MAX_WEEKS * 7 - 1) };
+  }, []);
+  const warningsList = useQuery({
+    queryKey: ['appointments', 'warnings-list', toInputDate(warnWindow.first), toInputDate(warnWindow.last)],
+    queryFn: () => api<SessionWarningsList>(`/appointments/warnings?from=${toInputDate(warnWindow.first)}&to=${toInputDate(warnWindow.last)}`),
+    enabled: onlyWarnings,
+  });
+  const warningIds = onlyWarnings ? (warningsList.data?.ids.slice(0, 5000) ?? null) : null;
+  // The list isn't asked until the ids are known.
+  const idsReady = !onlyWarnings || warningIds !== null;
+  const fromIso = onlyWarnings ? warnWindow.first.toISOString() : rangeOk ? range.from.toISOString() : '';
+  const toIso = onlyWarnings ? addDays(warnWindow.last, 1).toISOString() : rangeOk ? range.to.toISOString() : '';
 
   const options = useQuery({
     queryKey: ['appointments', 'filter-options'],
@@ -513,6 +549,7 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', width: 156, sortKey: 'staff' },
       ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
       ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
+      { key: 'status', label: 'Status', width: 212, sortKey: 'status' },
       ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
       { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
@@ -601,6 +638,7 @@ export function AppointmentsPage() {
       { key: 'staff', label: 'Staff', kind: 'enum', icon: Users, options: toOptions(facets.data?.staff) },
       ...(locationsOn ? [{ key: 'location' as const, label: 'Location', kind: 'enum' as const, icon: MapPin, options: toOptions(facets.data?.location) }] : []),
       ...(roomsOn ? [{ key: 'room' as const, label: 'Room', kind: 'enum' as const, icon: DoorOpen, options: toOptions(facets.data?.room, true) }] : []),
+      { key: 'status', label: 'Status', kind: 'enum', icon: CircleDot, options: toOptions(facets.data?.status) },
       ...(seesBillable
         ? [
             {
@@ -628,19 +666,20 @@ export function AppointmentsPage() {
     (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) || (prefs.groupBy === 'billable' && !seesBillable) ? 'none' : prefs.groupBy;
 
   const hasFilter = countFilterConditions(filterTree) > 0;
-  const filterKey = JSON.stringify([fromIso, toIso, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
+  const filterKey = JSON.stringify([fromIso, toIso, warningIds, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
 
   useEffect(() => setPage(1), [filterKey]);
 
   const query = useQuery({
     queryKey: ['appointments', 'list', filterKey, page],
-    enabled: allowed && rangeOk,
+    enabled: allowed && rangeOk && idsReady,
     queryFn: () =>
       api<AppointmentsResponse>('/appointments/query', {
         method: 'POST',
         body: {
           from: fromIso,
           to: toIso,
+          ...(warningIds ? { ids: warningIds } : {}),
           ...(search ? { search } : {}),
           tab,
           ...(hasFilter ? { filter: filterTree } : {}),
@@ -656,14 +695,15 @@ export function AppointmentsPage() {
   // Live debounced count query while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
   const previewQuery = useQuery({
-    queryKey: ['appointments', 'preview', fromIso, toIso, search, tab, draftHasFilter ? debouncedDraft : null],
-    enabled: allowed && rangeOk && advancedOpen,
+    queryKey: ['appointments', 'preview', fromIso, toIso, warningIds, search, tab, draftHasFilter ? debouncedDraft : null],
+    enabled: allowed && rangeOk && advancedOpen && idsReady,
     queryFn: () =>
       api<AppointmentsResponse>('/appointments/query', {
         method: 'POST',
         body: {
           from: fromIso,
           to: toIso,
+          ...(warningIds ? { ids: warningIds } : {}),
           ...(search ? { search } : {}),
           tab,
           ...(draftHasFilter ? { filter: debouncedDraft } : {}),
@@ -782,6 +822,7 @@ export function AppointmentsPage() {
               query: {
                 from: fromIso,
                 to: toIso,
+                ...(warningIds ? { ids: warningIds } : {}),
                 ...(search ? { search } : {}),
                 tab,
                 ...(hasFilter ? { filter: filterTree } : {}),
@@ -796,7 +837,7 @@ export function AppointmentsPage() {
             };
       return apiBlob('/appointments/export', body);
     },
-    [exportColumns, fromIso, toIso, search, tab, hasFilter, filterTree, effectiveGroupBy, sort, picked, rows],
+    [exportColumns, fromIso, toIso, warningIds, search, tab, hasFilter, filterTree, effectiveGroupBy, sort, picked, rows],
   );
 
   const toggleSelectOne = useCallback((id: string) => {
@@ -862,7 +903,7 @@ export function AppointmentsPage() {
   if (!allowed) return <NoAccess />;
 
   const neverSynced = status.data && status.data.workspaces.every((w) => !w.lastSuccessAt);
-  const hasAnyFilter = !!search || hasFilter || tab !== 'all';
+  const hasAnyFilter = !!search || hasFilter || tab !== 'all' || onlyWarnings;
 
   const pickRange = (rowId: string, shift: boolean) => {
     const index = rows.findIndex((r) => r.id === rowId);
@@ -882,6 +923,7 @@ export function AppointmentsPage() {
     setSearchInput('');
     setFilterTree(emptyFilterTree<AppointmentFilterField>());
     setTab('all');
+    setOnlyWarnings(false);
     setActiveViewId(null);
   };
 
@@ -964,6 +1006,8 @@ export function AppointmentsPage() {
         return <NotSetBadge value={a.location} />;
       case 'room':
         return <NotSetBadge value={a.room} />;
+      case 'status':
+        return <SessionStatusBadge status={a.status} />;
       case 'billable':
         return a.billable === null ? null : <BillableBadge billable={a.billable} />;
       case 'tags':
@@ -1137,13 +1181,42 @@ export function AppointmentsPage() {
 
             <DateRangePicker
               id="appt-range"
-              preset={rangePrefs.preset}
-              from={rangeOk ? range.from : null}
-              to={rangeOk ? range.to : null}
-              onPreset={(preset) => updateRange({ preset })}
-              onCustom={(from, to) => updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) })}
+              preset={onlyWarnings ? 'custom' : rangePrefs.preset}
+              from={onlyWarnings ? warnWindow.first : rangeOk ? range.from : null}
+              to={onlyWarnings ? warnWindow.last : rangeOk ? range.to : null}
+              onPreset={(preset) => {
+                setOnlyWarnings(false);
+                updateRange({ preset });
+              }}
+              onCustom={(from, to) => {
+                setOnlyWarnings(false);
+                updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) });
+              }}
               className="text-xs max-md:max-w-full max-md:min-w-0"
             />
+
+            {canPlan && (
+              <span className="inline-flex items-center">
+                <Button
+                  type="button"
+                  variant={onlyWarnings ? 'secondary' : 'outline'}
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  aria-pressed={onlyWarnings}
+                  onClick={() => {
+                    setOnlyWarnings(!onlyWarnings);
+                    setActiveViewId(null);
+                  }}
+                >
+                  <AlertTriangle className={cn('size-3.5', onlyWarnings ? 'text-destructive' : 'text-muted-foreground')} aria-hidden="true" />
+                  <span>Has warnings</span>
+                  {onlyWarnings && warningsList.data && <span className="tabular-nums text-muted-foreground">{warningsList.data.ids.length.toLocaleString()}</span>}
+                </Button>
+                <HelpTarget help={APPOINTMENTS_HELP.hasWarnings} label="Has warnings">
+                  {null}
+                </HelpTarget>
+              </span>
+            )}
 
             <FilterMenu
               fields={filterFields}
@@ -1358,6 +1431,8 @@ export function AppointmentsPage() {
             <p className="text-sm text-destructive" role="alert">
               {range.error}
             </p>
+          ) : onlyWarnings && warningsList.isError ? (
+            <ErrorState message={warningsList.error.message} onRetry={() => void warningsList.refetch()} />
           ) : query.isError ? (
             <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
           ) : query.data?.own?.linkedStaff === 0 ? (
@@ -1381,7 +1456,7 @@ export function AppointmentsPage() {
                   ) : undefined
                 }
               >
-                {hasAnyFilter ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
+                {onlyWarnings && !hasFilter && !search && tab === 'all' ? 'No upcoming sessions have warnings.' : hasAnyFilter ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
               </EmptyState>
             )
           ) : (
@@ -1498,7 +1573,12 @@ export function AppointmentsPage() {
                         const groupSwatch =
                           effectiveGroupBy === 'billable' && g.key !== null ? (
                             <BillableBadge billable={g.key === 'true'} />
+                          ) : effectiveGroupBy === 'status' && g.key !== null && g.rows[0]?.status ? (
+                            <SessionStatusBadge status={g.rows[0].status} />
                           ) : undefined;
+                        const hideGroupLabel =
+                          (effectiveGroupBy === 'billable' && g.key !== null) ||
+                          (effectiveGroupBy === 'status' && g.key !== null && !!g.rows[0]?.status);
 
                         return (
                           <Fragment key={g.id}>
@@ -1506,7 +1586,7 @@ export function AppointmentsPage() {
                               colSpan={totalColSpan}
                               groupKey={g.key}
                               label={groupLabel}
-                              hideLabel={effectiveGroupBy === 'billable' && g.key !== null}
+                              hideLabel={hideGroupLabel}
                               swatch={groupSwatch}
                               count={g.count}
                               totalSeconds={g.totalSeconds}
@@ -1564,7 +1644,12 @@ export function AppointmentsPage() {
         </div>
       )}
 
-      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
+      <AppointmentEditSheet
+        id={editingId}
+        open={!!editingId}
+        onClose={() => setEditingId(null)}
+        onReplaced={(oldId, newId) => setOpenId((o) => (o === oldId ? newId : o))}
+      />
       <BulkEditPanel
         open={bulkOpen}
         rows={bulkRows}
