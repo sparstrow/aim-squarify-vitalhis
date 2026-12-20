@@ -140,13 +140,13 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
     const closedDays = await loadClosedDays(db, date, date);
 
     // For moving another client into a dyad: their session's service is found by its name.
-    const { rows: services } = await db.query<{ id: string; name: string; workspace_id: string }>(
-      `SELECT id, name, workspace_id FROM services WHERE kind = 'client' AND workspace_id = ANY($1::text[]) ORDER BY active DESC, id`,
+    const { rows: services } = await db.query<{ id: string; name: string; workspace_id: string; dyad_allowed: boolean }>(
+      `SELECT id, name, workspace_id, dyad_allowed FROM services WHERE kind = 'client' AND workspace_id = ANY($1::text[]) ORDER BY active DESC, id`,
       [ws],
     );
     const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
-    const serviceId = (name: string | null, workspace: string) =>
-      services.find((s) => s.workspace_id === workspace && name && tidy(s.name) === tidy(name))?.id ?? null;
+    const findService = (name: string | null, workspace: string) =>
+      services.find((s) => s.workspace_id === workspace && name && tidy(s.name) === tidy(name)) ?? null;
     // Other clients named in a suggestion (they count in the audit).
     const named = new Set<string>();
 
@@ -166,16 +166,16 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         const mine = result.bookings.get(c.staffId) ?? [];
         const moved = mine[0];
         if (free.length >= MAX_DYADS || mine.length !== 1 || !moved?.clientId || moved.clientId === session.client_id) continue;
-        const theirService = serviceId(moved.serviceName, moved.workspaceId);
-        if (moved.dyad !== 'yes' || !theirService || !moved.projectId || moved.from < 0 || moved.to > 1440) continue;
-        const key = [moved.clientId, moved.from, moved.to, theirService, moved.location].join('|');
+        const theirService = findService(moved.serviceName, moved.workspaceId);
+        if (moved.dyad !== 'yes' || !theirService?.dyad_allowed || !moved.projectId || moved.from < 0 || moved.to > 1440) continue;
+        const key = [moved.clientId, moved.from, moved.to, theirService.id, moved.location].join('|');
         let there = seen.get(key);
         if (!there) {
           there = await evaluateSlot(db, config, {
             dates: [date],
             start: clock(moved.from),
             end: clock(moved.to),
-            serviceId: theirService,
+            serviceId: theirService.id,
             location: moved.location,
             client: { id: moved.clientId, workspace_id: moved.workspaceId, clockify_project_id: moved.projectId },
             cover: true,

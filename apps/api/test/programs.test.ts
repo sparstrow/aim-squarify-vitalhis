@@ -1428,6 +1428,14 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id = 'ext-ann-busy'`);
     await t.db.query(`UPDATE clients SET dyad = 'yes' WHERE id = ANY($1::uuid[])`, [[clientA, clientC]]);
 
+    // Their sessions are OT, which doesn't allow dyads: still a clash, never a dyad.
+    const dOt = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
+    const cAOt = dOt.days[0]!.clients.find((c) => c.clientId === clientA)!;
+    expect(cAOt.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'staff_booked' })]));
+    expect(cAOt.warnings!.some((w) => w.kind === 'dyad')).toBe(false);
+
+    // Once the service allows dyads, the two Yes clients are a dyad.
+    await t.db.query(`UPDATE services SET dyad_allowed = true WHERE id = $1`, [svcOt]);
     const dDyadYes = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
     const cADyad = dDyadYes.days[0]!.clients.find((c) => c.clientId === clientA)!;
     const cCDyad = dDyadYes.days[0]!.clients.find((c) => c.clientId === clientC)!;

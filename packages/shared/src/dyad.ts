@@ -30,6 +30,10 @@ export interface DyadSide {
   dyad: DyadSetting | null;
   /** A therapist assistant session. */
   assistant: boolean;
+  /** The service (Clockify task) name; null = unknown. */
+  service: string | null;
+  /** The service allows dyads (services.dyad_allowed). */
+  dyadService: boolean;
   /** Minutes or milliseconds, the same unit for every side. */
   start: number;
   end: number;
@@ -45,13 +49,16 @@ const together = (a: DyadSide, b: DyadSide) =>
   a.start < b.end && b.start < a.end && (a.from === undefined || b.to == null || a.from <= b.to) && (b.from === undefined || a.to == null || b.from <= a.to);
 const contains = (a: DyadSide, b: DyadSide) => a.start <= b.start && a.end >= b.end;
 const place = (s: string | null) => (s ?? '').trim().toLowerCase();
+const sameService = (a: string | null, b: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * What the therapist's other sessions overlapping `me` make of it: a dyad (nothing to warn about),
  * or a double-booking, with who refused a dyad if anyone did. Null when nothing overlaps.
  *
- * A dyad needs: a different client, both "yes", both therapist or both assistant sessions, the same
- * location, one session lasting the whole of the other, and never three clients at once.
+ * A dyad needs: a different client, both "yes", the same service and one that allows dyads (ABA
+ * Direct - Clinic or In home by default; never group programs, supervision, speech or OT), both
+ * therapist or both assistant sessions, the same location, one session lasting the whole of the
+ * other, and never three clients at once.
  */
 export function pairing(me: DyadSide, others: readonly DyadSide[]): Pairing | null {
   if (!others.length) return null;
@@ -61,6 +68,10 @@ export function pairing(me: DyadSide, others: readonly DyadSide[]): Pairing | nu
     o.client !== me.client &&
     me.dyad === 'yes' &&
     o.dyad === 'yes' &&
+    me.dyadService &&
+    o.dyadService &&
+    !!me.service &&
+    sameService(me.service, o.service) &&
     me.assistant === o.assistant &&
     (!place(me.location) || !place(o.location) || place(me.location) === place(o.location)) &&
     (contains(me, o) || contains(o, me));

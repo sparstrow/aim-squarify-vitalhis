@@ -39,7 +39,9 @@ import { narrowToService } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
+import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -332,6 +334,8 @@ export function StandingForm({
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
 
+  const canTouchMade = useCanTouchMade('update');
+  const madePrompt = useMadePrompt(onDone);
   const save = useMutation({
     mutationFn: () =>
       standing
@@ -345,7 +349,9 @@ export function StandingForm({
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success(standing ? 'Standing session saved' : 'Standing session added');
-      onDone();
+      // Sessions already made from it keep their old values unless the person changes them too.
+      if (standing && canTouchMade) madePrompt.ask({ standingSessionIds: [standing.id], from: startsOn > isoToday() ? startsOn : isoToday(), mode: 'update' });
+      else onDone();
     },
   });
   const onSubmit = (e: FormEvent) => {
@@ -448,7 +454,14 @@ export function StandingForm({
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={300} value={start} onChange={(e) => setStart(e.target.value)} aria-invalid={!!startBad || undefined} />
+            <TimeField
+              id={`${ids}-start`}
+              stepMinutes={5}
+              value={start}
+              onChange={setStart}
+              aria-invalid={!!startBad || undefined}
+              aria-describedby={startBad ? `${ids}-time-error` : undefined}
+            />
           </div>
           <div className="min-w-0 space-y-2">
             <Label htmlFor={`${ids}-length`}>Length</Label>
@@ -466,7 +479,11 @@ export function StandingForm({
             </Select>
           </div>
         </div>
-        {(startBad || lengthBad) && <p className="text-xs text-destructive">{startBad || lengthBad}</p>}
+        {(startBad || lengthBad) && (
+          <p id={`${ids}-time-error`} className="text-xs text-destructive">
+            {startBad || lengthBad}
+          </p>
+        )}
 
         <PlacePicker
           idPrefix={ids}
@@ -546,6 +563,7 @@ export function StandingForm({
           {standing ? 'Save' : 'Add standing session'}
         </Button>
       </div>
+      {madePrompt.element}
     </form>
   );
 }

@@ -67,8 +67,8 @@ export const CLIENTS_HELP = {
   },
   dyad: {
     title: 'Dyad',
-    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes make a dyad; anything else is shown as double-booked.',
-    note: 'Sick-day cover only suggests a dyad for clients set to Yes. Kept in VitalHIS only.',
+    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes, in the same service that allows dyads (such as ABA Direct), make a dyad; anything else is shown as double-booked.',
+    note: 'Sick-day cover only suggests a dyad for clients set to Yes in a service that allows dyads. Kept in VitalHIS only.',
     options: [
       { value: 'unset', label: 'Not set', desc: 'Nobody has said yet, so no dyads are suggested.' },
       { value: 'yes', label: 'Yes', desc: 'Can share a therapist.' },

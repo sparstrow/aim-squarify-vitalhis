@@ -12,6 +12,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Whether the session counts toward invoices. Billable sessions carry an amount; non-billable ones don’t.',
     note: 'Saved in Clockify. Staff who only see their own sessions don’t see amounts.',
   },
+  changeTherapist: {
+    title: 'Therapist',
+    body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
+    note: 'Needs the right to book and to delete sessions. For a session from a standing session you are asked which sessions the change reaches.',
+  },
   tags: {
     title: 'Tags',
     body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',

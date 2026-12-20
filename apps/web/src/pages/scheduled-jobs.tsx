@@ -19,7 +19,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,6 +26,7 @@ import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { JOBS_HELP } from './scheduled-jobs.help';
@@ -277,8 +277,8 @@ function ScheduleControl({ schedule, onChange, disabled }: { schedule: Schedule;
     );
   }
   const time = (
-    <Input type="time" step={300} value={schedule.time} disabled={disabled} className="w-32" aria-label="Time"
-      onChange={(e) => e.target.value && onChange({ ...schedule, time: e.target.value })} />
+    <TimeField stepMinutes={1} value={schedule.time} disabled={disabled} className="w-32" aria-label="Time"
+      onChange={(t) => t && onChange({ ...schedule, time: t })} />
   );
   if (schedule.kind === 'daily') return <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Every day at</span>{time}</div>;
   return (

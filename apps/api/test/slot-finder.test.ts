@@ -30,7 +30,7 @@ beforeAll(async () => {
   }
   await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
   await t.db.query(`UPDATE clinic_settings SET where_they_work = true`);
-  inHome = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - In home', 'client') RETURNING id`, [WS])).rows[0]!.id;
+  inHome = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, dyad_allowed) VALUES ($1, 'ABA Direct - In home', 'client', true) RETURNING id`, [WS])).rows[0]!.id;
   one = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p1', 'Client One') RETURNING id`, [WS])).rows[0]!.id;
   await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [one, inHome]);
 

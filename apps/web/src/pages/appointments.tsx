@@ -1644,7 +1644,12 @@ export function AppointmentsPage() {
         </div>
       )}
 
-      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
+      <AppointmentEditSheet
+        id={editingId}
+        open={!!editingId}
+        onClose={() => setEditingId(null)}
+        onReplaced={(oldId, newId) => setOpenId((o) => (o === oldId ? newId : o))}
+      />
       <BulkEditPanel
         open={bulkOpen}
         rows={bulkRows}

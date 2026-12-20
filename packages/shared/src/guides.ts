@@ -554,7 +554,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'appointments-has-warnings.png', caption: 'Appointments with Has warnings on.' },
       },
       {
-        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change.',
+        text: 'Click a session to see its Warnings. Fix the cause or change the session (Edit, change the status, or Delete) and the warning goes. Do the same whenever an email asks for a change: the app asks whether the change is for this session only, the ones after it, or ones you pick.',
         shot: { src: 'session-warnings.png', caption: 'A session after the therapist’s last day.' },
       },
     ],
@@ -566,6 +566,42 @@ export const GUIDES: Guide[] = [
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
       { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
+    ],
+  },
+  {
+    id: 'edit-made-sessions',
+    area: 'Scheduling',
+    title: 'Change one session, the ones after it, or the ones you pick',
+    summary:
+      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: only this session, this one and every later one (which also changes the standing session), or the sessions you tick.',
+    who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
+    steps: [
+      {
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which sessions to change.',
+        shot: { src: 'scope-dialog.png', caption: 'Only this session, This and following, or Choose sessions.' },
+      },
+      {
+        text: 'Only this session changes just this one: right for a one-off cancellation or a day off. This and following changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good.',
+      },
+      {
+        text: 'Choose sessions lists the sessions already made; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        shot: { src: 'scope-choose.png', caption: 'Ticking two weeks to give them another therapist.' },
+      },
+      {
+        text: 'Deleting asks the same question. This and following also ends the standing session, so nothing is made for those weeks again.',
+      },
+      {
+        text: 'When you change a standing session itself (on Standing sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
+        shot: { src: 'standing-made-prompt.png', caption: 'A new start time, offered for the four weeks already made.' },
+      },
+    ],
+    situations: [
+      { when: 'You change the therapist', shows: 'Clockify can’t move a session to someone else, so the app creates it for the new therapist and deletes the old one. It needs the rights to book and delete sessions.' },
+      { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why.' },
+      { when: 'The session wasn’t made from a standing session', shows: 'No question: only that session changes, as before.' },
+      { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
+      { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
     ],
   },
   {
@@ -775,7 +811,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'client-availability-add.png', caption: 'Friday, 2–6 PM, at the clinic (Main Clinic).' },
       },
       {
-        text: 'Pick the day, from and to (End of day is allowed), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
+        text: 'Pick the day, type the from and to times (or turn on Until end of day), and Where: Any, Clinic, In-home, Online, Community or School. Add a location for a clinic time. Dates are optional: set them for a time that only holds for a while, like a school term. Click Add time. Add one time per day the family offers.',
       },
       {
         text: 'The times are listed by day with where and any dates. Use the pencil to change one, or the bin to remove it.',
@@ -895,9 +931,13 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Set who can be in a dyad',
     summary:
-      'A dyad is one therapist with two clients at the same time. Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
-    who: 'Scheduling team, admins and owners (edit clients)',
+      'A dyad is one therapist with two clients at the same time in a service that allows dyads (such as ABA Direct). Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
+    who: 'Scheduling team, admins and owners (edit clients, edit services)',
     steps: [
+      {
+        text: 'Check which services allow dyads on the Services page. Click a service to open its details pane and toggle Can be a dyad. ABA Direct - Clinic and ABA Direct - In home are on by default; speech, OT, supervision and group programs stay one-on-one.',
+        shot: { src: 'dyad-service.png', caption: 'The Can be a dyad switch in the service details pane.' },
+      },
       {
         text: 'Open the client’s profile and go to the Preferences tab. On the Flags card, under Can be in a dyad, pick Yes, No (the parents said no) or No (a clinician said no), then click Save. Leave it Not set if nobody has said: that never counts as Yes.',
         shot: { src: 'dyad-profile.png', caption: 'The dyad setting on the Flags card.' },
@@ -913,12 +953,13 @@ export const GUIDES: Guide[] = [
       { text: 'On a sick day, Sick-day cover suggests dyads when nobody is free. See Cover a sick day.' },
     ],
     situations: [
-      { when: 'Both clients are Yes, at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
+      { when: 'Both clients are Yes, in the same service that allows dyads (such as ABA Direct), at the same place, and one session lasts the whole of the other', shows: '“Dyad: two clients with this therapist”. Nothing to check.' },
       { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
+      { when: 'The sessions are in a service that doesn’t allow dyads (such as Speech, OT, Supervision or a group program), or are different services', shows: 'The usual double-booked warning.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
-      { when: 'You look for who can take a client and a therapist is booked with a client who could share', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
+      { when: 'You look for who can take a client and a therapist is booked with a client who could share in that service', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },
     ],
   },
   {
@@ -1141,7 +1182,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'holidays-list.png', caption: 'Settings → Holidays, showing upcoming holidays and sessions still booked.' },
       },
       {
-        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day, and turn on Every year for holidays on a fixed date. Click Add holiday.',
+        text: 'Click Add holiday. Enter the name and date, and pick Whole clinic or one location. Turn off Closed all day to close for part of the day: type the From time, and leave Until end of day on or turn it off to type a To time. For a holiday on the same date each year, turn on Every year. Click Add holiday.',
         shot: { src: 'holidays-add.png', caption: 'The Add holiday dialog.' },
       },
       {
