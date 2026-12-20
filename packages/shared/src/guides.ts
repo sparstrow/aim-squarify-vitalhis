@@ -501,6 +501,59 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'programs',
+    area: 'Scheduling',
+    title: 'Run a camp or group program',
+    summary:
+      'Plan a camp or multi-day group program (its days, therapists and clients) in one place, then book therapist hours and regular client sessions in Clockify.',
+    who: 'Scheduling team, admins and owners (Plan schedules); therapists see their own days',
+    prereqs: [
+      { text: 'The program’s shared project, service and tag must already exist in Clockify.' },
+    ],
+    steps: [
+      {
+        text: 'Open Programs & events in the sidebar to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
+        shot: { src: 'programs-list.png', caption: 'The Programs & events list with booking status and New program.' },
+      },
+      {
+        text: 'Give it a name and pick the shared Clockify project, service, tag, location and room (you can also set or change these later). Click Create program.',
+        shot: { src: 'programs-new.png', caption: 'New program form with shared Clockify project, service, tag and place.' },
+      },
+      {
+        text: 'Click Add days, pick the dates and the start and end time they share, then adjust any day’s time or optional label afterwards. Use Add therapist on a day and Copy therapists to… to fill the other days.',
+        shot: { src: 'programs-days.png', caption: 'Program days with times, labels, therapists and Copy therapists to….' },
+      },
+      {
+        text: 'Click Add clients, choose Prepaid or Regular session for each client (nothing is chosen for you), and tick the days they come. Regular session clients also need a service and therapist for each ticked day, then click Save.',
+        shot: { src: 'programs-clients.png', caption: 'Clients with Prepaid or Regular session chosen, ticked days and session details.' },
+      },
+      {
+        text: 'Click Book in Clockify, check the counts (therapist entries to create, prepaid not billed, and regular sessions with billable hours), and click Book in Clockify to confirm.',
+        shot: { src: 'programs-book.png', caption: 'Booking preview showing therapist entries, prepaid count and regular sessions.' },
+      },
+      {
+        text: 'Booked rows show a Booked badge and are locked against changes. Clicking Book in Clockify again later skips what is already booked and only adds what is missing.',
+        shot: { src: 'programs-booked.png', caption: 'Booked therapist and regular client rows marked and locked.' },
+      },
+      {
+        text: 'Therapists see only the programs and days they are assigned to, with the time, place, therapists and clients for each day. Clockify details, billing choices and edit controls are hidden.',
+        shot: { src: 'programs-therapist.png', caption: 'What a therapist sees: only their own assigned days.' },
+      },
+    ],
+    situations: [
+      { when: 'A client has no billing choice', shows: 'A Choose billing badge appears on the client, and Book in Clockify stays off until Prepaid or Regular session is picked.' },
+      { when: 'A client already paid (Prepaid)', shows: 'No Clockify entry is created or touched, and nothing goes on their calendar. If they already have an overlapping session in Clockify, a warning notes it.' },
+      { when: 'Extra clients only come for one day', shows: 'Add them to the program and untick the days they don’t attend. Only ticked days are counted or booked.' },
+      { when: 'Two regular clients share one therapist (dyad)', shows: 'Each gets their own billable session on their own project with that therapist. The row notes the dyad (or warns if a client refuses dyads).' },
+      { when: 'A therapist’s camp entry overlaps their client sessions', shows: 'Both are booked in Clockify and the row marks the overlap. Any pay calculation from Clockify hours must count that overlapping time once.' },
+      { when: 'A session is already in Clockify', shows: 'Booking links the existing entry instead of creating a duplicate. If a linked entry lacks the tag or isn’t billable, the row flags it.' },
+      { when: 'A day falls on a clinic holiday', shows: 'The day shows a Clinic closed warning and its rows aren’t booked. Change the day, or the holiday in Settings.' },
+      { when: 'A row couldn’t be booked', shows: 'The summary shows how many failed and marks each failed row in red with the reason so you can fix it and book again. If Clockify didn’t confirm, wait for the next sync first.' },
+      { when: 'You need to change something already booked', shows: 'Booked rows, their day’s time and the shared Clockify details are locked. Delete the session on Appointments first, then sync or edit.' },
+      { when: 'Someone else changed the program', shows: 'Saving or booking stops with Program changed elsewhere (or Couldn’t book) and a Reload button. Click Reload to load the latest version first.' },
+    ],
+  },
+  {
     id: 'accept-schedule',
     area: 'Scheduling',
     title: 'Accept a schedule',

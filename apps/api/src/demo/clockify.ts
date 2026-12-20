@@ -18,7 +18,7 @@ export function demoClockify(db: Db): ClockifyClient {
     { id: 'demofeetaskot', name: 'Cancellation Fee - OT' },
     { id: 'demofeetaskslp', name: 'Cancellation Fee - SLP' },
   ];
-  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
+  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change', 'Holiday camp'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
   const toApi = (raw: Record<string, any>, id: string): ApiEntry => ({
     id,
     description: raw.description ?? '',
