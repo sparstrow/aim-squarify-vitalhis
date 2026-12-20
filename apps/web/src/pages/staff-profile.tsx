@@ -39,7 +39,9 @@ import { ApiRequestError, api } from '@/lib/api';
 import { isToday, useCalendar, weekStart } from '@/lib/calendar';
 import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
+import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
+import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 import { HelpTarget } from '@/components/help/help-target';
@@ -71,6 +73,7 @@ export function StaffProfilePage() {
   const { staffId } = useParams({ from: '/app/staff/$staffId' });
   const search = useSearch({ from: '/app/staff/$staffId' });
   const navigate = useNavigate();
+  const { listKey } = useProfileList();
   const member = useQuery({ ...staffMemberQuery(staffId), enabled: allowed, retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2 });
 
   useTabTitle(member.data ? (member.data.fullName ?? member.data.name) : 'Staff profile');
@@ -93,8 +96,9 @@ export function StaffProfilePage() {
   }
   if (!member.data) return <ProfileSkeleton />;
 
-  const setTab = (tab: ProfileTab) => void navigate({ to: '/staff/$staffId', params: { staffId }, search: tab === 'overview' ? {} : { tab }, replace: true });
-  return <Profile member={member.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
+  const setTab = (tab: ProfileTab) => void navigate({ to: '/staff/$staffId', params: { staffId }, search: tab === 'overview' ? {} : { tab }, state: listState(listKey), replace: true });
+  // Keyed, so nothing typed or opened for one person carries over to the next.
+  return <Profile key={staffId} member={member.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
 }
 
 function BackLink() {
@@ -269,6 +273,7 @@ function PhoneHeader({ member }: { member: StaffMember }) {
         </div>
         {member.jobTitle && <p className="truncate text-sm text-muted-foreground">{member.jobTitle}</p>}
       </div>
+      <ProfilePager compact />
     </div>
   );
 }

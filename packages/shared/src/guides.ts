@@ -34,12 +34,19 @@ export const GUIDES: Guide[] = [
         text: 'Billing shows the price group, if you have billing access. Schedule is the client’s calendar by day, week, month or agenda.',
         shot: { src: 'profile-billing.png', caption: 'The Billing tab.' },
       },
+      {
+        text: 'To go through clients one by one, use Prev and Next in the bar at the top. The next client opens on the tab you are on, so from one client’s Schedule you land on the next one’s Schedule. The order is the Clients list you came from: filter or sort it first to go through only those clients. Staff profiles have the same buttons.',
+        shot: { src: 'profile-pager.png', caption: 'Prev and Next in the top bar, with the Schedule tab open.' },
+      },
     ],
     situations: [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
       { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
-      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. The tab bar stays at the top as you scroll.' },
+      { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
+      { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
+      { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
+      { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
     ],
   },
   {
@@ -1512,6 +1519,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'On a phone', shows: 'The top bar shows the menu button on the left, and Ask VitalHIS and the notification bell on the right. Your account and Sign out are at the bottom of the menu.' },
+      { when: 'You open a client or staff profile', shows: 'Prev and Next buttons appear beside Search pages…. They open the next person on the same tab.' },
       { when: 'In a narrow computer window', shows: 'Search pages… shrinks to a magnifying glass icon and your name hides beside your initials so nothing overflows.' },
       { when: 'You type a client’s or therapist’s name in Search pages…', shows: 'It only finds pages, not clients or staff. Use the search box on Clients or Staff to find a person.' },
     ],

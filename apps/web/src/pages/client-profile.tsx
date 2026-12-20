@@ -25,7 +25,9 @@ import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { cn } from '@/lib/utils';
 import { useCan, useCanAny } from '@/lib/session';
+import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
+import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 
@@ -50,6 +52,7 @@ const initials = (name: string) =>
 export function ClientProfilePage() {
   const allowed = useCan('clients.read');
   const clientId = useProfileClientId();
+  const { listKey } = useProfileList();
   const search = useSearch({ from: '/app/clients/profile' });
   const navigate = useNavigate();
   const detail = useQuery({
@@ -98,8 +101,9 @@ export function ClientProfilePage() {
   if (!detail.data) return <ProfileSkeleton />;
 
   // Replace the history entry, keeping the client in its state.
-  const setTab = (tab: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId }, replace: true });
-  return <Profile c={detail.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
+  const setTab = (tab: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId, ...listState(listKey) }, replace: true });
+  // Keyed, so nothing typed or opened for one client carries over to the next.
+  return <Profile key={clientId} c={detail.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
 }
 
 function BackLink() {
@@ -263,18 +267,19 @@ function PhoneHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
       <div className="flex min-w-0 items-center gap-3">
         <BackLink />
         <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{c.name}</h1>
-        <CareStatusMenu c={c} />
-      </div>
-      {(hasFlags(c) || c.archived) && (
-        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
-          {c.archived && (
-            <HelpTarget help={CLIENTS_HELP.archived}>
-              <Badge variant="outline">Archived in Clockify</Badge>
-            </HelpTarget>
-          )}
-          <FlagChips c={c} onFlags={onFlags} />
+        <div className="ml-auto shrink-0">
+          <ProfilePager compact />
         </div>
-      )}
+      </div>
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+        <CareStatusMenu c={c} />
+        {c.archived && (
+          <HelpTarget help={CLIENTS_HELP.archived}>
+            <Badge variant="outline">Archived in Clockify</Badge>
+          </HelpTarget>
+        )}
+        <FlagChips c={c} onFlags={onFlags} />
+      </div>
     </div>
   );
 }

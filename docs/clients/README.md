@@ -47,6 +47,13 @@ A full page per client, like the staff profile. It opens from the Clients page (
 - **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Opening in a new tab from the calendar uses a one-time hand-off: the calendar tab keeps the id in memory under a random token (60 s, single use) and opens `/clients/profile?open=<token>`; the new tab asks its opener (same origin) for the id, puts it in its own history state and drops the token from the URL. If the token is used up or the calendar tab is gone, it shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
 - **States:** loading skeleton, "Pick a client", "This client doesn't exist" (404), error with retry, and no access (`clients.read`).
 
+### Previous and next on a profile
+Client and staff profiles have **Prev** / **Next** buttons (top bar on desktop, beside the name on phones; `components/profile-pager.tsx`). They open the previous or next person on the same tab, with a “3 of 14” count.
+- **Order:** the Clients or Staff list the profile was opened from, with its tab, search, filters, sort and grouping (every page of it). The order is fixed when the profile is opened, so an edit that takes a client out of the filter doesn't change where Next goes.
+- **Opened from anywhere else, or after a reload:** everyone active, by name; or everyone, when this person isn't active.
+- **Privacy:** the list (its filters can hold names) is kept in memory only (`lib/profile-list.ts`); the history entry holds a random key. Client ids stay out of the URL.
+- What's typed but not saved isn't carried to the next person.
+
 ## Data model (`apps/api/migrations/0005_clients.sql`)
 - `clients`: one row per Clockify project (`workspace_id`, `clockify_project_id` unique), with `name` and `archived` following Clockify. PHI.
   - Has `created_at`, `updated_at` and `deleted_at`.
@@ -78,6 +85,7 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `tab` (`active` default, `new`, `on_hold`, `discharged`, `archived`, `all`; legacy `status` alias kept), `filter` (validated filter tree over `name`, `parentName`, `parentEmail`, `careStatus`, `service`, `priceGroup`, `rateMatch`, `priceCheck`, `lastSession`, `nextSession`), `groupBy` (`none`, `careStatus`, `priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `parentName`, `parentEmail`, `careStatus`, `priceGroup`, `services`, `lastSession`, `nextSession`; `priceGroup` needs `billing.read`), legacy `service` / `priceGroup` params, `page`, `pageSize` (100/200/500). POST so names in search/filters never land in a URL. Returns `{ clients, page, pageSize, total, tabCounts, groups? }`. |
+| POST | `/api/clients/order` | `clients.read` | Same body as `/api/clients/query` without the pages. Returns `{ ids }` of the whole list in order (no names), for Prev / Next on the profile. Audits `clients.viewed` with the count and `idsOnly`. |
 | POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }` (the same tabs). Returns `{ careStatus, service, priceGroup, rateMatch, priceCheck }` options with ids, labels, and client counts (no client names) for the Filter dropdown. |
 | GET | `/api/clients/:id` | `clients.read` | The client plus `rates` (their Clockify rates for client services, each with the comparison group's rate), `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
 | GET | `/api/services` | `clients.read` | The services catalogue `{ id, name, active }`. Not PHI, so not audited. |

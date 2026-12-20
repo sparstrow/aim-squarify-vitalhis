@@ -126,6 +126,7 @@ describe('dollar values by role', () => {
     const byGroup = await req('POST', '/api/clients/query', h.scheduler!, { tab: 'all', filter: { match: 'all', items: [{ field: 'priceGroup', op: 'is_empty' }] } });
     expect(byGroup.statusCode).toBe(403);
     expect((await req('POST', '/api/clients/query', h.scheduler!, { tab: 'all', groupBy: 'rateMatch' })).statusCode).toBe(403);
+    expect((await req('POST', '/api/clients/order', h.scheduler!, { tab: 'all', groupBy: 'rateMatch' })).statusCode).toBe(403);
     expect((await req('GET', '/api/price-groups', h.scheduler!)).statusCode).toBe(403);
     expect((await req('PUT', `/api/clients/${clientId}/price-group`, h.scheduler!, { priceGroupId: null })).statusCode).toBe(403);
     expect((await req('POST', '/api/clients/bulk-update', h.scheduler!, { ids: [clientId], changes: { priceGroupId: null } })).statusCode).toBe(403);

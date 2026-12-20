@@ -421,7 +421,7 @@ export function ClientsPage() {
   const [pageSize, setPageSize] = useState<PageSize>(100);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
-  const openProfile = useOpenClientProfile();
+  const openClientProfile = useOpenClientProfile();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -614,6 +614,15 @@ export function ClientsPage() {
       }),
     placeholderData: keepPreviousData,
   });
+
+  const openProfile = (id: string) =>
+    openClientProfile(id, undefined, {
+      ...(search ? { search } : {}),
+      tab,
+      ...(hasFilter ? { filter: filterTree } : {}),
+      groupBy: prefs.groupBy,
+      ...(sort ? { sort } : {}),
+    });
 
   // Live debounced preview count while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
@@ -1475,7 +1484,7 @@ export function ClientsPage() {
               )}
             </Card>
 
-            {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} />}
+            {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openId)} />}
             <ClientBulkEditDialog
               key={bulkOpen ? 'open' : 'closed'}
               ids={picked.map((p) => p.id)}

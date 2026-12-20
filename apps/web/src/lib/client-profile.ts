@@ -1,5 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
+import type { ClientsOrderQuery } from '@vitalhis/shared';
+import { rememberProfileList } from '@/lib/profile-list';
 
 /**
  * Client profile (/clients/profile). A client id is PHI-linked, so it never goes in the URL: it rides
@@ -15,10 +17,16 @@ declare module '@tanstack/react-router' {
 export const CLIENT_PROFILE_TABS = ['overview', 'details', 'schedule', 'agreed', 'availability', 'preferences', 'proposal', 'services', 'billing'] as const;
 export type ClientProfileTab = (typeof CLIENT_PROFILE_TABS)[number];
 
+/** `list` is the list they were picked from: Previous / Next on the profile follow it. */
 export function useOpenClientProfile() {
   const navigate = useNavigate();
   return useCallback(
-    (clientId: string, tab?: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab && tab !== 'overview' ? { tab } : {}, state: { clientId } }),
+    (clientId: string, tab?: ClientProfileTab, list?: ClientsOrderQuery) =>
+      void navigate({
+        to: '/clients/profile',
+        search: tab && tab !== 'overview' ? { tab } : {},
+        state: { clientId, ...(list ? { listKey: rememberProfileList({ kind: 'clients', query: list }) } : {}) },
+      }),
     [navigate],
   );
 }

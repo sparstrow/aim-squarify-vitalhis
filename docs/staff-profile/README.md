@@ -1,6 +1,8 @@
 # Staff profile
 
 ## Overview
+**Prev** / **Next** in the top bar go through the Staff list on the same tab: see [Previous and next](../clients/README.md#previous-and-next-on-a-profile).
+
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
 **Header** (always visible):
