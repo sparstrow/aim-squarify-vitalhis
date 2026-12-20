@@ -3,11 +3,13 @@ import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   can,
+  programBookSchema,
   programInputSchema,
   programPatchSchema,
   programPlanSchema,
   type ProgramBilling,
   type ProgramBookedState,
+  type ProgramBookResult,
   type ProgramClientServices,
   type ProgramDayClient,
   type ProgramDayStaff,
@@ -21,8 +23,12 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsUserId, seesBillable } from '../auth/scope.ts';
+import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
+import type { Jobs } from '../jobs/index.ts';
+import { bookSession } from '../lib/book-session.ts';
 import { HttpError } from '../lib/errors.ts';
-import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
+import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
+import { checkProgram } from '../lib/program-checks.ts';
 
 /**
  * Programs & events (step 1): camps and multi-day group programs. Each day has therapists (one
@@ -42,9 +48,13 @@ const notFound = () => new HttpError(404, 'not_found', 'This program no longer e
 const badChoice = (msg = 'Pick one of the active choices from the list.') => new HttpError(400, 'bad_choice', msg);
 const billingOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
 const bookedError = (msg: string) => new HttpError(409, 'booked', msg);
+const bookingRunning = () => new HttpError(409, 'booking_running', 'This program is being booked already. Wait a moment, then reload.');
 
 const BOOKED_DAY_MSG = 'This day is already booked. Delete its session first.';
 const BOOKED_PROGRAM_MSG = 'This program is already booked. Delete its session first.';
+const LIVE_BOOKING_CLAIM_SQL = `(booking_at IS NOT NULL AND booking_at >= now() - interval '10 minutes')`;
+const BOOK_CONCURRENCY = 4;
+const RESYNC_DELAY_SECONDS = 20;
 
 interface ProgramHeaderRow {
   id: string;
@@ -75,7 +85,22 @@ interface DayStaffRow {
   staff_name: string;
   clockify_entry_id: string | null;
   book_error: string | null;
+  booked: boolean;
   entry_id: string | null;
+  entry_raw: Record<string, unknown> | null;
+}
+
+function entryHasTag(raw: Record<string, unknown>, tagId: string): boolean {
+  if (Array.isArray(raw.tags)) {
+    for (const t of raw.tags) {
+      if (t && typeof t === 'object') {
+        const id = (t as Record<string, unknown>)._id ?? (t as Record<string, unknown>).id;
+        if (String(id ?? '') === tagId) return true;
+      }
+    }
+  }
+  if (Array.isArray(raw.tagIds) && raw.tagIds.includes(tagId)) return true;
+  return false;
 }
 
 interface DayClientRow {
@@ -84,12 +109,15 @@ interface DayClientRow {
   program_client_id: string;
   client_id: string;
   client_name: string;
+  billing: ProgramBilling | null;
   staff_id: string | null;
   service_id: string | null;
   service_name: string | null;
   clockify_entry_id: string | null;
   book_error: string | null;
+  booked: boolean;
   entry_id: string | null;
+  entry_billable: boolean | null;
 }
 
 interface ProgramClientRow {
@@ -127,8 +155,19 @@ const ownDaySql = (param: number) => `(
   )
 )`;
 
+/**
+ * Shared SQL predicate for whether a program row is booked in Clockify: `clockify_entry_id` is set
+ * and our mirror does NOT have a matching row marked `deleted_in_source_at`. A row whose mirror
+ * hasn't synced (or failed to mirror) still counts as booked so a retry never bills twice.
+ */
+export const isBookedSql = (entryIdCol: string, wsCol: string) =>
+  `(${entryIdCol} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM clockify_time_entries _te WHERE _te.workspace_id = ${wsCol} AND _te.clockify_id = ${entryIdCol} AND _te.deleted_in_source_at IS NOT NULL))`;
+
+const syncedSinceErrorSql = (wsCol: string, errorAtCol: string) =>
+  `EXISTS (SELECT 1 FROM clockify_sync_runs _sr WHERE _sr.workspace_id = ${wsCol} AND _sr.status = 'succeeded' AND _sr.started_at > ${errorAtCol})`;
+
 /** Load a program detail tailored to the caller's permissions and scope. Throws 404 if missing or outside scope. */
-async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): Promise<ProgramDetail> {
+async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, programId: string): Promise<ProgramDetail> {
   const ownUserId = ownSessionsUserId(req);
   const isOwnOnly = ownUserId !== null;
   const canSeeBilling = !isOwnOnly && seesBillable(req);
@@ -163,11 +202,17 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
   const dayIds = dayRows.map((d) => d.id);
   const staffByDay = new Map<string, ProgramDayStaff[]>();
   const clientsByDay = new Map<string, ProgramDayClient[]>();
+  const checks =
+    canEdit && !isOwnOnly && dayIds.length > 0
+      ? await checkProgram(q, config.clockify.workspaceIds, config.timeZone, programId, prog.location, canSeeBilling)
+      : null;
 
   if (dayIds.length > 0) {
     const { rows: staffRows } = await q.query<DayStaffRow>(
       `SELECT pds.id, pds.day_id, pds.staff_id, st.name AS staff_name,
-              pds.clockify_entry_id, pds.book_error, te.id AS entry_id
+              pds.clockify_entry_id, pds.book_error,
+              ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')} AS booked,
+              te.id AS entry_id, te.raw AS entry_raw
          FROM program_day_staff pds
          JOIN staff st ON st.id = pds.staff_id
          LEFT JOIN clockify_time_entries te
@@ -177,10 +222,19 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
       [dayIds],
     );
     for (const r of staffRows) {
-      const booked = r.entry_id !== null;
+      const booked = r.booked;
+      const tagMissing = !isOwnOnly && booked && !!prog.clockify_tag_id && r.entry_raw !== null && !entryHasTag(r.entry_raw, prog.clockify_tag_id);
       const item: ProgramDayStaff = isOwnOnly
         ? { staffId: r.staff_id, name: r.staff_name, booked }
-        : { staffId: r.staff_id, name: r.staff_name, booked, entryId: r.entry_id, bookError: booked ? null : r.book_error };
+        : {
+            staffId: r.staff_id,
+            name: r.staff_name,
+            booked,
+            entryId: r.entry_id,
+            bookError: booked ? null : r.book_error,
+            ...(tagMissing ? { tagMissing: true } : {}),
+            ...(checks ? { warnings: checks.staffWarnings.get(`${r.day_id}|${r.staff_id}`) ?? [] } : {}),
+          };
       const list = staffByDay.get(r.day_id);
       if (list) list.push(item);
       else staffByDay.set(r.day_id, [item]);
@@ -188,8 +242,11 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
 
     const { rows: dcRows } = await q.query<DayClientRow>(
       `SELECT pdc.id, pdc.day_id, pdc.program_client_id, pc.client_id, c.name AS client_name,
+              pc.billing,
               pdc.staff_id, pdc.service_id, sv.name AS service_name,
-              pdc.clockify_entry_id, pdc.book_error, ce.id AS entry_id
+              pdc.clockify_entry_id, pdc.book_error,
+              ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')} AS booked,
+              ce.id AS entry_id, ce.billable AS entry_billable
          FROM program_day_clients pdc
          JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
          JOIN clients c ON c.id = pc.client_id
@@ -201,7 +258,8 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
       [dayIds],
     );
     for (const r of dcRows) {
-      const booked = r.entry_id !== null;
+      const booked = r.booked;
+      const notBillable = canSeeBilling && booked && r.billing === 'session' && r.entry_billable === false;
       const item: ProgramDayClient = canSeeBilling
         ? {
             clientId: r.client_id,
@@ -212,8 +270,14 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
             booked,
             entryId: r.entry_id,
             bookError: booked ? null : r.book_error,
+            ...(notBillable ? { notBillable: true } : {}),
+            ...(checks ? { warnings: checks.clientWarnings.get(`${r.day_id}|${r.client_id}`) ?? [] } : {}),
           }
-        : { clientId: r.client_id, name: r.client_name };
+        : {
+            clientId: r.client_id,
+            name: r.client_name,
+            ...(checks ? { warnings: checks.clientWarnings.get(`${r.day_id}|${r.client_id}`) ?? [] } : {}),
+          };
       const list = clientsByDay.get(r.day_id);
       if (list) list.push(item);
       else clientsByDay.set(r.day_id, [item]);
@@ -270,16 +334,20 @@ async function loadDetail(q: DbClient, req: FastifyRequest, programId: string): 
   };
 }
 
-export async function programRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
+export async function programRoutes(
+  app: FastifyInstance,
+  { config, db, jobs = null, clockify = null }: { config: Config; db: Db; jobs?: Pick<Jobs, 'requestClockifySync'> | null; clockify?: ClockifyClient | null },
+) {
   const read = requirePermission(db, APPOINTMENT_READ_PERMISSIONS);
   const plan = requirePermission(db, 'schedule.plan');
+  const publishPerm = requirePermission(db, 'schedule.publish');
   const billStatus = requirePermission(db, 'billing.status');
   const ws = config.clockify.workspaceIds;
 
   const audit = (
     req: FastifyRequest,
     q: DbClient,
-    action: 'programs.viewed' | 'program.viewed' | 'program.options_viewed' | 'program.created' | 'program.updated' | 'program.deleted',
+    action: 'programs.viewed' | 'program.viewed' | 'program.options_viewed' | 'program.created' | 'program.updated' | 'program.deleted' | 'program.booked',
     entityId: string | null,
     metadata: Record<string, unknown>,
     entityType = 'programs',
@@ -304,9 +372,8 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
          FROM program_days d
          JOIN program_day_staff pds ON pds.day_id = d.id AND pds.deleted_at IS NULL
          JOIN staff st ON st.id = pds.staff_id
-         JOIN clockify_time_entries te
-           ON te.workspace_id = st.workspace_id AND te.clockify_id = pds.clockify_entry_id AND te.deleted_in_source_at IS NULL
         WHERE d.program_id = $1 AND d.deleted_at IS NULL
+          AND ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')}
         LIMIT 1`,
       [programId],
     );
@@ -320,9 +387,8 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
          JOIN program_day_clients pdc ON pdc.day_id = d.id AND pdc.deleted_at IS NULL
          JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
          JOIN clients c ON c.id = pc.client_id
-         JOIN clockify_time_entries ce
-           ON ce.workspace_id = c.workspace_id AND ce.clockify_id = pdc.clockify_entry_id AND ce.deleted_in_source_at IS NULL
         WHERE d.program_id = $1 AND d.deleted_at IS NULL
+          AND ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')}
         LIMIT 1`,
       [programId],
     );
@@ -355,25 +421,21 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
          SELECT vd.program_id,
                 count(DISTINCT pds.staff_id)::int AS staff_count,
                 count(*)::int AS staff_slots,
-                count(te.id)::int AS staff_booked
+                count(*) FILTER (WHERE ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')})::int AS staff_booked
            FROM visible_days vd
            JOIN program_day_staff pds ON pds.day_id = vd.id AND pds.deleted_at IS NULL
            JOIN staff st ON st.id = pds.staff_id
-           LEFT JOIN clockify_time_entries te
-             ON te.workspace_id = st.workspace_id AND te.clockify_id = pds.clockify_entry_id AND te.deleted_in_source_at IS NULL
           GROUP BY vd.program_id
        ),
        client_day_agg AS (
          SELECT vd.program_id,
                 count(DISTINCT pc.client_id)::int AS day_client_count,
                 count(*) FILTER (WHERE pc.billing = 'session')::int AS client_session_slots,
-                count(ce.id) FILTER (WHERE pc.billing = 'session')::int AS client_session_booked
+                count(*) FILTER (WHERE pc.billing = 'session' AND ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')})::int AS client_session_booked
            FROM visible_days vd
            JOIN program_day_clients pdc ON pdc.day_id = vd.id AND pdc.deleted_at IS NULL
            JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
            JOIN clients c ON c.id = pc.client_id
-           LEFT JOIN clockify_time_entries ce
-             ON ce.workspace_id = c.workspace_id AND ce.clockify_id = pdc.clockify_entry_id AND ce.deleted_in_source_at IS NULL
           GROUP BY vd.program_id
        ),
        roster_agg AS (
@@ -494,7 +556,7 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
   /** One program's detail. */
   app.get('/api/programs/:id', { preHandler: read }, async (req): Promise<ProgramDetail> => {
     const { id } = idParams.parse(req.params);
-    const detail = await loadDetail(db, req, id);
+    const detail = await loadDetail(db, config, req, id);
     await audit(req, db, 'program.viewed', id, {
       days: detail.days.length,
       clients: detail.clients.length,
@@ -523,7 +585,7 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
         hasLocation: input.location !== null,
         hasRoom: input.room !== null,
       });
-      return loadDetail(tx, req, programId);
+      return loadDetail(tx, config, req, programId);
     });
     return reply.code(201).send(detail);
   });
@@ -541,13 +603,16 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
         clockify_tag_name: string | null;
         location: string | null;
         room: string | null;
+        booking_running: boolean;
       }>(
-        `SELECT name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room
+        `SELECT name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room,
+                ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
            FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
         [id],
       );
       const before = rows[0];
       if (!before) throw notFound();
+      if (before.booking_running) throw bookingRunning();
 
       const next = {
         name: input.name !== undefined ? input.name : before.name,
@@ -575,6 +640,9 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
       if (changed.some((k) => k !== 'name')) {
         if (await hasBookedStaff(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
       }
+      if (changed.some((k) => k === 'location' || k === 'room')) {
+        if (await hasBookedClient(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
+      }
 
       if (input.clientId !== undefined && input.clientId !== null && input.clientId !== before.client_id) {
         await assertValidClient(tx, input.clientId);
@@ -592,7 +660,7 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
         );
         await audit(req, tx, 'program.updated', id, { changed });
       }
-      return loadDetail(tx, req, id);
+      return loadDetail(tx, config, req, id);
     });
   });
 
@@ -601,8 +669,12 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
     const { id } = idParams.parse(req.params);
     const canBill = seesBillable(req);
     await withTransaction(db, async (tx) => {
-      const { rowCount } = await tx.query(`SELECT 1 FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
-      if (!rowCount) throw notFound();
+      const { rows } = await tx.query<{ booking_running: boolean }>(
+        `SELECT ${LIVE_BOOKING_CLAIM_SQL} AS booking_running FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+        [id],
+      );
+      if (!rows[0]) throw notFound();
+      if (rows[0].booking_running) throw bookingRunning();
 
       if (await hasBookedStaff(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
       if (await hasBookedClient(tx, id)) {
@@ -648,13 +720,15 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
     }
 
     return withTransaction(db, async (tx) => {
-      const { rows: progRows } = await tx.query<{ version: string }>(
-        `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version
+      const { rows: progRows } = await tx.query<{ version: string; booking_running: boolean }>(
+        `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version,
+                ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
            FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
         [id],
       );
       const prog = progRows[0];
       if (!prog) throw notFound();
+      if (prog.booking_running) throw bookingRunning();
       if (prog.version !== input.version) {
         throw new HttpError(409, 'changed', 'Someone else changed this program. Reload the page and try again.');
       }
@@ -699,11 +773,10 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
           clockify_entry_id: string | null;
           booked: boolean;
         }>(
-          `SELECT pds.id, pds.day_id, pds.staff_id, pds.clockify_entry_id, (te.id IS NOT NULL) AS booked
+          `SELECT pds.id, pds.day_id, pds.staff_id, pds.clockify_entry_id,
+                  ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')} AS booked
              FROM program_day_staff pds
              JOIN staff st ON st.id = pds.staff_id
-             LEFT JOIN clockify_time_entries te
-               ON te.workspace_id = st.workspace_id AND te.clockify_id = pds.clockify_entry_id AND te.deleted_in_source_at IS NULL
             WHERE pds.day_id = ANY($1::uuid[]) AND pds.deleted_at IS NULL`,
           [existingDayIds],
         );
@@ -727,12 +800,10 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
           booked: boolean;
         }>(
           `SELECT pdc.id, pdc.day_id, pdc.program_client_id, pc.client_id, pdc.staff_id, pdc.service_id,
-                  pdc.clockify_entry_id, (ce.id IS NOT NULL) AS booked
+                  pdc.clockify_entry_id, ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')} AS booked
              FROM program_day_clients pdc
              JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
              JOIN clients c ON c.id = pc.client_id
-             LEFT JOIN clockify_time_entries ce
-               ON ce.workspace_id = c.workspace_id AND ce.clockify_id = pdc.clockify_entry_id AND ce.deleted_in_source_at IS NULL
             WHERE pdc.day_id = ANY($1::uuid[]) AND pdc.deleted_at IS NULL`,
           [existingDayIds],
         );
@@ -1037,7 +1108,7 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
           const prev = prevStaffMap.get(staffId);
           if (prev) {
             if (!prev.booked && prev.clockify_entry_id !== null && timingChanged) {
-              await tx.query(`UPDATE program_day_staff SET clockify_entry_id = NULL, book_error = NULL, updated_by = $2 WHERE id = $1`, [
+              await tx.query(`UPDATE program_day_staff SET clockify_entry_id = NULL, book_error = NULL, book_error_at = NULL, updated_by = $2 WHERE id = $1`, [
                 prev.id,
                 userId,
               ]);
@@ -1070,7 +1141,7 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
             if (fieldsChanged || clearStaleEntry) {
               await tx.query(
                 clearStaleEntry
-                  ? `UPDATE program_day_clients SET staff_id = $2, service_id = $3, clockify_entry_id = NULL, book_error = NULL, updated_by = $4 WHERE id = $1`
+                  ? `UPDATE program_day_clients SET staff_id = $2, service_id = $3, clockify_entry_id = NULL, book_error = NULL, book_error_at = NULL, updated_by = $4 WHERE id = $1`
                   : `UPDATE program_day_clients SET staff_id = $2, service_id = $3, updated_by = $4 WHERE id = $1`,
                 [rdc.prev.id, rdc.staffId, rdc.serviceId, userId],
               );
@@ -1095,7 +1166,333 @@ export async function programRoutes(app: FastifyInstance, { config, db }: { conf
         clientAssignments: totalClientAssignments,
       });
 
-      return loadDetail(tx, req, id);
+      return loadDetail(tx, config, req, id);
     });
+  });
+
+  interface BookStaffRow {
+    id: string;
+    day_id: string;
+    staff_id: string;
+    old_clockify_entry_id: string | null;
+    book_error: string | null;
+    synced_since_error: boolean;
+    start_at: Date;
+    end_at: Date;
+    workspace_id: string;
+    clockify_user_id: string;
+    staff_name: string;
+    project_workspace_id: string;
+    project_id: string;
+    service_name: string;
+    excluded: boolean;
+  }
+
+  interface BookClientRow extends BookStaffRow {
+    client_id: string;
+    billing: ProgramBilling | null;
+  }
+
+  type BookTask = ({ kind: 'staff' } & BookStaffRow) | ({ kind: 'client' } & BookClientRow);
+
+  /**
+   * Book all unbooked rows of a program to Clockify (step 2):
+   * - program_day_staff -> billable entry on program's project + service + tag
+   * - program_day_clients (billing = 'session' ONLY) -> billable entry on client's project + service, NO tag
+   * - prepaid clients NEVER create, link or touch anything in Clockify.
+   */
+  app.post('/api/programs/:id/book', { preHandler: [publishPerm, billStatus] }, async (req): Promise<ProgramBookResult> => {
+    const { id } = idParams.parse(req.params);
+    const input = programBookSchema.parse(req.body);
+    if (!clockify) throw new HttpError(409, 'not_configured', 'Clockify isn’t connected, so this program can’t be booked.');
+    const api = clockify;
+    const userId = req.auth!.user.id;
+
+    const prog = await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{
+        id: string;
+        version: string;
+        client_id: string | null;
+        service_id: string | null;
+        clockify_tag_id: string | null;
+        clockify_tag_name: string | null;
+        location: string | null;
+        room: string | null;
+        booking_running: boolean;
+      }>(
+        `SELECT id,
+                to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version,
+                client_id, service_id, clockify_tag_id, clockify_tag_name, location, room,
+                ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
+           FROM programs
+          WHERE id = $1 AND deleted_at IS NULL
+          FOR UPDATE`,
+        [id],
+      );
+      const p = rows[0];
+      if (!p) throw notFound();
+      if (p.booking_running) throw bookingRunning();
+      if (p.version !== input.version) {
+        throw new HttpError(409, 'changed', 'Someone else changed this program. Reload the page and try again.');
+      }
+
+      // Validate everything before writing anything (400, no names).
+      const { rows: dayCountRows } = await tx.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM program_days WHERE program_id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      if (dayCountRows[0]!.n === 0) {
+        throw new HttpError(400, 'no_days', 'Add at least one day before booking.');
+      }
+
+      const { rowCount: unsetBilling } = await tx.query(
+        `SELECT 1 FROM program_clients WHERE program_id = $1 AND deleted_at IS NULL AND billing IS NULL LIMIT 1`,
+        [id],
+      );
+      if (unsetBilling) {
+        throw new HttpError(400, 'billing_not_set', 'Choose Prepaid or Regular session for every client before booking.');
+      }
+
+      const { rowCount: anyStaff } = await tx.query(
+        `SELECT 1 FROM program_day_staff pds
+           JOIN program_days d ON d.id = pds.day_id AND d.deleted_at IS NULL
+          WHERE d.program_id = $1 AND pds.deleted_at IS NULL
+          LIMIT 1`,
+        [id],
+      );
+      if (anyStaff && (!p.client_id || !p.service_id || !p.clockify_tag_id)) {
+        throw new HttpError(400, 'details_missing', 'Choose a project, service and tag before booking therapists.');
+      }
+
+      const { rowCount: incompleteSession } = await tx.query(
+        `SELECT 1 FROM program_day_clients pdc
+           JOIN program_days d ON d.id = pdc.day_id AND d.deleted_at IS NULL
+           JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
+          WHERE d.program_id = $1 AND pdc.deleted_at IS NULL
+            AND pc.billing = 'session'
+            AND (pdc.staff_id IS NULL OR pdc.service_id IS NULL)
+          LIMIT 1`,
+        [id],
+      );
+      if (incompleteSession) {
+        throw new HttpError(400, 'session_incomplete', 'Choose a therapist and service for every regular session before booking.');
+      }
+
+      const { rowCount: claimed } = await tx.query(
+        `UPDATE programs SET booking_at = now()
+          WHERE id = $1 AND (booking_at IS NULL OR booking_at < now() - interval '10 minutes')`,
+        [id],
+      );
+      if (!claimed) throw bookingRunning();
+      return p;
+    });
+
+    let created = 0;
+    let matched = 0;
+    const errors = new Map<string, number>();
+
+    try {
+      const customFields: EntryUpdate['customFields'] = [];
+      if (prog.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: prog.location });
+      if (prog.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: prog.room });
+
+      const staffRows =
+        prog.client_id && prog.service_id
+          ? (
+              await db.query<BookStaffRow>(
+                `SELECT pds.id, pds.day_id, pds.staff_id, pds.clockify_entry_id AS old_clockify_entry_id,
+                        pds.book_error, ${syncedSinceErrorSql('st.workspace_id', 'pds.book_error_at')} AS synced_since_error,
+                        (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
+                        ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
+                        st.workspace_id, st.clockify_user_id, st.name AS staff_name,
+                        c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
+                        sv.name AS service_name,
+                        ${excludedSql('pds.staff_id', 'p.client_id')} AS excluded
+                   FROM program_day_staff pds
+                   JOIN program_days d ON d.id = pds.day_id AND d.deleted_at IS NULL
+                   JOIN programs p ON p.id = d.program_id AND p.deleted_at IS NULL
+                   JOIN staff st ON st.id = pds.staff_id
+                   JOIN clients c ON c.id = p.client_id
+                   JOIN services sv ON sv.id = p.service_id
+                  WHERE d.program_id = $1 AND pds.deleted_at IS NULL
+                    AND NOT ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')}
+                  ORDER BY d.on_date, d.start_time, pds.id`,
+                [id, config.timeZone],
+              )
+            ).rows
+          : [];
+
+      // Explicit SQL guard: only billing = 'session' clients are ever selected; prepaid clients never touch Clockify.
+      const clientRows = (
+        await db.query<BookClientRow>(
+          `SELECT pdc.id, pdc.day_id, pdc.staff_id, pc.client_id, pc.billing,
+                  pdc.clockify_entry_id AS old_clockify_entry_id,
+                  pdc.book_error, ${syncedSinceErrorSql('st.workspace_id', 'pdc.book_error_at')} AS synced_since_error,
+                  (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
+                  ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
+                  st.workspace_id, st.clockify_user_id, st.name AS staff_name,
+                  c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
+                  sv.name AS service_name,
+                  ${excludedSql('pdc.staff_id', 'pc.client_id')} AS excluded
+             FROM program_day_clients pdc
+             JOIN program_days d ON d.id = pdc.day_id AND d.deleted_at IS NULL
+             JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
+             JOIN staff st ON st.id = pdc.staff_id
+             JOIN clients c ON c.id = pc.client_id
+             JOIN services sv ON sv.id = pdc.service_id
+            WHERE d.program_id = $1 AND pdc.deleted_at IS NULL
+              AND pc.billing = 'session'
+              AND NOT ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')}
+            ORDER BY d.on_date, d.start_time, pdc.id`,
+          [id, config.timeZone],
+        )
+      ).rows;
+
+      const tasks: BookTask[] = [
+        ...staffRows.map((r) => ({ kind: 'staff' as const, ...r })),
+        ...clientRows.map((r) => ({ kind: 'client' as const, ...r })),
+      ];
+
+      // Clockify's active project and task lists, fetched once per workspace / project for this run.
+      const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
+      const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
+      const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
+
+      const fail = async (t: BookTask, code: string) => {
+        errors.set(code, (errors.get(code) ?? 0) + 1);
+        await db.query(
+          t.kind === 'staff'
+            ? `UPDATE program_day_staff SET book_error = $2, book_error_at = now(), updated_by = $3 WHERE id = $1`
+            : `UPDATE program_day_clients SET book_error = $2, book_error_at = now(), updated_by = $3 WHERE id = $1`,
+          [t.id, code, userId],
+        );
+      };
+      const clearOldEntry = (t: BookTask) =>
+        db.query(
+          t.kind === 'staff'
+            ? `UPDATE program_day_staff SET clockify_entry_id = NULL, updated_by = $2 WHERE id = $1 AND clockify_entry_id = $3`
+            : `UPDATE program_day_clients SET clockify_entry_id = NULL, updated_by = $2 WHERE id = $1 AND clockify_entry_id = $3`,
+          [t.id, userId, t.old_clockify_entry_id],
+        );
+      const link = (t: BookTask, entryId: string) =>
+        db.query(
+          t.kind === 'staff'
+            ? `UPDATE program_day_staff SET clockify_entry_id = $2, book_error = NULL, book_error_at = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`
+            : `UPDATE program_day_clients SET clockify_entry_id = $2, book_error = NULL, book_error_at = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`,
+          [t.id, entryId, userId],
+        );
+
+      const one = async (t: BookTask) => {
+        // Explicit code guard: prepaid clients NEVER create, link or touch anything in Clockify.
+        if (t.kind === 'client' && t.billing !== 'session') return;
+
+        // Clockify may have saved an unconfirmed entry: wait for a successful sync that started after it was marked.
+        if (t.book_error === 'unconfirmed' && !t.synced_since_error) {
+          errors.set('unconfirmed', (errors.get('unconfirmed') ?? 0) + 1);
+          return;
+        }
+
+        // If the previously linked entry was deleted in Clockify, clear it before booking again.
+        if (t.old_clockify_entry_id !== null) await clearOldEntry(t);
+
+        if (t.excluded) return fail(t, 'client_excluded');
+        if (t.workspace_id !== t.project_workspace_id) return fail(t, 'client_not_in_clockify');
+
+        let project: { id: string; name: string } | undefined;
+        let clockifyTask: { id: string; name: string } | undefined;
+        try {
+          project = (await projectsOf(t.workspace_id)).find((p) => p.id === t.project_id);
+          if (project) clockifyTask = (await tasksOf(t.workspace_id, project.id)).find((tk) => tk.name === t.service_name);
+        } catch (err) {
+          if (!(err instanceof ClockifyError)) throw err;
+          return fail(t, 'clockify_failed');
+        }
+        if (!project) return fail(t, 'client_not_in_clockify');
+        if (!clockifyTask) return fail(t, 'service_not_on_project');
+
+        const res = await bookSession({
+          db,
+          api,
+          req,
+          workspaceId: t.workspace_id,
+          workspaceIds: ws,
+          staff: { clockifyUserId: t.clockify_user_id, name: t.staff_name },
+          project,
+          task: clockifyTask,
+          tags: t.kind === 'staff' && prog.clockify_tag_id ? [{ id: prog.clockify_tag_id, name: prog.clockify_tag_name ?? '' }] : [],
+          billable: true,
+          start: t.start_at,
+          end: t.end_at,
+          location: prog.location,
+          room: prog.room,
+          customFields,
+          checkRoom: false,
+          onCreated: async (createdEntry) => {
+            await link(t, createdEntry.id);
+          },
+          auditMetadata: {
+            programId: id,
+            programDayId: t.day_id,
+            ...(t.kind === 'staff' ? { programDayStaffId: t.id } : { programDayClientId: t.id }),
+          },
+        });
+
+        if (res.status === 'duplicate') {
+          try {
+            await link(t, res.entry.clockifyId);
+            matched++;
+          } catch (err) {
+            if ((err as { code?: string }).code !== '23505') throw err;
+            await fail(t, 'already_linked');
+          }
+          return;
+        }
+        if (res.status === 'failed') return fail(t, res.code);
+        created++;
+      };
+
+      const queue = [...tasks];
+      let firstErr: unknown;
+      let aborted = false;
+      await Promise.allSettled(
+        Array.from({ length: Math.min(BOOK_CONCURRENCY, queue.length) }, async () => {
+          while (!aborted) {
+            const t = queue.shift();
+            if (t === undefined) break;
+            try {
+              await one(t);
+            } catch (err) {
+              if (!aborted) {
+                aborted = true;
+                firstErr = err;
+              }
+              return;
+            }
+          }
+        }),
+      );
+      if (aborted) throw firstErr;
+    } finally {
+      await db.query(`UPDATE programs SET booking_at = NULL WHERE id = $1`, [id]);
+    }
+
+    const failed = [...errors.values()].reduce((a, b) => a + b, 0);
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'program.booked',
+      outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
+      entityType: 'programs',
+      entityId: id,
+      metadata: { created, matched, failed },
+    });
+    if ((created > 0 || errors.has('unconfirmed')) && jobs) {
+      await jobs.requestClockifySync(userId, { delaySeconds: RESYNC_DELAY_SECONDS }).catch((err: Error) => {
+        req.log.warn({ err: { message: err.message } }, 'clockify: could not queue a sync after booking a program');
+      });
+    }
+
+    const detail = await loadDetail(db, config, req, id);
+    return { detail, created, matched, failed, errors: [...errors].map(([code, count]) => ({ code, count })) };
   });
 }

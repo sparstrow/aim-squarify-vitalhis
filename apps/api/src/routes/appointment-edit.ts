@@ -29,7 +29,7 @@ import { HttpError } from '../lib/errors.ts';
 import type { Jobs } from '../jobs/index.ts';
 import { norm, roomOccupancy } from './locations.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
-import { mirrorCreatedEntry } from '../clockify/mirror.ts';
+import { bookSession } from '../lib/book-session.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
@@ -48,8 +48,6 @@ const RESYNC_DELAY_SECONDS = 20;
 const BULK_CONCURRENCY = 4;
 /** The client, service and tag lists serve both the edit form and the booking form. */
 const EDIT_OR_CREATE = ['appointments.edit', 'appointments.create'] as const;
-/** Matches no session: room checks for a session that doesn't exist yet. */
-const NO_SESSION = '00000000-0000-0000-0000-000000000000';
 
 interface EntryRow {
   id: string;
@@ -752,75 +750,27 @@ export async function appointmentEditRoutes(
         const start = new Date(c.sessions[i]!.start);
         const end = new Date(c.sessions[i]!.end);
 
-        // Booking twice (a double click, or a series sent again) would bill twice.
-        const { rowCount } = await db.query(
-          `SELECT 1 FROM clockify_time_entries
-            WHERE workspace_id = $1 AND clockify_user_id = $2 AND clockify_project_id = $3
-              AND start_at = $4 AND end_at = $5 AND deleted_in_source_at IS NULL
-            LIMIT 1`,
-          [ws, staff.clockify_user_id, c.projectId, start, end],
-        );
-        if (rowCount) return fail(i, 'skipped', 'duplicate', 'This session is already booked.');
-
-        // A known room must have space (an assistant, supervisor or dyad joins one already there).
-        if (location && room) {
-          const occ = await roomOccupancy(db, config.clockify.workspaceIds, {
-            excludeId: NO_SESSION,
-            staff: staff.clockify_user_id,
-            client: c.projectId,
-            start,
-            end,
-            location,
-          });
-          if (occ?.rooms.find((r) => norm(r.room.clockifyValue) === norm(room))?.full)
-            return fail(i, 'failed', 'room_full', 'That room is full at this time.');
-        }
-
-        let created: ApiEntry;
-        try {
-          created = await api.createEntry(ws, staff.clockify_user_id, {
-            start: start.toISOString(),
-            end: end.toISOString(),
-            billable,
-            description: '',
-            projectId: project.id,
-            taskId: task.id,
-            tagIds,
-            customFields,
-          });
-        } catch (err) {
-          if (!(err instanceof ClockifyError)) throw err;
-          const code =
-            err.code === 'unknown_outcome' ? 'unconfirmed' : err.code === 'plan_date_range' ? 'plan_date_range' : err.status === 403 ? 'locked' : 'clockify_failed';
-          return fail(i, 'failed', code, err.message);
-        }
-
-        // Clockify has it. Mirror its answer here so it shows straight away.
-        const id = await withTransaction(db, async (tx) => {
-          const newId = await mirrorCreatedEntry(tx, {
-            workspaceId: ws,
-            created,
-            staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
-            project,
-            task,
-            tags: tagList,
-            billable,
-            end: end.toISOString(),
-            customFields,
-            location,
-            room,
-          });
-          await writeAudit(tx, {
-            ...auditContext(req),
-            action: 'appointment.created',
-            outcome: 'success',
-            entityType: 'clockify_time_entries',
-            entityId: newId,
-            ...(bulk ? { metadata: { bulk: true } } : {}),
-          });
-          return newId;
+        const res = await bookSession({
+          db,
+          api,
+          req,
+          workspaceId: ws,
+          workspaceIds: config.clockify.workspaceIds,
+          staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
+          project,
+          task,
+          tags: tagList,
+          billable,
+          start,
+          end,
+          location,
+          room,
+          customFields,
+          auditMetadata: bulk ? { bulk: true } : undefined,
         });
-        results[i] = { start: c.sessions[i]!.start, status: 'created', id };
+        if (res.status === 'duplicate') return fail(i, 'skipped', 'duplicate', res.message);
+        if (res.status === 'failed') return fail(i, 'failed', res.code, res.message);
+        results[i] = { start: c.sessions[i]!.start, status: 'created', id: res.id };
       },
     );
 

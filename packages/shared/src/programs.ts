@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { draftWarningSchema, isWarningNote } from './schedule.ts';
 
 /**
  * Programs & events (step 1): camps and multi-day group programs. Each day has therapists (one
@@ -123,6 +124,25 @@ export const programPlanSchema = z
   );
 export type ProgramPlanInput = z.input<typeof programPlanSchema>;
 
+/** POST /api/programs/:id/book: book all unbooked rows of a program to Clockify. */
+export const programBookSchema = z.object({ version: z.string().min(1) }).strict();
+export type ProgramBookInput = z.input<typeof programBookSchema>;
+
+/** Warnings on a program day's therapist or client row (reuses DraftWarning where it fits). */
+export const programWarningSchema = z.union([
+  draftWarningSchema,
+  /** Live, non-cancelled Clockify session(s) for this client overlapping this program day (not the program's own). */
+  z.object({ kind: z.literal('client_has_session'), count: z.number().int().positive() }),
+  /** Info: this session client's therapist is also on the day's therapist list (Clockify will count both). */
+  z.object({ kind: z.literal('camp_overlap') }),
+]);
+export type ProgramWarning = z.infer<typeof programWarningSchema>;
+
+export const clientHasSessionText = (count: number) =>
+  count === 1 ? 'Has another session in Clockify at this time' : `Has ${count} other sessions in Clockify at this time`;
+export const CAMP_OVERLAP_TEXT = 'Therapist is also on the program’s staff list for this day (Clockify will count both)';
+export const isProgramWarningNote = (w: ProgramWarning) => isWarningNote(w) || w.kind === 'camp_overlap';
+
 // ─── Read models ───
 
 export const programSummarySchema = z.object({
@@ -155,6 +175,8 @@ export const programDayStaffSchema = z.object({
   booked: z.boolean(),
   entryId: z.string().uuid().nullable().optional(),
   bookError: z.string().nullable().optional(),
+  tagMissing: z.boolean().optional(),
+  warnings: z.array(programWarningSchema).optional(),
 });
 export type ProgramDayStaff = z.infer<typeof programDayStaffSchema>;
 
@@ -167,6 +189,8 @@ export const programDayClientSchema = z.object({
   booked: z.boolean().optional(),
   entryId: z.string().uuid().nullable().optional(),
   bookError: z.string().nullable().optional(),
+  notBillable: z.boolean().optional(),
+  warnings: z.array(programWarningSchema).optional(),
 });
 export type ProgramDayClient = z.infer<typeof programDayClientSchema>;
 
@@ -195,6 +219,15 @@ export const programDetailSchema = z.object({
   days: z.array(programDetailDaySchema),
 });
 export type ProgramDetail = z.infer<typeof programDetailSchema>;
+
+export const programBookResultSchema = z.object({
+  detail: programDetailSchema,
+  created: z.number().int(),
+  matched: z.number().int(),
+  failed: z.number().int(),
+  errors: z.array(z.object({ code: z.string(), count: z.number().int() })),
+});
+export type ProgramBookResult = z.infer<typeof programBookResultSchema>;
 
 const namedOption = z.object({ id: z.string().uuid(), name: z.string() });
 

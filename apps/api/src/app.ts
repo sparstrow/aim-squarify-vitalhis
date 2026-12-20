@@ -163,7 +163,7 @@ export async function buildApp({
   await app.register(standingSessionRoutes, { config, db });
   await app.register(standingSessionListRoutes, { config, db });
   await app.register(draftWeekRoutes, { config, db, jobs, clockify: clockifyClient });
-  await app.register(programRoutes, { config, db });
+  await app.register(programRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });

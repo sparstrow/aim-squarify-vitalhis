@@ -63,12 +63,14 @@ interface EntryRow {
  * Grouping issues per draft: each client's week is their drafts plus what's in Clockify for them and
  * their siblings, not cancelled.
  */
-async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[]) {
+async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[], ignore: readonly string[]) {
   const out = new Map<string, DraftWarning[]>();
   const grouping = await loadGrouping(q, [...new Set(drafts.map((d) => d.clientId))]);
   if (!grouping.size) return out;
   const rules = await loadNameRules(q);
-  const first = drafts.map((d) => d.date).sort()[0]!;
+  const dates = drafts.map((d) => d.date).sort();
+  const first = dates[0]!;
+  const last = dates[dates.length - 1]!;
   const { rows: booked } = await q.query<{ client_id: string; day: string; start: number; minutes: number; location: string | null; task_name: string | null }>(
     `SELECT c.id AS client_id, to_char(e.start_at AT TIME ZONE $3, 'YYYY-MM-DD') AS day,
             (extract(hour FROM e.start_at AT TIME ZONE $3) * 60 + extract(minute FROM e.start_at AT TIME ZONE $3))::int AS start,
@@ -78,8 +80,10 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
       WHERE c.id = ANY($1::uuid[]) AND e.workspace_id = ANY($2::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
         AND NOT ${cancelledSql('e', rules)}
         AND e.start_at >= date_trunc('week', $4::date)::timestamp AT TIME ZONE $3
-        AND e.start_at < (date_trunc('week', $4::date) + interval '7 days') AT TIME ZONE $3`,
-    [groupedIds(grouping), ws, timeZone, first],
+        AND e.start_at < (date_trunc('week', $5::date) + interval '7 days') AT TIME ZONE $3${
+          ignore.length ? `\n        AND NOT (e.id::text = ANY($6::text[]) OR e.clockify_id = ANY($6::text[]))` : ''
+        }`,
+    ignore.length ? [groupedIds(grouping), ws, timeZone, first, last, ignore] : [groupedIds(grouping), ws, timeZone, first, last],
   );
   const sessions = [
     ...booked.map((b) => ({ id: null, client: b.client_id, session: groupSession(rules, b.day, b.start, b.start + b.minutes, b.location, b.task_name) })),
@@ -90,10 +94,21 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
   return out;
 }
 
-/** Warnings per draft session id. `ws`: the configured workspaces. */
-export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: string, drafts: readonly DraftToCheck[]): Promise<Map<string, DraftWarning[]>> {
+/**
+ * Warnings per draft session id. `ws`: the configured workspaces.
+ * Optional `ignoreEntryIds`: our `clockify_time_entries.id` UUIDs or Clockify `clockify_id` strings
+ * to exclude (e.g. a program's own linked entries).
+ */
+export async function checkDrafts(
+  q: DbClient,
+  ws: readonly string[],
+  timeZone: string,
+  drafts: readonly DraftToCheck[],
+  ignoreEntryIds?: readonly string[],
+): Promise<Map<string, DraftWarning[]>> {
   const out = new Map<string, DraftWarning[]>();
   if (!drafts.length) return out;
+  const ignore = ignoreEntryIds?.length ? [...new Set(ignoreEntryIds.filter(Boolean))] : [];
   const rules = await loadNameRules(q);
   const staffIds = [...new Set(drafts.map((d) => d.staffId))];
   const dates = drafts.map((d) => d.date).sort();
@@ -115,18 +130,24 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
     `SELECT e.start_at, e.end_at, e.workspace_id, e.clockify_user_id, e.clockify_project_id, e.task_name, NULLIF(e.location, '') AS location, NULLIF(e.room, '') AS room
        FROM clockify_time_entries e
       WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL
-        AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2`,
-    [ws, from, to],
+        AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2${
+          ignore.length ? `\n        AND NOT (e.id::text = ANY($4::text[]) OR e.clockify_id = ANY($4::text[]))` : ''
+        }`,
+    ignore.length ? [ws, from, to, ignore] : [ws, from, to],
   );
   // "No new clients": pairs (staff, client project) that have had a session, for those staff only.
   const picky = drafts.filter((d) => d.bookingStatus === 'no_new_clients' && d.clockifyUserId);
   const seen = new Set<string>();
   if (picky.length) {
+    const pickyStaff = [...new Set(picky.map((d) => d.clockifyUserId!))];
+    const pickyProjects = [...new Set(picky.map((d) => d.projectId))];
     const { rows } = await q.query<{ u: string; p: string; w: string }>(
       `SELECT DISTINCT e.clockify_user_id AS u, e.clockify_project_id AS p, e.workspace_id AS w
          FROM clockify_time_entries e
-        WHERE e.deleted_in_source_at IS NULL AND e.clockify_user_id = ANY($1::text[]) AND e.clockify_project_id = ANY($2::text[])`,
-      [[...new Set(picky.map((d) => d.clockifyUserId!))], [...new Set(picky.map((d) => d.projectId))]],
+        WHERE e.deleted_in_source_at IS NULL AND e.clockify_user_id = ANY($1::text[]) AND e.clockify_project_id = ANY($2::text[])${
+          ignore.length ? `\n          AND NOT (e.id::text = ANY($3::text[]) OR e.clockify_id = ANY($3::text[]))` : ''
+        }`,
+      ignore.length ? [pickyStaff, pickyProjects, ignore] : [pickyStaff, pickyProjects],
     );
     for (const r of rows) seen.add(`${r.w}|${r.u}|${r.p}`);
   }
@@ -150,7 +171,7 @@ export async function checkDrafts(q: DbClient, ws: readonly string[], timeZone: 
     [drafts.map((d) => d.id)],
   );
   const changed = new Set(moved.map((m) => m.id));
-  const grouped = await draftGrouping(q, ws, timeZone, drafts);
+  const grouped = await draftGrouping(q, ws, timeZone, drafts, ignore);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
