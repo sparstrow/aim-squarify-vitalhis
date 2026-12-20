@@ -112,6 +112,8 @@ export const areaOf = (pathname: string): SettingsArea | undefined => SETTINGS_A
 
 /** The areas and pages this person may open (a group or area with none left is dropped). */
 export function visibleAreas(permissions: readonly Permission[]): SettingsArea[] {
+  // The whole Settings area needs Settings access (Owner and Admin), on top of each page's own permission.
+  if (!allowedTo(permissions, 'settings.access')) return [];
   return SETTINGS_AREAS.map((a) => ({
     ...a,
     groups: a.groups.map((g) => ({ ...g, pages: g.pages.filter((p) => allowedTo(permissions, p.permission)) })).filter((g) => g.pages.length),

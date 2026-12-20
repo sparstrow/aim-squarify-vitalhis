@@ -10,7 +10,8 @@ import type { Ai } from '../src/lib/ai.ts';
 
 /** Admin connection used only to (re)create the throwaway test database. */
 const ADMIN_URL = process.env.TEST_ADMIN_DATABASE_URL ?? 'postgres://vitalhis:vitalhis_dev_only@localhost:15432/vitalhis';
-const TEST_DB = 'vitalhis_test';
+/** Override (TEST_DB_NAME) to run several test runs side by side without sharing a database. */
+const TEST_DB = process.env.TEST_DB_NAME ?? 'vitalhis_test';
 
 export interface TestCtx {
   app: FastifyInstance;

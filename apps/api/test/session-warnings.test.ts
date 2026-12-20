@@ -1,0 +1,178 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DraftWarning, SessionWarnings, SessionWarningsList } from '@vitalhis/shared';
+import { createUser } from '../src/users/create.ts';
+import { clinicToday } from '../src/lib/clinic-time.ts';
+import { setup, signIn, type TestCtx } from './helpers.ts';
+
+const WS = 'ws-warn';
+const pw = 'password-1234';
+const SCHEDULER = { email: 'sched@example.test', name: 'Sched', role: 'scheduler' as const, password: pw };
+const STAFF = { email: 'staff@example.test', name: 'Staff', role: 'staff' as const, password: pw };
+
+let t: TestCtx;
+const h: Record<string, Record<string, string>> = {};
+const get = (url: string, headers: Record<string, string>) => t.app.inject({ method: 'GET', url, headers });
+const lastAudit = async (action: string) => (await t.db.query(`SELECT entity_type, entity_id, metadata FROM audit_log WHERE action = $1 ORDER BY id DESC LIMIT 1`, [action])).rows[0];
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+// A Monday two to three weeks from today (clinic time), so every date is in the future.
+let today = '';
+let M = '';
+const day = (n: number) => addDays(M, n);
+
+let entry = 0;
+const session = async (project: string, user: string, date: string, start: string, minutes: number, place: { location?: string; room?: string } = {}, task = 'OT - Clinic') => {
+  const { rows } = await t.db.query<{ id: string }>(
+    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, location, room, raw, source_hash)
+     VALUES ($1, $2, $3, $4, $5, ($6::date + $7::time) AT TIME ZONE $9, ($6::date + $7::time) AT TIME ZONE $9 + make_interval(mins => $8), $10, $11, '{}', 'h') RETURNING id`,
+    [WS, `w${++entry}`, project, user, task, date, start, minutes, t.config.timeZone, place.location ?? 'Brampton', place.room ?? null],
+  );
+  return rows[0]!.id;
+};
+const warnings = async (id: string) => {
+  const res = await get(`/api/appointments/${id}/warnings`, h.scheduler!);
+  expect(res.statusCode).toBe(200);
+  return (res.json() as SessionWarnings).warnings;
+};
+const kinds = (w: DraftWarning[]) => w.map((x) => x.kind);
+
+const ids: Record<string, string> = {};
+
+beforeAll(async () => {
+  t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS });
+  for (const u of [SCHEDULER, STAFF]) {
+    await createUser(t.db, u, { userId: null, via: 'cli' });
+    h[u.role] = await signIn(t, u.email, u.password);
+  }
+  today = clinicToday(t.config.timeZone);
+  M = addDays(today, 14);
+  while (new Date(`${M}T00:00:00Z`).getUTCDay() !== 1) M = addDays(M, 1);
+
+  await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
+  await t.db.query(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'OT - Clinic', 'client')`, [WS]);
+  for (const [p, name] of [
+    ['p1', 'Client One'],
+    ['p2', 'Client Two'],
+    ['p3', 'Client Three'],
+  ]) {
+    await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3)`, [WS, p, name]);
+  }
+  const staff: Record<string, string> = {};
+  for (const [u, name] of [
+    ['u-ann', 'Ann'],
+    ['u-bob', 'Bob'],
+    ['u-cat', 'Cat'],
+  ]) {
+    staff[u!] = (await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, u, name])).rows[0]!.id;
+    // Everyone works Mon-Fri 9-17 at Brampton.
+    const sched = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [staff[u!]])).rows[0]!.id;
+    for (const wd of [1, 2, 3, 4, 5]) {
+      await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time) VALUES ($1, $2, 'Brampton', $3, '09:00', '17:00')`, [staff[u!], sched, wd]);
+    }
+  }
+  await t.db.query(`INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, status) VALUES ($1, 'vacation', $2, $2, 'approved')`, [staff['u-ann'], day(1)]);
+  await t.db.query(`INSERT INTO clinic_holidays (name, on_date, location_id, repeats_yearly) VALUES ('Founders Day', $1, NULL, false)`, [day(4)]);
+  const loc =
+    (await t.db.query<{ id: string }>(`SELECT id FROM locations WHERE lower(clockify_value) = 'brampton' AND deleted_at IS NULL`)).rows[0]?.id ??
+    (await t.db.query<{ id: string }>(`INSERT INTO locations (name, clockify_value) VALUES ('Brampton', 'Brampton') RETURNING id`)).rows[0]!.id;
+  await t.db.query(`INSERT INTO rooms (location_id, name, clockify_value, capacity) VALUES ($1, 'Warn Test Room', 'Warn Test Room', 1)`, [loc]);
+
+  ids.outside = await session('p1', 'u-ann', day(0), '08:00', 60);
+  ids.clean = await session('p2', 'u-ann', day(0), '10:00', 60);
+  ids.off = await session('p1', 'u-ann', day(1), '10:00', 60);
+  ids.dbl1 = await session('p1', 'u-ann', day(2), '10:00', 60);
+  ids.dbl2 = await session('p2', 'u-ann', day(2), '10:30', 60);
+  ids.room1 = await session('p1', 'u-bob', day(3), '10:00', 60, { room: 'Warn Test Room' });
+  ids.room2 = await session('p2', 'u-cat', day(3), '10:00', 60, { room: 'Warn Test Room' });
+  ids.holiday = await session('p3', 'u-bob', day(4), '10:00', 60);
+  // Not client sessions: a running timer, an internal task.
+  const running = await t.db.query<{ id: string }>(
+    `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
+     VALUES ($1, 'run1', 'p1', 'u-ann', 'OT - Clinic', now(), NULL, '{}', 'h') RETURNING id`,
+    [WS],
+  );
+  ids.running = running.rows[0]!.id;
+  ids.admin = await session('p1', 'u-ann', day(0), '14:00', 60, {}, 'Admin');
+});
+afterAll(async () => t?.close());
+
+describe('warnings on one session', () => {
+  it('finds time off, outside hours, a double booking, a full room and a closed day', async () => {
+    expect(await warnings(ids.outside!)).toEqual([{ kind: 'outside_hours', hours: [{ start: '09:00', end: '17:00' }] }]);
+    expect(await warnings(ids.off!)).toEqual([{ kind: 'time_off', status: 'approved', startsOn: day(1), endsOn: day(1), hours: [] }]);
+    expect(await warnings(ids.dbl1!)).toEqual([{ kind: 'staff_booked', drafts: 0, clockify: 1 }]);
+    expect(await warnings(ids.dbl2!)).toEqual([{ kind: 'staff_booked', drafts: 0, clockify: 1 }]);
+    expect(await warnings(ids.room1!)).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    expect(await warnings(ids.room2!)).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    expect(await warnings(ids.holiday!)).toEqual([{ kind: 'clinic_closed', name: 'Founders Day' }]);
+  });
+
+  it('never clashes with itself, and has none for a clean session or non-client work', async () => {
+    expect(await warnings(ids.clean!)).toEqual([]);
+    expect(await warnings(ids.running!)).toEqual([]);
+    expect(await warnings(ids.admin!)).toEqual([]);
+  });
+
+  it('is gone when the cause is: time off declined', async () => {
+    await t.db.query(`UPDATE staff_time_off SET status = 'declined' WHERE starts_on = $1`, [day(1)]);
+    expect(await warnings(ids.off!)).toEqual([]);
+    await t.db.query(`UPDATE staff_time_off SET status = 'approved' WHERE starts_on = $1`, [day(1)]);
+  });
+
+  it('is 404 for an unknown or deleted session, 400 for a bad id', async () => {
+    expect((await get('/api/appointments/00000000-0000-4000-8000-000000000000/warnings', h.scheduler!)).statusCode).toBe(404);
+    expect((await get('/api/appointments/nope/warnings', h.scheduler!)).statusCode).toBe(400);
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = $1`, [ids.admin]);
+    expect((await get(`/api/appointments/${ids.admin}/warnings`, h.scheduler!)).statusCode).toBe(404);
+  });
+
+  it('audits with the warning count only', async () => {
+    await warnings(ids.dbl1!);
+    const a = await lastAudit('appointment.warnings_viewed');
+    expect(a).toMatchObject({ entity_type: 'clockify_time_entries', entity_id: ids.dbl1, metadata: { count: 1 } });
+  });
+});
+
+describe('sessions with warnings in a range', () => {
+  const list = async (from: string, to: string) => get(`/api/appointments/warnings?from=${from}&to=${to}`, h.scheduler!);
+
+  it('lists only the sessions that have a warning, with counts per kind', async () => {
+    const res = await list(today, day(6));
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as SessionWarningsList;
+    expect([...body.ids].sort()).toEqual([ids.outside, ids.off, ids.dbl1, ids.dbl2, ids.room1, ids.room2, ids.holiday].sort());
+    expect(body.kinds).toEqual({ outside_hours: 1, time_off: 1, staff_booked: 2, room_full: 2, clinic_closed: 1 });
+    // The list agrees with each session's own check.
+    for (const id of body.ids) expect((await warnings(id)).length).toBeGreaterThan(0);
+  });
+
+  it('only covers the range asked for', async () => {
+    const body = (await list(day(1), day(1))).json() as SessionWarningsList;
+    expect(body.ids).toEqual([ids.off]);
+    expect(((await list(day(5), day(6))).json() as SessionWarningsList).ids).toEqual([]);
+  });
+
+  it('refuses a past start, a reversed or invalid range, and more than 12 weeks', async () => {
+    expect((await list(addDays(today, -1), day(1))).json().error.code).toBe('from_in_past');
+    expect((await list(day(2), day(1))).json().error.code).toBe('bad_range');
+    expect((await list('2027-02-30', '2027-03-01')).statusCode).toBe(400);
+    expect((await get('/api/appointments/warnings?from=today', h.scheduler!)).statusCode).toBe(400);
+    expect((await list(today, addDays(today, 84))).json().error.code).toBe('range_too_long');
+    expect((await list(today, addDays(today, 83))).statusCode).toBe(200);
+  });
+
+  it('audits the range and counts, never names', async () => {
+    await list(today, day(6));
+    const a = await lastAudit('appointment.warnings_listed');
+    expect(a.metadata).toEqual({ from: today, to: day(6), checked: 8, count: 7 });
+    expect(JSON.stringify(a)).not.toMatch(/Client|Ann|Bob/);
+  });
+});
+
+describe('access', () => {
+  it('is for schedule.plan only: therapists get nothing', async () => {
+    expect((await get(`/api/appointments/${ids.dbl1}/warnings`, h.staff!)).statusCode).toBe(403);
+    expect((await get(`/api/appointments/warnings?from=${today}&to=${day(6)}`, h.staff!)).statusCode).toBe(403);
+    expect((await get(`/api/appointments/${ids.dbl1}/warnings`, {})).statusCode).toBe(401);
+  });
+});

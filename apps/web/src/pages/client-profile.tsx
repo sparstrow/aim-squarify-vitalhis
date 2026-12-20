@@ -12,7 +12,7 @@ import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
-import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, SessionDate, clientDetailQuery } from '@/components/client-panel';
+import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
 import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { standingToCheck } from '@/components/schedule/standing-sessions';
@@ -295,6 +295,7 @@ function DetailsTab({ c }: { c: ClientDetail }) {
               { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
               { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
               { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
+              { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
               { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
               {
                 icon: <Stethoscope />,
@@ -363,6 +364,9 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-3 @5xl:col-span-1">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
+        <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate} className="col-span-2 @lg:col-span-1">
+          <StartDateValue c={c} />
+        </Fact>
         <Fact icon={<CalendarX2 />} label="Last day" help={CLIENTS_HELP.lastDay} className="col-span-2 @lg:col-span-1">
           <LastDayValue c={c} />
         </Fact>

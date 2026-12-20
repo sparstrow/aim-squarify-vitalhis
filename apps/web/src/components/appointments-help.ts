@@ -129,6 +129,16 @@ export const APPOINTMENTS_HELP = {
     title: 'Match All or Any',
     body: '“All” keeps sessions that meet every rule; “Any” keeps sessions that meet at least one. Groups have their own setting.',
   },
+  warnings: {
+    title: 'Warnings',
+    body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
+    note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
+  },
+  hasWarnings: {
+    title: 'Has warnings',
+    body: 'Shows only the sessions from today to 12 weeks ahead that have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day.',
+    note: 'The date range is replaced while this is on; search and filters still apply. Pick a date range or turn it off to see the full list again.',
+  },
   export: {
     title: 'Export appointments',
     body: 'Downloads the appointments list as an Excel (.xlsx) file with the columns currently shown on screen, in the same order. Export the selected rows, this page, or every session matching your current date range and filters.',

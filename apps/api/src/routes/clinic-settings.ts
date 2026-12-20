@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { clinicSettingsUpdateSchema, type ClinicSettings } from '@vitalhis/shared';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requireAuth, requirePermission } from '../auth/plugin.ts';
+import { requireAuth, requirePermission, requireAllPermissions } from '../auth/plugin.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 
 /**
@@ -11,7 +11,7 @@ import { loadClinicSettings } from '../lib/clinic-settings.ts';
  * change is audited with the names of the switches changed.
  */
 export async function clinicSettingsRoutes(app: FastifyInstance, { db }: { db: Db }) {
-  const manage = requirePermission(db, 'users.manage');
+  const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
 
   app.get('/api/settings', { preHandler: requireAuth }, async () => loadClinicSettings(db));
 

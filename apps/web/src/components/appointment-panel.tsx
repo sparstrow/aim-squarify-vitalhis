@@ -51,6 +51,7 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
@@ -666,6 +667,7 @@ const detailQuery = (id: string | null) => ({
 export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
+  const canPlan = useCan('schedule.plan');
   const [deleting, setDeleting] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
@@ -715,6 +717,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       ) : (
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
+          {canPlan && <SessionWarningsSection id={a.id} />}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">
               <HelpTarget help={APPOINTMENTS_HELP.assistantMissing} label={NEEDS_ASSISTANT_TEXT}>

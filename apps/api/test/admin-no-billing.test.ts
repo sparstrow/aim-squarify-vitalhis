@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { BILLING_PERMISSIONS, DEFAULT_GRANTS } from '@vitalhis/shared';
+import { DEFAULT_GRANTS, NEVER_GRANTED } from '@vitalhis/shared';
 import type { ApiEntry, ClockifyClient, EntryUpdate } from '../src/clockify/client.ts';
 import { runClockifySync } from '../src/clockify/sync.ts';
 import { tagsFor, tagsSql } from '../src/lib/billing-tags.ts';
@@ -109,7 +109,7 @@ beforeEach(async () => {
 describe('what the role holds', () => {
   it('is everything an Admin has except billing; the other roles keep seeing billable', async () => {
     const perms = (await req('GET', '/api/auth/session', h.office)).json().user.permissions as string[];
-    expect(perms).toEqual(DEFAULT_GRANTS.admin.filter((p) => !BILLING_PERMISSIONS.includes(p)));
+    expect(perms).toEqual(DEFAULT_GRANTS.admin.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)));
     for (const r of ['scheduler', 'staff', 'accountant', 'admin'] as const) expect(DEFAULT_GRANTS[r]).toContain('billing.status');
     expect((await query({}, h.sched)).json().appointments.every((a: { billable: unknown }) => typeof a.billable === 'boolean')).toBe(true);
   });
@@ -195,44 +195,27 @@ describe('sessions', () => {
 });
 
 describe('giving itself access', () => {
-  it('can’t tick or untick billing for any role, but can change the rest', async () => {
+  it('can’t open Roles & access or the Users page at all (Settings access is Owner and Admin only)', async () => {
     const put = (role: 'scheduler' | 'accountant', perms: readonly string[]) => req('PUT', '/api/roles', h.office, { grants: { [role]: perms } });
-    expect((await put('scheduler', [...DEFAULT_GRANTS.scheduler, 'billing.read'])).json().error.code).toBe('billing_only');
-    expect((await put('accountant', DEFAULT_GRANTS.accountant.filter((p) => p !== 'billing.edit'))).json().error.code).toBe('billing_only');
-    expect((await put('scheduler', DEFAULT_GRANTS.scheduler.filter((p) => p !== 'billing.status'))).json().error.code).toBe('billing_only');
-    expect((await put('scheduler', [...DEFAULT_GRANTS.scheduler, 'audit.read'])).statusCode).toBe(200);
-    expect((await put('scheduler', DEFAULT_GRANTS.scheduler)).statusCode).toBe(200);
+    expect((await put('scheduler', [...DEFAULT_GRANTS.scheduler, 'billing.read'])).statusCode).toBe(403);
+    expect((await put('scheduler', [...DEFAULT_GRANTS.scheduler, 'audit.read'])).statusCode).toBe(403);
+    expect((await req('POST', '/api/users', h.office, { name: 'New One', email: 'new-one@example.test', role: 'scheduler' })).statusCode).toBe(403);
+    expect((await req('GET', '/api/users', h.office)).statusCode).toBe(403);
   });
 
-  it('can’t give a role that sees dollar values, or change accounts that have one', async () => {
-    const add = (role: string, as = h.office) => req('POST', '/api/users', as, { name: 'New One', email: `${role}-new@example.test`, role });
-    for (const role of ['admin', 'accountant']) {
-      const res = await add(role);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().error.code).toBe('billing_only');
-    }
-    expect((await add('owner')).json().error.code).toBe('owner_only');
-    expect((await add('scheduler')).statusCode).toBe(201);
-    expect((await add('admin_no_billing')).statusCode).toBe(201);
-
-    const sched = await idOf('scheduler-new@example.test');
-    expect((await req('PATCH', `/api/users/${sched}`, h.office, { role: 'accountant' })).statusCode).toBe(403);
-    expect((await req('PATCH', `/api/users/${sched}`, h.office, { role: 'staff' })).statusCode).toBe(200);
-    expect((await req('PATCH', `/api/users/${await idOf('admin@example.test')}`, h.office, { isActive: false })).statusCode).toBe(403);
-    expect((await req('PATCH', `/api/users/${await idOf('office@example.test')}`, h.office, { role: 'admin' })).json().error.code).toBe('self');
-
-    // The set-up link of a waiting Accountant would let them sign in as one.
-    expect((await add('accountant', h.owner)).statusCode).toBe(201);
-    expect((await req('POST', `/api/users/${await idOf('accountant-new@example.test')}/link`, h.office)).statusCode).toBe(403);
-
+  it('can’t invite a role that sees dollar values from a staff profile, only the rest', async () => {
     const staffId = (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id;
-    expect((await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'x@example.test', role: 'accountant' })).statusCode).toBe(403);
+    for (const role of ['admin', 'accountant']) {
+      const res = await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'x@example.test', role });
+      expect(res.statusCode).toBe(403);
+    }
     expect((await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'x@example.test', role: 'staff' })).statusCode).toBe(201);
   });
 
   it('follows what the role holds now, not its name', async () => {
     expect((await req('PUT', '/api/roles', h.owner, { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'billing.read'] } })).statusCode).toBe(200);
-    expect((await req('POST', '/api/users', h.office, { name: 'New', email: 'later@example.test', role: 'scheduler' })).statusCode).toBe(403);
+    const staffId = (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id;
+    expect((await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'later@example.test', role: 'scheduler' })).statusCode).toBe(403);
     await req('PUT', '/api/roles', h.owner, { grants: { scheduler: [...DEFAULT_GRANTS.scheduler] } });
   });
 

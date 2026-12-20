@@ -14,7 +14,7 @@ import type { Config } from '../config.ts';
 import type { ClockifyClient } from '../clockify/client.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import { clinicMidnight, clinicToday, localSpan } from '../lib/clinic-time.ts';
@@ -48,7 +48,7 @@ export async function holidayRoutes(
   const ws = config.clockify.workspaceIds;
   const tz = config.timeZone;
   const read = requirePermission(db, ['locations.read', 'locations.edit']);
-  const edit = requirePermission(db, 'locations.edit');
+  const edit = requireAllPermissions(db, ['locations.edit', 'settings.access']);
 
   async function resolveHolidayStatus(name: string): Promise<Pick<HolidayList, 'holidayStatus' | 'holidayStatusProblem'>> {
     const none = (holidayStatusProblem: NonNullable<HolidayList['holidayStatusProblem']>) => ({ holidayStatus: null, holidayStatusProblem });
@@ -267,7 +267,7 @@ export async function holidayRoutes(
     return loadHolidayList(db);
   });
 
-  app.get('/api/holidays/:id/sessions', { preHandler: requirePermission(db, 'appointments.edit') }, async (req): Promise<HolidaySessions> => {
+  app.get('/api/holidays/:id/sessions', { preHandler: requireAllPermissions(db, ['appointments.edit', 'settings.access']) }, async (req): Promise<HolidaySessions> => {
     const { id } = idParams.parse(req.params);
     const { rows } = await db.query<HolidayDbRow>(
       `SELECT h.id, h.name, to_char(h.on_date, 'YYYY-MM-DD') AS date, h.repeats_yearly, h.location_id,

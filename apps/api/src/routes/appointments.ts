@@ -175,7 +175,7 @@ function buildAppointmentsQuery(
 ) {
   const search = q.search ? likePattern(q.search) : null;
   // location / room: undefined = all, null = not set, a name = that one.
-  const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId];
+  const baseParams: unknown[] = [q.from, q.to, q.location ?? null, search, config.clockify.workspaceIds, q.location === null, q.room ?? null, q.room === null, ownUserId, q.ids ?? null];
   // Filtering by amount would reveal amounts, so it needs billing access like the column does.
   if (!money && filterFieldNames(q.filter).includes('amount')) throw billingOnly();
   // The same for whether a session is billable.
@@ -193,6 +193,7 @@ function buildAppointmentsQuery(
         AND ($7::text IS NULL OR lower(e.room) = lower($7))
         AND (NOT $8::boolean OR e.room IS NULL)
         AND ${ownSessionsSql(9, 'e')}
+        AND ($10::uuid[] IS NULL OR e.id = ANY($10::uuid[]))
         AND ($4::text IS NULL OR e.project_name ILIKE $4 OR e.task_name ILIKE $4 OR e.user_name ILIKE $4)${compiled.sql ? `\n        AND ${compiled.sql}` : ''}`;
 
   const tabClause = q.tab === 'billable' ? '\n        AND e.billable' : q.tab === 'non_billable' ? '\n        AND NOT e.billable' : '';

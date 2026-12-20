@@ -511,7 +511,9 @@ describe('clinic holidays API and scheduling rules', () => {
 
       // GET /api/holidays/:id/sessions
       expect((await req('GET', `/api/holidays/${hToday.id}/sessions`, staffHeaders)).statusCode).toBe(403);
-      const sToday = (await req('GET', `/api/holidays/${hToday.id}/sessions`, scheduler)).json<HolidaySessions>();
+      // Settings area: a scheduler can edit sessions but has no Settings access.
+      expect((await req('GET', `/api/holidays/${hToday.id}/sessions`, scheduler)).statusCode).toBe(403);
+      const sToday = (await req('GET', `/api/holidays/${hToday.id}/sessions`, owner)).json<HolidaySessions>();
       expect(sToday).toEqual({ date: today, ids: [eTodayEarly.id, eTodayLate.id] });
 
       const sBram = (await req('GET', `/api/holidays/${hBram.id}/sessions`, owner)).json<HolidaySessions>();

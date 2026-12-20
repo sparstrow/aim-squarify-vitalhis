@@ -74,7 +74,13 @@ const appRoute = createRoute({
 });
 
 const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
-const appointmentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/appointments', component: AppointmentsPage });
+const appointmentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/appointments',
+  // ?warnings=1 opens the list on the upcoming sessions that have warnings.
+  validateSearch: z.object({ warnings: z.literal('1').optional().catch(undefined) }),
+  component: AppointmentsPage,
+});
 const standingRoute = createRoute({ getParentRoute: () => appRoute, path: '/standing-sessions', component: StandingSessionsPage });
 const programsRoute = createRoute({ getParentRoute: () => appRoute, path: '/programs', component: ProgramsPage });
 // A program id isn't PHI; client ids never go in URLs.

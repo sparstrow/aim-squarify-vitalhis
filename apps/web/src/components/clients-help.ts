@@ -76,6 +76,11 @@ export const CLIENTS_HELP = {
       { value: 'no_clinician', label: 'No, a clinician said no', desc: 'Pairing them warns.' },
     ],
   },
+  startDate: {
+    title: 'Start date',
+    body: 'The day this client starts service. Standing sessions start from it, and sessions made ahead automatically never come before it.',
+    note: 'It can’t be after the last day. Sessions already booked in Clockify are not changed.',
+  },
   lastDay: {
     title: 'Last day',
     body: 'The last day this client receives therapy, if they’ve told you. The day after it, their status changes to Stopped service on its own and owners and admins are notified.',

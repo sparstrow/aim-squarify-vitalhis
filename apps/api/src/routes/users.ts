@@ -12,7 +12,7 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { changeAccount, issueInvite, needRole } from '../users/invites.ts';
@@ -72,7 +72,7 @@ async function loadUser(db: DbClient, ws: string[], id: string): Promise<UserAcc
 
 export async function userRoutes(app: FastifyInstance, { config, db, mailer }: { config: Config; db: Db; mailer: Mailer | null }) {
   const ws = config.clockify.workspaceIds;
-  const manage = requirePermission(db, 'users.manage');
+  const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
 
   /** Lock the account, and check the signed-in person may change it. */
   async function lockUser(tx: DbClient, req: FastifyRequest, id: string) {
