@@ -68,7 +68,7 @@ export function ClientAvailabilitySection({ clientId, schedule, onSaved }: { cli
           <CalendarClock className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.clientAvailability}>Client availability</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ entry: null })}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="availability" onClick={() => setEditing({ entry: null })}>
           <Plus aria-hidden="true" />
           Add
         </Button>

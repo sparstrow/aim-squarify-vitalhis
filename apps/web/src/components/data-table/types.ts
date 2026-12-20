@@ -16,6 +16,8 @@ export interface TableColumnDef {
   locked?: boolean;
   align?: 'start' | 'end';
   sortKey?: string;
+  /** Offered under Display but not shown until picked. */
+  optional?: boolean;
 }
 
 export type FilterFieldKind = 'enum' | 'boolean' | 'number' | 'date' | 'text';

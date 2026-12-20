@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { CalendarCheck, Loader2, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -43,6 +43,15 @@ import { SCHEDULE_HELP } from '@/components/schedule/help';
  */
 
 export const agreedScheduleKey = (clientId: string) => ['agreed-schedule', clientId] as const;
+
+/**
+ * Keep a saved agreed schedule, and read the client and the Clients table again: goals, standing
+ * sessions, availability and locations decide what counts as missing on them.
+ */
+export function saveAgreedSchedule(qc: QueryClient, clientId: string, next: AgreedSchedule) {
+  qc.setQueryData(agreedScheduleKey(clientId), next);
+  void qc.invalidateQueries({ queryKey: ['clients'] });
+}
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`));
@@ -119,7 +128,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const remove = useMutation({
     mutationFn: (goal: ClientGoal) => api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'DELETE' }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       toast.success('Goal removed');
     },
@@ -130,7 +139,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const removeStanding = useMutation({
     mutationFn: (row: StandingSession) => api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${row.id}`, { method: 'DELETE' }),
     onSuccess: (next, removed) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success('Standing session removed');
       // Sessions already made from it stay in Clockify unless the person deletes them too.
@@ -166,7 +175,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
             clientId={clientId}
             schedule={data}
             standing={editing.mode === 'edit-standing' ? editing.standing : null}
-            onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+            onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
             onDone={close}
           />
         ) : (
@@ -181,7 +190,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const past = data.goals.filter((g) => isPast(g, on));
   const noServices = data.services.length === 0;
 
-  const onSaved = (next: AgreedSchedule) => queryClient.setQueryData(agreedScheduleKey(clientId), next);
+  const onSaved = (next: AgreedSchedule) => saveAgreedSchedule(queryClient, clientId, next);
   const goals = (
     <section className="space-y-3" aria-labelledby={`${clientId}-goals`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -189,7 +198,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="goal" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
           <Plus aria-hidden="true" />
           Add goal
         </Button>
@@ -239,7 +248,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
           <StandingWarningsBadge standing={data.standing} />
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
           <Plus aria-hidden="true" />
           Add
         </Button>
@@ -389,7 +398,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         ? api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'PUT', body })
         : api<AgreedSchedule>(`/clients/${clientId}/goals`, { method: 'POST', body }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       toast.success(goal ? 'Goal saved' : 'Goal added');
       onDone();

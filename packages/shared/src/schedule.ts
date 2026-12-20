@@ -447,6 +447,13 @@ export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinu
   return `${amount} · ${minutesText(goal.sessionMinutes)} each`;
 }
 
+/** By ISO weekday: [0] is Monday. */
+export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** "ABA 6 h" or "Speech 2 sessions", for tables. */
+export const goalShort = (g: { service: string; unit: GoalUnit; amount: number }) =>
+  `${g.service} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}`;
+
 /** Same service name: whitespace collapsed, case ignored (sessions carry the Clockify task name). */
 export const serviceKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 

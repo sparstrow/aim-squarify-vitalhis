@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,6 +19,7 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { MissingInfoCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -166,6 +167,24 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
+  // Services are on the Agreed schedule for someone who can plan; phones have the header on Details.
+  const toFill = (key: ClientMissing) => {
+    const header = phone ? 'details' : tab;
+    const tabs: Record<ClientMissing, ClientProfileTab> = {
+      services: canPlan ? 'agreed' : 'services',
+      serviceLocation: 'agreed',
+      goal: 'agreed',
+      standing: 'agreed',
+      availability: 'availability',
+      dyad: 'preferences',
+      sessionDays: 'preferences',
+      contact: header,
+      gender: header,
+      startDate: header,
+    };
+    if (tabs[key] !== tab) onTab(tabs[key]);
+    openFill(key);
+  };
   const toFlags = () => {
     onTab('preferences');
     setTimeout(() => document.getElementById(FLAGS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -178,7 +197,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} onFill={toFill} />}
         {tab === 'details' && <DetailsTab c={c} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
@@ -432,10 +451,11 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
   );
 }
 
-function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
+function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
   return (
     <div className="space-y-4">
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
+      {c.missing.length > 0 && <MissingInfoCard missing={c.missing} onFill={onFill} />}
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />

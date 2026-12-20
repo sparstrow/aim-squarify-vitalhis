@@ -14,7 +14,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { Switch } from '@/components/ui/switch';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
-import { agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
 import { ServiceHoldLine } from '@/components/service-hold';
@@ -78,7 +78,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
   const locationsOff = useMutation({
     mutationFn: () => api<AgreedSchedule>(`/clients/${c.id}/service-locations`, { method: 'PUT', body: { enabled: false, locations: [] } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(c.id), next);
+      saveAgreedSchedule(queryClient, c.id, next);
       void queryClient.invalidateQueries({ queryKey: ['appointment-services'] });
       toast.success('Different locations switched off');
     },
@@ -102,7 +102,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
           <HelpTarget help={CLIENTS_HELP.servicesTaken}>Services</HelpTarget>
         </h3>
         {canEdit && (
-          <Button variant="outline" size="sm" className="h-7" onClick={() => setDialog({ service: null })} disabled={canPlan && !schedule}>
+          <Button variant="outline" size="sm" className="h-7" data-fill="services" onClick={() => setDialog({ service: null })} disabled={canPlan && !schedule}>
             <Plus aria-hidden="true" />
             Add service
           </Button>
@@ -202,7 +202,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                   )}
                   <div className="flex justify-end gap-1 @max-2xl:absolute @max-2xl:top-1.5 @max-2xl:right-2">
                     {schedule && !plain && (
-                      <Button variant="ghost" size="icon" className="size-8" aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
+                      <Button variant="ghost" size="icon" className="size-8" data-fill={showLocation && !s.endedOn && !locationName(s.id) ? 'serviceLocation' : undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
                         <Pencil aria-hidden="true" />
                       </Button>
                     )}
@@ -316,7 +316,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
       const put = async (path: string, body: unknown) => {
         const next = await api<AgreedSchedule>(`/clients/${c.id}/${path}`, { method: 'PUT', body });
         // Kept as each step saves, so a retry after an error only does what's left.
-        queryClient.setQueryData(agreedScheduleKey(c.id), next);
+        saveAgreedSchedule(queryClient, c.id, next);
         planned = true;
       };
       if (!c.services.some((s) => s.id === serviceId))
@@ -509,7 +509,7 @@ function LocationsDialog({ c, schedule, onClose }: { c: ClientDetail; schedule: 
         body: { enabled: true, locations: services.map((s) => ({ serviceId: s.id, locationId: picked[s.id] ?? null })) },
       }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(c.id), next);
+      saveAgreedSchedule(queryClient, c.id, next);
       for (const key of [['appointment-services'], ['standing-sessions'], ['draft-week']]) void queryClient.invalidateQueries({ queryKey: key });
       toast.success('Locations saved');
       onClose();

@@ -14,7 +14,22 @@ export type ExportScope = (typeof EXPORT_SCOPES)[number];
 
 export const EXPORT_MAX_ROWS = 10_000;
 
-export const CLIENT_EXPORT_COLUMNS = ['name', 'careStatus', 'priceGroup', 'services', 'lastSession', 'nextSession'] as const;
+export const CLIENT_EXPORT_COLUMNS = [
+  'name',
+  'careStatus',
+  'missing',
+  'priceGroup',
+  'services',
+  'dyad',
+  'goal',
+  'standing',
+  'gender',
+  'startDate',
+  'availability',
+  'sessionDays',
+  'lastSession',
+  'nextSession',
+] as const;
 export type ClientExportColumn = (typeof CLIENT_EXPORT_COLUMNS)[number];
 
 export const STAFF_EXPORT_COLUMNS = ['name', 'status', 'services', 'account', 'lastSession', 'nextSession', 'sessions', 'hours'] as const;

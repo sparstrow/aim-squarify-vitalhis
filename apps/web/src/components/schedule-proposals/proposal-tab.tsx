@@ -1115,6 +1115,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
     onSuccess: (r) => {
       void queryClient.invalidateQueries({ queryKey: proposalKey(proposal.clientId) });
       void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(proposal.clientId) });
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
       void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
       toast.success(`Accepted: ${r.standingSessions} standing ${r.standingSessions === 1 ? 'session' : 'sessions'} from ${dateText(r.startDate)}`);
       onClose();

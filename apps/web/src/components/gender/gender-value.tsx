@@ -45,7 +45,7 @@ export function GenderValue({ kind, id, gender, name }: { kind: 'staff' | 'clien
   return (
     <>
       <Select value={gender ?? 'unset'} onValueChange={pick} disabled={busy}>
-        <SelectTrigger size="sm" className="w-28" aria-label={`Gender of ${name}`}>
+        <SelectTrigger size="sm" className="w-28" data-fill="gender" aria-label={`Gender of ${name}`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

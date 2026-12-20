@@ -19,8 +19,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Below it are the Notes.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, then the notes.' },
+        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
+        shot: { src: 'profile-overview.png', caption: 'The strip, what’s missing, then the notes.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The standing sessions are on the right. The amber number on the tab is how many standing sessions need checking.',
@@ -42,11 +42,52 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
-      { when: 'Nothing needs a look', shows: 'No amber strip on Overview.' },
+      { when: 'Nothing needs a look and nothing is missing', shows: 'Only the notes on Overview.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
       { when: 'On a phone or a narrow window', shows: 'A shorter top with the name, status and flags. Parents, last day, sessions and services are on a Details tab. Prev and Next are arrows beside the name. The tab bar stays at the top as you scroll.' },
+    ],
+  },
+  {
+    id: 'client-missing-info',
+    area: 'Clients',
+    title: 'Find what’s missing on clients and fill it in',
+    summary:
+      'Scheduling works better the more it knows about a client. The Clients table shows what is filled in, what says “Not set”, and how much is missing for each client. Open a client and Overview lists what’s missing; click an item to go straight to where it’s filled in.',
+    who: 'Anyone who can read clients. Filling things in needs “Edit clients”; weekly goals, standing sessions, availability and service locations need schedule planning access.',
+    steps: [
+      {
+        text: 'Open Clients and switch to List. Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
+        shot: { src: 'missing-column.png', caption: 'The Missing info column.' },
+      },
+      {
+        text: 'Scroll right for Dyad, Weekly goal and Standing sessions. Anything not filled in says “Not set”. Gender, Start date, Client availability and Session days can be switched on under Display.',
+        shot: { src: 'missing-values.png', caption: 'Dyad, weekly goal and standing sessions, or “Not set”.' },
+      },
+      {
+        text: 'To work through one thing at a time, click Filter, choose Missing info and tick it, for example Weekly goal. The number beside each is how many clients miss it. Dyad, Weekly goal and the others are filters of their own too, with “Not set” as a choice.',
+        shot: { src: 'missing-filter.png', caption: 'Only the clients with no weekly goal.' },
+      },
+      {
+        text: 'Double-click a client. On Overview, Missing information lists each thing and why it matters.',
+        shot: { src: 'missing-overview.png', caption: 'Missing information on the Overview tab.' },
+      },
+      {
+        text: 'Click an item. The right tab opens, with the pop-up to add it or the field outlined. Fill it in and save. Back on Overview, it’s gone from the list. Use Next at the top for the next client in your filtered list.',
+        shot: { src: 'missing-fill.png', caption: 'Clicking Dyad opens Preferences with the field outlined.' },
+      },
+    ],
+    situations: [
+      { when: 'Nothing is missing', shows: '“Nothing missing” in the table, and no Missing information card on Overview.' },
+      { when: 'The client stopped service or is archived in Clockify', shows: 'A dash. Nobody is scheduling them, so nothing counts as missing.' },
+      { when: 'The client has already had a session', shows: 'Start date isn’t asked for. It only matters before the first one.' },
+      { when: 'A weekly goal, standing session or availability has ended', shows: 'It counts as missing again. One that starts later counts as filled in.' },
+      { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
+      { when: 'The client has no services', shows: 'Weekly goal and Standing sessions say “Add a service first.”' },
+      { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'You can’t plan schedules', shows: 'No Weekly goal, Standing sessions or Client availability columns, and they aren’t in the list of what’s missing.' },
+      { when: 'You open a saved view made before these columns', shows: 'Only the columns saved in it. Tick the new ones under Display and save the view again.' },
     ],
   },
   {

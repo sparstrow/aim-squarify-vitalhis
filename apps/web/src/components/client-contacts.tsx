@@ -53,7 +53,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
           <HelpTarget help={CLIENTS_HELP.contacts}>Parents and contacts</HelpTarget>
         </h3>
         {canEdit && list.data && (
-          <Button variant="link" size="sm" className={cn('h-auto gap-1 p-0', compact && 'text-xs max-md:-my-2')} onClick={() => setAdding(true)}>
+          <Button variant="link" size="sm" className={cn('h-auto gap-1 p-0', compact && 'text-xs max-md:-my-2')} data-fill={list.data.contacts.some((x) => !x.email) ? undefined : 'contact'} onClick={() => setAdding(true)}>
             <Plus className="size-3" aria-hidden="true" />
             Add
           </Button>
@@ -96,7 +96,7 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
               </div>
               {canEdit && (
                 <div className={cn('flex shrink-0 items-center', compact && 'max-md:-mr-1')}>
-                  <Button variant="ghost" size="icon" className="size-7" onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
+                  <Button variant="ghost" size="icon" className="size-7" data-fill={c.email ? undefined : 'contact'} onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
                     <Pencil className="size-3.5" aria-hidden="true" />
                   </Button>
                   <Button variant="ghost" size="icon" className="size-7" onClick={() => setRemoving(c)} aria-label={`Remove ${c.name}`}>

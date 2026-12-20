@@ -19,7 +19,7 @@ import { narrowToService } from '@/lib/service-therapists';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
-import { agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { StandingForm, standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
@@ -47,6 +47,7 @@ function useRefresh() {
     void queryClient.invalidateQueries({ queryKey: standingListKey });
     void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
     for (const id of new Set(clientIds)) void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(id) });
+    void queryClient.invalidateQueries({ queryKey: ['clients'] });
   };
 }
 
@@ -182,7 +183,7 @@ function FormBody({ row, onClose }: { row: StandingListRow | null; onClose: () =
           clientId={clientId}
           schedule={schedule.data}
           standing={row ? (schedule.data.standing.find((s) => s.id === row.id) ?? row) : null}
-          onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+          onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
           onDone={onClose}
         />
       )}

@@ -243,7 +243,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
     onSuccess: (next) => {
       queryClient.setQueryData(['clients', 'detail', c.id], next);
       // Siblings' own profiles change too.
-      for (const key of [['clients', 'detail'], ['clients', 'sibling-options'], ['cover'], ['draft-week'], ['standing-sessions'], ['staff-availability'], ['agreed-schedule']])
+      for (const key of [['clients'], ['cover'], ['draft-week'], ['standing-sessions'], ['staff-availability'], ['agreed-schedule']])
         void queryClient.invalidateQueries({ queryKey: key });
       toast.success('Flags saved');
     },
@@ -284,7 +284,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
         </Label>
         {canEdit ? (
           <Select value={dyad ?? 'unset'} onValueChange={(v) => setDyad(v === 'unset' ? null : (v as DyadSetting))} disabled={busy}>
-            <SelectTrigger id={`dy-${c.id}`} className="w-full">
+            <SelectTrigger id={`dy-${c.id}`} data-fill="dyad" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -308,7 +308,7 @@ function FlagsForm({ c }: { c: ClientDetail }) {
         </Label>
         {canEdit ? (
           <Select value={days ?? 'unset'} onValueChange={(v) => setDays(v === 'unset' ? null : (v as SessionDays))} disabled={busy}>
-            <SelectTrigger id={`sd-${c.id}`} className="w-full">
+            <SelectTrigger id={`sd-${c.id}`} data-fill="sessionDays" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -470,7 +470,7 @@ export function StartDateValue({ c }: { c: ClientDetail }) {
     <span className="flex min-w-0 items-center gap-1 max-md:flex-wrap max-md:gap-y-0">
       <span className="min-w-0 truncate">{c.startDate ? formatDate(`${c.startDate}T12:00:00`) : <span className="text-muted-foreground">None set</span>}</span>
       {canEdit && (
-        <Button variant="ghost" size="icon" className="size-6 shrink-0 text-muted-foreground max-md:-my-1.5 max-md:-mr-1" aria-label={c.startDate ? 'Change the start date' : 'Set a start date'} onClick={() => setOpen(true)}>
+        <Button variant="ghost" size="icon" className="size-6 shrink-0 text-muted-foreground max-md:-my-1.5 max-md:-mr-1" data-fill="startDate" aria-label={c.startDate ? 'Change the start date' : 'Set a start date'} onClick={() => setOpen(true)}>
           <Pencil className="size-3" aria-hidden="true" />
         </Button>
       )}

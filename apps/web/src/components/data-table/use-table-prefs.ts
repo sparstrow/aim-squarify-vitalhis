@@ -25,9 +25,10 @@ interface StoredPrefs {
  */
 function addNewColumns(columns: string[], seen: ReadonlySet<string>, allColumns: TableColumnDef[]): string[] {
   const unlocked = allColumns.filter((c) => !c.locked).map((c) => c.key);
+  const optional = new Set(allColumns.filter((c) => c.optional).map((c) => c.key));
   const next = [...columns];
   unlocked.forEach((key, i) => {
-    if (seen.has(key) || next.includes(key)) return;
+    if (optional.has(key) || seen.has(key) || next.includes(key)) return;
     let at = 0;
     for (let j = i - 1; j >= 0; j--) {
       const idx = next.indexOf(unlocked[j]!);
@@ -108,7 +109,7 @@ export function useTablePrefs<G extends string = string>(opts: {
 }) {
   const ready = opts.ready ?? true;
   const storageKey = `vitalhis.table.${opts.tableKey}`;
-  const defaultColumns = useMemo(() => opts.allColumns.filter((c) => !c.locked).map((c) => c.key), [opts.allColumns]);
+  const defaultColumns = useMemo(() => opts.allColumns.filter((c) => !c.locked && !c.optional).map((c) => c.key), [opts.allColumns]);
   const defaultPinned = useMemo(() => opts.defaultPinned ?? {}, [opts.defaultPinned]);
 
   const [prefs, setPrefs] = useState<StoredPrefs>(() =>
