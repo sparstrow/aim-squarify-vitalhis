@@ -231,6 +231,11 @@ export const appointmentUpdateSchema = z
     room: optionalText,
     /** One of the edit options' statuses, as listed there. Left out to keep it as it is. */
     status: z.string().trim().min(1).max(100).optional(),
+    /**
+     * A new therapist (our staff id). Clockify can't move an entry to another user, so the session is
+     * created for them and the old one deleted. Needs appointments.create and appointments.delete too.
+     */
+    staffId: z.string().uuid().optional(),
   })
   .refine((u) => new Date(u.start) < new Date(u.end), { message: 'end must be after start', path: ['end'] })
   .refine((u) => new Date(u.end).getTime() - new Date(u.start).getTime() <= 24 * 3_600_000, {

@@ -20,6 +20,7 @@ export function AvailabilityWarning({
   setting,
   projectId,
   service,
+  staffId,
   onConflict,
   onClosed,
 }: {
@@ -33,12 +34,14 @@ export function AvailabilityWarning({
   projectId?: string | null;
   /** The form's service name; null = the session's own. */
   service?: string | null;
+  /** The form's therapist (our staff id), when it may change them; undefined = the session's own. */
+  staffId?: string | null;
   onConflict: (c: boolean) => void;
   onClosed?: (name: string | null) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
-      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}) }
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}), ...(staffId ? { staffId } : {}) }
       : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],

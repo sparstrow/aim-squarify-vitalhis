@@ -32,6 +32,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -124,12 +125,16 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     },
     onError: (err) => toast.error(err.message),
   });
+  const canDeleteMade = useCanTouchMade('delete');
+  const madePrompt = useMadePrompt();
   const removeStanding = useMutation({
     mutationFn: (row: StandingSession) => api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${row.id}`, { method: 'DELETE' }),
-    onSuccess: (next) => {
+    onSuccess: (next, removed) => {
       queryClient.setQueryData(agreedScheduleKey(clientId), next);
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success('Standing session removed');
+      // Sessions already made from it stay in Clockify unless the person deletes them too.
+      if (canDeleteMade && removed) madePrompt.ask({ standingSessionIds: [removed.id], from: today(), mode: 'delete' });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -261,6 +266,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     return (
       <div className="space-y-4">
         {form}
+        {madePrompt.element}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
             <div key={i} className="min-w-0 space-y-4">
@@ -277,6 +283,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {form}
+      {madePrompt.element}
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {goals}
         {standing}

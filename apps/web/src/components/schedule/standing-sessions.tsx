@@ -38,6 +38,7 @@ import { conflictText, wrongSettingText } from '@/components/calendar/availabili
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { api } from '@/lib/api';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -329,6 +330,8 @@ export function StandingForm({
   const moving =
     !!standing && (staffId !== standing.staffId || Number(weekday) !== standing.weekday || start !== standing.start || Number(minutes) !== standing.minutes);
 
+  const canTouchMade = useCanTouchMade('update');
+  const madePrompt = useMadePrompt(onDone);
   const save = useMutation({
     mutationFn: () =>
       standing
@@ -342,7 +345,9 @@ export function StandingForm({
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success(standing ? 'Standing session saved' : 'Standing session added');
-      onDone();
+      // Sessions already made from it keep their old values unless the person changes them too.
+      if (standing && canTouchMade) madePrompt.ask({ standingSessionIds: [standing.id], from: startsOn > isoToday() ? startsOn : isoToday(), mode: 'update' });
+      else onDone();
     },
   });
   const onSubmit = (e: FormEvent) => {
@@ -543,6 +548,7 @@ export function StandingForm({
           {standing ? 'Save' : 'Add standing session'}
         </Button>
       </div>
+      {madePrompt.element}
     </form>
   );
 }

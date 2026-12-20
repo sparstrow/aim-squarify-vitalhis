@@ -3,6 +3,9 @@ import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   appointmentBulkDeleteSchema,
+  appointmentScopeSchema,
+  standingApplyMadeSchema,
+  standingMadeQuerySchema,
   normName,
   appointmentBulkUpdateSchema,
   appointmentCreateSchema,
@@ -45,6 +48,7 @@ import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldO
 import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
+import { createStandingScope } from './standing-scope.ts';
 
 /**
  * Viewing one session, and editing it. Edits are written to Clockify first (it is the system of
@@ -60,7 +64,7 @@ const BULK_CONCURRENCY = 4;
 /** The client, service and tag lists serve both the edit form and the booking form. */
 const EDIT_OR_CREATE = ['appointments.edit', 'appointments.create'] as const;
 
-interface EntryRow {
+export interface EntryRow {
   id: string;
   workspace_id: string;
   clockify_id: string;
@@ -88,7 +92,20 @@ interface EntryRow {
 const ROW_COLUMNS = `id, workspace_id, clockify_id, start_at, end_at, duration_seconds, clockify_project_id, project_name,
   clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, tags, session_status, status_undo, raw`;
 
-const rawTags = (raw: Record<string, unknown>) =>
+/** The full state a session should end up in. */
+export interface Target {
+  projectId: string | null;
+  taskId: string | null;
+  start: string;
+  end: string;
+  billable: boolean;
+  tagIds: string[];
+  location: string | null;
+  room: string | null;
+  status: string | null;
+}
+
+export const rawTags = (raw: Record<string, unknown>) =>
   (Array.isArray(raw.tags) ? raw.tags : [])
     .map((t) => (t && typeof t === 'object' ? { id: String((t as Record<string, unknown>)._id ?? (t as Record<string, unknown>).id ?? ''), name: String((t as Record<string, unknown>).name ?? '') } : null))
     .filter((t): t is { id: string; name: string } => !!t?.id);
@@ -290,19 +307,6 @@ export async function appointmentEditRoutes(
   });
 
   // ─── Applying an edit (one session; the bulk route calls it once per session) ───
-
-  /** The full state a session should end up in. */
-  interface Target {
-    projectId: string | null;
-    taskId: string | null;
-    start: string;
-    end: string;
-    billable: boolean;
-    tagIds: string[];
-    location: string | null;
-    room: string | null;
-    status: string | null;
-  }
 
   const findIn = async <T extends { id: string }>(load: (fresh: boolean) => Promise<T[]>, wanted: string) =>
     (await load(false)).find((x) => x.id === wanted) ?? (await load(true)).find((x) => x.id === wanted);
@@ -597,6 +601,38 @@ export async function appointmentEditRoutes(
       req.log.warn({ err: { message: (err as Error).message } }, 'clockify: could not queue a sync after an edit');
     });
 
+  // Sessions made from a standing session: changing or deleting "this and following" / "chosen" ones.
+  const scoped = createStandingScope({
+    config,
+    db,
+    loadRow: (id) => loadRow(id),
+    loadRows,
+    apply: (req, row, target, settings, extra) => applyEditWithPolicy(req, row, target, settings, extra),
+    remove: (req, row, extra) => deleteOne(req, row, extra),
+    tasks,
+    queueSync,
+    clockify: needClockify,
+    tags: (ws) => tags(ws),
+    preflight: async (req, row) => {
+      await readFresh(row, (reason) => writeAudit(db, { ...auditContext(req), action: 'appointment.updated', outcome: 'failure', entityType: 'clockify_time_entries', entityId: row.id, metadata: { reason, changed: ['staff'] } }), 'edited');
+    },
+    detail: async (req, row, settings) => {
+      const missingAssistant = await missingAssistantIds(db, config.timeZone, [row.id]);
+      return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id));
+    },
+  });
+
+  // The sessions made from the same standing session as this one (to pick which a change reaches).
+  app.get('/api/appointments/:id/series', { preHandler: requirePermission(db, ['appointments.edit', 'appointments.delete']) }, async (req) =>
+    scoped.series(req, idParams.parse(req.params).id),
+  );
+
+  app.post('/api/standing-sessions/made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => scoped.madeList(req, standingMadeQuerySchema.parse(req.body)));
+  app.post('/api/standing-sessions/apply-made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => {
+    needClockify();
+    return scoped.applyMade(req, standingApplyMadeSchema.parse(req.body));
+  });
+
   app.post('/api/appointments/status-preview', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const { ids: rawIds, status: rawStatus } = statusPreviewSchema.parse(req.body);
     needStatusField(rawStatus);
@@ -684,25 +720,33 @@ export async function appointmentEditRoutes(
   app.patch('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
     const u = appointmentUpdateSchema.parse(req.body);
+    const sc = appointmentScopeSchema.parse(req.body);
     needBillable(req, u.billable);
     needStatusField(u.status);
     needClockify();
     const [row, settings] = await Promise.all([loadRow(id), loadClinicSettings(db)]);
     const nextStatus = u.status !== undefined ? await resolveStatus(row.workspace_id, u.status, seesBillable(req)) : row.session_status;
+    const target: Target = {
+      ...u,
+      billable: u.billable ?? row.billable,
+      tagIds: [...new Set([...u.tagIds, ...hiddenTagIds(req, row)])],
+      location: u.location ?? null,
+      room: u.room ?? null,
+      status: nextStatus,
+    };
+    // A new therapist: the session is created for them and the old one deleted.
+    const staff = u.staffId ? await scoped.staffChange(row, u.staffId) : null;
+    if (sc.scope === 'following' || sc.scope === 'chosen') {
+      return scoped.update(req, { row, u, target, scope: sc.scope, ids: sc.ids, settings, nextStatus, staff });
+    }
+    if (staff) {
+      const out = await scoped.recreate(req, row, target, staff.id, {});
+      await queueSync(req, RESYNC_DELAY_SECONDS);
+      const detail = await toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id));
+      return out.oldKept ? { ...detail, series: { changed: 1, unchanged: 0, failed: 1, errors: [{ code: 'old_not_deleted', count: 1 }] } } : detail;
+    }
     try {
-      const { status, row: saved } = await applyEditWithPolicy(
-        req,
-        row,
-        {
-          ...u,
-          billable: u.billable ?? row.billable,
-          tagIds: [...new Set([...u.tagIds, ...hiddenTagIds(req, row)])],
-          location: u.location ?? null,
-          room: u.room ?? null,
-          status: nextStatus,
-        },
-        settings,
-      );
+      const { status, row: saved } = await applyEditWithPolicy(req, row, target, settings);
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
       return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id));
@@ -1074,8 +1118,10 @@ export async function appointmentEditRoutes(
 
   app.delete('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.delete') }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
+    const sc = appointmentScopeSchema.parse(req.body ?? {});
     needClockify();
     const row = await loadRow(id);
+    if (sc.scope === 'following' || sc.scope === 'chosen') return scoped.remove(req, row, sc.scope, sc.ids);
     try {
       await deleteOne(req, row);
     } catch (err) {
