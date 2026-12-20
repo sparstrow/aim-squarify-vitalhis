@@ -4,13 +4,13 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { HelpTarget } from '@/components/help/help-target';
-import { usePhone } from '@/lib/use-media';
+import { useMedia } from '@/lib/use-media';
 import { formatDayTimeRange, formatMinutesShort, formatProgramDate } from './draft';
 import { PROGRAMS_HELP } from './help';
 
 /** Read-only program view for therapists and read-only users: no billing, no edit controls. */
 export function ProgramReadOnlyView({ detail, isOwnOnly }: { detail: ProgramDetail; isOwnOnly: boolean }) {
-  const phone = usePhone();
+  const compact = useMedia('(max-width: 1100px)');
   const hasPlace = !!(detail.location || detail.room);
 
   return (
@@ -48,7 +48,7 @@ export function ProgramReadOnlyView({ detail, isOwnOnly }: { detail: ProgramDeta
         <CardContent className="max-md:px-4">
           {detail.days.length === 0 ? (
             <p className="text-sm text-muted-foreground">No days scheduled yet.</p>
-          ) : phone ? (
+          ) : compact ? (
             <ul className="space-y-3" aria-label="Program days">
               {detail.days.map((day) => (
                 <li key={day.id} className="space-y-2 rounded-lg border p-3 text-sm">
