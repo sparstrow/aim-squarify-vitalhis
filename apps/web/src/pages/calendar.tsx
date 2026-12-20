@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouterState } from '@tanstack/react-router';
 import { addDays, addMonths, format, startOfDay, startOfMonth } from 'date-fns';
 import { CalendarX2, Link2Off, SearchX, TriangleAlert } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, type CalendarSession, type ClosedDay } from '@vitalhis/shared';
@@ -21,8 +22,11 @@ import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessions
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
+import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
-import { useCanAny } from '@/lib/session';
+import { useCan, useCanAny } from '@/lib/session';
+import { useNameRules } from '@/lib/clinic-settings';
+import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftPerson, type DraftSheetState } from '@/components/schedule/draft-week';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
@@ -165,14 +169,17 @@ export function SchedulePage() {
 }
 
 /**
- * The Schedule body: toolbar, summary and the chosen view. With `staffId` (the Schedule tab of a
- * staff profile) it shows only that person's sessions, and the Day view is a single column.
+ * The Schedule body: toolbar, summary and the chosen view. With `staffId` or `clientId` (the Schedule
+ * tab of a profile; a client's sessions are filtered in the browser) it shows only that person's
+ * sessions, the Day view is a single column, and with `schedule.plan` the Draft switch adds their
+ * sessions of the week's draft to the Day and Week views.
  */
-/** The Schedule, or one staff member's (staff profile) or one client's sessions (client profile; filtered in the browser). */
 export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffId?: string; clientId?: string; lastDay?: string | null }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [view, setViewState] = useState<ScheduleView>(readView);
-  const [date, setDate] = useState(() => startOfDay(new Date()));
+  // Previous / Next on a profile keeps the week that was open.
+  const carriedDay = useRouterState({ select: (s) => s.location.state.scheduleDay });
+  const [date, setDate] = useState(() => ((staffId || clientId) && carriedDay ? new Date(`${carriedDay}T00:00:00`) : startOfDay(new Date())));
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<ScheduleFilters>(NO_FILTERS);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -181,6 +188,11 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId;
   const phone = usePhone();
+  useEffect(() => {
+    if (!single) return;
+    setShownScheduleDay(dayKey(date));
+    return () => setShownScheduleDay(null);
+  }, [single, date]);
   const week = useMemo(() => weekDays(date), [date]);
   const [selectedDay, setSelectedDay, resetSelectedDay] = useWeekDay(week);
 
@@ -199,8 +211,39 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   // The booking form picks clients by Clockify project id.
   const clientProject = clientId ? data?.clients.find((c) => c.id === clientId)?.projectId : undefined;
   const booking = useNewSession(staffId ? { staffId } : clientProject ? { clientId: clientProject } : {});
+
+  // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
+  const rules = useNameRules();
+  const canDraft = useCan('schedule.plan') && single && !data?.own;
+  const [draftMode, setDraftMode] = useDraftMode();
+  const [onlyDrafts, setOnlyDrafts] = useState(false);
+  const [onlyCheck, setOnlyCheck] = useState(false);
+  const [draftSheet, setDraftSheet] = useState<DraftSheetState | null>(null);
+  const draftOn = canDraft && draftMode;
+  // A draft is a week: Month and Agenda keep to Clockify.
+  const draftView = view === 'day' || view === 'week';
+  const draftWeekStart = dayKey(weekStart(date));
+  const draft = useDraftWeek(draftWeekStart, allowed && draftOn && draftView);
+  const draftData = draftOn && draftView && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
+  const person = useMemo<DraftPerson | undefined>(() => (staffId ? { kind: 'staff', id: staffId } : clientId ? { kind: 'client', id: clientId } : undefined), [staffId, clientId]);
+  const drafts = useMemo(() => draftsFor(unpublished(draftData), person).map((d) => draftToCalendar(d, rules)), [draftData, person, rules]);
+  const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';
+  const addDraft = (date?: string, start?: string) => setDraftSheet({ session: null, defaults: { staffId, clientId, date, start } });
+  const openSession = (id: string) => {
+    const d = draftData?.sessions.find((s) => s.id === id);
+    if (d) setDraftSheet({ session: d });
+    else setOpenId(id);
+  };
+
   // A client profile asks for the range and keeps that client's sessions (no client id in the query).
-  const scoped = useMemo(() => (clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? [])), [data, clientId]);
+  const scoped = useMemo(() => {
+    const booked = clientId ? (data?.sessions ?? []).filter((s) => s.clientId === clientId) : (data?.sessions ?? []);
+    if (!draftData?.week) return booked;
+    if (onlyCheck && drafts.some((d) => d.warnings?.length)) return drafts.filter((d) => d.warnings?.length);
+    // The switch isn't offered once everything of theirs is published.
+    if (onlyDrafts && (draftData.week.status !== 'published' || drafts.length > 0)) return drafts;
+    return [...booked, ...drafts].sort((a, b) => a.startAt.localeCompare(b.startAt));
+  }, [data, clientId, draftData, drafts, onlyCheck, onlyDrafts]);
 
   const step = (dir: 1 | -1) => {
     setFocusHour(undefined);
@@ -301,23 +344,31 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   else if (view === 'agenda') body = <Agenda groups={agendaGroups} disciplines={disciplines} onOpen={setOpenId} selectedId={openId} client={client} closed={closed} />;
   else if (view === 'month') body = <MonthGrid days={Array.from({ length: 42 }, (_, i) => addDays(from, i))} month={date} byDay={byDay} disciplines={disciplines} onOpen={setOpenId} onOpenDay={openDay} selectedId={openId} staffId={staffId} client={client} closed={closed} />;
   else {
+    const personField = clientId ? 'staff' : 'client';
     const timeGrid = (
       <TimeColumns
         // Remount per view and date, so it scrolls to the right hour each time.
         key={`${view}:${phone && view === 'week' ? dayKey(selectedDay) : dayKey(date)}:${focusHour ?? ''}`}
         columns={columns}
         disciplines={disciplines}
-        fields={view === 'day' ? ['time', 'client', 'service', 'room'] : ['time', 'client', 'service']}
+        fields={view === 'day' ? ['time', personField, 'service', 'room'] : ['time', personField, 'service']}
         // One column for a staff profile's Day view: give it room (full width on phones).
         minColumnWidth={view === 'day' ? (single ? (phone ? 200 : 320) : 150) : 120}
-        onOpen={setOpenId}
+        onOpen={openSession}
         selectedId={openId}
         emptyColumnHint={view === 'day' ? 'No sessions' : undefined}
         // Week: a day with more than 3 sessions at once shows hourly counts; a click opens the day there.
         maxLanes={view === 'week' ? 3 : undefined}
         onBucketOpen={(c, hour) => openDay(c.day, hour)}
         scrollToHour={view === 'day' ? focusHour : undefined}
-        onSlotOpen={booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))}
+        onSlotOpen={
+          addToDraft
+            ? (c, minutes) => {
+                const d = slotDefaults(c.day, minutes, c.staffId);
+                addDraft(d.date, d.startTime);
+              }
+            : booking.openAt && ((c, minutes) => booking.openAt!(slotDefaults(c.day, minutes, c.staffId)))
+        }
       />
     );
     body =
@@ -356,11 +407,33 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
             <FilterPopover data={data} filters={filters} onChange={setFilters} />
+            {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
             <ViewSwitch view={view} onChange={setView} />
           </div>
           {booking.button}
         </CalendarToolbar>
         {booking.sheet}
+        {draftOn && draftView && (
+          <DraftBar
+            weekStart={draftWeekStart}
+            query={draft}
+            onlyDrafts={onlyDrafts}
+            onOnlyDrafts={setOnlyDrafts}
+            onlyCheck={onlyCheck}
+            onOnlyCheck={setOnlyCheck}
+            onAdd={() => addDraft(view === 'day' ? dayKey(date) : phone ? dayKey(selectedDay) : draftWeekStart)}
+            person={person}
+          />
+        )}
+        {draftOn && !draftView && (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
+            Drafts show in the Day and Week views.
+            <Button size="sm" variant="outline" className="h-8" onClick={() => setView('week')}>
+              Week view
+            </Button>
+          </div>
+        )}
+        <DraftSessionSheet weekStart={draftWeekStart} state={draftData ? draftSheet : null} clients={data?.clients ?? []} onClose={() => setDraftSheet(null)} />
         {data?.truncated && (
           <Alert>
             <TriangleAlert />
@@ -373,12 +446,14 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
             <p className="text-xs text-muted-foreground" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.weekSummary}>
                 {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
+                {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft).length} draft`}
+                {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
                 {narrowed && scoped.length > 0 && ' (filtered)'}
               </HelpTarget>
             </p>
             <PhoneMore label="Key">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <DisciplineLegend disciplines={disciplines} />
+                <DisciplineLegend disciplines={disciplines} draft={!!draftData?.week} />
                 {(data.availability.length > 0 || data.timeOff.length > 0) && <AvailabilityLegend />}
                 {client && (client.lastDay || client.away.length > 0) && <ClientDaysLegend />}
                 {closed.length > 0 && <ClosedDaysLegend />}

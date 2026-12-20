@@ -82,6 +82,14 @@ export const clientsQuerySchema = z.object({
 });
 export type ClientsQuery = z.input<typeof clientsQuerySchema>;
 
+/** The clients list without its pages: what Previous / Next on a client profile walk through. */
+export const clientsOrderQuerySchema = clientsQuerySchema.omit({ page: true, pageSize: true });
+export type ClientsOrderQuery = z.input<typeof clientsOrderQuerySchema>;
+
+/** Ids only, in list order. */
+export const clientsOrderResponseSchema = z.object({ ids: z.array(z.string().uuid()) });
+export type ClientsOrderResponse = z.infer<typeof clientsOrderResponseSchema>;
+
 export const serviceSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),

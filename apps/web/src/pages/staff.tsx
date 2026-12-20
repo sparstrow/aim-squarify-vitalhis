@@ -72,6 +72,7 @@ import {
   type TableColumnDef,
 } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { rememberProfileList } from '@/lib/profile-list';
 import { PhoneMore } from '@/components/phone-more';
 import {
   CardSort,
@@ -132,7 +133,6 @@ export function StaffPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const openProfile = (id: string) => void navigate({ to: '/staff/$staffId', params: { staffId: id } });
   const handleLayoutChange = (next: ProfileLayout) => {
     setLayout(next);
     if (next === 'cards') setOpenId(null);
@@ -405,6 +405,9 @@ export function StaffPage() {
     });
     return out;
   }, [baseFiltered, tab, sort, prefs.groupBy, sortValueOf]);
+
+  const openProfile = (id: string) =>
+    void navigate({ to: '/staff/$staffId', params: { staffId: id }, state: { listKey: rememberProfileList({ kind: 'staff', ids: rows.map((r) => r.id) }) } });
 
   const renderedGroups = useMemo(() => {
     if (prefs.groupBy === 'none') return null;

@@ -81,10 +81,12 @@ export function Agenda({
                     {formatTimeRange(s.startAt, s.endAt)}
                   </span>
                   <span className={cn('size-2.5 shrink-0 rounded-full', toneFor(disciplines, s.disciplineId).dot)} aria-hidden="true" />
-                  <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>{s.clientName ?? 'No client'}</span>
+                  <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>
+                    {client ? (s.staffName ?? 'No therapist') : (s.clientName ?? 'No client')}
+                  </span>
                   {statusMark && kind && <SessionStatusBadge status={{ label: statusMark, kind }} />}
                   <span className="min-w-0 break-words text-muted-foreground">{s.serviceName ?? 'No service'}</span>
-                  {s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
+                  {!client && s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
                   {place && <span className="min-w-0 break-words text-xs text-muted-foreground md:ml-auto">{place}</span>}
                 </button>
               </li>

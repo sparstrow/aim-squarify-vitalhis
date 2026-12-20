@@ -27,7 +27,6 @@ import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
-import { useOpenClientProfile } from '@/lib/client-profile';
 
 export { servicesQuery } from '@/components/client-services';
 
@@ -713,9 +712,8 @@ export function RecentSessions({ c }: { c: ClientDetail }) {
 }
 
 /** Client details beside the table, with the services they take (editable here). */
-export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => void }) {
+export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; onClose: () => void; onOpenProfile: () => void }) {
   const seesMoney = useCan('billing.read');
-  const openProfile = useOpenClientProfile();
   const detail = useQuery(clientDetailQuery(id));
   const c = detail.data;
 
@@ -743,7 +741,7 @@ export function ClientDetailsPane({ id, onClose }: { id: string; onClose: () => 
         </div>
       ) : (
         <div className="space-y-5">
-          <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(c.id)}>
+          <Button variant="outline" size="sm" className="w-full" onClick={onOpenProfile}>
             <UserRound aria-hidden="true" />
             View profile
           </Button>

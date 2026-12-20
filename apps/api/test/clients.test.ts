@@ -351,6 +351,29 @@ describe('clients API', () => {
     expect(res.json().services.map((s: { name: string }) => s.name)).toContain('Speech Therapy');
   });
 
+  it('gives the ids of a list in the same order as the list, and only ids', async () => {
+    const order = (payload: Record<string, unknown>, headers = owner) => t.app.inject({ method: 'POST', url: '/api/clients/order', headers, payload });
+    for (const q of [
+      {},
+      { tab: 'all' },
+      { tab: 'all', sort: { key: 'name', dir: 'desc' } },
+      { tab: 'all', sort: { key: 'nextSession', dir: 'asc' } },
+      { tab: 'all', groupBy: 'archived' },
+      { tab: 'all', groupBy: 'priceGroup' },
+      { tab: 'all', search: 'Beta' },
+      { tab: 'all', filter: { match: 'all', items: [{ field: 'lastSession', op: 'is_empty' }] } },
+    ]) {
+      const res = await order(q);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ids: (await query(q)).json().clients.map((c: { id: string }) => c.id) });
+    }
+    await order({ tab: 'all', search: 'Beta' });
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ count: 1, idsOnly: true, tab: 'all', filterFields: [], searched: true });
+    expect((await order({}, staff)).statusCode).toBe(403);
+    expect((await order({}, CSRF)).statusCode).toBe(401);
+  });
+
   it('refuses staff, anonymous users and missing CSRF', async () => {
     const alpha = await clientId('Alpha Client (AC)');
     expect((await query({}, staff)).statusCode).toBe(403);

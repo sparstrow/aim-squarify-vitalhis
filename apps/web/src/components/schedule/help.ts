@@ -35,6 +35,11 @@ export const SCHEDULE_HELP = {
     body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the standing sessions, then fix the week for time off, cancellations and make-ups.',
     note: 'Goal ticks and therapists’ hours count draft sessions together with those already in Clockify.',
   },
+  draftWeekPerson: {
+    title: 'Draft week',
+    body: 'This person’s sessions in the week’s draft. The draft is one plan for the whole clinic, kept in VitalHIS until it’s published to Clockify; here you see and change only their part.',
+    note: 'Marking the week ready, publishing and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
+  },
   newDraft: {
     title: 'New draft',
     body: 'Where the week’s draft starts from. Usually the standing sessions; you can also copy last week’s sessions from Clockify, copy another draft, or start empty.',

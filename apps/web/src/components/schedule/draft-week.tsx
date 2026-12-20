@@ -52,6 +52,7 @@ import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
+import { Link } from '@tanstack/react-router';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useCan } from '@/lib/session';
@@ -136,6 +137,14 @@ export const draftIssues = (d: DraftSession) => [
 /** The draft sessions still to show as drafts: published ones are real sessions in Clockify now. */
 export const unpublished = (week: DraftWeek | undefined) => (week?.sessions ?? []).filter((s) => !s.published);
 
+/** One person's profile: only their sessions of the (clinic-wide) draft. */
+export interface DraftPerson {
+  kind: 'staff' | 'client';
+  id: string;
+}
+export const draftsFor = (sessions: DraftSession[], person: DraftPerson | undefined) =>
+  !person ? sessions : sessions.filter((s) => (person.kind === 'staff' ? s.staffId : s.clientId) === person.id);
+
 /** "2 created, 1 failed: The service isn’t on this client’s project in Clockify." */
 export function publishSummary(r: DraftPublishResult): string {
   const parts = [`${r.created.toLocaleString()} created`];
@@ -206,7 +215,8 @@ export function DraftSwitch({ on, onChange }: { on: boolean; onChange: (on: bool
 
 /**
  * Under the toolbar in draft mode: this week's draft (or a way to start one), its count, "Only draft
- * sessions", Add session and Discard.
+ * sessions", Add session and Discard. With `person` (a profile's Schedule tab) it counts only their
+ * sessions and leaves out what changes the whole clinic's week (Mark ready, Publish, Discard).
  */
 export function DraftBar({
   weekStart,
@@ -216,6 +226,7 @@ export function DraftBar({
   onlyCheck,
   onOnlyCheck,
   onAdd,
+  person,
 }: {
   weekStart: string;
   query: UseQueryResult<DraftWeek>;
@@ -225,6 +236,7 @@ export function DraftBar({
   onlyCheck: boolean;
   onOnlyCheck: (on: boolean) => void;
   onAdd: () => void;
+  person?: DraftPerson;
 }) {
   const queryClient = useQueryClient();
   const canPublish = useCan('schedule.publish');
@@ -234,7 +246,8 @@ export function DraftBar({
   const [lastResult, setLastResult] = useState<{ weekStart: string; text: string; failed: boolean } | null>(null);
   const onlyId = useId();
   const data = query.data?.weekStart === weekStart ? query.data : undefined;
-  const open = unpublished(data);
+  const shown = draftsFor(data?.sessions ?? [], person);
+  const open = shown.filter((s) => !s.published);
   const anyToCheck = open.some((d) => draftToCheck(d.warnings) || d.publishError);
   // Nothing left to check: the "to check" filter switches itself off.
   useEffect(() => {
@@ -294,7 +307,7 @@ export function DraftBar({
   } else {
     const st = data.week.status;
     const n = open.length;
-    const done = data.sessions.length - n;
+    const done = shown.length - n;
     const toCheck = open.filter((d) => draftToCheck(d.warnings) || d.publishError).length;
     // Approved time off that hits draft sessions: "Ann off: 3 sessions need cover".
     const cover = new Map<string, number>();
@@ -360,32 +373,40 @@ export function DraftBar({
               Add session
             </Button>
           )}
-          {st === 'draft' && (
+          {st === 'draft' && !person && (
             <Button size="sm" className="h-8" disabled={status.isPending || n === 0} onClick={() => status.mutate('ready')}>
               {status.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}
               Mark ready
             </Button>
           )}
-          {st === 'ready' && (
+          {st === 'ready' && !person && (
             <Button size="sm" variant="outline" className="h-8" disabled={status.isPending} onClick={() => status.mutate('reopen')}>
               {status.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
               Back to draft
             </Button>
           )}
-          {canPublish && (st === 'ready' || (st === 'published' && n > 0)) && (
+          {canPublish && !person && (st === 'ready' || (st === 'published' && n > 0)) && (
             <Button size="sm" className="h-8" onClick={() => setPublishing(true)}>
               <Send aria-hidden="true" />
               {st === 'ready' ? 'Publish week' : `Publish ${count(n, 'session', 'sessions')}`}
             </Button>
           )}
-          {st !== 'published' && (
+          {st !== 'published' && !person && (
             <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={() => setDiscarding(true)}>
               <Trash2 aria-hidden="true" />
               Discard draft
             </Button>
           )}
+          {person && (
+            <Button asChild size="sm" variant="ghost" className="h-8 text-muted-foreground">
+              <Link to={person.kind === 'staff' ? '/calendar/staff' : '/calendar/clients'}>Whole clinic’s draft</Link>
+            </Button>
+          )}
         </div>
-        {st === 'ready' && !canPublish && (
+        {st === 'ready' && person && (
+          <p className="min-w-0 basis-full text-xs text-muted-foreground">This week is marked ready, so its draft can’t be changed. Move it back to draft in the Staff or Client view first.</p>
+        )}
+        {st === 'ready' && !canPublish && !person && (
           <p className="min-w-0 basis-full text-xs text-muted-foreground">Ready for someone who can publish weeks to review and publish.</p>
         )}
         {result && (
@@ -408,10 +429,10 @@ export function DraftBar({
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 py-2 max-md:gap-2" aria-live="polite">
       <span className="text-sm font-medium">
-        <HelpTarget help={SCHEDULE_HELP.draftWeek}>Draft week</HelpTarget>
+        <HelpTarget help={person ? SCHEDULE_HELP.draftWeekPerson : SCHEDULE_HELP.draftWeek}>Draft week</HelpTarget>
       </span>
       {body}
-      {creating && <NewDraftDialog weekStart={weekStart} onClose={() => setCreating(false)} />}
+      {creating && <NewDraftDialog weekStart={weekStart} wholeClinic={!!person} onClose={() => setCreating(false)} />}
       <Dialog open={publishing} onOpenChange={(o) => !o && !publish.isPending && setPublishing(false)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -479,7 +500,7 @@ const SOURCE_TEXT: Record<DraftSource, string> = {
   empty: 'Start with nothing and add sessions by hand.',
 };
 
-function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: () => void }) {
+function NewDraftDialog({ weekStart, wholeClinic, onClose }: { weekStart: string; /** Opened from one person's profile: say it drafts everyone's week. */ wholeClinic: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
   const ids = useId();
   const [source, setSource] = useState<DraftSource>('standing');
@@ -511,7 +532,10 @@ function NewDraftDialog({ weekStart, onClose }: { weekStart: string; onClose: ()
           <DialogTitle>
             <HelpTarget help={SCHEDULE_HELP.newDraft}>New draft</HelpTarget>
           </DialogTitle>
-          <DialogDescription>For the {weekLabel(weekStart)}. Nothing goes to Clockify.</DialogDescription>
+          <DialogDescription>
+            For the {weekLabel(weekStart)}
+            {wholeClinic && ', for everyone at the clinic, not just this person'}. Nothing goes to Clockify.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <fieldset className="space-y-2">
