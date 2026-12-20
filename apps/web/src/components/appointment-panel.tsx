@@ -24,8 +24,11 @@ import {
   type AppointmentDetail,
   type AppointmentFilterOptions,
   type AppointmentUpdate,
+  type CreateOptions,
   type EditOptions,
+  type EditScope,
   type NamedOption,
+  type ScopeResult,
   type ServiceOptions,
   type StatusPreview,
   type StatusPreviewResponse,
@@ -53,6 +56,7 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -62,6 +66,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 export const NO_SERVICE = '__none__';
+const CURRENT_STAFF = '__current__';
 
 // ─── Form state (local time; the browser is expected to be in the clinic's time zone) ───
 
@@ -78,6 +83,8 @@ interface FormState {
   room: string;
   /** Non-null only when the person picked a status different from the preselected one. */
   status: string | null;
+  /** A new therapist (our staff id); null keeps the session's own. */
+  staffId: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -96,6 +103,7 @@ function toForm(a: AppointmentDetail): FormState {
     location: a.location ?? '',
     room: a.room ?? '',
     status: null,
+    staffId: null,
   };
 }
 
@@ -119,6 +127,7 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     location: f.location.trim() || null,
     room: f.room.trim() || null,
     ...(f.status !== null ? { status: f.status } : {}),
+    ...(f.staffId !== null ? { staffId: f.staffId } : {}),
   };
 }
 
@@ -411,15 +420,42 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     retry: false,
   });
 
+  // Changing the therapist creates the session for them and deletes the old one: needs both rights.
+  const canCreate = useCan('appointments.create');
+  const canDelete = useCan('appointments.delete');
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId;
+  const staffOptions = useQuery({
+    queryKey: ['appointments', 'create-options'],
+    queryFn: () => api<CreateOptions>('/appointments/create-options'),
+    enabled: canChangeStaff,
+    staleTime: 5 * 60_000,
+  });
+  const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
+
+  // A session made from a standing session asks which sessions the change reaches (only with schedule.plan).
+  const series = useSeries(a.id, 'appointments.edit');
+  const scopeState = useScopeState(a.id);
+  const [asking, setAsking] = useState(false);
+
   const save = useMutation({
-    mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
-    onSuccess: (saved) => {
+    mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
+      api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
+        method: 'PATCH',
+        body: v.scope && v.scope !== 'one' ? { ...v.u, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
+      }),
+    onSuccess: ({ series: result, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
-      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      queryClient.setQueryData(['appointments', 'detail', saved.id], saved);
+      // Other sessions may have changed too: their details are stale.
+      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
-      toast.success('Saved to Clockify.');
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
+      if (result) showScopeResult(result, 'changed');
+      else toast.success('Saved to Clockify.');
+      setAsking(false);
       onDone(saved);
     },
+    onError: () => setAsking(false),
   });
 
   const start = startOf(form);
@@ -440,6 +476,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         })
       : null;
   const update = toUpdate(form);
+  const waitingForSeries = series.isLoading;
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
   const yesterday = toInputDate(addDays(new Date(), -1));
@@ -451,7 +488,10 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty && !roomBlocked && !closedBlocked) save.mutate(update);
+        if (!update || !dirty || roomBlocked || closedBlocked || waitingForSeries) return;
+        // Moving it to another client changes only this session.
+        if (series.data?.standingSessionId && form.clientId === initial.clientId) setAsking(true);
+        else save.mutate({ u: update });
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -520,6 +560,34 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
             </Select>
           )}
         </div>
+
+        {canChangeStaff && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.changeTherapist}>
+              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+            </HelpTarget>
+            {staffOptions.isPending ? (
+              <Skeleton className="h-9 w-full" />
+            ) : staffOptions.isError ? (
+              <p className="text-xs text-muted-foreground">Couldn’t load therapists. The therapist stays as it is.</p>
+            ) : (
+              <Combobox
+                id={`${ids}-staff`}
+                value={form.staffId ?? CURRENT_STAFF}
+                options={[
+                  { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
+                  ...therapists
+                    .filter((s) => s.name !== a.staffName)
+                    .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+              />
+            )}
+            {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between">
@@ -611,6 +679,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           // The form's client: moving the session to a client on the avoid list is refused.
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
+          staffId={form.staffId}
           onConflict={setUnavailable}
           onClosed={setClosedName}
         />
@@ -687,11 +756,21 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending || waitingForSeries}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
       </SheetFooter>
+      {series.data?.standingSessionId && update && (
+        <ScopeDialog
+          open={asking}
+          series={series.data}
+          pending={save.isPending}
+          state={scopeState}
+          onCancel={() => setAsking(false)}
+          onConfirm={(c) => save.mutate({ u: update, scope: c.scope, ids: c.ids })}
+        />
+      )}
     </form>
   );
 }
@@ -835,8 +914,21 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   );
 }
 
-/** The edit form, sliding over the page. Saves to Clockify. */
-export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+/**
+ * The edit form, sliding over the page. Saves to Clockify. A therapist change replaces the session with
+ * a new one (new id): `onReplaced` lets the page follow it.
+ */
+export function AppointmentEditSheet({
+  id,
+  open,
+  onClose,
+  onReplaced,
+}: {
+  id: string | null;
+  open: boolean;
+  onClose: () => void;
+  onReplaced?: (oldId: string, newId: string) => void;
+}) {
   const [dirty, setDirty] = useState(false);
   useEffect(() => setDirty(false), [id, open]);
   const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
@@ -873,7 +965,15 @@ export function AppointmentEditSheet({ id, open, onClose }: { id: string | null;
             ))}
           </div>
         ) : (
-          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
+          <EditForm
+            key={a.id}
+            a={a}
+            onDirty={setDirty}
+            onDone={(saved) => {
+              if (saved && saved.id !== a.id) onReplaced?.(a.id, saved.id);
+              onClose();
+            }}
+          />
         )}
       </SheetContent>
     </Sheet>

@@ -629,6 +629,8 @@ export const availabilityCheckQuerySchema = z
     projectId: z.string().trim().min(1).max(64).nullish(),
     /** The form's service name (for "keep this therapist"); left out = the session's own. */
     service: z.string().trim().max(200).nullish(),
+    /** The form's therapist (our staff id), when it may change them; left out = the session's own. */
+    staffId: z.string().uuid().optional(),
   })
   .refine((q) => new Date(q.start) < new Date(q.end), { message: 'end must be after start', path: ['end'] });
 export type AvailabilityCheckQuery = z.infer<typeof availabilityCheckQuerySchema>;

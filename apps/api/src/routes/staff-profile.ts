@@ -479,6 +479,16 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       [q.appointmentId, ws],
     );
     if (!rows[0]) throw new HttpError(404, 'not_found', 'This session no longer exists. Reload the list.');
+    if (q.staffId) {
+      // The form may change the therapist: check the one picked instead.
+      const picked = await db.query<{ id: string; clockify_user_id: string; starts_on: string | null; last_day: string | null; work_settings: WorkSetting[] | null }>(
+        `SELECT st.id, st.clockify_user_id, to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, ${workSettingsSql('st.work_settings')} AS work_settings
+           FROM staff st WHERE st.id = $1 AND st.workspace_id = $2 AND st.deleted_at IS NULL`,
+        [q.staffId, rows[0].workspace_id],
+      );
+      if (!picked.rows[0]) throw new HttpError(404, 'not_found', 'This therapist can’t be booked. Reload the list.');
+      Object.assign(rows[0], { staff_id: picked.rows[0].id, clockify_user_id: picked.rows[0].clockify_user_id, starts_on: picked.rows[0].starts_on, last_day: picked.rows[0].last_day, work_settings: picked.rows[0].work_settings });
+    }
     const staffId = rows[0].staff_id;
     // Their other sessions at the new time (this one left out).
     const { rows: overlap } = await db.query<OverlapRow>(
