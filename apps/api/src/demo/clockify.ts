@@ -10,7 +10,7 @@ import { DEMO_WORKSPACE } from './env.ts';
 export function demoClockify(db: Db): ClockifyClient {
   // Like Clockify's own, ids are letters and numbers only: booking and room checks refuse dashes.
   const taskId = (serviceId: string) => `demotask${serviceId.replaceAll('-', '')}`;
-  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
+  const tags = ['Cancellation - 24hr Notice (Non-Billable)', 'Coverage', 'Time Change', 'Holiday camp'].map((name, i) => ({ id: `demotag${i + 1}`, name }));
   const toApi = (raw: Record<string, any>, id: string): ApiEntry => ({
     id,
     description: raw.description ?? '',

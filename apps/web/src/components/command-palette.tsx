@@ -22,6 +22,7 @@ type NavPath =
   | '/calendar'
   | '/appointments'
   | '/standing-sessions'
+  | '/programs'
   | '/slot-finder'
   | '/cover'
   | '/schedule-proposals'

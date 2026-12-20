@@ -19,7 +19,7 @@ import { openCommandPalette, openShortcutsDialog } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-type CrumbTo = '/' | '/calendar' | '/clients' | '/staff' | '/settings';
+type CrumbTo = '/' | '/calendar' | '/programs' | '/clients' | '/staff' | '/settings';
 
 interface Crumb {
   label: string;
@@ -47,6 +47,7 @@ function breadcrumbsFor(pathname: string, nav: readonly { to: string; label: str
   if (path === '/calendar/staff') return [root, { label: labelOf('/calendar', 'Calendar'), to: '/calendar' }, { label: 'Staff view' }];
   if (path === '/calendar/clients') return [root, { label: labelOf('/calendar', 'Calendar'), to: '/calendar' }, { label: 'Client view' }];
   if (path === '/clients/profile') return [root, { label: labelOf('/clients', 'Clients'), to: '/clients' }, { label: 'Client profile' }];
+  if (path.startsWith('/programs/')) return [root, { label: labelOf('/programs', 'Programs & events'), to: '/programs' }, { label: 'Program' }];
   if (path.startsWith('/staff/')) return [root, { label: labelOf('/staff', 'Staff'), to: '/staff' }, { label: 'Staff profile' }];
   if (path === '/settings' || path.startsWith('/settings/')) {
     const page = SETTINGS_PAGES.find((p) => path === p.to || path.startsWith(`${p.to}/`));

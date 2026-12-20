@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +30,7 @@ import { firstPage, visibleAreas } from '@/components/settings/nav';
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/programs' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -43,6 +43,7 @@ const NAV: NavItem[] = [
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/standing-sessions', label: 'Standing sessions', icon: Repeat, permission: 'schedule.plan' },
+  { to: '/programs', label: 'Programs & events', icon: Tent, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
   { to: '/cover', label: 'Sick-day cover', icon: UserRoundX, permission: 'schedule.plan' },
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },

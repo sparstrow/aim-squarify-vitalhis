@@ -420,6 +420,57 @@ const omarReq = await one(
 for (const wd of [1, 2, 3, 4])
   await q(`INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by) VALUES ($1, $2, NULL, $3, '17:00', '20:00', $4) RETURNING id`, [staff['Omar Haddad']!.id, omarReq, wd, ownerId]);
 
+// ---------------------------------------------------------------- programs & events
+svc['Holiday Camp'] = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'Holiday Camp', 'client', NULL) RETURNING id`, [DEMO_WORKSPACE]);
+await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, 0, 'CAD')`, [standard, svc['Holiday Camp']]);
+const demoCampId = await one(
+  `INSERT INTO clients (workspace_id, clockify_project_id, name, price_group_id, rate_match, care_status) VALUES ($1, 'demoprojectcamp', 'Demo Camp', $2, 'template', 'active') RETURNING id`,
+  [DEMO_WORKSPACE, standard],
+);
+await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [demoCampId, svc['Holiday Camp'], ownerId]);
+
+const holidayCampId = await one(
+  `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, created_by, updated_by)
+   VALUES ('Holiday Camp', $1, $2, 'demotag4', 'Holiday camp', 'Main Clinic', 'Gym', $3, $3) RETURNING id`,
+  [demoCampId, svc['Holiday Camp'], ownerId],
+);
+const campPrepaid = ['AT', 'BC', 'DB', 'EF', 'FW'] as const;
+const campSession = ['HI', 'MR'] as const;
+const campUnchosen = ['KB'] as const;
+const campClientId: Record<string, string> = {};
+for (const [list, billing] of [[campPrepaid, 'prepaid'], [campSession, 'session'], [campUnchosen, null]] as const) {
+  for (const c of list) {
+    campClientId[c] = await one(
+      `INSERT INTO program_clients (program_id, client_id, billing, created_by, updated_by) VALUES ($1, $2, $3, $4, $4) RETURNING id`,
+      [holidayCampId, C(c).id, billing, ownerId],
+    );
+  }
+}
+for (const wd of [1, 2, 3, 4]) {
+  const dayId = await one(
+    `INSERT INTO program_days (program_id, on_date, start_time, minutes, label, created_by, updated_by)
+     VALUES ($1, $2, '13:00', 180, $3, $4, $4) RETURNING id`,
+    [holidayCampId, dayOf(nextMonday, wd), wd === 4 ? 'Holiday event' : null, ownerId],
+  );
+  for (const st of ['Alex Rivera', 'Leo Martin']) {
+    await q(`INSERT INTO program_day_staff (day_id, staff_id, created_by, updated_by) VALUES ($1, $2, $3, $3) RETURNING id`, [dayId, staff[st]!.id, ownerId]);
+  }
+  for (const c of campPrepaid) {
+    await q(`INSERT INTO program_day_clients (day_id, program_client_id, created_by, updated_by) VALUES ($1, $2, $3, $3) RETURNING id`, [dayId, campClientId[c], ownerId]);
+  }
+  if (wd === 4) {
+    for (const c of campSession) {
+      await q(
+        `INSERT INTO program_day_clients (day_id, program_client_id, staff_id, service_id, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
+        [dayId, campClientId[c], staff['Leo Martin']!.id, svc['ABA Direct - Clinic'], ownerId],
+      );
+    }
+    for (const c of campUnchosen) {
+      await q(`INSERT INTO program_day_clients (day_id, program_client_id, created_by, updated_by) VALUES ($1, $2, $3, $3) RETURNING id`, [dayId, campClientId[c], ownerId]);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
 
