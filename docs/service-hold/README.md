@@ -10,6 +10,7 @@ A client can pause or end **one service** without touching the others ("ABA on h
   - **Delete them:** removes the booked sessions in Clockify (the normal delete, each audited), the draft sessions in the window, and for End ends the standing sessions on the last day. Needs delete-session and schedule access.
   - **Keep them for now:** nothing is touched.
   Choosing cancel or delete also removes the draft sessions in the window (and ends the standing ones when ending); what you can't do is said in the pop-up.
+- **Warnings:** a session for a held or ended service gets a warning wherever "Client away" does: **Service on hold until <date>** (or just "on hold") while the service is held, and **Service ended on <date>** for a session after that day, or for a standing session that still carries on past it. They show on appointments (the warnings list and details), draft sessions, standing sessions and program sessions, and count as something to check. Warnings only: a make-up can still be booked. Cancelled sessions aren't checked, as before.
 - **Reminder:** `RESUME_REMINDER_DAYS` (7) days before a return date, one notification asks someone to confirm with the family and **Resume**. Raised by the daily *Last days* job, and right away when a hold is saved with a date already inside the window.
 - **Never automatic:** a hold doesn't end on its date. It stays "confirm and resume" in amber until someone presses Resume (on the service or the notification). Changing the date replaces the reminder.
 - Where: the client's **Services** list (Pause / End / Resume / Change date / Bring back, under each service name), and **Notifications** (Resume service).
@@ -19,7 +20,7 @@ States: loading, error and no-access come from the client page; the buttons need
 ## Data model (`0071_service_hold.sql`)
 - `client_services`: `on_hold`, `hold_until` (date, null = unknown), `hold_reminded` (reminder already raised for this hold), `ended_on` (date). Checks: `hold_until` / `hold_reminded` only while on hold; never on hold and ended.
 - `notifications`: new kind `service_resume` (client + service, `details = { resumeOn }`); new resolutions `resumed` and `rescheduled`. A removed service closes it as `gone`.
-- Shared: `LinkedService.hold` (`{ until }` or null) and `endedOn` (always null for staff services), `serviceHoldSchema`, `serviceEndSchema`, `RESUME_REMINDER_DAYS`. Server: `apps/api/src/lib/service-hold.ts`.
+- Shared: warning kinds `service_held` `{ until }` and `service_ended` `{ endedOn }` (`serviceHeldWarningSchema`, `serviceEndedWarningSchema` in `schedule.ts`, in the draft and standing warnings); `LinkedService.hold` (`{ until }` or null) and `endedOn` (always null for staff services), `serviceHoldSchema`, `serviceEndSchema`, `RESUME_REMINDER_DAYS`. Server: `apps/api/src/lib/service-hold.ts`.
 
 ## API
 | Route | Permission | Does |
@@ -37,7 +38,7 @@ States: loading, error and no-access come from the client page; the buttons need
 ## Notes
 - **Drafts:** `lib/auto-sessions.ts` counts a candidate session as `away` (left out) when its service is on hold or the session falls after `ended_on`. The draft message reads "left out: client away or service paused".
 - **Settings:** the notice hours (default 24) and the two cancellation statuses live in the cancellation policy (`statusBilling.noticeHours`, `clientCancelStatus`, `clientLateStatus`; **Settings → Cancellations → Client cancellations**). Older saved policies get the defaults.
-- **Not built:** a warning on sessions already in a draft or on the calendar when a service is paused later (sessions added by hand after pausing); the client's care status isn't derived from its services ("Partly on hold" is not shown); the reminder lead time is a constant, not a setting.
+- **Not built:** the booking and edit forms don't warn yet when you pick a held or ended service (the session gets the warning once it's saved); the client's care status isn't derived from its services ("Partly on hold" is not shown); the reminder lead time is a constant, not a setting.
 - Sessions already cancelled (status, cancellation fee service or tag) aren't listed again by the check.
 - Checked in the demo clinic in the browser: pause with cancel (incl. late ones), end with cancel, the reminder and Resume, and the Settings card. The screenshots in the guide come from it.
 - Tests: `apps/api/test/service-hold.test.ts`.

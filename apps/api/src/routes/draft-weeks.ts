@@ -132,6 +132,7 @@ async function loadWeek(q: DbClient, config: Config, weekStart: string): Promise
     rows.filter((r) => r.clockify_entry_id === null).map((r) => ({
       id: r.id,
       clientId: r.client_id,
+      serviceId: r.service_id,
       projectId: r.project_id,
       staffId: r.staff_id,
       workspaceId: r.workspace_id,

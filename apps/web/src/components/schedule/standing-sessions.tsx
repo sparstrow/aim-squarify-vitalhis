@@ -1,3 +1,4 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useCallback, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -109,6 +110,9 @@ export function warningText(w: StandingWarning): string {
       return dyadRefusedText(w.by);
     case 'no_hours':
       return 'No hours set to check against';
+    case 'service_held':
+    case 'service_ended':
+      return serviceWarningText(w);
     case 'client_away':
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':

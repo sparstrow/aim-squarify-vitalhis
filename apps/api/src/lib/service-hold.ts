@@ -267,3 +267,26 @@ export async function processResumeReminders(
   }
   return rows.length;
 }
+
+export interface ServiceHoldInfo {
+  onHold: boolean;
+  until: string | null;
+  endedOn: string | null;
+}
+
+/**
+ * Which of these client services are on hold or ended, keyed "clientId|serviceId". For the session
+ * checks: a session for a held service, or after an ended one, gets a warning.
+ */
+export async function loadServiceHolds(q: DbClient, rows: readonly { clientId: string; serviceId?: string | null }[]): Promise<Map<string, ServiceHoldInfo>> {
+  const clients = [...new Set(rows.filter((r) => r.serviceId).map((r) => r.clientId))];
+  const out = new Map<string, ServiceHoldInfo>();
+  if (!clients.length) return out;
+  const { rows: found } = await q.query<{ client_id: string; service_id: string; on_hold: boolean; hold_until: string | null; ended_on: string | null }>(
+    `SELECT client_id, service_id, on_hold, to_char(hold_until, 'YYYY-MM-DD') AS hold_until, to_char(ended_on, 'YYYY-MM-DD') AS ended_on
+       FROM client_services WHERE client_id = ANY($1::uuid[]) AND deleted_at IS NULL AND (on_hold OR ended_on IS NOT NULL)`,
+    [clients],
+  );
+  for (const r of found) out.set(`${r.client_id}|${r.service_id}`, { onHold: r.on_hold, until: r.hold_until, endedOn: r.ended_on });
+  return out;
+}

@@ -233,6 +233,7 @@ export async function checkProgram(
       sessionDrafts.push({
         id: r.id,
         clientId: r.client_id,
+        serviceId: r.service_id,
         projectId: r.project_id,
         staffId: r.staff_id,
         workspaceId: r.staff_workspace_id,

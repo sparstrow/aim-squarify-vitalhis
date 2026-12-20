@@ -14,6 +14,7 @@ import { excludedSql } from './exclusions.ts';
 interface Row {
   id: string;
   client_id: string;
+  service_id: string;
   project_id: string;
   staff_id: string;
   workspace_id: string;
@@ -50,7 +51,7 @@ export async function sessionWarnings(
       : `e.start_at >= ($3::date)::timestamp AT TIME ZONE $2 AND e.start_at < (($4::date) + 1)::timestamp AT TIME ZONE $2`;
   const params = 'ids' in scope ? [ws, timeZone, [...scope.ids]] : [ws, timeZone, scope.from, scope.to];
   const { rows } = await q.query<Row>(
-    `SELECT e.id, c.id AS client_id, c.clockify_project_id AS project_id, st.id AS staff_id, e.workspace_id, e.clockify_user_id,
+    `SELECT e.id, c.id AS client_id, sv.id AS service_id, c.clockify_project_id AS project_id, st.id AS staff_id, e.workspace_id, e.clockify_user_id,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.booking_status,
             sv.name AS service_name, dp.name AS discipline, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('st.id', 'c.id')} AS excluded,
@@ -71,6 +72,7 @@ export async function sessionWarnings(
     id: r.id,
     entryId: r.id,
     clientId: r.client_id,
+    serviceId: r.service_id,
     projectId: r.project_id,
     staffId: r.staff_id,
     workspaceId: r.workspace_id,

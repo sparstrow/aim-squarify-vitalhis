@@ -232,4 +232,35 @@ describe('ending a service checks what is still planned', () => {
     const bad = await t.app.inject({ method: 'PUT', url: '/api/settings', headers: owner, payload: { statusBilling: { ...got.statusBilling, noticeHours: 0 } } });
     expect(bad.statusCode).toBe(400);
   });
+
+  describe('warnings when a session is for a held or ended service', () => {
+    const kinds = async (url: string) => ((await t.app.inject({ method: 'GET', url, headers: owner })).json().warnings as { kind: string }[]).map((w) => w.kind);
+    const standingKinds = async (c: string) => {
+      const res = await t.app.inject({ method: 'GET', url: `/api/clients/${c}/agreed-schedule`, headers: owner });
+      return (res.json().standing as { warnings: { kind: string; until?: string | null; endedOn?: string }[] }[]).flatMap((r) => r.warnings);
+    };
+
+    it('an appointment, a draft session and a standing session are warned about while the service is on hold', async () => {
+      const x = await planned();
+      expect(await kinds(`/api/appointments/${x.booked}/warnings`)).not.toContain('service_held');
+      await hold(x.c, x.svcId, day(40));
+      expect(await kinds(`/api/appointments/${x.booked}/warnings`)).toContain('service_held');
+      expect((await standingKinds(x.c)).find((w) => w.kind === 'service_held')).toMatchObject({ until: day(40) });
+      const week = (await t.db.query<{ week_start: string }>(`SELECT to_char(w.week_start, 'YYYY-MM-DD') AS week_start FROM draft_sessions d JOIN schedule_weeks w ON w.id = d.week_id WHERE d.id = $1`, [x.draft])).rows[0]!.week_start;
+      const drafts = (await t.app.inject({ method: 'GET', url: `/api/schedule/weeks/${week}`, headers: owner })).json().sessions as { id: string; warnings: { kind: string }[] }[];
+      expect(drafts.find((d) => d.id === x.draft)!.warnings.map((w) => w.kind)).toContain('service_held');
+      await resume(x.c, x.svcId);
+      expect(await kinds(`/api/appointments/${x.booked}/warnings`)).not.toContain('service_held');
+    });
+
+    it('a session after the service ended is warned about; one before the end day is not', async () => {
+      const x = await planned();
+      await end(x.c, x.svcId, day(30));
+      expect(await kinds(`/api/appointments/${x.booked}/warnings`)).not.toContain('service_ended'); // booked on day 20
+      await end(x.c, x.svcId, day(5));
+      expect(await kinds(`/api/appointments/${x.booked}/warnings`)).toContain('service_ended');
+      expect((await standingKinds(x.c)).find((w) => w.kind === 'service_ended')).toMatchObject({ endedOn: day(5) });
+    });
+  });
 });
+

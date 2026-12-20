@@ -1,3 +1,4 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { AlertTriangle, CalendarPlus, CheckCircle2, CircleSlash, FilePen, Loader2, Plus, Send, Trash2, Undo2 } from 'lucide-react';
@@ -102,6 +103,9 @@ export function draftWarningText(w: DraftWarning): string {
     }
     case 'room_full':
       return `The room is full then (${w.capacity} ${w.capacity === 1 ? 'space' : 'spaces'})`;
+    case 'service_held':
+    case 'service_ended':
+      return serviceWarningText(w);
     case 'client_away':
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':

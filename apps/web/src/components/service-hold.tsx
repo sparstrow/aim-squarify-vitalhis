@@ -15,6 +15,9 @@ import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 
 const day = (d: string) => formatDate(`${d}T12:00:00`);
+/** The warning on a session whose service is paused, or after it ended. */
+export const serviceWarningText = (w: { kind: 'service_held'; until: string | null } | { kind: 'service_ended'; endedOn: string }) =>
+  w.kind === 'service_held' ? `Service on hold${w.until ? ` until ${day(w.until)}` : ''}` : `Service ended on ${day(w.endedOn)}`;
 const today = () => new Date().toLocaleDateString('en-CA');
 
 /** After a hold or end: show the new client and refresh what depends on it. */

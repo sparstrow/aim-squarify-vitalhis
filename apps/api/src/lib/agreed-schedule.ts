@@ -28,6 +28,7 @@ import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
+import { loadServiceHolds } from './service-hold.ts';
 import { loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 
@@ -205,6 +206,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const flags = await loadClientFlags(q, [], clientIds);
   const grouped = await standingGrouping(q, rows, today);
   const away = byClient(await loadClientTimeOff(q, clientIds, today, null));
+  const holds = await loadServiceHolds(q, rows.map((r) => ({ clientId: r.client_id, serviceId: r.service_id })));
   const windows = byClient(await loadClientAvailability(q, clientIds));
   const flagged = await q.query<{ client_id: string; service_id: string }>(
     `SELECT cas.client_id, cas.service_id
@@ -293,6 +295,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
+      const hold = holds.get(`${r.client_id}|${r.service_id}`);
+      if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
+      else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
       if (clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
