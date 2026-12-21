@@ -17,7 +17,7 @@ const ACCOUNTANT = { email: 'acct@example.test', name: 'Acct', role: 'accountant
 const THERAPIST = { email: 'staff@example.test', name: 'Therapist', role: 'staff' as const, password: pw };
 
 const STATUS_OPTIONS = ['Completed', 'To Be Confirmed', 'Cancellation - More than 24hr Notice (Non-Billable)'];
-const KEYS = ['ONE', 'FOLLOW', 'SHIFT', 'CHOSEN', 'DELFOLLOW', 'DELFUTURE', 'POLICY', 'DIRECT', 'FAIL', 'LATER', 'PLAIN', 'THER1', 'THER2', 'THER3', 'THERD'];
+const KEYS = ['ONE', 'FOLLOW', 'SHIFT', 'CHOSEN', 'DELFOLLOW', 'DELFUTURE', 'POLICY', 'DIRECT', 'FAIL', 'LATER', 'PLAIN', 'THER1', 'THER2', 'THER3', 'THERD', 'EVERY', 'DELALL'];
 const TASKS = [
   { id: 'tot', name: 'OT - Clinic' },
   { id: 'thome', name: 'OT - Home' },
@@ -44,7 +44,7 @@ class FakeClockify {
   creates: { userId: string; id: string }[] = [];
   seq = 0;
   async listProjects() {
-    return Array.from({ length: 16 }, (_, i) => ({ id: `p${i + 1}`, name: KEYS[i] ? `Client ${KEYS[i]}` : `p${i + 1}` }));
+    return Array.from({ length: 18 }, (_, i) => ({ id: `p${i + 1}`, name: KEYS[i] ? `Client ${KEYS[i]}` : `p${i + 1}` }));
   }
   async listTasks() {
     return TASKS;
@@ -208,6 +208,8 @@ beforeAll(async () => {
   await standing('LATER', 2, '10:00');
   for (const k of ['THER1', 'THER2', 'THER3']) await standing(k, 2, '10:00');
   await standing('THERD', 5, '10:00');
+  await standing('EVERY', 2, '10:00');
+  await standing('DELALL', 2, '10:00');
   await t.db.query(`UPDATE clinic_settings SET auto_session_weeks = 3 WHERE id`);
   const r = await runJob();
   expect(r).toMatchObject({ createdWeeks: 3, failed: 0 });
@@ -221,6 +223,7 @@ describe('series list', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json() as AppointmentSeries;
     expect(body.standingSessionId).toBe(standingOf.ONE);
+    expect(body.kind).toBe('standing');
     expect(body.fromDate).toBe(addDaysIso(W1, 1));
     expect(body.sessions.map((s) => s.date)).toEqual([1, 8, 15].map((d) => addDaysIso(W1, d)));
     expect(body.sessions.map((s) => !!s.isThis)).toEqual([true, false, false]);
@@ -232,7 +235,7 @@ describe('series list', () => {
        VALUES ($1, 'manual1', 'p11', 'u-ann', 'OT - Clinic', now() + interval '3 days', now() + interval '3 days 1 hour', '{}', 'h') RETURNING id`,
       [WS],
     );
-    expect((await send(sched, 'GET', `/api/appointments/${rows[0]!.id}/series`)).json()).toEqual({ standingSessionId: null, fromDate: null, sessions: [] });
+    expect((await send(sched, 'GET', `/api/appointments/${rows[0]!.id}/series`)).json()).toEqual({ kind: null, standingSessionId: null, noticeHours: 24, fromDate: null, sessions: [] });
   });
 
   it('needs schedule.plan as well as the right to edit or delete sessions', async () => {
@@ -354,6 +357,33 @@ describe('this and following', () => {
     expect(localStart(c!.clockify_id)).toContain('09:00');
     // The standing session still changed: the failed one is re-pointed with the rest, so the job doesn't add it again.
     expect(await runJob()).toMatchObject({ added: 0 });
+  });
+});
+
+describe('all events', () => {
+  it('changes every made session from now on, earlier ones included, and the standing session from today', async () => {
+    const [w1, w2, w3] = await made('EVERY');
+    const res = await edit('EVERY', w2!, { date: w2!.date, start: '11:15' }, { scope: 'all' });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { series: ScopeResult }).series).toMatchObject({ changed: 3, failed: 0 });
+    for (const m of [w1, w2, w3]) expect(localStart(m!.clockify_id)).toContain('11:15');
+    const today = clinicToday(tz);
+    const st = (await standings('EVERY')).filter((x) => !x.deleted);
+    expect(st.map((x) => [x.start, x.starts_on, x.ends_on])).toEqual([
+      ['10:00', '2020-01-01', addDaysIso(today, -1)],
+      ['11:15', today, null],
+    ]);
+    expect((await drafts('EVERY')).map((d) => d.start)).toEqual(['11:15', '11:15', '11:15']);
+  });
+
+  it('deleting all events ends the standing session today and deletes every made session to come', async () => {
+    const [, w2] = await made('DELALL');
+    const res = await send(owner, 'DELETE', `/api/appointments/${w2!.id}`, { scope: 'all' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ changed: 3, failed: 0 });
+    expect((await made('DELALL')).every((m) => m.deleted)).toBe(true);
+    const [st] = await standings('DELALL');
+    expect(st!.ends_on).toBe(addDaysIso(clinicToday(tz), -1));
   });
 });
 

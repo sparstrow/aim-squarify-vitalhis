@@ -236,7 +236,8 @@ export interface MadeRow {
   id: string;
   clockify_id: string;
   workspace_id: string;
-  standing_session_id: string;
+  /** Null for a session of a booked series (`lib/booked-series.ts`). */
+  standing_session_id: string | null;
   client_name: string | null;
   task_name: string | null;
   user_name: string | null;
@@ -247,7 +248,15 @@ export interface MadeRow {
   room: string | null;
   start_at: Date;
   end_at: Date;
+  /** Locked in Clockify (approved, or in a locked period). */
+  locked: boolean;
 }
+
+/** The MadeRow columns of an entry `e` (with `standing` the standing session id expression). */
+export const madeColumns = (standing: string, clientNames?: boolean) =>
+  `e.id, e.clockify_id, e.workspace_id, ${standing} AS standing_session_id, ${clientNames ? 'e.project_name' : 'NULL::text'} AS client_name,
+   e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.tags, e.location, e.room, e.start_at, e.end_at,
+   coalesce((e.raw->>'isLocked')::boolean, false) AS locked`;
 
 /**
  * Sessions made from these standing sessions (a removed one too): in Clockify, not deleted there, finished
@@ -255,8 +264,7 @@ export interface MadeRow {
  */
 export async function loadMade(q: DbClient, standingIds: readonly string[], workspaceIds: readonly string[], opts: { clientNames?: boolean } = {}): Promise<MadeRow[]> {
   const { rows } = await q.query<MadeRow>(
-    `SELECT e.id, e.clockify_id, e.workspace_id, d.standing_session_id, ${opts.clientNames ? 'e.project_name' : 'NULL::text'} AS client_name,
-            e.task_name, e.user_name, e.clockify_user_id, e.session_status, e.tags, e.location, e.room, e.start_at, e.end_at
+    `SELECT ${madeColumns('d.standing_session_id', opts.clientNames)}
        FROM draft_sessions d
        JOIN clockify_time_entries e ON e.clockify_id = d.clockify_entry_id AND e.workspace_id = ANY($2::text[])
       WHERE d.standing_session_id = ANY($1::uuid[]) AND d.deleted_at IS NULL AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL
@@ -267,7 +275,7 @@ export async function loadMade(q: DbClient, standingIds: readonly string[], work
 }
 
 /** A made session as the lists show it. */
-export function toMadeSession(r: MadeRow, timeZone: string, status: string | null, isThis?: boolean): MadeSession {
+export function toMadeSession(r: MadeRow, timeZone: string, status: string | null, isThis?: boolean, late?: boolean): MadeSession {
   const span = localSpan(r.start_at, r.end_at, timeZone);
   return {
     id: r.id,
@@ -279,6 +287,8 @@ export function toMadeSession(r: MadeRow, timeZone: string, status: string | nul
     staffName: r.user_name,
     status,
     ...(isThis ? { isThis: true } : {}),
+    ...(r.locked ? { locked: true } : {}),
+    ...(late ? { late: true } : {}),
   };
 }
 

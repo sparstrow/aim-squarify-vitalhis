@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { api, ApiRequestError } from '@/lib/api';
 import { formatDate, formatDuration, formatTimeRange } from '@/lib/format';
-import { ScopePicker, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
+import { ScopePicker, SeriesImpact, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 
 const plural = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
@@ -145,10 +145,10 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
   const queryClient = useQueryClient();
   const id = useId();
   const [understood, setUnderstood] = useState(false);
-  // A session made from a standing session asks which sessions to delete (only with schedule.plan).
-  const series = useSeries(a.id, 'appointments.delete');
+  // A session of a recurring series asks which events to delete (a standing session's only with schedule.plan).
+  const series = useSeries(a, 'appointments.delete');
   const scopeState = useScopeState(a.id);
-  const scoped = !!series.data?.standingSessionId;
+  const scoped = !!series.data?.kind;
   const del = useMutation<ScopeResult | void>({
     mutationFn: () =>
       scoped && scopeState.scope !== 'one'
@@ -209,7 +209,14 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
           </li>
         </ul>
         {scoped && series.data && (
-          <ScopePicker series={series.data} scope={scopeState.scope} onScope={scopeState.setScope} ticked={scopeState.ticked} onTicked={scopeState.setTicked} disabled={del.isPending} />
+          <>
+            <ScopePicker series={series.data} mode="delete" scope={scopeState.scope} onScope={scopeState.setScope} ticked={scopeState.ticked} onTicked={scopeState.setTicked} disabled={del.isPending} />
+            <SeriesImpact
+              id={a.id}
+              enabled={open}
+              query={{ mode: 'delete', scope: scopeState.scope, ...(scopeState.scope === 'chosen' ? { ids: [...scopeState.ticked].sort() } : {}) }}
+            />
+          </>
         )}
         <div className="flex items-start gap-2">
           <Checkbox id={`${id}-ok`} checked={understood} onCheckedChange={(v) => setUnderstood(v === true)} disabled={del.isPending} />
@@ -227,7 +234,7 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
             disabled={!understood || del.isPending || series.isLoading || (scoped && scopeState.scope === 'chosen' && scopeState.ticked.size === 0)}
           >
             {del.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-            Delete session
+            {scoped && scopeState.scope !== 'one' ? 'Delete sessions' : 'Delete session'}
           </Button>
         </DialogFooter>
       </DialogContent>

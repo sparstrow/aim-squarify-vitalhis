@@ -688,23 +688,23 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Change one session, the ones after it, or the ones you pick',
     summary:
-      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: only this session, this one and every later one (which also changes the standing session), or the sessions you tick.',
+      'Sessions made ahead from a standing session belong together. When you change or delete one, the app asks how far the change goes: this event, this and following events (which also changes the standing session), all events, or the ones you tick.',
     who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
     prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
     steps: [
       {
-        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which sessions to change.',
-        shot: { src: 'scope-dialog.png', caption: 'Only this session, This and following, or Choose sessions.' },
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which events to change (see “Change or delete a recurring series” for the dialog and the check under it).',
+        shot: { src: 'recurring-dialog.png', caption: 'This event, This and following events, All events, or Choose events.' },
       },
       {
-        text: 'Only this session changes just this one: right for a one-off cancellation or a day off. This and following changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good.',
+        text: 'This event changes just this one: right for a one-off cancellation or a day off. This and following events changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good. All events also reaches the earlier ones still to come, and changes the standing session from today.',
       },
       {
-        text: 'Choose sessions lists the sessions already made; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
-        shot: { src: 'scope-choose.png', caption: 'Ticking two weeks to give them another therapist.' },
+        text: 'Choose events lists the sessions still to come; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        shot: { src: 'recurring-choose.png', caption: 'Two sessions ticked.' },
       },
       {
-        text: 'Deleting asks the same question. This and following also ends the standing session, so nothing is made for those weeks again.',
+        text: 'Deleting asks the same question. This and following events ends the standing session from this date, All events from today, so nothing is made for those weeks again.',
       },
       {
         text: 'When you change a standing session itself (on Standing sessions or the client’s Agreed schedule), the app offers to change the sessions already made to match. Untick any to leave, then Change them, or Leave them.',
@@ -717,6 +717,53 @@ export const GUIDES: Guide[] = [
       { when: 'The session wasn’t made from a standing session', shows: 'No question: only that session changes, as before.' },
       { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
       { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
+    ],
+  },
+  {
+    id: 'recurring-appointments',
+    area: 'Calendar and sessions',
+    title: 'Change or delete a recurring series',
+    summary:
+      'Sessions booked with “Repeats weekly”, and sessions made from a standing session, are one recurring series. They show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, or all events, and checks the sessions it reaches before you save.',
+    who: 'Anyone who can edit or delete sessions. A series made from a standing session also needs Plan schedules.',
+    prereqs: [{ text: 'The series must be booked with “Repeats weekly” in New session (or made from a standing session). Sessions booked one by one aren’t linked.' }],
+    steps: [
+      {
+        text: 'Find the series on Appointments: a small repeat symbol after the client’s name means the session is part of a recurring series. Hover it to see what it means.',
+        shot: { src: 'recurring-table.png', caption: 'The repeat symbol after the client’s name.' },
+      },
+      {
+        text: 'Open a session. The details say “Part of a recurring series”.',
+        shot: { src: 'recurring-details.png', caption: 'The session details of one occurrence.' },
+      },
+      {
+        text: 'On a phone the symbol is on each session card too, and the question below opens full width.',
+        shot: { src: 'recurring-phone.png', caption: 'A session of a series on a phone.' },
+      },
+      {
+        text: 'Click Edit, make the change (for example a new start time) and click Save changes. The app asks “Edit recurring appointment”: This event (only this occurrence, the default), This and following events, All events, or Choose events.',
+        shot: { src: 'recurring-dialog.png', caption: 'This and following events: 7 sessions will be changed.' },
+      },
+      {
+        text: 'Under the choices the app says how many sessions will be changed and calls out the risky ones: inside the notice hours (a late change for the family), locked in Clockify, or on a day the clinic is closed (those two are refused). Click Continue to save, or Cancel to go back to the form.',
+        shot: { src: 'recurring-risky.png', caption: 'All events: tomorrow’s session is inside the 24-hour notice.' },
+      },
+      {
+        text: 'Deleting asks the same question, with the same check. Tick “I understand…” and click Delete sessions.',
+        shot: { src: 'recurring-delete.png', caption: 'Deleting this and the following events.' },
+      },
+      {
+        text: 'Choose events lists the occurrences still to come; tick the ones to change or delete.',
+        shot: { src: 'recurring-choose.png', caption: 'Two occurrences ticked.' },
+      },
+    ],
+    situations: [
+      { when: 'A session has already happened', shows: 'It is never changed by This and following events or All events. Only the session you opened changes if it is in the past.' },
+      { when: 'You move one session to another day', shows: 'Every other session of the series moves by the same number of days, each in its own week (a Tuesday and Thursday series moved one day becomes Wednesday and Friday).' },
+      { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why, for example “6 sessions changed, 1 failed: locked in Clockify.”' },
+      { when: 'You change the therapist', shows: 'Each session is created again for the new therapist and the old one deleted; it stays in the series. It needs the rights to book and delete sessions.' },
+      { when: 'You move the session to another client', shows: 'No question: only this session changes.' },
+      { when: 'The series was made from a standing session', shows: 'This and following events also changes the standing session from this date, All events from today, so the weeks not made yet follow. You need Plan schedules to see the question.' },
     ],
   },
   {
