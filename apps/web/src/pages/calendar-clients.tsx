@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useStoredSwitch } from '@/lib/stored-switch';
 import { addDays, addWeeks, format, subWeeks } from 'date-fns';
 import { CalendarSearch, Link2Off, TriangleAlert, Users } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
@@ -58,7 +59,8 @@ export function ClientViewPage() {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const [date, setDate] = useState(() => new Date());
   const [search, setSearch] = useState('');
-  const [onlyWithSessions, setOnlyWithSessions] = useState(true);
+  // Off until the user turns it on; their last choice is remembered in this browser.
+  const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyClientsWithSessions');
   const [discipline, setDiscipline] = useState(ALL);
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);

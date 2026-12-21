@@ -17,14 +17,14 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
   - **Weekly hours goal** (scheduling assistant step 4): when the staff member has a min/max hours a week set (Weekly hours goal on their profile Overview), the row adds "Goal 20–30 h" with a tick when the week's hours are inside the range, grey "under" below it and amber "over" above it. Hours are their finished sessions that week, every service included; running timers add nothing. The calendar response carries `minWeekHours` / `maxWeekHours` on each staff row. Day mode doesn't show it.
   - **Day:** one time column per staff member.
   - **Discipline** select: shows only that discipline's sessions (and, with Only staff with sessions on, only the staff who have them). Session counts follow the filter; the weekly hours goal still counts every session.
-  - **Only staff with sessions** (on by default) hides people with nothing in the range.
+  - **Only staff with sessions** (off by default) hides people with nothing in the range. The last choice is kept in the browser (`localStorage`, a display preference only) and comes back next time.
   - The search box searches staff names.
   - With `staff.read`: an open-in-new-tab icon beside each name (Week and Day) opens the staff profile in a new tab.
 - **Client view** (`/calendar/clients`): a week matrix with one row per client in care.
   - Each row shows the session count, the hours, and an "On hold" / "Stopped service" badge where it applies.
   - A **No client** row collects sessions whose Clockify project isn't a known client.
   - **Discipline** select.
-  - **Only clients with sessions** is on by default, because there are about 300 clients in care.
+  - **Only clients with sessions** is off by default; turn it on to shorten the list (there are about 300 clients in care). The last choice is kept in the browser and comes back next time.
   - With `clients.read`: an open-in-new-tab icon beside each name opens the client profile in a new tab, without the client in the URL (see [clients](../clients/README.md#client-profile-clientsprofile)).
   - With `schedule.plan`: each client's weekly goals with a tick or "4 of 6 h" under the name, **+ Add goal** for clients without one, and a **Goals** filter (All / Goal not met / No goal). Clients with a goal stay listed even with no sessions. See [scheduling-assistant](../scheduling-assistant/README.md).
   - The search box searches client names.
