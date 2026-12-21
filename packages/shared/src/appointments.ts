@@ -62,6 +62,13 @@ export const appointmentsQuerySchema = z
 export const PAGE_SIZES = [100, 200, 500] as const;
 export type AppointmentsQuery = z.input<typeof appointmentsQuerySchema>;
 
+/**
+ * A session that is one of a weekly series: `standing` = made from a client's standing session (the
+ * "Make sessions ahead" job or a published draft week), `booked` = booked with "Repeats weekly".
+ */
+export const SERIES_KINDS = ['standing', 'booked'] as const;
+export type SeriesKind = (typeof SERIES_KINDS)[number];
+
 export const appointmentSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string(),
@@ -82,6 +89,8 @@ export const appointmentSchema = z.object({
   currency: z.string().nullable(),
   /** The client needs a therapist assistant for this service and no assistant session covers it. */
   assistantMissing: z.boolean().optional(),
+  /** Part of a recurring series (left out when it isn't). */
+  recurring: z.enum(SERIES_KINDS).optional(),
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 

@@ -8,7 +8,11 @@ import {
   type MadeMode,
   type MadeSession,
   type ScopeResult,
+  type SeriesPreview,
+  type SeriesPreviewQuery,
+  type SeriesRisk,
   type StandingApplyMade,
+  closedAt,
   type StandingMadeQuery,
   type StandingMadeResponse,
 } from '@vitalhis/shared';
@@ -24,6 +28,8 @@ import { seesBillable } from '../auth/scope.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
+import { loadClosedDays } from '../lib/holidays.ts';
+import { bookedOfEntry, loadBooked, relinkBooked } from '../lib/booked-series.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { rowStatus } from '../lib/session-status.ts';
 import {
@@ -50,19 +56,24 @@ import type { EntryRow, Target } from './appointment-edit.ts';
 import { rawTags } from './appointment-edit.ts';
 
 /**
- * Changing a session that was made from a standing session: only this one, this one and the following
- * ones (the standing session changes from this date, and every session already made from it later
- * changes the same way), or the ticked ones. And, from the standing sessions side, applying a standing
+ * Changing a session that is one of a recurring series: made from a standing session, or booked with
+ * "Repeats weekly" (`lib/booked-series.ts`). Only this one, this one and the following ones (a standing
+ * session changes from this date, and every session already made from it later changes the same way),
+ * all that haven't started yet, or the ticked ones. And, from the standing sessions side, applying a standing
  * session's values to the sessions already made from it. Each session is written to Clockify and audited
  * on its own (the same events a single edit writes, with `scope`), so one failure never undoes the others.
  *
- * PHI: `schedule.plan` on top of the appointment permission; audit metadata holds ids, field names and counts only.
+ * PHI: a standing session's series needs `schedule.plan` on top of the appointment permission (it changes
+ * the standing session); a booked series needs only the appointment permission. Audit metadata holds ids,
+ * field names and counts only. Sessions that have already started are never reached through the series.
  */
 
 /** What to set on a session that was made from a standing session. A field left out stays as it is. */
 interface MadeChanges {
   /** ISO weekday: the session moves to that day of its own week. */
   weekday?: number;
+  /** Days to move within its own week (an edit moved one session of the series from Tuesday to Thursday: +2). */
+  dayShift?: number;
   /** "HH:MM". */
   start?: string;
   minutes?: number;
@@ -97,6 +108,12 @@ const RESYNC_DELAY_SECONDS = 20;
 type Outcome = 'updated' | 'unchanged' | 'deleted' | 'updated_old_kept';
 const CONCURRENCY = 4;
 
+/** A date moved by `days`, kept in its own week (Monday to Sunday). */
+const shiftInWeek = (date: string, days: number) => {
+  const wd = isoWeekday(date) + days;
+  return addDaysIso(date, Math.min(7, Math.max(1, wd)) - isoWeekday(date));
+};
+
 class Tally {
   changed = 0;
   unchanged = 0;
@@ -113,6 +130,28 @@ class Tally {
 
 /** The Monday of a date's week. */
 const mondayOf = (date: string) => addDaysIso(date, 1 - isoWeekday(date));
+
+/** The series a session belongs to, with all its sessions still in Clockify. */
+type SeriesOf = { kind: 'standing'; standing: StandingRow; made: MadeRow[] } | { kind: 'booked'; seriesId: string; made: MadeRow[] };
+
+/** A session as a series row (for one that isn't, or isn't listed, in a series). */
+const madeOfEntry = (r: EntryRow): MadeRow => ({
+  id: r.id,
+  clockify_id: r.clockify_id,
+  workspace_id: r.workspace_id,
+  standing_session_id: null,
+  client_name: null,
+  task_name: r.task_name,
+  user_name: r.user_name,
+  clockify_user_id: r.clockify_user_id,
+  session_status: r.session_status,
+  tags: r.tags,
+  location: r.location,
+  room: r.room,
+  start_at: r.start_at,
+  end_at: r.end_at ?? r.start_at,
+  locked: r.raw.isLocked === true,
+});
 
 export function createStandingScope(kit: EditKit) {
   const { config, db } = kit;
@@ -230,6 +269,7 @@ export function createStandingScope(kit: EditKit) {
       onCreated: async (created) => {
         // Keep the link first: from here the job must never make this session again.
         await db.query(`UPDATE draft_sessions SET clockify_entry_id = $2, staff_id = $3, updated_by = $4 WHERE clockify_entry_id = $1 AND deleted_at IS NULL`, [row.clockify_id, created.id, st.id, userId]);
+        await relinkBooked(db, row.workspace_id, row.clockify_id, created.id);
       },
       auditMetadata: { ...extra, replaces: row.id },
     });
@@ -250,7 +290,7 @@ export function createStandingScope(kit: EditKit) {
   async function changeMade(req: FastifyRequest, row: EntryRow, ch: MadeChanges, settings: ClinicSettings, extra: Record<string, unknown>) {
     if (!row.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
     const span = localSpan(row.start_at, row.end_at, tz);
-    const date = ch.weekday !== undefined ? addDaysIso(span.date, ch.weekday - span.weekday) : span.date;
+    const date = ch.weekday !== undefined ? addDaysIso(span.date, ch.weekday - span.weekday) : ch.dayShift ? shiftInWeek(span.date, ch.dayShift) : span.date;
     const start = ch.start ?? clockOf(span.startMin);
     const minutes = ch.minutes ?? Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60_000);
     const from = await localInstant(db, tz, date, start);
@@ -298,42 +338,137 @@ export function createStandingScope(kit: EditKit) {
 
   // ─── GET /api/appointments/:id/series ───
 
-  /** The sessions already made from the same standing session, from today on (and this one). */
-  async function series(req: FastifyRequest, id: string): Promise<AppointmentSeries> {
-    await needPlan(req);
-    const row = await kit.loadRow(id);
+  /** The series of a session (a standing session that still exists, or a booked series), or null. */
+  async function seriesOfRow(row: EntryRow): Promise<SeriesOf | null> {
     const link = await standingOfEntry(db, row.clockify_id);
-    const standing = link ? await loadStandingRow(db, link.standingId) : null;
+    if (link) {
+      const standing = await loadStandingRow(db, link.standingId);
+      if (standing && !standing.deleted) return { kind: 'standing', standing, made: await loadMade(db, [standing.id], config.clockify.workspaceIds) };
+    }
+    const seriesId = await bookedOfEntry(db, row.workspace_id, row.clockify_id);
+    return seriesId ? { kind: 'booked', seriesId, made: await loadBooked(db, seriesId, config.clockify.workspaceIds) } : null;
+  }
+
+  /** A standing session's series (or none) needs schedule.plan; a booked series only the appointment permission. */
+  async function needFor(req: FastifyRequest, s: SeriesOf | null) {
+    if (s?.kind !== 'booked') await needPlan(req);
+  }
+
+  /** Not started yet: only such sessions are reached through the series. */
+  const upcoming = (r: MadeRow, now: number) => r.start_at.getTime() > now;
+  /** Starts inside the notice hours from now (changing or cancelling it now is late). */
+  const lateAt = (start: Date, now: number, noticeHours: number) => start.getTime() > now && start.getTime() < now + noticeHours * 3_600_000;
+
+  /** This session and the series' sessions that haven't started yet (not cancelled): the ones a scope can reach. */
+  function listable(s: SeriesOf, row: EntryRow, rules: ClinicSettings['nameRules'], now: number): MadeRow[] {
+    const own = s.made.some((r) => r.id === row.id) ? [] : [madeOfEntry(row)];
+    return [...own, ...s.made.filter((r) => r.id === row.id || (upcoming(r, now) && !madeCancelled(r, rules)))].sort(
+      (x, y) => x.start_at.getTime() - y.start_at.getTime() || x.id.localeCompare(y.id),
+    );
+  }
+
+  /** The sessions of the series a scope reaches, besides this one, and whether this one is in it. */
+  function reach(s: SeriesOf, row: EntryRow, scope: Exclude<EditScope, 'one'>, ids: string[] | undefined, rules: ClinicSettings['nameRules'], now: number) {
+    const list = listable(s, row, rules, now);
+    if (scope === 'chosen') {
+      const chosen = chosenOf(list, ids);
+      return { originIn: chosen.includes(row.id), others: list.filter((r) => r.id !== row.id && chosen.includes(r.id)) };
+    }
+    const others = list.filter((r) => r.id !== row.id);
+    return { originIn: true, others: scope === 'following' ? others.filter((r) => r.start_at > row.start_at) : others };
+  }
+
+  /** This session and the series' sessions from now on (this one marked), or nothing when it isn't part of a series. */
+  async function series(req: FastifyRequest, id: string): Promise<AppointmentSeries> {
+    const row = await kit.loadRow(id);
+    const s = await seriesOfRow(row);
+    await needFor(req, s);
+    const settings = await loadClinicSettings(db);
+    const notice = settings.statusBilling.noticeHours;
+    const now = Date.now();
     let sessions: MadeSession[] = [];
     let fromDate: string | null = null;
-    if (standing && !standing.deleted) {
-      const rules = (await loadClinicSettings(db)).nameRules;
-      const today = clinicToday(tz);
-      sessions = (await loadMade(db, [standing.id], config.clockify.workspaceIds))
-        .filter((r) => r.id === id || (!madeCancelled(r, rules) && localSpan(r.start_at, r.end_at, tz).date >= today))
-        .map((r) => toMadeSession(r, tz, statusLabel(req, r, rules), r.id === id));
+    if (s) {
+      sessions = listable(s, row, settings.nameRules, now).map((r) => toMadeSession(r, tz, statusLabel(req, r, settings.nameRules), r.id === id, lateAt(r.start_at, now, notice)));
       fromDate = localSpan(row.start_at, row.end_at ?? row.start_at, tz).date;
     }
-    await writeAudit(db, { ...auditContext(req), action: 'appointment.series_viewed', outcome: 'success', entityType: 'clockify_time_entries', entityId: id, metadata: { count: sessions.length } });
-    return { standingSessionId: standing && !standing.deleted ? standing.id : null, fromDate, sessions };
+    await writeAudit(db, { ...auditContext(req), action: 'appointment.series_viewed', outcome: 'success', entityType: 'clockify_time_entries', entityId: id, metadata: { count: sessions.length, kind: s?.kind ?? null } });
+    return { kind: s?.kind ?? null, standingSessionId: s?.kind === 'standing' ? s.standing.id : null, noticeHours: notice, fromDate, sessions };
   }
 
-  /** The standing session of `row` and the sessions made from it (not cancelled), or a 400 when it isn't from one. */
-  async function seriesOrThrow(row: EntryRow, settings: ClinicSettings) {
+  /** The series of `row`, or a 400 when it isn't part of one. */
+  async function seriesOrThrow(row: EntryRow): Promise<SeriesOf> {
     if (!row.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
-    const link = await standingOfEntry(db, row.clockify_id);
-    const standing = link ? await loadStandingRow(db, link.standingId) : null;
-    if (!standing || standing.deleted) throw new HttpError(400, 'not_standing', 'This session isn’t made from a standing session, so it can only change by itself.');
-    const made = await loadMade(db, [standing.id], config.clockify.workspaceIds);
-    return { standing, made, rules: settings.nameRules, date: localSpan(row.start_at, row.end_at, tz).date };
+    const s = await seriesOfRow(row);
+    if (!s) throw new HttpError(400, 'not_standing', 'This session isn’t part of a recurring series, so it can only change by itself.');
+    return s;
   }
 
-  /** The ticked sessions must be sessions of this standing session; nothing else can be reached this way. */
+  /** The ticked sessions must be sessions of this series that a scope can reach; nothing else can be reached this way. */
   function chosenOf(made: MadeRow[], ids: string[] | undefined): string[] {
     const known = new Set(made.map((r) => r.id));
     const list = [...new Set(ids ?? [])];
     if (!list.length || list.some((id) => !known.has(id))) throw new HttpError(400, 'not_in_series', 'Pick sessions from the list.');
     return list;
+  }
+
+  // ─── POST /api/appointments/:id/series-preview ───
+
+  /**
+   * Which sessions a scoped change or delete would reach, where each ends up, and what is risky about it
+   * (locked in Clockify, inside the notice hours, the clinic closed on its new day). Nothing is changed.
+   */
+  async function preview(req: FastifyRequest, id: string, q: SeriesPreviewQuery): Promise<SeriesPreview> {
+    await requirePermission(db, q.mode === 'update' ? 'appointments.edit' : 'appointments.delete')(req);
+    const row = await kit.loadRow(id);
+    if (!row.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
+    const s = q.scope === 'one' ? null : await seriesOrThrow(row);
+    if (s) await needFor(req, s);
+    const settings = await loadClinicSettings(db);
+    const notice = settings.statusBilling.noticeHours;
+    const now = Date.now();
+    const reached = s ? reach(s, row, q.scope as Exclude<EditScope, 'one'>, q.ids, settings.nameRules, now) : { originIn: true, others: [] as MadeRow[] };
+    const self = s?.made.find((r) => r.id === row.id) ?? madeOfEntry(row);
+    const list = [...(reached.originIn ? [self] : []), ...reached.others].sort((x, y) => x.start_at.getTime() - y.start_at.getTime());
+
+    // Where each one ends up: this one exactly as edited, the others by the same day shift, start and length.
+    const oldSpan = localSpan(row.start_at, row.end_at, tz);
+    const moved = q.mode === 'update' && q.start && q.end ? { span: localSpan(new Date(q.start), new Date(q.end), tz), minutes: Math.round((new Date(q.end).getTime() - new Date(q.start).getTime()) / 60_000) } : null;
+    const oldMinutes = Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60_000);
+    const placed = await Promise.all(
+      list.map(async (r) => {
+        if (!moved) return { r, date: null as string | null, startMin: 0, minutes: 0, at: r.start_at };
+        const span = localSpan(r.start_at, r.end_at, tz);
+        const own = Math.round((r.end_at.getTime() - r.start_at.getTime()) / 60_000);
+        const date = r.id === row.id ? moved.span.date : moved.span.weekday !== oldSpan.weekday ? shiftInWeek(span.date, moved.span.weekday - oldSpan.weekday) : span.date;
+        const startMin = r.id === row.id || moved.span.startMin !== oldSpan.startMin ? moved.span.startMin : span.startMin;
+        const minutes = r.id === row.id || moved.minutes !== oldMinutes ? moved.minutes : own;
+        return { r, date, startMin, minutes, at: await localInstant(db, tz, date, clockOf(startMin)) };
+      }),
+    );
+    const dates = placed.flatMap((p) => (p.date ? [p.date] : [])).sort();
+    const closedDays = dates.length ? await loadClosedDays(db, dates[0]!, dates[dates.length - 1]!) : [];
+    const sessions: SeriesPreview['sessions'] = placed.map((p) => {
+      const risks: SeriesRisk[] = [];
+      if (p.r.locked) risks.push('locked');
+      if (lateAt(p.r.start_at, now, notice) || (p.date && lateAt(p.at, now, notice))) risks.push('late');
+      const location = q.location !== undefined ? q.location : p.r.location;
+      if (p.date && closedAt(closedDays, { date: p.date, startMin: p.startMin, endMin: Math.min(p.startMin + p.minutes, 24 * 60) }, location)) risks.push('clinic_closed');
+      return {
+        ...toMadeSession(p.r, tz, statusLabel(req, p.r, settings.nameRules), p.r.id === row.id, risks.includes('late')),
+        ...(p.date ? { newDate: p.date, newStart: clockOf(p.startMin) } : {}),
+        risks,
+      };
+    });
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'appointment.series_previewed',
+      outcome: 'success',
+      entityType: 'clockify_time_entries',
+      entityId: row.id,
+      metadata: { scope: q.scope, mode: q.mode, kind: s?.kind ?? null, count: sessions.length, risky: sessions.filter((x) => x.risks.length).length },
+    });
+    return { sessions, noticeHours: notice };
   }
 
   // ─── PATCH with a scope ───
@@ -352,13 +487,14 @@ export function createStandingScope(kit: EditKit) {
       staff?: { id: string; clockifyUserId: string; name: string } | null;
     },
   ): Promise<AppointmentDetail & { series: ScopeResult }> {
-    await needPlan(req);
     const { row, u, target, settings } = a;
+    const s = await seriesOrThrow(row);
+    await needFor(req, s);
     if (u.projectId !== row.clockify_project_id) {
       throw new HttpError(400, 'scope_client', 'Moving a session to another client changes only that session.');
     }
-    const { standing, made, rules, date: oldDate } = await seriesOrThrow(row, settings);
-    const chosen = a.scope === 'chosen' ? chosenOf(made, a.ids) : null;
+    const oldDate = localSpan(row.start_at, row.end_at!, tz).date;
+    const { originIn, others } = reach(s, row, a.scope, a.ids, settings.nameRules, Date.now());
 
     // What changed on this session: the same change goes to the others.
     const newSpan = localSpan(new Date(u.start), new Date(u.end), tz);
@@ -367,7 +503,11 @@ export function createStandingScope(kit: EditKit) {
     const newMinutes = Math.round((new Date(u.end).getTime() - new Date(u.start).getTime()) / 60_000);
     const ch: MadeChanges = {};
     if (a.staff) ch.staff = a.staff;
-    if (newSpan.weekday !== oldSpan.weekday) ch.weekday = newSpan.weekday;
+    // A standing session has one weekday; a booked series may have several, so each moves by the same days.
+    if (newSpan.weekday !== oldSpan.weekday) {
+      if (s.kind === 'standing') ch.weekday = newSpan.weekday;
+      else ch.dayShift = newSpan.weekday - oldSpan.weekday;
+    }
     if (newSpan.startMin !== oldSpan.startMin) ch.start = clockOf(newSpan.startMin);
     if (newMinutes !== oldMinutes) ch.minutes = newMinutes;
     if (u.taskId !== row.clockify_task_id) {
@@ -381,11 +521,8 @@ export function createStandingScope(kit: EditKit) {
     const tally = new Tally();
     const extra = { scope: a.scope };
     const userId = req.auth!.user.id;
-    const closeBy = (r: MadeRow) => localSpan(r.start_at, r.end_at, tz).date;
-    const others =
-      a.scope === 'following'
-        ? made.filter((r) => r.id !== row.id && closeBy(r) > oldDate && !madeCancelled(r, rules))
-        : made.filter((r) => r.id !== row.id && chosen!.includes(r.id));
+    // "This and following" / "All events" stop at this session's failure, as a single edit does; ticked ones don't.
+    const wholeSeries = a.scope === 'following' || a.scope === 'all';
 
     // This session, the way a single edit does it. For "following" it is the main change: a failure stops everything.
     let saved: EntryRow = row;
@@ -395,9 +532,8 @@ export function createStandingScope(kit: EditKit) {
       const out = await recreate(req, row, target, a.staff.id, extra);
       return { status: out.oldKept ? 'updated_old_kept' : 'updated', row: out.row };
     };
-    const originIn = a.scope === 'following' || chosen!.includes(row.id);
     if (originIn) {
-      if (a.scope === 'following') {
+      if (wholeSeries) {
         const out = await applyOrigin();
         saved = out.row;
         if (out.status === 'unchanged') tally.unchanged++;
@@ -414,7 +550,8 @@ export function createStandingScope(kit: EditKit) {
 
     // The standing session changes from this date, and the made rows follow it (the job must see a row each week).
     let standingChange: 'updated' | 'split' | null = null;
-    if (a.scope === 'following') {
+    if (s.kind === 'standing' && wholeSeries) {
+      const standing = s.standing;
       const patch: StandingPatch = {
         ...(ch.service ? { serviceId: ch.service.id ?? undefined } : {}),
         ...(ch.staff ? { staffId: ch.staff.id } : {}),
@@ -428,7 +565,8 @@ export function createStandingScope(kit: EditKit) {
         throw new HttpError(400, 'service_unknown', 'The standing session needs a service the clinic knows. Change this session only.');
       }
       if (patchedFields(patch).length) {
-        const from = newSpan.date < oldDate ? newSpan.date : oldDate;
+        // "All events" changes it from today; "following" from this session's date (or its new one, if earlier).
+        const from = a.scope === 'all' ? clinicToday(tz) : newSpan.date < oldDate ? newSpan.date : oldDate;
         standingChange = await withTransaction(db, async (tx) => {
           const st = await loadStandingRow(tx, standing.id, true);
           if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
@@ -475,7 +613,8 @@ export function createStandingScope(kit: EditKit) {
       entityId: row.id,
       metadata: {
         scope: a.scope,
-        standingSessionId: standing.id,
+        kind: s.kind,
+        ...(s.kind === 'standing' ? { standingSessionId: s.standing.id } : { seriesId: s.seriesId }),
         requested: others.length + (originIn ? 1 : 0),
         changed: result.changed,
         unchanged: result.unchanged,
@@ -495,39 +634,43 @@ export function createStandingScope(kit: EditKit) {
   // ─── DELETE with a scope ───
 
   async function remove(req: FastifyRequest, row: EntryRow, scope: Exclude<EditScope, 'one'>, ids: string[] | undefined): Promise<ScopeResult> {
-    await needPlan(req);
+    const s = await seriesOrThrow(row);
+    await needFor(req, s);
     const settings = await loadClinicSettings(db);
-    const { standing, made, rules, date } = await seriesOrThrow(row, settings);
-    const chosen = scope === 'chosen' ? chosenOf(made, ids) : null;
+    const { originIn, others } = reach(s, row, scope, ids, settings.nameRules, Date.now());
+    const date = localSpan(row.start_at, row.end_at!, tz).date;
     const extra = { scope };
     const tally = new Tally();
     const userId = req.auth!.user.id;
-    const dateOf = (r: MadeRow) => localSpan(r.start_at, r.end_at, tz).date;
 
     let standingChange: 'removed' | 'ended' | null = null;
     let dropped = 0;
-    if (scope === 'following') {
+    if (scope === 'following' || scope === 'all') {
       // This session first: a failure stops everything, as a single delete does.
       await kit.remove(req, row, extra);
       tally.changed++;
-      const later = made.filter((r) => r.id !== row.id && dateOf(r) > date && !madeCancelled(r, rules));
-      const txOut = await withTransaction(db, async (tx) => {
-        const st = await loadStandingRow(tx, standing.id, true);
-        if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
-        const kind = await endStandingFrom(tx, req, st, date, extra);
-        return { kind, dropped: await dropDraftsFrom(tx, userId, st.id, date) };
-      });
-      standingChange = txOut.kind;
-      dropped = txOut.dropped;
-      const rows = await kit.loadRows(later.map((r) => r.id));
-      await runAll(later, false, async (r) => {
+      if (s.kind === 'standing') {
+        // The standing session ends (or is removed) from this date, or from today for "All events".
+        const from = scope === 'all' ? clinicToday(tz) : date;
+        const txOut = await withTransaction(db, async (tx) => {
+          const st = await loadStandingRow(tx, s.standing.id, true);
+          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
+          const kind = await endStandingFrom(tx, req, st, from, extra);
+          return { kind, dropped: await dropDraftsFrom(tx, userId, st.id, from) };
+        });
+        standingChange = txOut.kind;
+        dropped = txOut.dropped;
+      }
+      const rows = await kit.loadRows(others.map((r) => r.id));
+      await runAll(others, false, async (r) => {
         const entry = rows.get(r.id);
         if (!entry) return tally.fail('not_found');
         await count(req, tally, () => delOne(req, entry, extra));
       });
     } else {
-      const rows = await kit.loadRows(chosen!);
-      await runAll(chosen!, false, async (id) => {
+      const chosen = [...(originIn ? [row.id] : []), ...others.map((r) => r.id)];
+      const rows = await kit.loadRows(chosen);
+      await runAll(chosen, false, async (id) => {
         const entry = rows.get(id);
         if (!entry) return tally.fail('not_found');
         await count(req, tally, () => delOne(req, entry, extra));
@@ -543,7 +686,8 @@ export function createStandingScope(kit: EditKit) {
       entityId: row.id,
       metadata: {
         scope,
-        standingSessionId: standing.id,
+        kind: s.kind,
+        ...(s.kind === 'standing' ? { standingSessionId: s.standing.id } : { seriesId: s.seriesId }),
         deleted: result.changed,
         failed: result.failed,
         ...(standingChange ? { standing: standingChange, draftsDropped: dropped } : {}),
@@ -556,12 +700,12 @@ export function createStandingScope(kit: EditKit) {
   // ─── The standing sessions side ───
 
   /** `appointments.edit` to change them, `appointments.delete` to delete them. */
-  const needFor = (req: FastifyRequest, mode: MadeMode) => requirePermission(db, mode === 'update' ? 'appointments.edit' : 'appointments.delete')(req);
+  const needMode = (req: FastifyRequest, mode: MadeMode) => requirePermission(db, mode === 'update' ? 'appointments.edit' : 'appointments.delete')(req);
 
   /** Sessions made from these standing sessions, on or after a date, that a change or removal of them would reach. */
   async function madeList(req: FastifyRequest, q: StandingMadeQuery): Promise<StandingMadeResponse> {
     await needPlan(req);
-    await needFor(req, q.mode);
+    await needMode(req, q.mode);
     const ids = [...new Set(q.standingSessionIds)];
     const recreateOk = canRecreate(req);
     const settings = await loadClinicSettings(db);
@@ -575,7 +719,7 @@ export function createStandingScope(kit: EditKit) {
         const span = localSpan(r.start_at, r.end_at, tz);
         if (span.date < q.from || madeCancelled(r, settings.nameRules)) return false;
         if (q.mode === 'delete') return true;
-        const st = standings.get(r.standing_session_id);
+        const st = standings.get(r.standing_session_id!);
         if (!st || st.deleted) return false;
         // Only sessions that differ from the standing session's values now (the therapist only for people who may recreate sessions).
         if (recreateOk && r.clockify_user_id !== st.staff_user_id) return true;
@@ -602,7 +746,7 @@ export function createStandingScope(kit: EditKit) {
   /** Change (to the standing session's values now) or delete the ticked made sessions in Clockify. */
   async function applyMade(req: FastifyRequest, body: StandingApplyMade): Promise<ScopeResult> {
     await needPlan(req);
-    await needFor(req, body.mode);
+    await needMode(req, body.mode);
     const ids = [...new Set(body.entryIds)];
     const settings = await loadClinicSettings(db);
     const recreateOk = canRecreate(req);
@@ -648,5 +792,5 @@ export function createStandingScope(kit: EditKit) {
     return result;
   }
 
-  return { series, update, remove, madeList, applyMade, staffChange, recreate, staffOf };
+  return { series, preview, update, remove, madeList, applyMade, staffChange, recreate, staffOf };
 }

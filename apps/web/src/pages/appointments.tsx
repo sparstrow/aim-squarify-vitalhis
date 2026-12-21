@@ -69,6 +69,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
+import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
@@ -973,8 +974,11 @@ export function AppointmentsPage() {
     switch (colKey) {
       case 'client':
         return (
-          <span className="block truncate font-medium" title={a.clientName ?? undefined}>
-            {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium" title={a.clientName ?? undefined}>
+              {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
+            </span>
+            <RecurringMark kind={a.recurring} />
           </span>
         );
       case 'date':
@@ -1041,7 +1045,13 @@ export function AppointmentsPage() {
           {formatDate(a.startAt)} · {formatTime(a.startAt)} – <EndTime startAt={a.startAt} endAt={a.endAt} />
         </span>
       );
-    if (colKey === 'client' && !a.clientName && a.serviceName) return <span className="block truncate font-medium">{a.serviceName}</span>;
+    if (colKey === 'client' && !a.clientName && a.serviceName)
+      return (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-medium">{a.serviceName}</span>
+          <RecurringMark kind={a.recurring} />
+        </span>
+      );
     return renderCellContent(colKey, a);
   };
 

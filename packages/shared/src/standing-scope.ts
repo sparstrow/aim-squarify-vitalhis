@@ -1,16 +1,20 @@
 import { z } from 'zod';
-import { BULK_EDIT_MAX } from './appointments.ts';
+import { BULK_EDIT_MAX, SERIES_KINDS } from './appointments.ts';
 
 /**
- * Changing a session that was made from a standing session (by the "Make sessions ahead" job or a
- * published draft week): which sessions the change reaches. See docs/standing-sessions and docs/appointments.
+ * Changing a session that is one of a recurring series: made from a standing session (by the "Make
+ * sessions ahead" job or a published draft week), or booked with "Repeats weekly". Which sessions the
+ * change reaches. Sessions that have already started are never reached through the series (only the
+ * session being edited itself). See docs/recurring-appointments, docs/standing-sessions and docs/appointments.
  *
- *  - `one`: just this Clockify session; the standing session stays as it is.
- *  - `following`: the standing session changes from this session's date, and every session already made
- *    from it on later dates changes the same way.
- *  - `chosen`: the ticked sessions of that standing session only; the standing session stays as it is.
+ *  - `one`: just this Clockify session; the series stays as it is.
+ *  - `following`: this session and every later one of the series. A standing session also changes
+ *    from this session's date, so weeks not made yet follow.
+ *  - `all`: this session and every one of the series that hasn't started yet, earlier ones included.
+ *    A standing session changes from today.
+ *  - `chosen`: the ticked sessions of the series only; a standing session stays as it is.
  */
-export const EDIT_SCOPES = ['one', 'following', 'chosen'] as const;
+export const EDIT_SCOPES = ['one', 'following', 'all', 'chosen'] as const;
 export type EditScope = (typeof EDIT_SCOPES)[number];
 
 const entryIds = z.array(z.string().uuid()).max(BULK_EDIT_MAX);
@@ -25,11 +29,12 @@ export const appointmentScopeSchema = z
   .refine((s) => s.scope !== 'chosen' || (s.ids?.length ?? 0) > 0, { message: 'pick at least one session', path: ['ids'] });
 export type AppointmentScope = z.input<typeof appointmentScopeSchema>;
 
-/** One session already made from a standing session. */
+/** One session already made from a standing session, or of a booked series. */
 export const madeSessionSchema = z.object({
   /** The session's id (the same id the appointment routes use). */
   id: z.string().uuid(),
-  standingSessionId: z.string().uuid(),
+  /** Null for a session of a booked series. */
+  standingSessionId: z.string().uuid().nullable(),
   /** Only on the standing sessions page flow, where the list spans clients. */
   clientName: z.string().nullable().optional(),
   /** Clinic-local YYYY-MM-DD and HH:MM. */
@@ -40,17 +45,64 @@ export const madeSessionSchema = z.object({
   status: z.string().nullable(),
   /** The session being edited. */
   isThis: z.boolean().optional(),
+  /** Locked in Clockify: a change to it will be refused. */
+  locked: z.boolean().optional(),
+  /** Starts inside the clinic's notice hours (a change or cancellation now is late). */
+  late: z.boolean().optional(),
 });
 export type MadeSession = z.infer<typeof madeSessionSchema>;
 
-/** `GET /api/appointments/:id/series`: `standingSessionId` is null when the session isn't from a standing session. */
+/**
+ * `GET /api/appointments/:id/series`: `kind` is null when the session isn't part of a series.
+ * `sessions`: this one and the series' sessions that haven't started yet (not cancelled).
+ */
 export const appointmentSeriesSchema = z.object({
+  kind: z.enum(SERIES_KINDS).nullable(),
+  /** Set for a session made from a standing session. */
   standingSessionId: z.string().uuid().nullable(),
+  /** The clinic's notice hours, for "late" (inside them). */
+  noticeHours: z.number().int(),
   /** The session's own date. Sessions after it are the "following" ones. */
   fromDate: z.string().nullable(),
   sessions: z.array(madeSessionSchema),
 });
 export type AppointmentSeries = z.infer<typeof appointmentSeriesSchema>;
+
+/** Why a session of the series is risky to change: the pop-up calls these out before saving. */
+export const SERIES_RISKS = ['locked', 'late', 'clinic_closed'] as const;
+export type SeriesRisk = (typeof SERIES_RISKS)[number];
+
+/**
+ * `POST /api/appointments/:id/series-preview`: which sessions a scoped change or delete would reach,
+ * and what is risky about each, checked on the server before saving (the save checks again).
+ * `start`/`end`/`location` are the edit's new values (left out for a delete).
+ */
+export const seriesPreviewQuerySchema = z
+  .object({
+    mode: z.enum(['update', 'delete']),
+    scope: z.enum(EDIT_SCOPES),
+    ids: entryIds.optional(),
+    start: z.iso.datetime({ offset: true }).optional(),
+    end: z.iso.datetime({ offset: true }).optional(),
+    location: z.string().trim().max(100).nullable().optional(),
+  })
+  .refine((s) => s.scope !== 'chosen' || (s.ids?.length ?? 0) > 0, { message: 'pick at least one session', path: ['ids'] })
+  .refine((s) => (s.start === undefined) === (s.end === undefined), { message: 'start and end go together', path: ['end'] });
+export type SeriesPreviewQuery = z.input<typeof seriesPreviewQuerySchema>;
+
+export const seriesPreviewSchema = z.object({
+  /** Every session the change reaches, earliest first, with where it ends up (for an update). */
+  sessions: z.array(
+    madeSessionSchema.extend({
+      /** Clinic-local YYYY-MM-DD and HH:MM after the change (update only). */
+      newDate: z.string().optional(),
+      newStart: z.string().optional(),
+      risks: z.array(z.enum(SERIES_RISKS)),
+    }),
+  ),
+  noticeHours: z.number().int(),
+});
+export type SeriesPreview = z.infer<typeof seriesPreviewSchema>;
 
 /** What a scoped change did, per session. A failure never undoes the others. */
 export const scopeResultSchema = z.object({

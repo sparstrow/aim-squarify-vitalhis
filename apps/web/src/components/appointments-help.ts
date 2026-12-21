@@ -75,6 +75,11 @@ export const APPOINTMENTS_HELP = {
     body: 'This client needs a therapist assistant for this service, and no therapist assistant session covers this session’s time.',
     note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
+  recurring: {
+    title: 'Recurring series',
+    body: 'The repeat symbol after a client’s name means the session is one of a weekly series: booked with “Repeats weekly”, or made from the client’s standing session.',
+    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, or all events of the series. Sessions that already happened are never changed that way.',
+  },
   repeatDays: {
     title: 'Repeats weekly: days',
     body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',

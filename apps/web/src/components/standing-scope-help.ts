@@ -1,24 +1,34 @@
 import type { HelpMap } from '@/components/help/types';
 
-/** ⓘ help for changing sessions that were made from a standing session (the scope choice and the "already made" prompt). */
+/** ⓘ help for changing sessions of a recurring series (the "which events?" choice) and the "already made" prompt. */
 export const SCOPE_HELP = {
   choice: {
-    title: 'Which sessions to change',
-    body: 'This session was made from the client’s standing session (their weekly session). Pick how far your change goes.',
+    title: 'Which events to change',
+    body: 'This session is one of a recurring series: booked with "Repeats weekly", or made from the client’s standing session (their weekly session). Pick how far your change goes. Sessions that have already happened are never changed this way.',
     options: [
-      { value: 'one', label: 'Only this session', desc: 'Just this one in Clockify. The standing session and the other weeks stay as they are.' },
+      { value: 'one', label: 'This event', desc: 'Just this one in Clockify. The rest of the series (and any standing session) stays as it is.' },
       {
         value: 'following',
-        label: 'This and following',
-        desc: 'This one and every later session already made from the standing session. It also changes the client’s standing session from this date, so future weeks follow it.',
+        label: 'This and following events',
+        desc: 'This one and every later session of the series. For a standing session it also changes the client’s standing session from this date, so future weeks follow it.',
       },
-      { value: 'chosen', label: 'Choose sessions', desc: 'Tick the sessions to change. The standing session stays as it is.' },
+      {
+        value: 'all',
+        label: 'All events',
+        desc: 'Every session of the series that hasn’t happened yet, earlier ones included. For a standing session it also changes the standing session from today.',
+      },
+      { value: 'chosen', label: 'Choose events', desc: 'Tick the sessions to change. A standing session stays as it is.' },
     ],
-    note: 'Only the things you changed are applied to the others: a new day moves each to that day of its own week, a new time or length sets the same time or length. Tags aren’t changed on the others. A new therapist creates each session again for them and deletes the old one.',
+    note: 'Only the things you changed are applied to the others: a new day moves each by the same number of days in its own week, a new time or length sets the same time or length. Tags aren’t changed on the others. A new therapist creates each session again for them and deletes the old one.',
   },
   list: {
-    title: 'Sessions already made',
-    body: 'The sessions already in Clockify from the same standing session, from today on. Tick the ones to change.',
+    title: 'Occurrences to come',
+    body: 'The sessions of this series already in Clockify that haven’t happened yet, and this one. Tick the ones to change.',
+  },
+  impact: {
+    title: 'Sessions affected',
+    body: 'How many sessions your choice reaches, checked before you save. Risky ones are listed: locked in Clockify or on a day the clinic is closed (those will be refused), or inside the notice hours (a late change for the family).',
+    note: 'The check runs again when you save, so a session that changed in the meantime is still caught.',
   },
   made: {
     title: 'Sessions already made',

@@ -30,6 +30,7 @@ import { tagsFor, tagsSql } from '../lib/billing-tags.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { rowStatus, shownStatusSql } from '../lib/session-status.ts';
 import { missingAssistantIds } from '../lib/assistant.ts';
+import { seriesKinds } from '../lib/booked-series.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { compileFilterTree, invalidFilter, type SqlCustomBuilder, type SqlFieldMap } from '../lib/filter-sql.ts';
@@ -349,11 +350,17 @@ export async function appointmentRoutes(
       groups = groupRows.map((g) => ({ key: g.key, count: g.count, totalSeconds: Number(g.total_seconds) }));
     }
 
-    const missingAssistant = await missingAssistantIds(
-      db,
-      config.timeZone,
-      rows.map((r) => r.id),
-    );
+    const [missingAssistant, inSeries] = await Promise.all([
+      missingAssistantIds(
+        db,
+        config.timeZone,
+        rows.map((r) => r.id),
+      ),
+      seriesKinds(
+        db,
+        rows.map((r) => r.id),
+      ),
+    ]);
 
     // PHI was read: record who, when, how much. Never search text or filter values (they may be client names).
     await writeAudit(db, {
@@ -395,6 +402,7 @@ export async function appointmentRoutes(
         status: rowStatus(r, rules, billable),
         tags: tagsFor(r.tags ?? [], billable),
         ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
+        ...(inSeries.has(r.id) ? { recurring: inSeries.get(r.id) } : {}),
       })),
       page: q.page,
       pageSize: q.pageSize,

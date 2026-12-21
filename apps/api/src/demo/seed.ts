@@ -344,6 +344,7 @@ async function entry(c: string | null, service: string, st: string, date: string
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo') RETURNING id`,
     [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw],
   );
+  return clockifyId;
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
 for (const monday of [lastMonday, thisMonday]) {
@@ -435,8 +436,13 @@ for (const r of standingRows) {
 await q(`UPDATE staff_availability_schedules SET locked_until = ends_on WHERE label = 'This term' RETURNING id`);
 await q(`UPDATE staff SET user_id = $1 WHERE id = $2 RETURNING id`, [ownerId, staff['Omar Haddad']!.id]);
 const omarFrom = addDays(nextMonday, 14);
+// Booked in one go with "Repeats weekly": one recurring series (the repeat symbol, docs/recurring-appointments).
+const imSeries = String(await one(`SELECT gen_random_uuid() AS id`));
 for (let w = 2; w <= 5; w++)
-  for (const wd of [1, 3]) await entry('IM', 'ABA Direct - Online', 'Omar Haddad', dayOf(addDays(nextMonday, 7 * (w - 1)), wd), '16:00', 60, null, null);
+  for (const wd of [1, 3]) {
+    const clockifyId = await entry('IM', 'ABA Direct - Online', 'Omar Haddad', dayOf(addDays(nextMonday, 7 * (w - 1)), wd), '16:00', 60, null, null);
+    await q(`INSERT INTO booked_series_entries (workspace_id, clockify_entry_id, series_id, created_by) VALUES ($1, $2, $3, $4) RETURNING series_id`, [DEMO_WORKSPACE, clockifyId, imSeries, ownerId]);
+  }
 const omarReq = await one(
   `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, status, note, created_by, created_at)
    VALUES ($1, 'Winter term', $2, 'pending', 'Evening classes start in January, so I can only work later.', $3, now() - interval '2 days') RETURNING id`,

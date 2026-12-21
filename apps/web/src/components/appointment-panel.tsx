@@ -12,6 +12,7 @@ import {
   MapPin,
   Pencil,
   ReceiptText,
+  Repeat,
   Tag,
   Trash2,
   UserRound,
@@ -56,7 +57,7 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
-import { ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
+import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -195,7 +196,10 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
   return (
     <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-lg leading-tight font-semibold break-words">{a.clientName ?? 'No client'}</p>
+        <p className="min-w-0 text-lg leading-tight font-semibold break-words">
+          {a.clientName ?? 'No client'}
+          <RecurringMark kind={a.recurring} className="ml-1.5 align-[-1px]" />
+        </p>
         {a.serviceName && (
           <Badge variant="outline" className="max-w-40 shrink-0 border-transparent bg-primary/10 text-primary" title={a.serviceName}>
             <span className="truncate">{a.serviceName}</span>
@@ -473,8 +477,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   });
   const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
 
-  // A session made from a standing session asks which sessions the change reaches (only with schedule.plan).
-  const series = useSeries(a.id, 'appointments.edit');
+  // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).
+  const series = useSeries(a, 'appointments.edit');
   const scopeState = useScopeState(a.id);
   const [asking, setAsking] = useState(false);
 
@@ -531,7 +535,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         e.preventDefault();
         if (!update || !dirty || roomBlocked || closedBlocked || waitingForSeries) return;
         // Moving it to another client changes only this session.
-        if (series.data?.standingSessionId && form.clientId === initial.clientId) setAsking(true);
+        if (series.data?.kind && form.clientId === initial.clientId) setAsking(true);
         else save.mutate({ u: update });
       }}
     >
@@ -801,9 +805,11 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
       </SheetFooter>
-      {series.data?.standingSessionId && update && (
+      {series.data?.kind && update && (
         <ScopeDialog
           open={asking}
+          id={a.id}
+          change={{ start: update.start, end: update.end, location: update.location ?? null }}
           series={series.data}
           pending={save.isPending}
           state={scopeState}
@@ -878,6 +884,14 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
           {canPlan && <SessionWarningsSection id={a.id} />}
+          {a.recurring && (
+            <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Repeat className="size-3.5" aria-hidden="true" />
+              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Part of a recurring series">
+                Part of a recurring series
+              </HelpTarget>
+            </p>
+          )}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">
               <HelpTarget help={APPOINTMENTS_HELP.assistantMissing} label={NEEDS_ASSISTANT_TEXT}>

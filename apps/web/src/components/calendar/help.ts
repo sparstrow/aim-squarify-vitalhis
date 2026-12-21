@@ -13,11 +13,13 @@ export const CALENDAR_HELP = {
   },
   onlyStaff: {
     title: 'Only staff with sessions',
-    body: 'On, the list leaves out staff with no sessions in the range shown. Turn it off to list everyone.',
+    body: 'On, the list leaves out staff with no sessions in the range shown. Off (the default), everyone is listed.',
+    note: 'Your choice is remembered in this browser for next time.',
   },
   onlyClients: {
     title: 'Only clients with sessions',
-    body: 'On, the list leaves out clients with no sessions this week, so it stays short. Turn it off to list every client in care. Clients with a weekly goal stay listed either way.',
+    body: 'On, the list leaves out clients with no sessions this week, so it stays short. Off (the default), every client in care is listed. Clients with a weekly goal stay listed either way.',
+    note: 'Your choice is remembered in this browser for next time.',
   },
   discipline: {
     title: 'Discipline filter',
