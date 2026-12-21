@@ -334,6 +334,16 @@ export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({
   /** `usualLocation`: where this client has the service (locations per service), when set. */
   services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.optional() })),
+  /**
+   * Ids (from `services`) of the services the client takes on their profile. Null when the client has
+   * none recorded (or isn't in our records), so the picker doesn't narrow by client.
+   */
+  clientTakes: z.array(z.string()).nullable(),
+  /**
+   * Ids of the services the therapist (`staffId` in the query) offers. Null when no therapist was
+   * asked for or they have none recorded, so the picker doesn't narrow by therapist.
+   */
+  staffOffers: z.array(z.string()).nullable(),
 });
 export type ServiceOptions = z.infer<typeof serviceOptionsSchema>;
 

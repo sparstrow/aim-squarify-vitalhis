@@ -64,6 +64,7 @@ export const APPOINTMENTS_HELP = {
   service: {
     title: 'Service',
     body: 'The kind of session, from the client’s services in Clockify. Required, because Clockify won’t accept a session without one.',
+    note: 'Only the services on the client’s profile that the therapist offers are listed. Type to search, or press “Show all services” at the bottom of the list for the rest.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',

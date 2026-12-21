@@ -117,3 +117,30 @@ describe('locations per service', () => {
     expect(warningsFor(cleared, ot)).toEqual([]);
   });
 });
+
+describe('services for a client and therapist', () => {
+  it('lists which services the client takes and the therapist offers, and audits the client read', async () => {
+    const before = await services();
+    expect(before.clientTakes?.sort()).toEqual(['t1', 't2', 't3']);
+    expect(before.staffOffers).toBeNull();
+    expect(await lastAudit('client.services_viewed')).toEqual({ entity_id: client, metadata: { services: 3 } });
+
+    // A therapist with none recorded doesn't narrow.
+    const none = (await req('GET', `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p1&staffId=${therapist}`, h.scheduler!)).json() as ServiceOptions;
+    expect(none.staffOffers).toBeNull();
+
+    for (const s of [aba, notTaken]) await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [therapist, s]);
+    const withStaff = (await req('GET', `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p1&staffId=${therapist}`, h.scheduler!)).json() as ServiceOptions;
+    // Only the ones on the client's Clockify project: "Speech Therapy - Clinic" isn't there.
+    expect(withStaff.staffOffers).toEqual(['t1']);
+    expect(withStaff.services.map((s) => s.id)).toEqual(['t1', 't2', 't3']);
+
+    // A client we have no record of: nothing to narrow by.
+    const unknown = (await req('GET', `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p404`, h.scheduler!)).json() as ServiceOptions;
+    expect(unknown.clientTakes).toBeNull();
+  });
+
+  it('needs appointments edit or create rights', async () => {
+    expect((await req('GET', `/api/appointments/edit-options/services?workspaceId=${WS}&clientId=p1`, h.staff!)).statusCode).toBe(403);
+  });
+});

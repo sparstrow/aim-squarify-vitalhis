@@ -44,7 +44,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
-import { narrowToService } from '@/lib/service-therapists';
+import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
@@ -783,25 +783,19 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
           <>
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
-              <Select
+              <Combobox
+                id={`${ids}-service`}
                 value={serviceId}
-                onValueChange={(id) => {
+                options={services}
+                narrow={narrowToTherapist(staff, staffId)}
+                placeholder={services.length ? 'Pick a service' : 'This client takes no services'}
+                searchPlaceholder="Search services…"
+                onChange={(id) => {
                   setServiceId(id);
                   const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
                   if (!s && agreed) setMinutes(String(agreed));
                 }}
-              >
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder={services.length ? 'Pick a service' : 'This client takes no services'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((x) => (
-                    <SelectItem key={x.id} value={x.id}>
-                      {x.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             </div>
 
             <div className="space-y-2">

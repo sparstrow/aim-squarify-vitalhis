@@ -206,6 +206,31 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'pick-service',
+    area: 'Scheduling',
+    title: 'Pick the right service when booking',
+    summary:
+      'The service list follows the therapist and client you picked: it shows only the services on the client’s profile that the therapist offers. Every therapist, client and service list can be searched by typing.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open New session (Calendar or Appointments). Pick the therapist, then the client. Type part of a name in any list to find it quickly.',
+      },
+      {
+        text: 'Open Service. Only the services the client takes that this therapist offers are listed. Type to search them. Change the therapist and the list changes with them.',
+      },
+      {
+        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden.',
+      },
+    ],
+    situations: [
+      { when: 'The client has no services on their profile', shows: 'All of the client’s services in Clockify are listed. Add their services on the client profile to narrow the list.' },
+      { when: 'The therapist has no Services offered', shows: 'The list follows the client only. Add them on the Staff page.' },
+      { when: 'Nothing matches both', shows: 'The list says so. Press Show all services, or check the client’s services and the therapist’s Services offered.' },
+      { when: 'Editing a session, a standing session or a draft', shows: 'The same search and narrowing. In a bulk edit the list follows the client only, as the sessions can have different therapists.' },
+    ],
+  },
+  {
     id: 'service-locations',
     area: 'Clients',
     title: 'Set a different location for each service',

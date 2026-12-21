@@ -367,27 +367,20 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
             ) : (
               <div className="space-y-2">
                 <Label htmlFor={`${ids}-service`}>Service</Label>
-                <Select
+                <Combobox
+                  id={`${ids}-service`}
                   value={serviceId}
+                  options={choices}
                   disabled={catalog.isPending || save.isPending}
-                  onValueChange={(v) => {
+                  placeholder={catalog.isPending ? 'Loading services…' : 'Pick a service'}
+                  searchPlaceholder="Search services…"
+                  onChange={(v) => {
                     setServiceId(v);
                     // Therapists are per service: start again for another one.
                     setTeam([]);
                     setOnly(false);
                   }}
-                >
-                  <SelectTrigger id={`${ids}-service`} className="w-full">
-                    <SelectValue placeholder={catalog.isPending ? 'Loading services…' : 'Pick a service'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {choices.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 {!catalog.isPending && choices.length === 0 && <p className="text-xs text-muted-foreground">They already take every service the clinic offers.</p>}
               </div>
             ))}

@@ -50,6 +50,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
 /**
@@ -197,8 +198,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const services = useQuery({
-    queryKey: ['appointment-services', workspaceId, form.clientId],
-    queryFn: () => api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}`),
+    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId],
+    queryFn: () =>
+      api<ServiceOptions>(
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}`,
+      ),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
@@ -566,18 +571,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             ) : services.isError ? (
               <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
             ) : (
-              <Select value={form.serviceId ?? ''} onValueChange={(v) => set({ serviceId: v })} disabled={!form.clientId || locked}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(services.data?.services ?? []).map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-service`}
+                value={form.serviceId ?? ''}
+                options={services.data?.services ?? []}
+                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}`)}
+                placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
+                searchPlaceholder="Search services…"
+                onChange={(serviceId) => set({ serviceId })}
+                disabled={!form.clientId || locked}
+              />
             )}
           </div>
 
@@ -615,26 +618,19 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   <Label htmlFor={`${ids}-assistant`}>
                     Therapist assistant <span className="text-destructive">*</span>
                   </Label>
-                  <Select
+                  <Combobox
+                    id={`${ids}-assistant`}
                     value={assistantStaffId}
-                    onValueChange={(v) => {
+                    options={assistantChoices.map((a) => ({ id: a.staffId, name: a.name, note: a.preferred ? 'Preferred' : undefined }))}
+                    placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'}
+                    searchPlaceholder="Search assistants…"
+                    className="bg-background"
+                    onChange={(v) => {
                       setAssistantStaffId(v);
                       setAssistantTouched(true);
                     }}
                     disabled={locked || !assistantChoices.length}
-                  >
-                    <SelectTrigger id={`${ids}-assistant`} className="w-full bg-background">
-                      <SelectValue placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assistantChoices.map((a) => (
-                        <SelectItem key={a.staffId} value={a.staffId}>
-                          {a.name}
-                          {a.preferred && <span className="text-muted-foreground"> · Preferred</span>}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                   {assistantBookingNote && (
                     <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                       <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />

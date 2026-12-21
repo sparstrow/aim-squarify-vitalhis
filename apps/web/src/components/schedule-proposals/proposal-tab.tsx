@@ -663,18 +663,7 @@ function SessionDialog({
             )}
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
-              <Select value={serviceId} onValueChange={setServiceId}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder="Pick a service" />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox id={`${ids}-service`} value={serviceId} options={services} placeholder="Pick a service" searchPlaceholder="Search services…" onChange={setServiceId} />
             </div>
             <div className="space-y-2">
               <span className="flex items-center gap-2">

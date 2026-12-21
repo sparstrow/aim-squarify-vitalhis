@@ -37,7 +37,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
-import { narrowToService } from '@/lib/service-therapists';
+import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
@@ -393,9 +393,14 @@ export function StandingForm({
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-service`}>Service</Label>
-          <Select
+          <Combobox
+            id={`${ids}-service`}
             value={serviceId}
-            onValueChange={(id) => {
+            options={services}
+            narrow={narrowToTherapist(staff, staffId)}
+            placeholder="Pick a service"
+            searchPlaceholder="Search services…"
+            onChange={(id) => {
               setServiceId(id);
               const usual = usualFor(id);
               if (usual && isOtherLocation(location, usual.clockifyValue)) {
@@ -406,18 +411,7 @@ export function StandingForm({
               const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(String(agreed));
             }}
-          >
-            <SelectTrigger id={`${ids}-service`} className="w-full">
-              <SelectValue placeholder="Pick a service" />
-            </SelectTrigger>
-            <SelectContent>
-              {services.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </div>
 
         <div className="space-y-2">
