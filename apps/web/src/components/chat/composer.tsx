@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { chatKeys, type PendingMessage } from '@/lib/chat';
 import { useTouch } from '@/lib/use-media';
-import { cn } from '@/lib/utils';
+import { cn, randomId } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
 import { CHAT_HELP } from './help';
 import { Quote } from './message-item';
@@ -138,7 +138,7 @@ export function Composer({
       onEdit(editing, body, mentioned(body, picked));
       return;
     }
-    onSend({ clientKey: crypto.randomUUID(), body, records: draft.records, mentions: mentioned(body, picked), replyTo, createdAt: new Date().toISOString() });
+    onSend({ clientKey: randomId(), body, records: draft.records, mentions: mentioned(body, picked), replyTo, createdAt: new Date().toISOString() });
     setDraft({ text: '', records: [], picked: [] });
     onCancelReply();
     box.current?.focus();

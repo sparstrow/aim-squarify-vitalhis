@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { chatKeys, chatListQuery, chatPeopleQuery, shortWhen } from '@/lib/chat';
 import { useCan, useCanAny } from '@/lib/session';
-import { cn } from '@/lib/utils';
+import { cn, randomId } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
 import { CantOpenNote } from './composer';
 import { CHAT_HELP } from './help';
@@ -104,7 +104,7 @@ function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; on
   const [to, setTo] = useState<Target | null>(null);
   const [text, setText] = useState('');
   // The same message if Send is pressed again after an error.
-  const [clientKey] = useState(() => crypto.randomUUID());
+  const [clientKey] = useState(() => randomId());
 
   const list = chats.data?.chats ?? [];
   const withChat = new Set(list.map((c) => c.personId));

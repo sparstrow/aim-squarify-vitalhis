@@ -241,7 +241,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
           setReplyTo(m);
         },
         onReact: (m, emoji) => react.mutate({ m, emoji }),
-        onCopy: (m) => void navigator.clipboard.writeText(m.body).then(() => toast.success('Copied'), () => toast.error('Couldn’t copy. Select the text instead.')),
+        onCopy: (m) => void (navigator.clipboard?.writeText(m.body) ?? Promise.reject()).then(() => toast.success('Copied'), () => toast.error('Couldn’t copy. Select the text instead.')),
         onEdit: (m) => {
           setReplyTo(null);
           setEditing(m);
