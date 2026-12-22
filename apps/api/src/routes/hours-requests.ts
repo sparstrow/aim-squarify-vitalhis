@@ -8,7 +8,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
-import { addDays, approvedSchedules, clearDates, hoursBreaks, insertBlocks, loadHoursRequests, lockOn, type ReplacedHours } from '../lib/hours-requests.ts';
+import { addDays, approvedSchedules, clearDates, dropUnusedPrimary, hoursBreaks, insertBlocks, loadHoursRequests, lockOn, type ReplacedHours } from '../lib/hours-requests.ts';
 
 /**
  * New hours (scheduling plan step 9): a therapist sends a new weekly schedule from a date, the same
@@ -203,13 +203,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
       if (after.length > AVAILABILITY_MAX_SCHEDULES) {
         throw new HttpError(400, 'too_many_schedules', `Up to ${AVAILABILITY_MAX_SCHEDULES} schedules per person. Delete an old one first.`);
       }
-      // The main location only stays while there are hours there.
-      await tx.query(
-        `UPDATE staff SET primary_location = NULL
-          WHERE id = $1 AND primary_location IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM staff_availability a WHERE a.staff_id = $1 AND a.location = staff.primary_location)`,
-        [id],
-      );
+      await dropUnusedPrimary(tx, id);
       const warnings = [...(lock ? [`Their hours are locked until ${fmt(lock)}`] : []), ...(await hoursBreaks(tx, config, id, input.startsOn, input.endsOn, before, after))];
       if (unlessLocked && lock) throw new HttpError(409, 'hours_locked', `Not saved. Their hours are locked until ${fmt(lock)}.`);
       await writeAudit(tx, {

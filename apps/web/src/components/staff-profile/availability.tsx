@@ -15,9 +15,11 @@ import {
   WEEKDAY_LABELS,
   WEEKDAYS,
   type Availability,
+  type AvailabilitySaved,
   type AvailabilityBlock,
   type AvailabilitySchedule,
   type AvailabilityScheduleInput,
+  type HoursPreview,
   type StaffMember,
   type Weekday,
 } from '@vitalhis/shared';
@@ -40,6 +42,7 @@ import { HOURS_HELP } from '@/components/hours/help';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
+import { outsideText, outsideTotal, useHoursOutside } from './hours-outside';
 import { todayIso } from './time-off';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatHm } from '@/lib/locations';
@@ -98,9 +101,10 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
   /** The dates dialog: a new schedule, or the dates of the selected one. */
   const [datesFor, setDatesFor] = useState<'new' | 'selected' | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const today = todayIso();
+  const outside = useHoursOutside(member.name, today);
 
   const saved = query.data;
-  const today = todayIso();
   const selected: AvailabilitySchedule | undefined = saved
     ? (saved.schedules.find((s) => s.id === selectedId) ?? scheduleOn(saved.schedules, today) ?? saved.schedules.find((s) => (s.startsOn ?? '') > today) ?? saved.schedules.at(-1))
     : undefined;
@@ -115,23 +119,35 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [dirty]);
 
-  const onSaved = (next: Availability, message: string, select?: string | null) => {
+  const onSaved = (result: Availability | AvailabilitySaved, message: string, select?: string | null) => {
+    const { outside: left, ...next } = { outside: undefined, ...result };
     queryClient.setQueryData(availabilityQuery(member.id).queryKey, next);
     void queryClient.invalidateQueries({ queryKey: ['calendar'] });
     void queryClient.invalidateQueries({ queryKey: ['staff'], exact: true });
     void queryClient.invalidateQueries({ queryKey: ['staff', 'member', member.id] });
+    // Their sessions' warnings follow the hours, here and on each client's standing sessions.
+    for (const queryKey of [['appointments'], ['standing-sessions'], ['agreed-schedule'], ['draft-week'], ['staff-availability']]) void queryClient.invalidateQueries({ queryKey });
     if (select !== undefined) setSelectedId(select);
     setDraft(null);
-    toast.success(message);
+    if (left && outsideTotal(left) > 0) toast.success(message, { description: `${outsideText(left)} outside the new hours: marked with a warning.` });
+    else toast.success(message);
   };
 
-  /** Create (no id) or replace one schedule. */
-  const saveSchedule = (id: string | null, body: AvailabilityScheduleInput) =>
-    api<Availability>(id ? `/staff/${member.id}/availability/schedules/${id}` : `/staff/${member.id}/availability/schedules`, { method: id ? 'PUT' : 'POST', body });
+  /**
+   * Create (no id) or replace one schedule. First looks up the sessions it would leave outside the
+   * hours and asks when there are any: null when they'd rather go back. The save counts them again.
+   */
+  const saveSchedule = async (id: string | null, body: AvailabilityScheduleInput) => {
+    const url = `/staff/${member.id}/availability/schedules${id ? `/${id}` : ''}`;
+    const method = id ? 'PUT' : 'POST';
+    const preview = await api<HoursPreview>(`${url}?preview=true`, { method, body });
+    if (outsideTotal(preview) > 0 && !(await outside.ask(preview))) return null;
+    return api<AvailabilitySaved>(url, { method, body });
+  };
 
   const save = useMutation({
     mutationFn: (body: AvailabilityScheduleInput) => saveSchedule(selected?.id ?? null, body),
-    onSuccess: (next) => onSaved(next, 'Availability saved', selected?.id ?? next.schedules[0]?.id ?? null),
+    onSuccess: (next) => next && onSaved(next, 'Availability saved', selected?.id ?? next.schedules[0]?.id ?? null),
     onError: (err) => toast.error(err.message),
   });
 
@@ -164,7 +180,13 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
     );
   }
 
-  const update = (fn: (d: Draft) => Draft) => setDraft(fn(current));
+  /** The primary (or preferred) location stays while they have hours there, or hours at any location. */
+  const update = (fn: (d: Draft) => Draft) => {
+    const next = fn(current);
+    const p = next.primaryLocation;
+    const kept = p === null || next.blocks.some((b) => b.location === null || b.location === p) || elsewhere.has(p) || elsewhere.has(null);
+    setDraft(kept ? next : { ...next, primaryLocation: null });
+  };
   const locations = [...new Set([...current.blocks.map((b) => keyOf(b.location)), ...current.extra.map(keyOf)])]
     .map(fromKey)
     .sort((a, b) => (a === current.primaryLocation ? -1 : b === current.primaryLocation ? 1 : a === null ? -1 : b === null ? 1 : a.localeCompare(b)));
@@ -191,8 +213,8 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
 
   const removeLocation = (loc: string | null) =>
     update((d) => ({
+      ...d,
       blocks: d.blocks.filter((b) => b.location !== loc),
-      primaryLocation: d.primaryLocation === loc && !elsewhere.has(loc) ? null : d.primaryLocation,
       extra: d.extra.filter((x) => x !== loc),
     }));
 
@@ -349,7 +371,15 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                   )}
                 </div>
               </CardHeader>
-              <CardContent className="px-4">
+              <CardContent className="space-y-3 px-4">
+                {loc === null && blocks.length > 0 && (
+                  <PreferredLocation
+                    known={saved.knownLocations}
+                    value={current.primaryLocation}
+                    canEdit={canEdit}
+                    onChange={(primaryLocation) => update((d) => ({ ...d, primaryLocation }))}
+                  />
+                )}
                 <WeekTimeline blocks={blocks} canEdit={canEdit} onDay={(weekday) => setEditing({ location: loc, weekday })} />
               </CardContent>
             </Card>
@@ -371,8 +401,8 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
                 ...d.blocks.filter((b) => !(b.location === editing.location && days.includes(b.weekday as Weekday))),
                 ...days.flatMap((weekday) => ranges.map((r) => ({ location: editing.location, weekday, ...r }))),
               ],
-              // A first named location becomes primary.
-              primaryLocation: d.primaryLocation ?? (editing.location !== null && ranges.length ? editing.location : null),
+              // A first named location becomes primary, unless they also work anywhere: then it's a choice.
+              primaryLocation: d.primaryLocation ?? (editing.location !== null && ranges.length && !d.blocks.some((b) => b.location === null) ? editing.location : null),
             }));
             setEditing(null);
           }}
@@ -403,12 +433,15 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
               blocks: base?.blocks ?? [],
               primaryLocation: saved.primaryLocation,
             });
+            if (!next) return false;
             const made = datesFor === 'new' ? next.schedules.find((s) => !saved.schedules.some((o) => o.id === s.id)) : selected;
             onSaved(next, datesFor === 'new' ? 'Schedule added' : 'Dates saved', made?.id ?? null);
             setDatesFor(null);
+            return true;
           }}
         />
       )}
+      {outside.dialog}
       {deleting && selected && (
         <Dialog open onOpenChange={(o) => !o && !remove.isPending && setDeleting(false)}>
           <DialogContent className="sm:max-w-md">
@@ -451,7 +484,8 @@ function ScheduleDialog({
   /** Offered as "Copy hours from …" for a new schedule. */
   copyFrom: AvailabilitySchedule | undefined;
   onClose: () => void;
-  save: (d: { label: string | null; startsOn: string | null; endsOn: string | null; lockedUntil: string | null }, copy: boolean) => Promise<void>;
+  /** False when nothing was saved: they went back to change it. */
+  save: (d: { label: string | null; startsOn: string | null; endsOn: string | null; lockedUntil: string | null }, copy: boolean) => Promise<boolean>;
 }) {
   const latestEnd = others.map((o) => o.endsOn).filter((d): d is string => !!d).sort().at(-1);
   const [label, setLabel] = useState(schedule?.label ?? '');
@@ -469,7 +503,7 @@ function ScheduleDialog({
     if (reversed || clash) return;
     setPending(true);
     try {
-      await save({ label: label.trim() || null, ...range, lockedUntil: lockedUntil || null }, copy);
+      if (!(await save({ label: label.trim() || null, ...range, lockedUntil: lockedUntil || null }, copy))) setPending(false);
     } catch (err) {
       toast.error((err as Error).message);
       setPending(false);
@@ -539,6 +573,40 @@ function ScheduleDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ─── Preferred location, for hours at any location ───
+
+const NO_PREFERENCE = '__none__';
+
+/** Works at any location, but prefers one: booking fills it in. Sessions elsewhere are still fine. */
+function PreferredLocation({ known, value, canEdit, onChange }: { known: string[]; value: string | null; canEdit: boolean; onChange: (v: string | null) => void }) {
+  if (!canEdit && !value) return null;
+  const options = value && !known.includes(value) ? [value, ...known] : known;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <HelpTarget help={STAFF_HELP.preferredLocation}>
+        <Label htmlFor="preferred-location">Prefers</Label>
+      </HelpTarget>
+      {canEdit ? (
+        <Select value={value ?? NO_PREFERENCE} onValueChange={(v) => onChange(v === NO_PREFERENCE ? null : v)}>
+          <SelectTrigger id="preferred-location" size="sm" className="min-w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_PREFERENCE}>No preference</SelectItem>
+            {options.map((o) => (
+              <SelectItem key={o} value={o}>
+                {o}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <span id="preferred-location">{value}</span>
+      )}
+    </div>
   );
 }
 

@@ -127,11 +127,20 @@ export const STAFF_HELP = {
   },
   primaryLocation: {
     title: 'Primary location',
-    body: 'Their main place of work. When booking a session for them, the location is filled in from their hours that day, or from this one if the hours don’t say. A person has one primary location, and it must have hours.',
+    body: 'Their main place of work. When booking a session for them, the location is filled in from their hours that day, or from this one if the hours don’t say. A person has one primary location, and they must have hours there or at any location.',
   },
   anyLocation: {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
+  },
+  preferredLocation: {
+    title: 'Preferred location',
+    body: 'For someone who can work at any location but would rather be at one. Booking a session for them fills in this location. You can still book them at another one, without a warning.',
+  },
+  hoursOutside: {
+    title: 'Sessions outside these hours',
+    body: 'Sessions still to come that fit this person’s hours before, and won’t after you save. Saving changes only the hours. The sessions are listed under Upcoming appointment warnings, and standing sessions show the warning in the client’s agreed schedule.',
+    note: 'Sessions that were already outside their hours aren’t listed again.',
   },
   oneLocationPerDay: {
     title: 'One location per day',

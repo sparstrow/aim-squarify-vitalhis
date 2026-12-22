@@ -191,8 +191,10 @@ describe('staff availability', () => {
       oneLocationPerDay: false,
       knownLocations: ['brampton', 'Mississauga', 'Oakville', 'Vaughan'],
       requests: [],
+      outside: { booked: 0, drafts: 0, standing: 0 },
     });
-    expect((await req('GET', base())).json()).toEqual(post.json());
+    const { outside: _o, ...saved } = post.json();
+    expect((await req('GET', base())).json()).toEqual(saved);
 
     // Audit metadata records the schedule id and counts only: 480 + 360 + 210 + 195 = 1245 min, 2 named locations.
     const audit = async (action: string) =>
@@ -200,7 +202,7 @@ describe('staff availability', () => {
     expect(await audit('staff.availability_schedule_added')).toEqual({
       entity_type: 'staff',
       entity_id: anaId,
-      metadata: { scheduleId: fall!.id, blocks: 4, locations: 2, minutesPerWeek: 1245 },
+      metadata: { scheduleId: fall!.id, blocks: 4, locations: 2, minutesPerWeek: 1245, outside: 0 },
     });
 
     // A second schedule from Jan 1; dates may not overlap the first.
@@ -217,16 +219,16 @@ describe('staff availability', () => {
     expect(schedules(put.json())[0]).toMatchObject({ blocks: [{ location: 'Vaughan', weekday: 1, start: '09:00', end: '10:00' }] });
     expect(schedules(put.json())[1]).toMatchObject({ blocks: winter.blocks });
     expect((await req('PUT', `${base()}/schedules/${fall!.id}`, owner, { ...payload, endsOn: '2027-01-05' })).statusCode).toBe(409);
-    expect((await audit('staff.availability_updated'))?.metadata).toEqual({ scheduleId: fall!.id, blocks: 1, locations: 1, minutesPerWeek: 60 });
+    expect((await audit('staff.availability_updated'))?.metadata).toEqual({ scheduleId: fall!.id, blocks: 1, locations: 1, minutesPerWeek: 60, outside: 0 });
 
-    // Deleting the schedule with the primary location's hours clears it.
+    // The primary location stays while they have hours anywhere, and goes with the last of them.
     const del = await req('DELETE', `${base()}/schedules/${fall!.id}`, owner);
     expect(del.statusCode).toBe(200);
-    expect(del.json()).toMatchObject({ schedules: [{ id: winterId }], primaryLocation: null });
+    expect(del.json()).toMatchObject({ schedules: [{ id: winterId }], primaryLocation: 'Vaughan' });
     expect((await audit('staff.availability_schedule_deleted'))?.metadata).toEqual({ scheduleId: fall!.id, blocks: 1 });
     expect((await req('DELETE', `${base()}/schedules/${fall!.id}`, owner)).statusCode).toBe(404);
     expect((await req('PUT', `${base()}/schedules/${fall!.id}`, owner, winter)).statusCode).toBe(404);
-    expect((await req('DELETE', `${base()}/schedules/${winterId}`, owner)).json()).toMatchObject({ schedules: [] });
+    expect((await req('DELETE', `${base()}/schedules/${winterId}`, owner)).json()).toMatchObject({ schedules: [], primaryLocation: null });
   });
 
   it('rejects overlapping blocks, primaryLocation without hours, bad times and reversed dates with 400', async () => {
