@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_GRANTS } from '@vitalhis/shared';
+import { readFileSync } from 'node:fs';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
 import { runClockifySync } from '../src/clockify/sync.ts';
 import { createApiKey } from '../src/auth/api-keys.ts';
@@ -532,6 +533,79 @@ describe('therapists’ time off', () => {
   });
 });
 
+describe('therapists’ services and scheduling details', () => {
+  let service: string;
+  let other: string;
+  const profile = async () => use('view', { what: 'therapist_profile', id: staffId });
+  const services = (more: object) => use('change_therapist_services', { staffId, ...more });
+  beforeEach(async () => {
+    const make = async (name: string) =>
+      (await t.db.query(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, $2, 'client') ON CONFLICT (workspace_id, name) DO UPDATE SET kind = 'client' RETURNING id`, [WS, name])).rows[0].id as string;
+    service = await make('Speech Therapy - Clinic');
+    other = await make('OT - In home');
+    await t.db.query(`DELETE FROM staff_services WHERE staff_id = $1`, [staffId]);
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE clinic_settings SET where_they_work = true`);
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id, source, reviewed_at) VALUES ($1, $2, 'user', now())`, [staffId, service]);
+    await t.db.query(`UPDATE staff SET min_week_hours = NULL, max_week_hours = NULL, work_settings = '{}', booking_status = 'open' WHERE id = $1`, [staffId]);
+  });
+
+  it('adds a service with dates, changes them and removes it', async () => {
+    const added = await services({ serviceId: other, action: 'add', startsOn: dayAt(5) });
+    expect(added).toMatchObject({ saved: true, services: expect.arrayContaining([{ serviceId: other, name: 'OT - In home', startsOn: dayAt(5), endsOn: null }]) });
+    expect((await services({ serviceId: other, action: 'add' })).error).toMatch(/already on their list/);
+    // Only the last day changes; the first is kept.
+    expect((await services({ serviceId: other, action: 'change_dates', endsOn: dayAt(40) })).services).toContainEqual({ serviceId: other, name: 'OT - In home', startsOn: dayAt(5), endsOn: dayAt(40) });
+    expect((await services({ serviceId: other, action: 'change_dates', endsOn: dayAt(1) })).error).toMatch(/before the first/);
+    expect((await services({ serviceId: other, action: 'remove' })).services).toHaveLength(1);
+    expect((await services({ serviceId: other, action: 'remove' })).error).toMatch(/isn’t on their list/);
+  });
+
+  it('holds back an end or a removal while sessions of it are booked', async () => {
+    const held = { heldBack: true, warnings: ['Booked sessions for a service they wouldn’t offer then: 1'] };
+    expect(await services({ serviceId: service, action: 'change_dates', endsOn: dayAt(3) })).toMatchObject(held);
+    expect(await services({ serviceId: service, action: 'remove' })).toMatchObject(held);
+    expect((await profile()).services).toMatchObject([{ id: service, endedOn: null }]);
+    expect(await services({ serviceId: service, action: 'change_dates', endsOn: dayAt(20) })).toMatchObject({ saved: true });
+  });
+
+  it('sets weekly hours limits, where they work and booking status, saying which sessions that leaves', async () => {
+    const set = (more: object) => use('change_therapist_scheduling', { staffId, ...more });
+    expect(await set({ minWeekHours: 20, maxWeekHours: 30, workSettings: ['clinic'] })).toMatchObject({ saved: true, therapist: { minWeekHours: 20, maxWeekHours: 30, worksAt: ['Clinic'], bookingStatus: 'Open' }, warnings: [] });
+    await t.db.query(`UPDATE clinic_settings SET where_they_work = false`);
+    expect((await set({ workSettings: ['in_home'] })).warnings).toEqual([expect.stringMatching(/switched off/)]);
+    await t.db.query(`UPDATE clinic_settings SET where_they_work = true`);
+    // The minimum is kept when only the maximum is sent.
+    expect((await set({ maxWeekHours: 25 })).therapist).toMatchObject({ minWeekHours: 20, maxWeekHours: 25 });
+    expect((await set({ maxWeekHours: 10 })).error).toMatch(/minWeekHours/);
+    const { warnings } = await set({ workSettings: ['in_home'], bookingStatus: 'not_bookable' });
+    expect(warnings).toEqual([expect.stringMatching(/^Booked sessions somewhere they don’t work in the next \d+ weeks: 1$/), expect.stringMatching(/^Booked sessions they still have in the next \d+ weeks: 1$/)]);
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ changed: ['bookingStatus'] });
+    expect((await set({})).error).toBe('Say what to change.');
+
+    await t.db.query(`UPDATE staff SET active = false WHERE id = $1`, [staffId]);
+    expect((await set({ bookingStatus: 'open' })).error).toMatch(/inactive/);
+    const direct = await t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/booking-status`, headers: { authorization: `Bearer ${key}`, ...CSRF }, payload: { bookingStatus: 'open' } });
+    expect(direct.statusCode).toBe(409);
+    await t.db.query(`UPDATE staff SET active = true WHERE id = $1`, [staffId]);
+  });
+
+  it('is only for the Assistant role, and reaches the full key already in use but not a smaller one', async () => {
+    const owner = await signIn(t, OWNER.email, pw);
+    const res = await t.app.inject({ method: 'PUT', url: '/api/roles', headers: { ...owner, ...CSRF }, payload: { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'staff.scheduling'] } } });
+    expect(res.statusCode).toBe(403);
+
+    const full = await createApiKey(t.db, { email: DUET.email, name: 'Older' });
+    const small = await createApiKey(t.db, { email: DUET.email, name: 'Small', permissions: ['staff.read', 'appointments.read'] });
+    await t.db.query(`UPDATE api_keys SET permissions = array_remove(permissions, 'staff.scheduling') WHERE id = $1`, [full.id]);
+    await t.db.query(readFileSync(new URL('../migrations/0090_assistant_staff_scheduling.sql', import.meta.url), 'utf8'));
+    const { rows } = await t.db.query(`SELECT id, 'staff.scheduling' = ANY (permissions) AS has FROM api_keys WHERE id = ANY($1::uuid[])`, [[full.id, small.id]]);
+    expect(rows.find((r) => r.id === full.id).has).toBe(true);
+    expect(rows.find((r) => r.id === small.id).has).toBe(false);
+  });
+});
+
 describe('looking at the rest', () => {
   it('shows every view the role covers', async () => {
     const session = await sessionId('e1');
@@ -565,9 +639,15 @@ describe('looking at the rest', () => {
       ['PUT', `/api/clients/${clientId}/price-group`],
       ['PATCH', `/api/services/${x}`],
       ['PATCH', `/api/staff/${staffId}`],
-      ['PUT', `/api/staff/${staffId}/services`],
       ['PUT', `/api/staff/${staffId}/user`],
       ['PUT', `/api/staff/${staffId}/details`],
+      ['PUT', `/api/staff/${staffId}/gender`],
+      ['PUT', `/api/staff/${staffId}/email`],
+      ['POST', `/api/staff/${staffId}/invite`],
+      ['PATCH', `/api/staff/${staffId}/account`],
+      ['POST', '/api/staff/bulk-update'],
+      ['PUT', `/api/staff/${staffId}/availability/preference`],
+      ['POST', `/api/staff/${staffId}/availability/schedules`],
       ['DELETE', `/api/staff/${staffId}/time-off/${x}`],
       ['DELETE', `/api/clients/${clientId}/time-off/${x}`],
       ['DELETE', `/api/staff/${staffId}/availability/schedules/${x}`],

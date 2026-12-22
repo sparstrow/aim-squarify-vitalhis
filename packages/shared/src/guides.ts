@@ -655,7 +655,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Connect Claude as the clinic’s assistant',
     summary:
-      'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan standing sessions, weekly goals, when a client can come, therapists’ hours and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
+      'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan standing sessions, weekly goals, when a client can come, therapists’ hours, services and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
     prereqs: [
       { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, sessions, notes and parents’ contact details.' },
@@ -682,8 +682,10 @@ export const GUIDES: Guide[] = [
       { when: 'It changes when a client can come', shows: 'If a session ahead would no longer fit, nothing is saved and Claude tells you how many. Give it all the new days in one go.' },
       { when: 'It pauses, ends or removes a service a client takes', shows: 'If sessions of that service are still planned then, nothing is saved and Claude tells you how many. Cancel or move them first.' },
       { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. Sessions that fall outside it are kept and flagged, and Claude tells you how many. If the hours are locked, nothing is saved.' },
+      { when: 'It changes the services a therapist offers, or from when until when', shows: 'If sessions of that service are planned on days they wouldn’t offer it, nothing is saved and Claude tells you how many. Move or cancel them first, or make the change in the app.' },
+      { when: 'It changes a therapist’s weekly hours limits, where they work or booking status', shows: 'It’s saved. Sessions already booked are kept, and Claude tells you how many are now flagged because of where they work or their booking status.' },
       { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
-      { when: 'You ask it to change a therapist on a booked session, a whole series, the services a therapist offers, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
+      { when: 'You ask it to change a therapist on a booked session, a whole series, a therapist’s last day, profile or login, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You want time off removed', shows: 'Claude can change the dates but not remove it. Remove it in the app.' },
       { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },
       { when: 'You want it to stop', shows: 'On Users, turn off the assistant’s account. It stops at once.' },

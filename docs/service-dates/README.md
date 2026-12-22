@@ -25,7 +25,7 @@ The rule is `notOffered` in `packages/shared/src/offered-services.ts`; the serve
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| PUT | `/api/staff/:id/services` | `staff.edit` | Body `{ services: [{ id, startsOn, endsOn }] }`, the whole list. Returns the member. With `?preview=true` nothing is saved: returns `{ booked, drafts, standing, sessions }`, the sessions ahead that are offered now and wouldn't be. Booked ones are listed with `appointments.read`, drafts and standing with `schedule.plan`; the counts are always complete. |
+| PUT | `/api/staff/:id/services` | `staff.edit` or `staff.scheduling` (the assistant) | Body `{ services: [{ id, startsOn, endsOn }] }`, the whole list. Returns the member. With `?preview=true` nothing is saved: returns `{ booked, drafts, standing, sessions }`, the sessions ahead that are offered now and wouldn't be. Booked ones are listed with `appointments.read`, drafts and standing with `schedule.plan`; the counts are always complete. |
 | POST | `/api/staff/:id/services/:serviceId/not-offered` | `staff.edit` | Body `{ action: 'add' \| 'ignore' }`. Closes the notification for everyone. `add` puts the service on the list with no dates. `404` when it's already closed. |
 | GET | `/api/appointments/edit-options/services` | booking or editing | Takes `date`: `staffOffers` holds what the therapist offers that day (today when left out). |
 | POST | `/api/staff-availability/check`, `/check-many` | as before | Return `notOffered` for the session's day, or `null`. |
@@ -38,6 +38,6 @@ Pickers get `serviceIds` plus `serviceDates` (only the services that have a date
 
 ## Notes
 - Notifications are refreshed on each Clockify sync and when a list is saved. One is open per therapist and service; ignoring it covers the sessions known then, and a later session opens a new one.
-- The assistant's connector holds back a booking for a service the therapist doesn't offer, as with any other warning, and `list_therapists` leaves out ended services and shows first and last days. It can't change the list, which needs `staff.edit`.
+- The assistant's connector holds back a booking for a service the therapist doesn't offer, as with any other warning, and `list_therapists` leaves out ended services and shows first and last days. It can change the list with `change_therapist_services`, which is held back when sessions ahead would be left out.
 - One first and one last day per service: when someone starts again, the old dates are replaced. Past sessions show what they did.
 - Tests: `apps/api/test/staff-service-dates.test.ts`.

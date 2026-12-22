@@ -18,6 +18,7 @@ import {
   rangesOverlap,
   staffDetailsUpdateSchema,
   staffWeekHoursUpdateSchema,
+  staffBookingStatusUpdateSchema,
   staffWorkSettingsUpdateSchema,
   sessionSetting,
   settingMismatch,
@@ -79,6 +80,9 @@ const scheduleQuery = z.object({ preview: z.stringbool().default(false) });
 const scheduleNotFound = () => new HttpError(404, 'not_found', 'This schedule no longer exists. Reload the page.');
 const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
 const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
+
+/** What decides who can be booked for what; the rest of the profile needs staff.edit. */
+const SCHEDULING_DETAILS = ['staff.edit', 'staff.scheduling'] as const;
 
 /** Adding, changing and removing time off on a profile: staff editors, and the scheduling team who approve it. */
 const TIME_OFF_MANAGE = ['staff.edit', 'time_off.approve'] as const;
@@ -462,11 +466,31 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 
+  /** Booking status alone. The profile's form saves it with the other details (above). */
+  app.put('/api/staff/:id/booking-status', { preHandler: requirePermission(db, SCHEDULING_DETAILS) }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { bookingStatus } = staffBookingStatusUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ booking_status: BookingStatus; active: boolean }>(
+        `SELECT booking_status, active FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      if (cur.booking_status === bookingStatus) return;
+      if (!cur.active) throw new HttpError(409, 'inactive', 'This therapist is inactive, so they can’t be booked. Make them active first.');
+      await tx.query(`UPDATE staff SET booking_status = $2 WHERE id = $1`, [id, bookingStatus]);
+      await writeAudit(tx, { ...auditContext(req), action: 'staff.details_updated', outcome: 'success', entityType: 'staff', entityId: id, metadata: { changed: ['bookingStatus'] } });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
+  });
+
   /**
    * Weekly hours goal (scheduling assistant step 4): min and max hours a week, either null for no
    * limit. Its own save on the profile Overview. Not PHI; audited with the changed field only.
    */
-  app.put('/api/staff/:id/week-hours', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+  app.put('/api/staff/:id/week-hours', { preHandler: requirePermission(db, SCHEDULING_DETAILS) }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffWeekHoursUpdateSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
@@ -496,7 +520,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    * Where they work (scheduling plan step 5): the settings they work in (Clinic, In-home, Online,
    * Community, School). Empty = not set, so nothing is checked. Not PHI; audited with the changed field.
    */
-  app.put('/api/staff/:id/work-settings', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+  app.put('/api/staff/:id/work-settings', { preHandler: requirePermission(db, SCHEDULING_DETAILS) }, async (req) => {
     const { id } = idParams.parse(req.params);
     const d = staffWorkSettingsUpdateSchema.parse(req.body);
     await withTransaction(db, async (tx) => {

@@ -477,12 +477,10 @@ describe('through the assistant’s connector', () => {
     expect(r).toMatchObject({ approvalNeededAgain: true, warnings: ['Sessions still marked as therapist time off from before this change, to check in VitalHIS: 1'] });
   });
 
-  it('shows a service’s first and last day, but can’t change the services someone offers', async () => {
+  it('shows a service’s first and last day', async () => {
     const service = (await t.db.query<{ id: string }>(`SELECT id FROM services WHERE name = 'OT - Clinic'`)).rows[0]!.id;
     expect((await send('PUT', `/api/staff/${staff.Cat}/services`, { services: [{ id: service, startsOn: day(0), endsOn: day(6) }] })).statusCode).toBe(200);
     const { therapists } = await use('list_therapists', {});
     expect(therapists.find((x: { name: string }) => x.name === 'Cat').services).toEqual([`OT - Clinic, from ${day(0)}, until ${day(6)}`]);
-    const direct = await t.app.inject({ method: 'PUT', url: `/api/staff/${staff.Cat}/services`, headers: { authorization: `Bearer ${key}`, 'x-vitalhis-csrf': '1' }, payload: { services: [] } });
-    expect(direct.statusCode).toBe(403);
   });
 });

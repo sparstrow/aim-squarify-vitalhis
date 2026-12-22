@@ -50,6 +50,8 @@ export const PERMISSIONS = [
   'staff.edit',
   /** Change therapists' weekly hours, and nothing else about staff. Only for the Assistant role. */
   'staff.hours',
+  /** Change therapists' services (with dates), weekly hours limits, where they work and booking status, and nothing else about staff. Only for the Assistant role. */
+  'staff.scheduling',
   'locations.read',
   'locations.edit',
   /** Ask for one's own time off (the staff member the account is linked to); it waits for approval. */
@@ -117,6 +119,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
   'staff.hours': { group: 'staff', label: 'Edit therapists’ hours', hint: 'Only their weekly hours: not services, accounts or time off. For the Assistant role.' },
+  'staff.scheduling': { group: 'staff', label: 'Edit therapists’ scheduling details', hint: 'Only the services they offer, weekly hours limits, where they work and booking status: not their profile, last day or account. For the Assistant role.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
   'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and clinic holidays.' },
   'time_off.request': {
@@ -169,6 +172,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
   'staff.hours': ['staff.read'],
+  'staff.scheduling': ['staff.read'],
   'locations.edit': ['locations.read'],
   'billing.read': ['billing.status'],
   'billing.edit': ['billing.read', 'billing.status'],
@@ -207,7 +211,7 @@ const SCHEDULER: readonly Permission[] = [
 ];
 
 /** Narrower versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
-export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'time_off.edit': 'time_off.approve', 'staff.hours': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
+export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'time_off.edit': 'time_off.approve', 'staff.hours': 'staff.edit', 'staff.scheduling': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
 const ASSISTANT_ONLY = Object.keys(NARROWER_THAN) as (keyof typeof NARROWER_THAN)[];
 
 /** Whether a role can do what this permission allows, by holding it or the wider one that includes it. */
@@ -242,7 +246,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
   // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
   assistant: normalizePermissions([
-    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'locations.read',
+    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'staff.scheduling', 'locations.read',
     'time_off.read', 'time_off.edit', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
   ]),
 };

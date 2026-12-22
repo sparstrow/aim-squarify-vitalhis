@@ -1,7 +1,7 @@
 # Assistant connector
 
 ## Overview
-Lets Claude work in VitalHIS as the clinic's assistant: book, change and cancel sessions, edit clients and the services they take, plan standing sessions, change therapists' hours, and look at (never change) everything else. It's an MCP server (the protocol Claude's custom connectors use) at `POST /api/mcp`, signed in with an [API key](../api-keys/README.md).
+Lets Claude work in VitalHIS as the clinic's assistant: book, change and cancel sessions, edit clients and the services they take, plan standing sessions, change therapists' hours, services and scheduling details, and look at (never change) everything else. It's an MCP server (the protocol Claude's custom connectors use) at `POST /api/mcp`, signed in with an [API key](../api-keys/README.md).
 
 Each tool calls the app's own routes with the same key (`apps/api/src/lib/connector-tools.ts`), so permissions, clinic rules and the audit log are the same as for a person. Two things are stricter:
 - **A save with warnings is held back.** Nothing is saved and the warnings go back to Claude. There is no "save anyway": someone on the team does it in the app.
@@ -28,11 +28,13 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `change_client_availability` | schedule.plan | Add, change or end (with a last date) the times a client can come, up to 20 at once |
 | `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause, resume, end, restart, remove |
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |
+| `change_therapist_services` | staff.scheduling | One service a therapist offers: add (with dates), change its first or last day, remove |
+| `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status |
 | `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, locations, holidays, programs, proposals, draft weeks, settings, users, roles, notification settings, scheduled jobs |
 | `view_notes` | clients.read | Notes, 50 at a time |
 | `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
 
-Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither do the services a therapist offers, which need `staff.edit`. Publishing a week is never possible with a key.
+Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither does the rest of a staff profile (names, job title, dates, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key.
 
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
@@ -42,12 +44,14 @@ What holds a save back:
 - **When a client can come:** booked, draft or standing sessions ahead that fit the times now and wouldn't after the whole change. Ones already outside, and cancelled ones, don't count. Not checked when the clinic setting for client availability is off.
 - **Pausing, ending or removing a client's service:** booked, draft or standing sessions of it in that time; for a removal, also a weekly goal still running. Nothing is cleaned up automatically.
 - **Therapist's hours:** only hours the clinic locked. The save and the check are one transaction: `PUT /api/staff/:id/availability/from-date?unlessLocked=true` answers `409 hours_locked`. Booked, draft or standing sessions that fit the hours now and wouldn't after don't hold the save back: they're kept, flagged in the app, and counted in the answer's `warnings`. It replaces hours the way approving a therapist's request does (`clearDates` in `apps/api/src/lib/hours-requests.ts`).
+- **Services a therapist offers:** booked, draft or standing sessions ahead that are for a service they offer now and wouldn't after the change (the same list the app's pop-up shows).
+- **Therapist's scheduling details:** nothing is held back. After a change to where they work or booking status, the upcoming sessions the app flags because of it are counted in the answer's `warnings`. It also says when the clinic setting *Where they work* is off, since nothing is checked then.
 - **Weekly goal:** nothing is held back; a goal doesn't touch sessions.
 - **Time off, client or therapist:** never for sessions: they're kept, flagged in the app and counted in the answer's `warnings`. When approved time off goes back to waiting, sessions already marked for it are counted too. Marking a therapist's sessions happens in the app when someone approves. Refused only when they already have time off then (such as an email read twice).
 - **Last day, start date, on hold or stopped service:** booked, draft or standing sessions still planned on the wrong side of it.
 
 ## Data model
-None of its own. Migration `0082_assistant_billable_clients.sql` gives the Assistant role `billing.status` and `clients.edit`; `0083_assistant_view_all.sql` adds `schedule.plan`, `billing.read`, `time_off.read`, `settings.read` and `audit.read`; `0084_assistant_staff_hours.sql` adds `staff.hours`, also to the full assistant keys active at the time, and `0085_assistant_time_off.sql` `time_off.edit` the same way.
+None of its own. Migration `0082_assistant_billable_clients.sql` gives the Assistant role `billing.status` and `clients.edit`; `0083_assistant_view_all.sql` adds `schedule.plan`, `billing.read`, `time_off.read`, `settings.read` and `audit.read`; `0084_assistant_staff_hours.sql` adds `staff.hours`, also to the full assistant keys active at the time, and `0085_assistant_time_off.sql` `time_off.edit` and `0090_assistant_staff_scheduling.sql` `staff.scheduling` the same way.
 
 ## API
 `POST /api/mcp`: one JSON-RPC message per request, answered with JSON (no streaming, no session). Methods: `initialize`, `ping`, `tools/list`, `tools/call`; notifications get `202`. `GET` and `DELETE` get `405`. At most 120 requests a minute per address.
@@ -59,7 +63,7 @@ Customize → Connectors → Add → Add custom connector. Address: `https://<th
 - API keys only: a browser session gets `401`. That's why this route alone doesn't need the CSRF header.
 - `tools/list` shows only what the account's role and key allow right now; every route checks again.
 - Everything is audited by the routes it calls, with the assistant's account as the actor. Tool inputs and results are never logged; errors name fields, not values.
-- `staff.hours` changes weekly hours only. Everything else about staff (services, account link, active) needs `staff.edit`, which a key can't carry. Only the Assistant role can have it.
+- `staff.hours` changes weekly hours only, and `staff.scheduling` only the services offered, weekly hours limits, where they work and booking status. Everything else about staff (profile, last day, account link, active) needs `staff.edit` or `users.manage`, which a key can't carry. Only the Assistant role can have these two.
 - `time_off.edit` enters staff time off as `pending` and can't approve it or set an approval date; changing the dates, times or kind of approved time off puts it back to `pending`. The route enforces this, whatever the caller sends.
 - `settings.read` and `time_off.read` are view-only and can only be given to the Assistant role. The routes that change those things need `settings.access`, `users.manage` or `time_off.approve`, which a key can't carry.
 - `find_sessions` leaves out session notes. Dollar values need `billing.read`.
