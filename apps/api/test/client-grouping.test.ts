@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_NAME_RULES as R,
   fitsSiblingTrip,
   groupingIssues,
+  nameRulesSchema,
   therapyKind,
   type AgreedSchedule,
   type ClientDetail,
@@ -108,7 +110,7 @@ describe('the grouping rules', () => {
     ).map((i) => (i.kind === 'split_days' ? i.reason : i.kind));
 
   it('knows the therapies by discipline or service name', () => {
-    expect(['ABA Direct - Clinic', 'Occupational Therapy', 'Assessment - OT', 'Speech Therapy', 'SLP', 'Parent meeting'].map((n) => therapyKind(n))).toEqual([
+    expect(['ABA Direct - Clinic', 'Occupational Therapy', 'Assessment - OT', 'Speech Therapy', 'SLP', 'Parent meeting'].map((n) => therapyKind(R, n))).toEqual([
       'aba',
       'ot',
       'ot',
@@ -116,7 +118,11 @@ describe('the grouping rules', () => {
       'speech',
       'other',
     ]);
-    expect(therapyKind('OT', 'Feeding group')).toBe('ot');
+    expect(therapyKind(R, 'OT', 'Feeding group')).toBe('ot');
+    // The clinic's own words (Settings, Clockify names); rules saved before they existed get the defaults.
+    expect(therapyKind({ therapyWords: { ...R.therapyWords, ot: ['Sensory'] } }, 'Sensory play')).toBe('ot');
+    const { therapyWords: _, ...older } = R;
+    expect(nameRulesSchema.parse(older)).toEqual(R);
   });
 
   it('counts sessions back to back at one place as one visit', () => {

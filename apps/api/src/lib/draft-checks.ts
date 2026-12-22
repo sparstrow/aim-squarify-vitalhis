@@ -1,14 +1,16 @@
-import { availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
 import { loadDyads } from './dyad.ts';
 import { groupSession, groupedIds, groupingOf, loadGrouping } from './client-grouping.ts';
-import { cancelledSql, loadNameRules } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadClosedDays } from './holidays.ts';
+import { loadServiceHolds } from './service-hold.ts';
+import { loadGenderBlocked } from './gender-rule.ts';
 
 /**
  * Scheduling assistant step 6: the checks on a week's draft sessions. Run whenever the week is read,
@@ -26,6 +28,8 @@ export interface DraftToCheck {
    */
   entryId?: string;
   clientId: string;
+  /** The client service the session is for, to warn when it's on hold or ended. */
+  serviceId?: string | null;
   projectId: string;
   staffId: string;
   workspaceId: string;
@@ -119,10 +123,19 @@ export async function checkDrafts(
   if (!drafts.length) return out;
   const ignore = ignoreEntryIds?.length ? [...new Set(ignoreEntryIds.filter(Boolean))] : [];
   const rules = await loadNameRules(q);
+  const settings = await loadClinicSettings(q);
+  const travelGap = settings.travelGapMinutes;
+  const checks = availabilityChecks(settings);
   const staffIds = [...new Set(drafts.map((d) => d.staffId))];
   const dates = drafts.map((d) => d.date).sort();
   const from = new Date(Math.min(...drafts.map((d) => d.startAt.getTime())));
   const to = new Date(Math.max(...drafts.map((d) => d.endAt.getTime())));
+  // Sessions up to the travel time away count too (their location may be too far to reach in time).
+  // Someone who prefers one location a day: every session that day counts, so look a day either side.
+  const oneLocation = new Set(
+    (await q.query<{ id: string }>(`SELECT id FROM staff WHERE id = ANY($1::uuid[]) AND one_location_per_day`, [staffIds])).rows.map((r) => r.id),
+  );
+  const reach = (oneLocation.size ? Math.max(travelGap, 24 * 60) : travelGap) * 60_000;
 
   // One query at a time: q may be a transaction's client.
   const hours = await loadScheduleHours(q, staffIds);
@@ -142,7 +155,7 @@ export async function checkDrafts(
         AND e.start_at < $3 AND coalesce(e.end_at, e.start_at) > $2${
           ignore.length ? `\n        AND NOT (e.id::text = ANY($4::text[]) OR e.clockify_id = ANY($4::text[]))` : ''
         }`,
-    ignore.length ? [ws, from, to, ignore] : [ws, from, to],
+    ignore.length ? [ws, new Date(from.getTime() - reach), new Date(to.getTime() + reach), ignore] : [ws, new Date(from.getTime() - reach), new Date(to.getTime() + reach)],
   );
   // "No new clients": pairs (staff, client project) that have had a session, for those staff only.
   const picky = drafts.filter((d) => d.bookingStatus === 'no_new_clients' && d.clockifyUserId);
@@ -163,6 +176,8 @@ export async function checkDrafts(
   }
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
+  const holds = await loadServiceHolds(q, drafts);
+  const genderRule = await loadGenderBlocked(q, drafts);
   const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
 
@@ -190,6 +205,8 @@ export async function checkDrafts(
     client: `${d.workspaceId}|${d.projectId}`,
     dyad: dyads.of(d.clientId),
     assistant: isAssistantService(d.serviceName, rules),
+    service: d.serviceName,
+    dyadService: dyads.service(d.workspaceId, d.serviceName),
     start: d.startAt.getTime(),
     end: d.endAt.getTime(),
     location: d.location,
@@ -198,6 +215,8 @@ export async function checkDrafts(
     client: x.clockify_project_id ? `${x.workspace_id}|${x.clockify_project_id}` : null,
     dyad: dyads.ofProject(x.workspace_id, x.clockify_project_id),
     assistant: isAssistantService(x.task_name, rules),
+    service: x.task_name,
+    dyadService: dyads.service(x.workspace_id, x.task_name),
     start: x.start_at.getTime(),
     end: entryEnd(x),
     location: x.location,
@@ -212,25 +231,29 @@ export async function checkDrafts(
       .filter((t) => t.staff_id === d.staffId)
       .map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
     const span = { date: d.date, weekday: isoWeekday(d.date), startMin: toMin(d.start), endMin: toMin(d.start) + d.minutes };
-    const conflict = availabilityConflict(schedules, timeOff, span, d.location, { startsOn: d.staffStartsOn, lastDay: d.lastDay });
+    const conflict = availabilityConflict(schedules, timeOff, span, d.location, { startsOn: d.staffStartsOn, lastDay: d.lastDay }, checks);
     if (conflict) warnings.push(conflict);
-    else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= d.date) && (h.endsOn === null || d.date <= h.endsOn))) {
+    else if (checks.hours && !schedules.some((h) => (h.startsOn === null || h.startsOn <= d.date) && (h.endsOn === null || d.date <= h.endsOn))) {
       warnings.push({ kind: 'no_hours' });
     }
 
     if (d.excluded) warnings.push({ kind: 'client_excluded' });
+    if (genderRule.has(`${d.staffId}|${d.clientId}`)) warnings.push({ kind: 'gender_rule' });
 
     const flag = flags.of(d.clientId);
-    const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules);
+    const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);
     if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
     if (flag?.notice && changed.has(d.id)) warnings.push({ kind: 'tell_family' });
     warnings.push(...(grouped.get(d.id) ?? []));
 
     const clientOff = clientAwayAt(away.get(d.clientId) ?? [], d.date, span.startMin, span.endMin);
     if (clientOff) warnings.push({ kind: 'client_away', reason: clientOff.reason });
+    const hold = d.serviceId ? holds.get(`${d.clientId}|${d.serviceId}`) : undefined;
+    if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
+    else if (hold?.endedOn && d.date > hold.endedOn) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
     const closed = closedAt(closedDays, span, d.location);
     if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
-    if (clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+    if (settings.checkClientAvailability && clientAvailableAt(windows.get(d.clientId) ?? [], d.date, span.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
 
     const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
@@ -251,6 +274,26 @@ export async function checkDrafts(
     else if (pair) {
       warnings.push({ kind: 'staff_booked', drafts: mineDrafts.length, clockify: mineClockify.length });
       if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
+    }
+    // Travel: the therapist's nearest session at another location that day leaves too little time.
+    const prefersOne = oneLocation.has(d.staffId);
+    if ((travelGap > 0 || prefersOne) && d.location) {
+      const near = [
+        ...drafts
+          .filter((o) => o.id !== d.id && !o.entryId && o.staffId === d.staffId && o.date === d.date)
+          .map((o) => ({ start: toMin(o.start), end: toMin(o.start) + o.minutes, location: o.location })),
+        ...(d.clockifyUserId
+          ? entries
+              .filter((x) => x.id !== d.entryId && x.end_at && x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId)
+              .map((x) => ({
+                start: span.startMin + Math.round((x.start_at.getTime() - s) / 60_000),
+                end: span.startMin + Math.round((x.end_at!.getTime() - s) / 60_000),
+                location: x.location,
+              }))
+          : []),
+      ];
+      const travel = travelGapConflict(span, d.location, near, travelGap, prefersOne ? { dayStart: 0, dayEnd: 1440 } : null);
+      if (travel) warnings.push({ kind: 'travel_gap', ...travel });
     }
     const dAssist = isAssistantService(d.serviceName, rules);
     const clientDrafts = others.filter((o) => o.clientId === d.clientId && o.staffId !== d.staffId && isAssistantService(o.serviceName, rules) === dAssist).length;

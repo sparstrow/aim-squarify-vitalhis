@@ -1,4 +1,5 @@
 import {
+  availabilityChecks,
   availabilityConflict,
   clientAwayAt,
   closedAt,
@@ -11,7 +12,7 @@ import {
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
-import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { excludedSql } from './exclusions.ts';
 import { loadClosedDays } from './holidays.ts';
@@ -24,7 +25,7 @@ import { loadClosedDays } from './holidays.ts';
  * - Therapist rows: clinic closed, hours, time off, location, employment, not_bookable, other Clockify bookings.
  *   No client-related or dyad warnings; never clashes with this program's own billed sessions.
  * - `session` client rows (when caller has `billing.status`): run through `checkDrafts` together so
- *   two clients on one therapist produce `dyad` or a clash (`staff_booked` / `dyad_refused`).
+ *   two clients on one therapist produce a clash, or `dyad` only when their service allows dyads (`staff_booked` / `dyad_refused`).
  * - Every client row (including `prepaid`, even without `billing.status`): `client_away` and
  *   `client_has_session` (overlapping live, non-cancelled Clockify sessions not belonging to this
  *   program, count only).
@@ -189,6 +190,7 @@ export async function checkProgram(
       staffEntries = rows;
     }
 
+    const checks = availabilityChecks(await loadClinicSettings(q));
     for (const r of staffRows) {
       const day = dayById.get(r.day_id)!;
       const warnings: ProgramWarning[] = [];
@@ -198,9 +200,9 @@ export async function checkProgram(
         .map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status }));
       const startMin = toMin(day.start);
       const span = { date: day.date, weekday: isoWeekday(day.date), startMin, endMin: startMin + day.minutes };
-      const conflict = availabilityConflict(schedules, timeOff, span, location, { startsOn: r.staff_starts_on, lastDay: r.last_day });
+      const conflict = availabilityConflict(schedules, timeOff, span, location, { startsOn: r.staff_starts_on, lastDay: r.last_day }, checks);
       if (conflict) warnings.push(conflict);
-      else if (!schedules.some((h) => (h.startsOn === null || h.startsOn <= day.date) && (h.endsOn === null || day.date <= h.endsOn))) {
+      else if (checks.hours && !schedules.some((h) => (h.startsOn === null || h.startsOn <= day.date) && (h.endsOn === null || day.date <= h.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
       const closed = closedAt(closedDays, span, location);
@@ -233,6 +235,7 @@ export async function checkProgram(
       sessionDrafts.push({
         id: r.id,
         clientId: r.client_id,
+        serviceId: r.service_id,
         projectId: r.project_id,
         staffId: r.staff_id,
         workspaceId: r.staff_workspace_id,

@@ -1,11 +1,9 @@
 import { differenceInCalendarDays, format } from 'date-fns';
 import { BOOKING_STATUS_LABELS, hoursCoverage, type StaffMember } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { todayIso } from './time-off';
-
-/** How soon before a schedule's last day the badge shows. */
-const ENDS_SOON_DAYS = 21;
 
 const day = (iso: string) => new Date(`${iso}T00:00:00`);
 const short = (iso: string) => format(day(iso), day(iso).getFullYear() === new Date().getFullYear() ? 'MMM d' : 'MMM d, yyyy');
@@ -13,14 +11,15 @@ const short = (iso: string) => format(day(iso), day(iso).getFullYear() === new D
 /**
  * "Hours end Dec 31", "No hours after Nov 30", "Hours start Jan 5": shown when an active person's
  * availability schedules run out soon or have run out. Nothing when hours run on or none were set.
+ * `endsSoonDays`: the clinic setting `hoursEndSoonDays` (0 until it's loaded: nothing is "soon").
  */
-export function hoursBadgeText(member: Pick<StaffMember, 'active' | 'hoursSchedules'>): { text: string; urgent: boolean } | null {
+export function hoursBadgeText(member: Pick<StaffMember, 'active' | 'hoursSchedules'>, endsSoonDays: number): { text: string; urgent: boolean } | null {
   if (!member.active) return null;
   const today = todayIso();
   const c = hoursCoverage(member.hoursSchedules, today);
   if (c.state === 'ends') {
     const left = differenceInCalendarDays(day(c.lastDay), day(today));
-    return left <= ENDS_SOON_DAYS ? { text: `Hours end ${short(c.lastDay)}`, urgent: false } : null;
+    return left <= endsSoonDays ? { text: `Hours end ${short(c.lastDay)}`, urgent: false } : null;
   }
   if (c.state === 'gap') {
     if (c.lastDay && c.nextStart) return { text: `No hours until ${short(c.nextStart)}`, urgent: true };
@@ -31,7 +30,7 @@ export function hoursBadgeText(member: Pick<StaffMember, 'active' | 'hoursSchedu
 }
 
 export function HoursBadge({ member, className }: { member: Pick<StaffMember, 'active' | 'hoursSchedules'>; className?: string }) {
-  const b = hoursBadgeText(member);
+  const b = hoursBadgeText(member, useClinicSettings().data?.hoursEndSoonDays ?? 0);
   if (!b) return null;
   return (
     <Badge
@@ -48,14 +47,11 @@ export function HoursBadge({ member, className }: { member: Pick<StaffMember, 'a
   );
 }
 
-/** How soon before their last day someone counts as "Leaving soon" (Staff page filter). */
-export const LEAVING_SOON_DAYS = 30;
-
-/** left (last day passed), leaving_soon (within LEAVING_SOON_DAYS), or null. */
-export function leavingState(member: Pick<StaffMember, 'lastDay'>, today = todayIso()): 'left' | 'leaving_soon' | null {
+/** left (last day passed), leaving_soon (within `soonDays`, the clinic setting `leavingSoonDays`), or null. */
+export function leavingState(member: Pick<StaffMember, 'lastDay'>, soonDays: number, today = todayIso()): 'left' | 'leaving_soon' | null {
   if (!member.lastDay) return null;
   if (member.lastDay < today) return 'left';
-  return differenceInCalendarDays(day(member.lastDay), day(today)) <= LEAVING_SOON_DAYS ? 'leaving_soon' : null;
+  return differenceInCalendarDays(day(member.lastDay), day(today)) <= soonDays ? 'leaving_soon' : null;
 }
 
 const pill = 'shrink-0 px-1.5 py-0 text-[10.5px] font-medium';

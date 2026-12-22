@@ -8,7 +8,7 @@
  *
  * In production (Coolify terminal): `node dist/cli/api-key.js create …`.
  *
- * --create-account makes the account first (Scheduler role) with a long random password that is
+ * --create-account makes the account first (Assistant role) with a long random password that is
  * never shown, so nobody can sign in to it with a password; it's only used through its key.
  * The key is printed once. It's never stored, so copy it straight into the program's secret store.
  */
@@ -54,8 +54,8 @@ try {
     if (!parsed.success) fail(`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
     const input = parsed.data!;
     if (values['create-account']) {
-      await createUser(db, { email: input.email, name: input.name, role: 'scheduler', password: randomBytes(48).toString('base64url') }, { userId: null, via: 'cli' });
-      console.log(`Created the account ${input.email} (Scheduler, no usable password).`);
+      await createUser(db, { email: input.email, name: input.name, role: 'assistant', password: randomBytes(48).toString('base64url') }, { userId: null, via: 'cli' });
+      console.log(`Created the account ${input.email} (Assistant role, no usable password).`);
     }
     const k = await createApiKey(db, input);
     console.log(`Key ${k.id} for ${input.email}, until ${k.expiresAt.toISOString().slice(0, 10)}.`);

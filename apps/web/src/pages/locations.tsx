@@ -83,6 +83,7 @@ export function LocationsPage() {
     <>
       <PageHeader
         title="Locations"
+        tabTitle={unit && location ? `${unit.name} · ${location.name}` : location ? location.name : undefined}
         help={ADMIN_HELP.locations}
         description="Where sessions happen, and how full rooms get. Linked to Clockify’s Location and Room no. fields."
         actions={

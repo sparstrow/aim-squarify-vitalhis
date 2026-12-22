@@ -36,6 +36,8 @@ export const SLOT_PROBLEMS = [
   'not_bookable',
   'new_client',
   'excluded',
+  /** The clinic's gender rule: a male therapist with a female client. */
+  'gender_rule',
   'wrong_setting',
   'not_employed',
   'time_off',
@@ -44,6 +46,8 @@ export const SLOT_PROBLEMS = [
   'wrong_location',
   'booked',
   'over_max',
+  /** Their session at another location is too close to leave time to travel: a warning, not a block. */
+  'travel_gap',
   /** Held for another client's proposed schedule (Schedule Proposals): a warning, not a block. */
   'on_hold',
   /** The client keeps their therapist (a client flag), and this isn't them. */
@@ -52,7 +56,7 @@ export const SLOT_PROBLEMS = [
 export type SlotProblemKind = (typeof SLOT_PROBLEMS)[number];
 
 /** Problems that rule someone out on their own, whatever else fits. */
-export const SLOT_HARD_PROBLEMS: readonly SlotProblemKind[] = ['no_service', 'not_bookable', 'excluded'];
+export const SLOT_HARD_PROBLEMS: readonly SlotProblemKind[] = ['no_service', 'not_bookable', 'excluded', 'gender_rule'];
 
 export const slotProblemSchema = z.object({
   kind: z.enum(SLOT_PROBLEMS),
@@ -72,6 +76,8 @@ export const slotProblemSchema = z.object({
   date: z.string().optional(),
   /** time_off. */
   status: z.enum(['approved', 'pending']).optional(),
+  /** travel_gap: the other session's location, minutes between, minutes needed. */
+  travel: z.object({ location: z.string(), gap: z.number().int(), needed: z.number().int(), side: z.enum(['before', 'after']), oneLocation: z.boolean().optional() }).optional(),
   /** over_max: hours that week with this slot, and their maximum. */
   weekHours: z.number().optional(),
   max: z.number().optional(),

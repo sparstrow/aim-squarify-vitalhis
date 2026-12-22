@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useStoredSwitch } from '@/lib/stored-switch';
 import { addDays, format, startOfDay } from 'date-fns';
 import { AlertTriangle, CalendarSearch, CalendarX2, Check, Link2Off, SearchX } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
@@ -250,7 +251,8 @@ export function StaffViewPage() {
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
   const [date, setDate] = useState<Date>(() => new Date());
   const [search, setSearch] = useState('');
-  const [onlyWithSessions, setOnlyWithSessions] = useState(true);
+  // Off until the user turns it on; their last choice is remembered in this browser.
+  const [onlyWithSessions, setOnlyWithSessions] = useStoredSwitch('vitalhis.calendar.onlyStaffWithSessions');
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const booking = useNewSession();

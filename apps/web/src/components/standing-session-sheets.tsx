@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowUpRight, CheckCircle2, Loader2, Pencil, Repeat, Trash2 } from 'lucide-react';
+import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { minutesText, type StandingBulkResult, type StandingBulkUpdate, type StandingListRow, type StandingOptions, isWarningNote } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -14,9 +15,11 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
+import { narrowToService } from '@/lib/service-therapists';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
-import { agreedScheduleKey, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
+import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { StandingForm, standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
@@ -44,6 +47,7 @@ function useRefresh() {
     void queryClient.invalidateQueries({ queryKey: standingListKey });
     void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
     for (const id of new Set(clientIds)) void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(id) });
+    void queryClient.invalidateQueries({ queryKey: ['clients'] });
   };
 }
 
@@ -179,7 +183,7 @@ function FormBody({ row, onClose }: { row: StandingListRow | null; onClose: () =
           clientId={clientId}
           schedule={schedule.data}
           standing={row ? (schedule.data.standing.find((s) => s.id === row.id) ?? row) : null}
-          onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+          onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
           onDone={onClose}
         />
       )}
@@ -289,6 +293,16 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
   const { reset } = save;
   useEffect(() => reset(), [reset]);
 
+  // Sessions already made from the ones that changed keep their old values unless the person changes them too.
+  const canTouchMade = useCanTouchMade('update');
+  const madePrompt = useMadePrompt();
+  const { ask } = madePrompt;
+  useEffect(() => {
+    const done = save.data?.results.filter((r) => r.status === 'done').map((r) => r.id) ?? [];
+    if (canTouchMade && done.length) ask({ standingSessionIds: done, from: format(new Date(), 'yyyy-MM-dd'), mode: 'update' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save.data]);
+
   const toggle = (field: Field) => (value: boolean) => setOn((cur) => ({ ...cur, [field]: value }));
   const rooms = locations.data?.locations.find((l) => l.clockifyValue === location)?.rooms ?? [];
   const missing = !Object.values(on).some(Boolean) ? 'Turn on a field to change' : on.staff && !staffId ? 'Pick a therapist' : on.place && room && !location ? 'Pick a location for the room' : null;
@@ -320,6 +334,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
         <SheetFooter className="border-t">
           <Button onClick={() => onClose(failedIds(save.data))}>Done</Button>
         </SheetFooter>
+        {madePrompt.element}
       </>
     );
   }
@@ -334,6 +349,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
             <Combobox
               aria-label="Therapist"
               value={staffId}
+              narrow={narrowToService(options.data?.staff ?? [], rows.map((r) => r.serviceId))}
               options={(options.data?.staff ?? []).map((s) => ({
                 ...s,
                 note: s.bookingStatus === 'open' ? undefined : s.bookingStatus === 'not_bookable' ? 'not taking sessions' : 'no new clients',
@@ -411,7 +427,16 @@ export function StandingRemoveDialog({ rows, open, onClose }: { rows: StandingLi
   const id = useId();
   const [understood, setUnderstood] = useState(false);
   const del = useBulk('/standing-sessions/bulk-delete', rows);
+  const canDeleteMade = useCanTouchMade('delete');
+  const madePrompt = useMadePrompt();
+  const { ask } = madePrompt;
   const { reset } = del;
+  // Sessions already made from the removed ones stay in Clockify unless the person deletes them too.
+  useEffect(() => {
+    const done = del.data?.results.filter((r) => r.status === 'done').map((r) => r.id) ?? [];
+    if (canDeleteMade && done.length) ask({ standingSessionIds: done, from: format(new Date(), 'yyyy-MM-dd'), mode: 'delete' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [del.data]);
   useEffect(() => {
     if (open) {
       setUnderstood(false);
@@ -454,6 +479,7 @@ export function StandingRemoveDialog({ rows, open, onClose }: { rows: StandingLi
             </>
           )}
         </DialogFooter>
+        {madePrompt.element}
       </DialogContent>
     </Dialog>
   );

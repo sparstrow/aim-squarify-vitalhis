@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { CalendarCheck, Loader2, Pencil, Plus, Repeat, Target, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -32,7 +32,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
+import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
+import { Combobox } from '@/components/appointment-panel';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
@@ -42,6 +44,15 @@ import { SCHEDULE_HELP } from '@/components/schedule/help';
  */
 
 export const agreedScheduleKey = (clientId: string) => ['agreed-schedule', clientId] as const;
+
+/**
+ * Keep a saved agreed schedule, and read the client and the Clients table again: goals, standing
+ * sessions, availability and locations decide what counts as missing on them.
+ */
+export function saveAgreedSchedule(qc: QueryClient, clientId: string, next: AgreedSchedule) {
+  qc.setQueryData(agreedScheduleKey(clientId), next);
+  void qc.invalidateQueries({ queryKey: ['clients'] });
+}
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`));
@@ -118,18 +129,22 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const remove = useMutation({
     mutationFn: (goal: ClientGoal) => api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'DELETE' }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       toast.success('Goal removed');
     },
     onError: (err) => toast.error(err.message),
   });
+  const canDeleteMade = useCanTouchMade('delete');
+  const madePrompt = useMadePrompt();
   const removeStanding = useMutation({
     mutationFn: (row: StandingSession) => api<AgreedSchedule>(`/clients/${clientId}/standing-sessions/${row.id}`, { method: 'DELETE' }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+    onSuccess: (next, removed) => {
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       toast.success('Standing session removed');
+      // Sessions already made from it stay in Clockify unless the person deletes them too.
+      if (canDeleteMade && removed) madePrompt.ask({ standingSessionIds: [removed.id], from: today(), mode: 'delete' });
     },
     onError: (err) => toast.error(err.message),
   });
@@ -161,7 +176,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
             clientId={clientId}
             schedule={data}
             standing={editing.mode === 'edit-standing' ? editing.standing : null}
-            onSaved={(next) => queryClient.setQueryData(agreedScheduleKey(clientId), next)}
+            onSaved={(next) => saveAgreedSchedule(queryClient, clientId, next)}
             onDone={close}
           />
         ) : (
@@ -176,7 +191,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   const past = data.goals.filter((g) => isPast(g, on));
   const noServices = data.services.length === 0;
 
-  const onSaved = (next: AgreedSchedule) => queryClient.setQueryData(agreedScheduleKey(clientId), next);
+  const onSaved = (next: AgreedSchedule) => saveAgreedSchedule(queryClient, clientId, next);
   const goals = (
     <section className="space-y-3" aria-labelledby={`${clientId}-goals`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,7 +199,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <Target className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.weeklyGoals}>Weekly goals</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="goal" onClick={() => setEditing({ mode: 'add' })} disabled={noServices}>
           <Plus aria-hidden="true" />
           Add goal
         </Button>
@@ -234,7 +249,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
           <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
           <StandingWarningsBadge standing={data.standing} />
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>
           <Plus aria-hidden="true" />
           Add
         </Button>
@@ -261,6 +276,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     return (
       <div className="space-y-4">
         {form}
+        {madePrompt.element}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {columns.map((col, i) => (
             <div key={i} className="min-w-0 space-y-4">
@@ -277,6 +293,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {form}
+      {madePrompt.element}
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
         {goals}
         {standing}
@@ -382,7 +399,7 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
         ? api<AgreedSchedule>(`/clients/${clientId}/goals/${goal.id}`, { method: 'PUT', body })
         : api<AgreedSchedule>(`/clients/${clientId}/goals`, { method: 'POST', body }),
     onSuccess: (next) => {
-      queryClient.setQueryData(agreedScheduleKey(clientId), next);
+      saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       toast.success(goal ? 'Goal saved' : 'Goal added');
       onDone();
@@ -398,18 +415,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-md:px-4">
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
-          <Select value={serviceId} onValueChange={setServiceId}>
-            <SelectTrigger id="goal-service" className="w-full">
-              <SelectValue placeholder="Pick a service" />
-            </SelectTrigger>
-            <SelectContent>
-              {services.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            id="goal-service"
+            value={serviceId}
+            options={services}
+            placeholder="Pick a service"
+            searchPlaceholder="Search services…"
+            onChange={setServiceId}
+          />
           <p className="text-xs text-muted-foreground">One of the services this client takes.</p>
         </div>
 

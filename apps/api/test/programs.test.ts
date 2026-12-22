@@ -738,6 +738,20 @@ describe('programs & events (step 1)', () => {
     expect(updatedAfter.days[1]!.clients[0]).toMatchObject({ clientId: clientC, staffId: null, serviceId: null });
   });
 
+  it('refuses a male session therapist for a female client (409 gender_rule)', async () => {
+    await t.db.query(`UPDATE staff SET gender = 'male' WHERE id = $1`, [staffBob]);
+    await t.db.query(`UPDATE clients SET gender = 'female' WHERE id = $1`, [clientA]);
+    const res = await req('PUT', `/api/programs/${programId}/plan`, h.scheduler!, {
+      version: planVersion,
+      clients: [{ clientId: clientA, billing: 'session' }],
+      days: [{ id: day1Id, date: '2027-07-05', start: '09:00', minutes: 180, label: null, staffIds: [staffBob], clients: [{ clientId: clientA, staffId: staffBob, serviceId: svcOt }] }],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('gender_rule');
+    await t.db.query(`UPDATE staff SET gender = NULL WHERE id = $1`, [staffBob]);
+    await t.db.query(`UPDATE clients SET gender = NULL WHERE id = $1`, [clientA]);
+  });
+
   it('refuses a therapist on the client’s avoid list as their session therapist (409 client_excluded)', async () => {
     await t.db.query(`INSERT INTO staff_client_exclusions (staff_id, client_id, reason) VALUES ($1, $2, 'family_request')`, [staffBob, clientA]);
     const res = await req('PUT', `/api/programs/${programId}/plan`, h.scheduler!, {
@@ -1221,8 +1235,18 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
 
     // Remove avoid list entry and retry without a sync -> creates clientC only; unconfirmed staffBob makes NO call.
     await t.db.query(`DELETE FROM staff_client_exclusions WHERE staff_id = $1 AND client_id = $2`, [staffBob, clientC]);
+    // First with the gender rule in the way: booking refuses the pair the same way.
+    await t.db.query(`UPDATE staff SET gender = 'male' WHERE id = $1`, [staffBob]);
+    await t.db.query(`UPDATE clients SET gender = 'female' WHERE id = $1`, [clientC]);
+    const r1b = (await book(prog.id, r1.detail.version)).json() as ProgramBookResult;
+    expect(r1b.errors).toContainEqual({ code: 'gender_rule', count: 1 });
+    const blocked = r1b.detail.days[0]!.clients.find((c) => c.clientId === clientC)!;
+    expect(blocked).toMatchObject({ booked: false, bookError: 'gender_rule' });
+    expect(blocked.warnings).toContainEqual({ kind: 'gender_rule' });
+    await t.db.query(`UPDATE staff SET gender = NULL`);
+    await t.db.query(`UPDATE clients SET gender = NULL`);
     const before2 = fake.creates.length;
-    const r2a = (await book(prog.id, r1.detail.version)).json() as ProgramBookResult;
+    const r2a = (await book(prog.id, r1b.detail.version)).json() as ProgramBookResult;
     expect({ created: r2a.created, matched: r2a.matched, failed: r2a.failed, errors: r2a.errors }).toEqual({
       created: 1,
       matched: 0,
@@ -1428,6 +1452,14 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id = 'ext-ann-busy'`);
     await t.db.query(`UPDATE clients SET dyad = 'yes' WHERE id = ANY($1::uuid[])`, [[clientA, clientC]]);
 
+    // Their sessions are OT, which doesn't allow dyads: still a clash, never a dyad.
+    const dOt = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
+    const cAOt = dOt.days[0]!.clients.find((c) => c.clientId === clientA)!;
+    expect(cAOt.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'staff_booked' })]));
+    expect(cAOt.warnings!.some((w) => w.kind === 'dyad')).toBe(false);
+
+    // Once the service allows dyads, the two Yes clients are a dyad.
+    await t.db.query(`UPDATE services SET dyad_allowed = true WHERE id = $1`, [svcOt]);
     const dDyadYes = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
     const cADyad = dDyadYes.days[0]!.clients.find((c) => c.clientId === clientA)!;
     const cCDyad = dDyadYes.days[0]!.clients.find((c) => c.clientId === clientC)!;

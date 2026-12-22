@@ -18,6 +18,10 @@ It is safe to run again: a second run on the same day adds and publishes nothing
 
 The result of a run: weeks looked at, new draft weeks, sessions added, published, linked, failed, published sessions with warnings now, weeks skipped, and whether Clockify was off.
 
+Weeks booked by **Repeats weekly**, joined by **Add to standing sessions**, or left out when booking already have a row for their standing session, so the job doesn't make them again ([recurring-appointments](../recurring-appointments/README.md)).
+
+Sessions the job made stay linked to their standing session (`draft_sessions.standing_session_id` and `clockify_entry_id`), which is what lets them be changed together later: editing one in Appointments or a calendar can change the standing session from that date and every session already made from it ("This and following"), or only the ticked ones ([appointments](../appointments/README.md)); and editing a standing session can offer to change the sessions already made ([standing-sessions](../standing-sessions/README.md)).
+
 ## Data model
 `apps/api/migrations/0068_auto_sessions.sql`:
 - `clinic_settings.auto_session_weeks` (integer, default 5, 1 to 12).
@@ -29,11 +33,14 @@ The code is `apps/api/src/lib/auto-sessions.ts`: `createDraftWeek`, `topUpWeek` 
 ## API
 No route of its own. `runAutoSessions({ db, config, clockify }, { triggeredBy })` returns `{ weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff }`; the scheduler and Run now button (Scheduled jobs) call it. The setting is read and changed with `GET`/`PUT /api/settings` as `autoSessionWeeks` (`users.manage`).
 
+Also for scoped changes: `GET /api/appointments/:id/series`, `PATCH` and `DELETE /api/appointments/:id` with `scope`, `POST /api/standing-sessions/made` and `apply-made` (see the two pages above).
+
 ## Access & audit
 - The setting is changed by owners and admins only. The sessions it creates are PHI like any draft session; the result counts hold no client data.
 - Audit (ids and counts only, `via: 'job'`, actor = the user who pressed Run now, none for the schedule): `schedule.week_created` (week, source `standing`, counts), `schedule.week_topped_up` (week, added and left-out counts; written only when something was added), `schedule.week_published` (created, matched, failed) and `appointment.created` for each session created in Clockify. Changing the setting is `settings.updated`.
 
 ## Notes
+- When a standing session is split by "This and following", the draft rows of the old one on or after the split date (made, removed or not yet in Clockify) move to the new one. The top-up looks for a row of the standing session in the week, so it adds nothing next to them. Deleting "this and following" ends or removes the standing session, keeps the draft rows of the deleted sessions (with their Clockify ids, so the job never makes them again) and drops the drafts not in Clockify yet from that date.
 - Help: the setting has an ⓘ ("Weeks of sessions ahead").
 - A standing session falls on one day a week, so "already in the week" is by standing session: moving a draft session to another day does not bring the standing day back.
 - A session already in Clockify when the job looks (for example from a weekly series) is kept in the week as a published row linked to that session, so if it is later deleted or cancelled in Clockify the job doesn't make it again. (A person's own New draft only leaves it out, as before.)

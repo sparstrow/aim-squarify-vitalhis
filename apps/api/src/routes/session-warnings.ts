@@ -1,12 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { WARNINGS_MAX_WEEKS, draftToCheck, isWarningNote, sessionWarningsQuerySchema, type SessionWarnings, type SessionWarningsList } from '@vitalhis/shared';
+import { WARNINGS_MAX_WEEKS, draftToCheck, isWarningNote, sessionWarningsQuerySchema, upcomingWarningsQuerySchema, type SessionWarnings, type SessionWarningsList, type UpcomingWarnings } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
+import { addDaysIso } from '../lib/agreed-schedule.ts';
+import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { sessionWarnings } from '../lib/session-warnings.ts';
 
 /**
@@ -50,6 +52,45 @@ export async function sessionWarningRoutes(app: FastifyInstance, { config, db }:
       metadata: { from, to, checked: found.size, count: ids.length },
     });
     return { from, to, ids, kinds };
+  });
+
+  /**
+   * A profile's Overview: one client's or one therapist's sessions from now, as many weeks ahead as
+   * the clinic set (`warningWeeks`), that have something to check. A read sent as POST, so the id
+   * stays out of the URL.
+   */
+  app.post('/api/appointments/warnings/upcoming', { preHandler: plan }, async (req): Promise<UpcomingWarnings> => {
+    const q = upcomingWarningsQuerySchema.parse(req.body);
+    const [table, id] = 'clientId' in q ? (['clients', q.clientId] as const) : (['staff', q.staffId] as const);
+    const { rowCount } = await db.query(`SELECT 1 FROM ${table} WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`, [id, ws]);
+    if (!rowCount) throw new HttpError(404, 'not_found', 'This profile no longer exists. Reload the page.');
+    const weeks = (await loadClinicSettings(db)).warningWeeks;
+    const to = addDaysIso(clinicToday(config.timeZone), weeks * 7 - 1);
+    const { rows } = await db.query<{ id: string; start_at: Date; end_at: Date; client_name: string; staff_name: string; service_name: string; location: string | null }>(
+      `SELECT e.id, e.start_at, e.end_at, c.name AS client_name, st.name AS staff_name, e.task_name AS service_name, NULLIF(e.location, '') AS location
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE ${table === 'clients' ? 'c' : 'st'}.id = $1 AND e.workspace_id = ANY($2::text[]) AND e.deleted_in_source_at IS NULL
+          AND e.end_at > now() AND e.start_at < (($3::date) + 1)::timestamp AT TIME ZONE $4
+        ORDER BY e.start_at, e.id`,
+      [id, ws, to, config.timeZone],
+    );
+    const found = rows.length ? await sessionWarnings(db, ws, config.timeZone, { ids: rows.map((r) => r.id) }) : new Map<string, never[]>();
+    const sessions = rows.flatMap((r) => {
+      const warnings = (found.get(r.id) ?? []).filter((w) => !isWarningNote(w));
+      if (!warnings.length) return [];
+      return [{ id: r.id, startAt: r.start_at.toISOString(), endAt: r.end_at.toISOString(), clientName: r.client_name, staffName: r.staff_name, serviceName: r.service_name, location: r.location, warnings }];
+    });
+    await writeAudit(db, {
+      ...auditContext(req),
+      action: 'appointment.warnings_listed',
+      outcome: 'success',
+      entityType: table,
+      entityId: id,
+      metadata: { to, weeks, checked: found.size, count: sessions.length },
+    });
+    return { weeks, to, checked: found.size, sessions };
   });
 
   app.get('/api/appointments/:id/warnings', { preHandler: plan }, async (req): Promise<SessionWarnings> => {

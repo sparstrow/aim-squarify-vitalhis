@@ -12,6 +12,7 @@ import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { excludedSql } from './exclusions.ts';
+import { genderBlockedSql } from './gender-rule.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadClinicSettings } from './clinic-settings.ts';
 import { sessionWarnings } from './session-warnings.ts';
@@ -122,7 +123,7 @@ export interface FillCounts {
 /**
  * Add the sessions of `source` to a week's draft. A candidate that's already in Clockify that week
  * (same client, therapist, service and start, for example from a weekly series) is left out and counted
- * as linked; one in the client's time off is counted as away; one on a clinic holiday as closed.
+ * as linked; one in the client's time off, or of a service that's on hold or ended, is counted as away; one on a clinic holiday as closed.
  * `topUp`: only standing sessions that have no draft row at all in this week (not even a removed one),
  * so a session someone removed never comes back and a changed one is left as it is.
  * `recordLinked` (the job): a candidate already in Clockify is kept as a published row linked to that
@@ -138,11 +139,15 @@ export async function fillWeek(
 ): Promise<FillCounts> {
   const closedDays = await loadClosedDays(tx, week.weekStart, addDaysIso(week.weekStart, 6));
   const params: unknown[] = [week.weekStart, config.timeZone, config.clockify.workspaceIds, ...(source === 'draft' ? [opts.copyFrom] : [])];
-  let only = '';
+  // A session joined to its standing session outside any week, or a date left out when it was booked
+  // (lib/add-standing.ts): that week has it already.
+  const only = [
+    `NOT EXISTS (SELECT 1 FROM draft_sessions l WHERE l.week_id IS NULL AND l.standing_session_id = cand.standing_session_id AND l.on_date BETWEEN $1::date AND $1::date + 6)`,
+  ];
   if (opts.topUp) {
     params.push(week.id);
     // A standing session falls on one day a week, so one row of it in the week (of any state) is enough.
-    only = `WHERE NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid AND x.standing_session_id = cand.standing_session_id)`;
+    only.push(`NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid AND x.standing_session_id = cand.standing_session_id)`);
   }
   const { rows: cands } = await tx.query<{
     standing_session_id: string | null;
@@ -177,8 +182,12 @@ export async function fillWeek(
                WHERE t.client_id = cand.client_id AND t.deleted_at IS NULL AND cand.on_date BETWEEN t.starts_on AND t.ends_on
                  AND (t.start_time IS NULL OR (t.start_time::interval < cand.start_time::interval + make_interval(mins => cand.minutes)
                       AND cand.start_time::interval < t.end_time::interval))
+            ) OR EXISTS (
+              SELECT 1 FROM client_services h
+               WHERE h.client_id = cand.client_id AND h.service_id = cand.service_id AND h.deleted_at IS NULL
+                 AND (h.on_hold OR cand.on_date > h.ended_on)
             ) AS away
-       FROM cand ${only}`,
+       FROM cand WHERE ${only.join(' AND ')}`,
     params,
   );
   const counts: FillCounts = { created: 0, linked: 0, away: 0, closed: 0 };
@@ -335,6 +344,7 @@ interface PublishRow {
   project_id: string;
   service_name: string;
   excluded: boolean;
+  gender_rule: boolean;
 }
 
 export interface PublishOutcome {
@@ -380,7 +390,8 @@ export async function publishWeek(
               (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
               ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
               d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
-              c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded
+              c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
+              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule
          FROM draft_sessions d
          JOIN staff st ON st.id = d.staff_id
          JOIN clients c ON c.id = d.client_id
@@ -420,6 +431,7 @@ export async function publishWeek(
     const one = async (r: PublishRow) => {
       // Clients to avoid: never created in Clockify.
       if (r.excluded) return fail(r.id, 'client_excluded');
+      if (r.gender_rule) return fail(r.id, 'gender_rule');
       let project: { id: string; name: string } | undefined;
       let task: { id: string; name: string } | undefined;
       try {

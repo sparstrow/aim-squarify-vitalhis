@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { useCan } from '@/lib/session';
 import { Button } from '@/components/ui/button';
@@ -25,11 +25,15 @@ export function CalendarHeader({ description, actions }: { description: string; 
   // Staff-role accounts see only their own sessions; the client view has nothing to add for them
   // beyond Schedule, but it still works (rows = clients in their sessions), so all three stay.
   const seesAll = useCan('appointments.read');
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const screen = SCREENS.find((s) => s.to === pathname);
+  const tabTitle = screen && screen.to !== '/calendar' ? screen.label : 'Calendar';
   return (
     <div className="space-y-3">
       <div className="max-md:[&>div>div>p]:hidden">
         <PageHeader
           title="Calendar"
+          tabTitle={tabTitle}
           help={CALENDAR_HELP.calendar}
           description={seesAll ? description : `${description} You see only your own sessions.`}
           actions={actions}
@@ -147,7 +151,8 @@ export function CalendarWithPane({ openId, onClose, children }: { openId: string
     <div className="flex flex-1 gap-4 max-md:min-h-0 md:min-h-80 md:[contain:size]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} />}
-      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} />
+      {/* A therapist change replaces the session: its old details are gone, so the pane closes. */}
+      <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} onReplaced={(oldId) => oldId === openId && onClose()} />
     </div>
   );
 }

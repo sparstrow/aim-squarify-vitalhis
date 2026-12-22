@@ -51,6 +51,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   AdvancedFilterSheet,
@@ -163,15 +164,15 @@ const groupId = (key: string | null) => (key === null ? '__null__' : `v:${key}`)
 
 // ─── Cells & dialogs ───
 
-/** Saves a service's type or discipline, and patches the catalogue in place. */
+/** Saves a service's type, discipline or dyad setting, and patches the catalogue in place. */
 function useServiceUpdate(service: CatalogService) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { kind?: ServiceKind; disciplineId?: string | null }) =>
+    mutationFn: (body: { kind?: ServiceKind; disciplineId?: string | null; dyadAllowed?: boolean }) =>
       api<ServiceUpdateResult>(`/services/${service.id}`, { method: 'PATCH', body }),
-    onSuccess: ({ kind, disciplineId }) => {
+    onSuccess: ({ kind, disciplineId, dyadAllowed }) => {
       queryClient.setQueryData<ServicesCatalog>(catalogQuery.queryKey, (c) =>
-        c && { ...c, services: c.services.map((s) => (s.id === service.id ? { ...s, kind, disciplineId } : s)) },
+        c && { ...c, services: c.services.map((s) => (s.id === service.id ? { ...s, kind, disciplineId, dyadAllowed } : s)) },
       );
       // Discipline counts; and the clients' multi-select lists client services only.
       void queryClient.invalidateQueries({ queryKey: ['services'] });
@@ -457,6 +458,39 @@ function BulkEditDialog({ ids, disciplines, open, onClose }: { ids: string[]; di
   );
 }
 
+function DyadRow({ service, canEdit }: { service: CatalogService; canEdit: boolean }) {
+  const save = useServiceUpdate(service);
+  if (!canEdit) {
+    return (
+      <HelpTarget help={SERVICES_HELP.dyadAllowed}>
+        <span>{service.dyadAllowed ? 'Can be a dyad' : 'Not a dyad service'}</span>
+      </HelpTarget>
+    );
+  }
+  const id = `dyad-${service.id}`;
+  return (
+    <div className="flex items-center gap-2">
+      <Switch
+        id={id}
+        checked={service.dyadAllowed}
+        onCheckedChange={(dyadAllowed) => {
+          save.mutate(
+            { dyadAllowed },
+            {
+              onSuccess: () =>
+                toast.success(dyadAllowed ? `${service.name} can now be a dyad` : `${service.name} is no longer a dyad service`),
+            },
+          );
+        }}
+        disabled={save.isPending}
+      />
+      <Label htmlFor={id} className="font-normal">
+        <HelpTarget help={SERVICES_HELP.dyadAllowed}>Can be a dyad</HelpTarget>
+      </Label>
+    </div>
+  );
+}
+
 // ─── Details pane ───
 
 function ServiceDetailsPane({
@@ -500,6 +534,9 @@ function ServiceDetailsPane({
           </DetailRow>
           <DetailRow icon={<Shapes />} label="Discipline">
             <DisciplineCell service={service} disciplines={disciplines} canEdit={canEdit} />
+          </DetailRow>
+          <DetailRow icon={<Users />} label="Dyads">
+            <DyadRow service={service} canEdit={canEdit} />
           </DetailRow>
           <DetailRow icon={<Calendar />} label="Sessions last week">
             <span className="tabular-nums">{service.sessionsLastWeek.toLocaleString()}</span>
@@ -1140,6 +1177,7 @@ export function ServicesPage() {
       <PageHeader
         help={SERVICES_HELP.services}
         title="Services"
+        tabTitle={openService ? openService.name : undefined}
         description={`Services are the task names in Clockify${seesMoney ? '; prices come from the Clockify project templates' : ''}. Set each service’s discipline and mark which are internal hours here.`}
         actions={
           canEdit &&

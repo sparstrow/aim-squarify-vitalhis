@@ -13,7 +13,7 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 ### 11a: when the client can come
 On the client profile (**Availability** tab, and the services on **Agreed schedule**):
 
-- **Client availability**: weekly times the family offers: a weekday, from and to (quarter hours; *End of day* is allowed), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term). The exact same time, place and dates can't be listed twice (409 `already_listed`).
+- **Client availability**: weekly times the family offers: a weekday, typed from and to (quarter hours, or *Until end of day*), where (Any, Clinic, In-home, Online, Community, School), an optional location, and optional dates (for a time that only holds for a while, like a school term). The exact same time, place and dates can't be listed twice (409 `already_listed`).
 - **Preferred therapists**: set per service, in the service's pop-up (pencil, under **Services** at the top of the Agreed schedule tab), with an optional team note each. Only active therapists who offer that service are listed, never someone on the client's avoid list. **Only them** on a service also keeps the client to those therapists for that service (see [client-flags](../client-flags/README.md)).
 - **Session shape** is the goal's session length, as before: the goal card reads "6 h a week · 2 h sessions (3 a week)", or adds "any length" when no length is set (no separate switch was added).
 
@@ -31,7 +31,7 @@ With no time set (or none in effect that date), nothing is flagged.
 A **Proposal** tab on the client profile (`schedule.plan`; `?tab=proposal`). **Start a proposal** makes version 1, *Drafting*, planned from next Monday.
 
 - **Recommend schedule** splits each weekly goal into sessions by its shape (session length; flexible hours goals use up to 2 h sessions, flexible session goals 1 h), and tries every half-hour slot inside the client's times whose setting matches the service.
-  - Each slot is checked with the Slot Finder over **4 weeks** from the planning week, so time off, a last day or bookings in those weeks rule a therapist out.
+  - Each slot is checked with the Slot Finder over **4 weeks** (setting **Proposal check weeks**) from the planning week, so time off, a last day or bookings in those weeks rule a therapist out.
   - It prefers, in order: therapists already on this client's schedule; one therapist covering the whole goal; the Slot Finder's order (preferred therapists, those who see the client, those under their hours goal, least booked); then the same start time on as many days as possible, spread across the week.
   - The client is never double-booked. Bigger goals are placed first. What it can't place is noted per goal.
 - **Goals** shows each goal met or short ("4 of 6 h"), with Recommend's reason.
@@ -50,7 +50,7 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no standing sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
-- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the 4 weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the standing sessions afterwards.
+- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the standing sessions afterwards.
 - Accepting, in one transaction: a **standing session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
 - Nothing goes to Clockify at acceptance: weekly drafts include the standing sessions from the start week and publish them with the week.
 - The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have standing sessions).

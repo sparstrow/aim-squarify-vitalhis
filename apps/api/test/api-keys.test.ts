@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API_KEY_PERMISSIONS } from '@vitalhis/shared';
+import { API_KEY_PERMISSIONS, DEFAULT_GRANTS } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { createApiKey, listApiKeys, revokeApiKey } from '../src/auth/api-keys.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
@@ -83,5 +83,17 @@ describe('API keys', () => {
 
     const cookie = await signIn(t, OWNER.email, OWNER.password);
     expect((await get('/api/auth/session', { ...cookie, authorization: 'Basic dXNlcjpwYXNz' })).json().user.email).toBe(OWNER.email);
+  });
+});
+
+describe('the Assistant role', () => {
+  it('starts without delete or standing sessions, even with a full key', async () => {
+    const email = 'duet@example.test';
+    await createUser(t.db, { email, name: 'Duet', role: 'assistant', password: pw }, { userId: null, via: 'cli' });
+    const k = await createApiKey(t.db, { email, name: 'Duet' });
+    const perms: string[] = (await get('/api/auth/session', bearer(k.key))).json().user.permissions;
+    expect([...perms].sort()).toEqual([...DEFAULT_GRANTS.assistant].sort());
+    expect(perms).not.toContain('appointments.delete');
+    expect(perms).not.toContain('schedule.plan');
   });
 });

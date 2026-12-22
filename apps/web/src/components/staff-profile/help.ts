@@ -31,7 +31,7 @@ export const STAFF_HELP = {
   },
   hoursBadge: {
     title: 'Hours badge',
-    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. Add another schedule to clear it.',
+    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. How soon it shows is in Settings → Scheduling rules. Add another schedule to clear it.',
     note: 'Only shown for active staff who have had hours set.',
   },
   clinicStart: {
@@ -72,6 +72,16 @@ export const STAFF_HELP = {
     title: 'Last day',
     body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and Not bookable and turns their app account off. A date already past does this when you save.',
     note: 'Can’t be before the day they joined.',
+  },
+  missing: {
+    title: 'Missing information',
+    body: 'What scheduling needs to know about this person and nobody has filled in yet. Each gap turns off a check or leaves them out of something, so filling it in can change what the app suggests and warns about.',
+    note: 'Open their profile: the same list is on Overview, and clicking an item takes you to where it’s filled in. Nothing counts as missing for people who are inactive, Not bookable or past their last day.',
+  },
+  availabilityDays: {
+    title: 'Availability',
+    body: 'The weekdays they have working hours on, from their schedule in effect today, or the next one to start. “Not set” means they have no hours, or the ones they had have ended.',
+    note: 'The hours themselves are on the Availability tab of their profile.',
   },
   whereTheyWork: {
     title: 'Where they work',
@@ -122,6 +132,11 @@ export const STAFF_HELP = {
   anyLocation: {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
+  },
+  oneLocationPerDay: {
+    title: 'One location per day',
+    body: 'On: this person prefers to work at one location on a given day, so a session at a different location than another of their sessions that day is flagged. Off: they can move between locations, and a session closer than the clinic’s travel time (Settings) to one at another location is flagged.',
+    note: 'Warnings only; nothing is blocked.',
   },
   scheduleDates: {
     title: 'Schedule dates',
@@ -180,7 +195,7 @@ export const STAFF_HELP = {
   },
   partOfDay: {
     title: 'Part of the day',
-    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; use “End of day” as the last To. Up to 8 blocks that can’t overlap.',
+    body: 'Available when the first and last day are the same. Enter one or more time blocks, such as off 9–11 AM and after 2 PM; turn on “Until end of day” for the last To. Up to 8 blocks that can’t overlap.',
   },
   shortNotice: {
     title: 'Short notice',

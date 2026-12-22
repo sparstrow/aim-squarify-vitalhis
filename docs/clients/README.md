@@ -15,7 +15,7 @@ Screen: **Clients** (`/clients`), with **Cards** (default) and **List** views sw
   - **Group by** (`G`): Status, Price group, Rate match, or Archived in Clockify (with whole-set group counts and Collapse all / Expand all).
   - **Display:** Compact / Standard / Comfortable row density, column visibility, drag + Up/Down reordering, left/right column freezing, and Reset columns.
   - **Views** (`V`): per-user server-side saved views (`table_key = 'clients'`), plus the `⌘?` keyboard shortcuts button (`J`/`K` row focus, `Enter` opens the client pane, `Alt+←`/`Alt+→` paging).
-- **Table:** client (with an Archived badge), parent name and parent email (the first contact, +N for more; see [client-contacts](../client-contacts/README.md)), status, price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), last session and next session (date plus relative time). Every column sorts from its header.
+- **Table:** client (with an Archived badge), parent name and parent email (the first contact, +N for more; see [client-contacts](../client-contacts/README.md)), status, **missing info** (below), price group (with a warning icon when their Clockify rates match a different group), services (up to three badges, then +n), **dyad**, **weekly goal** (the first two, then +n), **standing sessions** ("3 a week"), last session and next session (date plus relative time). **Gender**, **start date**, **client availability** (weekdays) and **session days** are offered under Display, off until picked (`optional` on the column). Nothing filled in shows a grey "Not set". Goals, standing sessions and availability count only what hasn't ended, and need `schedule.plan`. Most columns sort from their header.
 - **Pagination:** 100, 200 or 500 rows per page. Only the table rows scroll.
 - **Bulk select and edit** (`clients.edit`): a checkbox column (click, Shift+click for a range, header box for the page, group header boxes for a group; `X` / `Shift+X` from the keyboard). With rows selected, an action bar shows the count, **Clear** and **Edit clients** (or press `E`). The dialog sets any of: **Status**, **Price group** (or Not assigned), **Services taken** (add or remove services). Fields left on "No change" are untouched; the toast says how many clients changed and how many already matched. Selection covers the rows on the current page only.
 
@@ -30,12 +30,30 @@ Clicking a row opens the client's details pane beside the table. The pane holds:
 
 States: loading, no clients yet (they come from Clockify), no results (with Clear filters), error with retry, and no access.
 
+### Missing information
+What scheduling needs to know about a client and nobody has filled in, in one list: `CLIENT_MISSING` in `packages/shared/src/client-missing.ts` (labels and why each matters); the server works it out in SQL (`apps/api/src/lib/client-missing.ts`).
+
+| Item | Missing when |
+|---|---|
+| Services | none they still take (ended ones don't count) |
+| Parent email | no parent or contact has an email |
+| Gender, Dyad, Session days | not set |
+| Start date | not set and they haven't had a session yet |
+| Weekly goal, Standing sessions, Client availability | none that is running or starts later (`schedule.plan`) |
+| Replacement therapist | the only therapist kept for a service has left and nobody takes over (`schedule.plan`); on Overview it is a red issue of its own, see [caseload](../caseload/README.md) |
+| Service location | "Different locations per service" is on and a service has none (`schedule.plan`) |
+
+- Nothing counts as missing for clients who stopped service or are archived in Clockify.
+- **Clients page:** the Missing info column (count and names; sorts by how many), a "N missing" badge on cards, and the **Missing info** filter (any of the ticked things; "is empty" in Advanced means nothing is missing).
+- **Profile, Overview tab:** the **Missing information** card lists each item with why it matters. Clicking one opens its tab and the pop-up to add it, or focuses the field (`openFill` in `apps/web/src/components/missing-info.tsx` finds the control marked `data-fill="<item>"`). An item someone can't change is shown without the link.
+- Which things count is clinic policy, kept in code for now; it could become a setting.
+
 ### Client profile (`/clients/profile`)
 A full page per client, like the staff profile. It opens from the Clients page (double-click a row, or **View profile** in the details pane), or in a new tab from the icon beside a name in the Calendar's Client view.
 - **Header:** a card in two bands, on every tab. Top: back button, avatar, name, the status badge (with `clients.edit` it opens the choices), "Archived in Clockify" when it applies and sessions in the last 12 months; beside them, chips for what is switched on (**Notice first**, **Keeps** a therapist, **Dyad**, **siblings**; clicking one opens the Flags card), then the services (first three, then **+n**). Bottom, in cells: **Parents and contacts** (see [client-contacts](../client-contacts/README.md)), **Start date** and **Last day** (the pencil opens a pop-up to set or clear each), **Last session** and **Next session**. The cells wrap on narrower screens.
 - **Tabs** (the bar stays at the top while you scroll):
-  - **Overview:** the notes (sessions are on the Schedule tab). Above them, an amber strip appears only when something needs a look: standing sessions to check (goes to Agreed schedule) and services that need review (goes to the services table).
-  - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser). **New session** starts with the client filled in.
+  - **Overview:** [Upcoming appointment warnings](../appointments/README.md) (`schedule.plan`) and the notes (sessions are on the Schedule tab). Above them, an amber strip appears only when something needs a look: standing sessions to check (goes to Agreed schedule) and services that need review (goes to the services table). Then the **Missing information** card (above), when something is missing.
+  - **Schedule:** the client's sessions by day, week, month or agenda (the Schedule calendar, kept to this client in the browser), showing each session's therapist name instead of repeating the client's name. **New session** starts with the client filled in. With `schedule.plan`, a **Draft** switch adds their [draft sessions](../scheduling-assistant/README.md).
   - **Agreed schedule** (`schedule.plan`): the **Services** table (below), and weekly goals on the left, standing sessions on the right, in cards; goals, standing sessions and times are added and changed in a pop-up (see [scheduling-assistant](../scheduling-assistant/README.md)). An amber count shows standing sessions to check.
   - **Availability** (`schedule.plan`): **Client availability**, the weekly times they can come, on the left (see [schedule-proposals](../schedule-proposals/README.md)); **Time off** on the right: the days the family is away; drafts leave those sessions out (see [client-time-off](../client-time-off/README.md)).
   - **Preferences:** how the clinic schedules them. Left, the **Flags** card (notice, can be in a dyad, session days and siblings, saved together with **Save**/**Cancel**; see [client-flags](../client-flags/README.md)). Right, **Therapists to avoid** (see [clients-to-avoid](../clients-to-avoid/README.md)). Shown to everyone who can read clients.
@@ -46,6 +64,14 @@ A full page per client, like the staff profile. It opens from the Clients page (
   Tabs the account can't use are left out. The side sheet from the Calendar's Client view keeps the single-column agreed schedule.
 - **Privacy:** the client id never goes in the URL. It rides in the browser history entry, so reload, Back and Forward keep the client, while a copied link or a new tab shows **Pick a client**. Opening in a new tab from the calendar uses a one-time hand-off: the calendar tab keeps the id in memory under a random token (60 s, single use) and opens `/clients/profile?open=<token>`; the new tab asks its opener (same origin) for the id, puts it in its own history state and drops the token from the URL. If the token is used up or the calendar tab is gone, it shows **Pick a client**. Only the tab is in the address (`?tab=schedule`). The Schedule tab asks the calendar for the date range without any client id (`view: 'client_profile'` in the audit event) and keeps this client's sessions in the browser.
 - **States:** loading skeleton, "Pick a client", "This client doesn't exist" (404), error with retry, and no access (`clients.read`).
+
+### Previous and next on a profile
+Client and staff profiles have **Prev** / **Next** buttons (top bar on desktop, beside the name on phones; `components/profile-pager.tsx`). They open the previous or next person on the same tab, with a “3 of 14” count.
+- **Order:** the Clients or Staff list the profile was opened from, with its tab, search, filters, sort and grouping (every page of it). The order is fixed when the profile is opened, so an edit that takes a client out of the filter doesn't change where Next goes.
+- **Opened from anywhere else, or after a reload:** everyone active, by name; or everyone, when this person isn't active.
+- **Privacy:** the list (its filters can hold names) is kept in memory only (`lib/profile-list.ts`); the history entry holds a random key. Client ids stay out of the URL.
+- On the Schedule tab the open week is kept too (a date in the history entry).
+- What's typed but not saved isn't carried to the next person.
 
 ## Data model (`apps/api/migrations/0005_clients.sql`)
 - `clients`: one row per Clockify project (`workspace_id`, `clockify_project_id` unique), with `name` and `archived` following Clockify. PHI.
@@ -77,9 +103,10 @@ Clockify gives almost every project the same template of ~21 tasks, so tasks don
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `tab` (`active` default, `new`, `on_hold`, `discharged`, `archived`, `all`; legacy `status` alias kept), `filter` (validated filter tree over `name`, `parentName`, `parentEmail`, `careStatus`, `service`, `priceGroup`, `rateMatch`, `priceCheck`, `lastSession`, `nextSession`), `groupBy` (`none`, `careStatus`, `priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `parentName`, `parentEmail`, `careStatus`, `priceGroup`, `services`, `lastSession`, `nextSession`; `priceGroup` needs `billing.read`), legacy `service` / `priceGroup` params, `page`, `pageSize` (100/200/500). POST so names in search/filters never land in a URL. Returns `{ clients, page, pageSize, total, tabCounts, groups? }`. |
-| POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }` (the same tabs). Returns `{ careStatus, service, priceGroup, rateMatch, priceCheck }` options with ids, labels, and client counts (no client names) for the Filter dropdown. |
-| GET | `/api/clients/:id` | `clients.read` | The client plus `rates` (their Clockify rates for client services, each with the comparison group's rate), `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
+| POST | `/api/clients/query` | `clients.read` | Body: optional `search` (≤100 chars), `tab` (`active` default, `new`, `on_hold`, `discharged`, `archived`, `all`; legacy `status` alias kept), `filter` (validated filter tree over `name`, `parentName`, `parentEmail`, `careStatus`, `service`, `priceGroup`, `rateMatch`, `priceCheck`, `serviceCheck`, `gender`, `missing`, `dyad`, `goal`, `standing`, `startDate`, `availability`, `sessionDays`, `lastSession`, `nextSession`; `goal`, `standing` and `availability` take `set` / `not_set`), `groupBy` (`none`, `careStatus`, `priceGroup`, `rateMatch`, `archived`), `sort` (`name`, `parentName`, `parentEmail`, `careStatus`, `priceGroup`, `services`, `missing`, `gender`, `startDate`, `goal`, `standing`, `lastSession`, `nextSession`; `priceGroup` needs `billing.read`; without `schedule.plan`, filtering or sorting by goals, standing sessions or availability is 403 `plan_only`), legacy `service` / `priceGroup` params, `page`, `pageSize` (100/200/500). POST so names in search/filters never land in a URL. Returns `{ clients, page, pageSize, total, tabCounts, groups? }`. Each client has `dyad`, `sessionDays`, `missing` and `plan` (`{ goals, standing, availability }`, null without `schedule.plan`). |
+| POST | `/api/clients/order` | `clients.read` | Same body as `/api/clients/query` without the pages. Returns `{ ids }` of the whole list in order (no names), for Prev / Next on the profile. Audits `clients.viewed` with the count and `idsOnly`. |
+| POST | `/api/clients/facets` | `clients.read` | Optional body `{ tab? }` (the same tabs). Returns `{ careStatus, service, priceGroup, rateMatch, priceCheck, serviceCheck, gender, missing, dyad, sessionDays, goal, standing, availability }` (the last three empty without `schedule.plan`) options with ids, labels, and client counts (no client names) for the Filter dropdown. |
+| GET | `/api/clients/:id` | `clients.read` | The client plus `missing` (only what the reader may see), `rates` (their Clockify rates for client services, each with the comparison group's rate), `sessionsLastYear` and `recentSessions` (10, newest first: `startAt`, `endAt`, `durationSeconds`, `serviceName`, `staffName`). 404 if gone. |
 | GET | `/api/services` | `clients.read` | The services catalogue `{ id, name, active }`. Not PHI, so not audited. |
 | GET | `/api/price-groups` | `clients.read` | `{ priceGroups: [{ id, name, kind }] }` for the filter and the select. Not PHI, not audited. |
 | PUT | `/api/clients/:id/price-group` | `clients.edit` | Body `{ priceGroupId }` (`null` clears). The group must be live and in the client's workspace (400 `bad_choice`). Returns the updated client. |

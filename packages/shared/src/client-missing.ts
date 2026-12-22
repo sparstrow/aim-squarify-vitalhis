@@ -1,0 +1,57 @@
+import type { CareStatus } from './clients.ts';
+
+/**
+ * Missing information: what scheduling needs to know about a client and nobody has filled in yet.
+ * One list for the Missing info column and filter on the Clients table and the list on the client's
+ * Overview tab. The server works out what's missing (apps/api/src/lib/client-missing.ts).
+ * Which of these count as needed is clinic policy: it could become a setting.
+ */
+export const CLIENT_MISSING = [
+  'services',
+  'therapistLeft',
+  'contact',
+  'gender',
+  'startDate',
+  'goal',
+  'standing',
+  'serviceLocation',
+  'availability',
+  'dyad',
+  'sessionDays',
+] as const;
+export type ClientMissing = (typeof CLIENT_MISSING)[number];
+
+export const CLIENT_MISSING_LABELS: Record<ClientMissing, string> = {
+  services: 'Services',
+  therapistLeft: 'Replacement therapist',
+  contact: 'Parent email',
+  gender: 'Gender',
+  startDate: 'Start date',
+  goal: 'Weekly goal',
+  standing: 'Standing sessions',
+  serviceLocation: 'Service location',
+  availability: 'Client availability',
+  dyad: 'Dyad',
+  sessionDays: 'Session days',
+};
+
+/** What the gap does to the schedule, in one line. */
+export const CLIENT_MISSING_WHY: Record<ClientMissing, string> = {
+  services: 'No sessions can be planned until the app knows what they take.',
+  therapistLeft: 'The only therapist they have for a service has left, and nobody has taken over.',
+  contact: 'There’s no address to write to when a session changes.',
+  gender: 'The rule on male therapists and female clients can’t be checked.',
+  startDate: 'They haven’t had a session yet, so nothing says when sessions can begin.',
+  goal: 'The app can’t tell if a week has too few or too many sessions.',
+  standing: 'No sessions are made ahead for them.',
+  serviceLocation: 'They have different locations per service, and at least one isn’t picked.',
+  availability: 'Sessions aren’t checked against the times the family can come.',
+  dyad: 'They’re never suggested for a shared session.',
+  sessionDays: 'Nothing checks whether their therapies should share a day.',
+};
+
+/** Read with schedule.plan only, like the tabs they're on. */
+export const PLAN_ONLY_MISSING: readonly ClientMissing[] = ['goal', 'standing', 'serviceLocation', 'availability'];
+
+/** Clients who stopped service or are archived in Clockify aren't scheduled, so nothing counts as missing. */
+export const needsClientInfo = (c: { archived: boolean; careStatus: CareStatus }) => !c.archived && c.careStatus !== 'discharged';

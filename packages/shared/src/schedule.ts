@@ -4,6 +4,7 @@ import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { availabilityCheckSchema } from './staff-profile.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
+import { travelGapSchema } from './travel.ts';
 
 /**
  * Scheduling assistant, step 2: each client's agreed schedule (weekly goal per service), as settled
@@ -198,8 +199,12 @@ export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInput
 export const clientServiceStaffSchema = z.object({
   serviceId: z.string().uuid(),
   staffId: z.string().uuid(),
+  staffName: z.string(),
   keep: z.boolean(),
   note: z.string().nullable(),
+  /** From when until when (inclusive), set by switching the client to someone else; null = no limit. */
+  startsOn: isoDate.nullable(),
+  endsOn: isoDate.nullable(),
 });
 export type ClientServiceStaff = z.infer<typeof clientServiceStaffSchema>;
 export const CLIENT_SERVICE_STAFF_MAX = 100;
@@ -250,10 +255,15 @@ export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outs
 
 /** A draft or standing session falls in the client's time off. */
 export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
+export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable() });
+export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
+/** The clinic's gender rule: a male therapist with a female client. Publishing refuses it. */
+export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule') });
 
 /** Warnings that are only worth knowing: they don't count as something to check. */
 export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
@@ -276,6 +286,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('new_client') }),
   z.object({ kind: z.literal('therapist_clash'), count: z.number().int() }),
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
+  travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   z.object({ kind: z.literal('no_hours') }),
   /** A note, not a problem: the therapist's other session then makes a dyad. */
   z.object({ kind: z.literal('dyad') }),
@@ -292,8 +303,11 @@ export const standingWarningSchema = z.union([
   /** Not where the client usually has this service (locations per service); `location` is its name. */
   z.object({ kind: z.literal('other_location'), location: z.string() }),
   clientAwayWarningSchema,
+  serviceHeldWarningSchema,
+  serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
 ]);
 export type StandingWarning = z.infer<typeof standingWarningSchema>;
@@ -372,6 +386,8 @@ export const agreedScheduleSchema = z.object({
   timeOff: z.array(clientTimeOffSchema),
   /** Therapists on this client's avoid list: they can't be picked for a new session (never the reason). */
   excludedStaffIds: z.array(z.string().uuid()),
+  /** Therapists the gender rule keeps from this client: they can't be picked for a new session. */
+  genderBlockedStaffIds: z.array(z.string().uuid()),
   /** When the client can come (step 11a), by weekday then start. */
   availability: z.array(clientAvailabilitySchema),
   /** Preferred and kept therapists, per service. */
@@ -387,8 +403,8 @@ export type WeekGoalsResponse = z.infer<typeof weekGoalsResponseSchema>;
 
 // ─── Progress against a goal ───
 
-/** Sessions within this many minutes of the target count as on target (Clockify times drift a little). */
-export const GOAL_TOLERANCE_MINUTES = 5;
+/** Default for the setting `goalToleranceMinutes`: within this many minutes of the target counts as on target (Clockify times drift a little). */
+export const DEFAULT_GOAL_TOLERANCE = 5;
 
 export type GoalStatus = 'met' | 'short' | 'over';
 
@@ -404,17 +420,17 @@ export interface GoalProgress {
 }
 
 /** Progress of one goal from the week's sessions of that client and service (minutes each). */
-export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[]): GoalProgress {
+export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[], tolerance: number = DEFAULT_GOAL_TOLERANCE): GoalProgress {
   const minutes = sessionMinutes.reduce((a, b) => a + b, 0);
   const sessions = sessionMinutes.length;
   let status: GoalStatus;
   if (goal.unit === 'hours') {
     const diff = minutes - goal.amount * 60;
-    status = Math.abs(diff) <= GOAL_TOLERANCE_MINUTES ? 'met' : diff < 0 ? 'short' : 'over';
+    status = Math.abs(diff) <= tolerance ? 'met' : diff < 0 ? 'short' : 'over';
   } else {
     status = sessions === goal.amount ? 'met' : sessions < goal.amount ? 'short' : 'over';
   }
-  const lengthDiffers = goal.sessionMinutes !== null && sessionMinutes.some((m) => Math.abs(m - goal.sessionMinutes!) > GOAL_TOLERANCE_MINUTES);
+  const lengthDiffers = goal.sessionMinutes !== null && sessionMinutes.some((m) => Math.abs(m - goal.sessionMinutes!) > tolerance);
   return { status, booked: goal.unit === 'hours' ? minutes / 60 : sessions, target: goal.amount, sessions, minutes, lengthDiffers };
 }
 
@@ -434,6 +450,13 @@ export function goalText(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinu
   }
   return `${amount} · ${minutesText(goal.sessionMinutes)} each`;
 }
+
+/** By ISO weekday: [0] is Monday. */
+export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** "ABA 6 h" or "Speech 2 sessions", for tables. */
+export const goalShort = (g: { service: string; unit: GoalUnit; amount: number }) =>
+  `${g.service} ${g.unit === 'hours' ? `${+g.amount.toFixed(2)} h` : `${g.amount} ${g.amount === 1 ? 'session' : 'sessions'}`}`;
 
 /** Same service name: whitespace collapsed, case ignored (sessions carry the Clockify task name). */
 export const serviceKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -495,6 +518,7 @@ export const weekStartSchema = isoDate.refine((d) => new Date(`${d}T00:00:00Z`).
  * - `not_bookable` / `new_client`: the therapist's booking status;
  * - `staff_booked`: the therapist has other sessions then (other drafts, and sessions in Clockify);
  * - `client_booked`: the client has sessions then with someone else;
+ * - `travel_gap`: another session of theirs at a different location is closer than the travel time;
  * - `room_full`: the room has no space left then (Clockify sessions and other drafts in it).
  */
 export const draftWarningSchema = z.union([
@@ -505,9 +529,14 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('staff_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('client_booked'), drafts: z.number().int(), clockify: z.number().int() }),
   z.object({ kind: z.literal('room_full'), capacity: z.number().int() }),
+  /** The therapist's session at another location is too close to leave time to travel. */
+  travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   clientAwayWarningSchema,
+  serviceHeldWarningSchema,
+  serviceEndedWarningSchema,
   wrongSettingWarningSchema,
   clientExcludedWarningSchema,
+  genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
   z.object({ kind: z.literal('dyad') }),
   z.object({ kind: z.literal('dyad_refused'), by: z.array(z.enum(DYAD_REFUSALS)).min(1) }),
@@ -584,6 +613,7 @@ export const PUBLISH_ERRORS = {
   service_not_on_project: 'The service isn’t on this client’s project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another draft.',
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
+  gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   clinic_closed: 'The clinic is closed then. Move or remove this session.',
   locked: 'Clockify refused it: the date is locked.',
   plan_date_range: 'Clockify’s plan doesn’t allow sessions that far ahead.',

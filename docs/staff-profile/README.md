@@ -1,6 +1,8 @@
 # Staff profile
 
 ## Overview
+**Prev** / **Next** in the top bar go through the Staff list on the same tab: see [Previous and next](../clients/README.md#previous-and-next-on-a-profile).
+
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
 **Header** (always visible):
@@ -32,10 +34,11 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 
 | Tab | Shows | Who |
 |---|---|---|
-| Overview | Sessions today, sessions this week, services offered, available hours per week (the schedule in effect today); notes; upcoming time off (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
-| Schedule | Their **actual sessions**, with the Calendar's Day / Week / Month / Agenda views, search, filters and the appointment pane (same keys: D/W/M/A, T, ←/→, /). Day view is one column. | `appointments.read` (or `read_own`, which only ever shows their own) |
+| Overview | [Upcoming appointment warnings](../appointments/README.md) (`schedule.plan`); sessions today, sessions this week, services offered, available hours per week (the schedule in effect today); notes; upcoming time off (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
+| Schedule | Their **actual sessions**, with the Calendar's Day / Week / Month / Agenda views, search, filters and the appointment pane (same keys: D/W/M/A, T, ←/→, /). Day view is one column. With `schedule.plan`, a **Draft** switch adds their [draft sessions](../scheduling-assistant/README.md). | `appointments.read` (or `read_own`, which only ever shows their own) |
 | Availability | When they **can** work: dated schedules of weekly hours per location, on a 06:00–21:00 timeline (wider if hours fall outside) | Read: `staff.read`. Change: `staff.edit` |
 | Services | Services offered, with the same picker, review list and legend as the side pane. Saved with **Save services** | Read: `staff.read`. Change: `staff.edit` |
+| Clients | The clients they're listed for, per service, and **Switch clients** ([caseload](../caseload/README.md)) | `schedule.plan` |
 | Time off | Waiting for approval (with Approve / Decline for the scheduling team), now and upcoming, then past and declined: type, dates, days, note | Read: `staff.read`. Change: `staff.edit`. Decide: `time_off.approve` |
 | Access | The Access section: invite, role, turning the account off | `users.manage` only |
 
@@ -50,7 +53,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
   - **Edit dates** and **Delete schedule** act on the selected one. Delete asks first.
   - With unsaved hours, switching schedules is disabled until you save or discard.
 - **Staff page and profile header badge** (active staff only):
-  - "Hours end Dec 31": the schedules run out within 21 days with nothing after (back-to-back schedules count as one stretch).
+  - "Hours end Dec 31": the schedules run out within 21 days (setting **Hours end soon**) with nothing after (back-to-back schedules count as one stretch).
   - "No hours after Nov 30": the last schedule has ended and none covers today.
   - "No hours until Jan 5": none covers today, but one starts later.
   - "Hours start Jan 5": the first schedule hasn't started yet.

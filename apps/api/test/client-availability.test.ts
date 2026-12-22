@@ -176,7 +176,7 @@ describe('therapists per service', () => {
       { serviceId: service, staffId: bob, keep: false, note: null },
     ]);
     expect(res.statusCode).toBe(200);
-    expect((res.json() as AgreedSchedule).serviceStaff).toEqual([
+    expect((res.json() as AgreedSchedule).serviceStaff).toMatchObject([
       { serviceId: service, staffId: ann, keep: true, note: 'Family asked for her' },
       { serviceId: service, staffId: bob, keep: false, note: null },
     ]);
@@ -186,7 +186,7 @@ describe('therapists per service', () => {
 
     // Changing the keep switch and dropping Bob.
     res = await put(h.scheduler!, [{ serviceId: service, staffId: ann, keep: false, note: null }]);
-    expect((res.json() as AgreedSchedule).serviceStaff).toEqual([{ serviceId: service, staffId: ann, keep: false, note: null }]);
+    expect((res.json() as AgreedSchedule).serviceStaff).toMatchObject([{ serviceId: service, staffId: ann, keep: false, note: null, startsOn: null, endsOn: null }]);
     expect(await lastAudit('client.service_staff_updated')).toEqual({ added: 0, removed: 1, changed: 1, kept: 0 });
     expect((await req('GET', `/api/clients/${client}`, h.scheduler!)).json().flags).toMatchObject({ keepTherapist: false, keptStaff: [] });
   });

@@ -14,7 +14,7 @@ export const STANDING_HELP = {
   day: { title: 'Day', body: 'The weekday it repeats on, every week.' },
   checks: {
     title: 'Checks',
-    body: 'What may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist), the client’s time off and times, and whether an assistant is needed.',
+    body: 'What may not work on the next date it falls on: the therapist’s hours, location and last day, clashes (Dyad means two clients who can share the therapist in a service that allows dyads, such as ABA Direct), the client’s time off and times, and whether an assistant is needed.',
     note: 'Warnings only. They never stop a save.',
   },
   from: { title: 'From', body: 'The first date the weekly session applies.' },
@@ -24,7 +24,10 @@ export const STANDING_HELP = {
     body: 'Pick the client, then their weekly day, time, therapist and place. One standing session is one day of the week.',
   },
   export: { title: 'Export', body: 'Download these standing sessions as an Excel file with the columns shown. Each download is in the audit log.' },
-  bulkStaff: { title: 'Therapist', body: 'Moves every selected standing session to this therapist. Ones they can’t take with that client are left as they are.' },
+  bulkStaff: {
+    title: 'Therapist',
+    body: 'Moves every selected standing session to this therapist. Ones they can’t take with that client are left as they are. Only therapists who offer every selected session’s service are listed; press Show all therapists at the bottom of the list to pick someone else.',
+  },
   bulkPlace: { title: 'Location and room', body: 'Sets both on every selected standing session. Leaving them empty clears them.' },
   bulkEnds: {
     title: 'Until',

@@ -30,6 +30,7 @@ import { bookSession } from '../lib/book-session.ts';
 import { localSpan } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
+import { genderBlocked, genderBlockedSql, isGenderBlocked } from '../lib/gender-rule.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { checkProgram } from '../lib/program-checks.ts';
 import { fetchStatusOptions } from '../lib/session-status.ts';
@@ -1007,6 +1008,8 @@ export async function programRoutes(
           if (checkedPairs.has(key)) continue;
           checkedPairs.add(key);
           if (await isExcluded(tx, rdc.staffId, rdc.input.clientId)) throw clientExcluded();
+          // The gender rule: a new pair is refused; one already saved may stay (it shows a warning, and booking refuses it).
+          if (rdc.staffId !== rdc.prev?.staff_id && (await isGenderBlocked(tx, rdc.staffId, rdc.input.clientId))) throw genderBlocked();
         }
       }
 
@@ -1190,6 +1193,7 @@ export async function programRoutes(
     project_id: string;
     service_name: string;
     excluded: boolean;
+    gender_rule: boolean;
   }
 
   interface BookClientRow extends BookStaffRow {
@@ -1311,7 +1315,8 @@ export async function programRoutes(
                         st.workspace_id, st.clockify_user_id, st.name AS staff_name,
                         c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
                         sv.name AS service_name,
-                        ${excludedSql('pds.staff_id', 'p.client_id')} AS excluded
+                        ${excludedSql('pds.staff_id', 'p.client_id')} AS excluded,
+                        ${genderBlockedSql('pds.staff_id', 'p.client_id')} AS gender_rule
                    FROM program_day_staff pds
                    JOIN program_days d ON d.id = pds.day_id AND d.deleted_at IS NULL
                    JOIN programs p ON p.id = d.program_id AND p.deleted_at IS NULL
@@ -1337,7 +1342,8 @@ export async function programRoutes(
                   st.workspace_id, st.clockify_user_id, st.name AS staff_name,
                   c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
                   sv.name AS service_name,
-                  ${excludedSql('pdc.staff_id', 'pc.client_id')} AS excluded
+                  ${excludedSql('pdc.staff_id', 'pc.client_id')} AS excluded,
+                  ${genderBlockedSql('pdc.staff_id', 'pc.client_id')} AS gender_rule
              FROM program_day_clients pdc
              JOIN program_days d ON d.id = pdc.day_id AND d.deleted_at IS NULL
              JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
@@ -1418,6 +1424,7 @@ export async function programRoutes(
         if (t.old_clockify_entry_id !== null) await clearOldEntry(t);
 
         if (t.excluded) return fail(t, 'client_excluded');
+        if (t.gender_rule) return fail(t, 'gender_rule');
         if (t.workspace_id !== t.project_workspace_id) return fail(t, 'client_not_in_clockify');
 
         let project: { id: string; name: string } | undefined;

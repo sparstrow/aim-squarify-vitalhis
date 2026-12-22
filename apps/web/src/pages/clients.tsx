@@ -5,13 +5,19 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CalendarCheck,
   CalendarClock,
+  CalendarDays,
+  CircleAlert,
   CircleDot,
   ChevronLeft,
   ChevronRight,
   Command as CommandIcon,
   Download,
   History,
+  Repeat,
+  Target,
+  UserRoundCheck,
   Layers,
   Maximize2,
   Minimize2,
@@ -28,6 +34,15 @@ import {
 import {
   CARE_STATUS_LABELS,
   CLIENT_EXPORT_COLUMNS,
+  CLIENT_MISSING_LABELS,
+  CLIENT_PLAN_FIELDS,
+  DYAD_LABELS,
+  GENDER_LABELS,
+  goalShort,
+  needsClientInfo,
+  PLAN_ONLY_MISSING,
+  SESSION_DAYS_LABELS,
+  WEEKDAYS_SHORT,
   CLIENT_GROUP_BY,
   CLIENT_PAGE_SIZES,
   CLIENT_TABS,
@@ -90,6 +105,7 @@ import {
   type StatusTabItem,
   type TableColumnDef,
 } from '@/components/data-table';
+import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
@@ -105,6 +121,8 @@ import {
   type ProfileLayout,
 } from '@/components/profile-card-grid';
 import type { HelpEntry } from '@/components/help/types';
+import { GENDER_HELP } from '@/components/gender/help';
+import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -142,6 +160,14 @@ const FIELD_LABELS: Record<ClientFilterField, string> = {
   rateMatch: 'Rate match',
   priceCheck: 'Price check',
   serviceCheck: 'Service check',
+  gender: 'Gender',
+  missing: 'Missing info',
+  dyad: 'Dyad',
+  goal: 'Weekly goal',
+  standing: 'Standing sessions',
+  startDate: 'Start date',
+  availability: 'Client availability',
+  sessionDays: 'Session days',
   lastSession: 'Last session',
   nextSession: 'Next session',
 };
@@ -154,17 +180,26 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
 };
 
 /** ⓘ beside the sort button of the column headers that need explaining. */
-const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken };
+const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken, missing: CLIENTS_HELP.missing, dyad: CLIENTS_HELP.dyad, goal: SCHEDULE_HELP.weeklyGoals, standing: SCHEDULE_HELP.standingSessions, gender: GENDER_HELP.gender, startDate: CLIENTS_HELP.startDate, availability: SCHEDULE_HELP.clientAvailability, sessionDays: CLIENTS_HELP.sessionDays };
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
   { key: 'parentName', label: 'Parent name', width: 176, sortKey: 'parentName' },
   { key: 'parentEmail', label: 'Parent email', width: 232, sortKey: 'parentEmail' },
   { key: 'careStatus', label: 'Status', width: 120, sortKey: 'careStatus' },
+  { key: 'missing', label: 'Missing info', width: 248, sortKey: 'missing' },
   { key: 'priceGroup', label: 'Price group', width: 184, sortKey: 'priceGroup' },
   { key: 'services', label: 'Services', width: 280, sortKey: 'services' },
+  { key: 'dyad', label: 'Dyad', width: 184 },
+  { key: 'goal', label: 'Weekly goal', width: 264, sortKey: 'goal' },
+  { key: 'standing', label: 'Standing sessions', width: 200, sortKey: 'standing' },
   { key: 'lastSession', label: 'Last session', width: 156, sortKey: 'lastSession' },
   { key: 'nextSession', label: 'Next session', width: 156, sortKey: 'nextSession' },
+  // Picked under Display.
+  { key: 'gender', label: 'Gender', width: 112, sortKey: 'gender', optional: true },
+  { key: 'startDate', label: 'Start date', width: 136, sortKey: 'startDate', optional: true },
+  { key: 'availability', label: 'Client availability', width: 208, optional: true },
+  { key: 'sessionDays', label: 'Session days', width: 256, optional: true },
 ];
 
 const GROUP_BY_OPTIONS: GroupByOption<ClientGroupBy>[] = CLIENT_GROUP_BY.map((key) => ({
@@ -175,13 +210,18 @@ const GROUP_BY_OPTIONS: GroupByOption<ClientGroupBy>[] = CLIENT_GROUP_BY.map((ke
 // Without billing.read (e.g. Scheduler) price groups and rate matches aren't shown, filtered or grouped
 // by; the server refuses them too.
 const PRICING_FIELDS: ReadonlySet<string> = new Set(['priceGroup', 'rateMatch', 'priceCheck']);
-const NO_MONEY_COLUMNS = ALL_COLUMNS.filter((c) => !PRICING_FIELDS.has(c.key));
 const NO_MONEY_GROUP_BYS = CLIENT_GROUP_BY.filter((g) => !PRICING_FIELDS.has(g));
 const NO_MONEY_GROUP_BY_OPTIONS = GROUP_BY_OPTIONS.filter((o) => !PRICING_FIELDS.has(o.key));
 
-/** The filter tree without price conditions (from a saved view or a link made by someone with billing access). */
-function withoutPricing(tree: ClientFilterTree): ClientFilterTree {
-  const keep = (c: { field: string }) => !PRICING_FIELDS.has(c.field);
+// The same without schedule.plan (e.g. Accountant) for goals, standing sessions and availability.
+const PLAN_FIELDS: ReadonlySet<string> = new Set(CLIENT_PLAN_FIELDS);
+const asksPlan = (c: { field: string; values: string[] }) =>
+  PLAN_FIELDS.has(c.field) || (c.field === 'missing' && c.values.some((v) => (PLAN_ONLY_MISSING as readonly string[]).includes(v)));
+
+/** The filter tree without conditions this account can't use (from a saved view or a link made by someone with more access). */
+function allowedFilter(tree: ClientFilterTree, seesMoney: boolean, canPlan: boolean): ClientFilterTree {
+  if (seesMoney && canPlan) return tree;
+  const keep = (c: { field: string; values: string[] }) => (seesMoney || !PRICING_FIELDS.has(c.field)) && (canPlan || !asksPlan(c));
   const items = tree.items
     .map((it) => ('conditions' in it ? { ...it, conditions: it.conditions.filter(keep) } : it))
     .filter((it) => ('conditions' in it ? it.conditions.length > 0 : keep(it)));
@@ -201,9 +241,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Map deep links into a filter tree: `/clients?priceGroup=<id | none | review>` from Services, and
- * `/clients?services=review` from notifications.
+ * `/clients?services=review` from notifications, and `/clients?gender=not_set` from Settings.
  */
-function filterTreeFromLinkedGroup(linked: string | undefined, services?: string): ClientFilterTree {
+function filterTreeFromLinkedGroup(linked: string | undefined, services?: string, gender?: string): ClientFilterTree {
+  if (gender === 'not_set') return { match: 'all', items: [{ field: 'gender', op: 'is', values: ['not_set'] }] };
   if (services === 'review') return { match: 'all', items: [{ field: 'serviceCheck', op: 'is', values: ['needs_review'] }] };
   if (!linked) return emptyFilterTree<ClientFilterField>();
   if (linked === 'review') {
@@ -269,6 +310,25 @@ function ParentEmailCell({ contact }: { contact: ClientListRow['contact'] }) {
   return (
     <span className="block truncate" title={contact.email}>
       {contact.email}
+    </span>
+  );
+}
+
+const GOALS_SHOWN = 2;
+
+/** The first weekly goals, then how many more. */
+function GoalsCell({ goals }: { goals: NonNullable<ClientListRow['plan']>['goals'] }) {
+  if (!goals.length) return <ValueCell value={null} />;
+  const more = goals.length - GOALS_SHOWN;
+  return (
+    <span className="flex items-center gap-1.5 overflow-hidden" title={goals.map(goalShort).join(', ')}>
+      <span className="truncate">{goals.slice(0, GOALS_SHOWN).map(goalShort).join(', ')}</span>
+      {more > 0 && (
+        <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
+          +{more}
+          <span className="sr-only"> more</span>
+        </Badge>
+      )}
     </span>
   );
 }
@@ -407,21 +467,24 @@ export function ClientsPage() {
   const [layout, setLayout] = useProfileLayout('vitalhis.clients.layout');
   const canExport = useCan('data.export');
   const seesMoney = useCan('billing.read');
-  const allColumns = seesMoney ? ALL_COLUMNS : NO_MONEY_COLUMNS;
-  const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string };
+  const canPlan = useCan('schedule.plan');
+  const allColumns = useMemo(() => ALL_COLUMNS.filter((c) => (seesMoney || !PRICING_FIELDS.has(c.key)) && (canPlan || !PLAN_FIELDS.has(c.key))), [seesMoney, canPlan]);
+  const linkedSearch = useSearch({ strict: false }) as { priceGroup?: string; services?: string; gender?: string };
   const linkedGroup = linkedSearch.priceGroup;
   const linkedServices = linkedSearch.services;
+  const linkedGender = linkedSearch.gender;
 
-  const [tab, setTab] = useState<ClientTab>(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
-  const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices));
-  const filterTree = useMemo(() => (seesMoney ? rawFilterTree : withoutPricing(rawFilterTree)), [rawFilterTree, seesMoney]);
-  const [sort, setSort] = useState<ClientSort | undefined>(undefined);
+  const [tab, setTab] = useState<ClientTab>(linkedGroup || linkedServices === 'review' || linkedGender ? 'all' : 'active');
+  const [rawFilterTree, setFilterTree] = useState<ClientFilterTree>(() => filterTreeFromLinkedGroup(linkedGroup, linkedServices, linkedGender));
+  const filterTree = useMemo(() => allowedFilter(rawFilterTree, seesMoney, canPlan), [rawFilterTree, seesMoney, canPlan]);
+  const [rawSort, setSort] = useState<ClientSort | undefined>(undefined);
+  const sort = rawSort && PLAN_FIELDS.has(rawSort.key) && !canPlan ? undefined : rawSort;
   const [searchInput, setSearchInput] = useState('');
   const search = useDebounced(searchInput.trim(), 300);
   const [pageSize, setPageSize] = useState<PageSize>(100);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
-  const openProfile = useOpenClientProfile();
+  const openClientProfile = useOpenClientProfile();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [lastPicked, setLastPicked] = useState<number | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -451,16 +514,16 @@ export function ClientsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Sync URL deep link (?priceGroup=) whenever it changes.
-  const linkKey = `${linkedGroup ?? ''}|${linkedServices ?? ''}`;
+  const linkKey = `${linkedGroup ?? ''}|${linkedServices ?? ''}|${linkedGender ?? ''}`;
   const prevLinkedRef = useRef(linkKey);
   useEffect(() => {
     if (prevLinkedRef.current !== linkKey) {
       prevLinkedRef.current = linkKey;
-      setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices));
-      setTab(linkedGroup || linkedServices === 'review' ? 'all' : 'active');
+      setFilterTree(filterTreeFromLinkedGroup(linkedGroup, linkedServices, linkedGender));
+      setTab(linkedGroup || linkedServices === 'review' || linkedGender ? 'all' : 'active');
       setActiveViewId(null);
     }
-  }, [linkKey, linkedGroup, linkedServices]);
+  }, [linkKey, linkedGroup, linkedServices, linkedGender]);
 
   const prefs = useTablePrefs<ClientGroupBy>({
     tableKey: 'clients',
@@ -585,11 +648,33 @@ export function ClientsPage() {
             { value: 'needs_review', label: 'Needs review' },
           ],
       },
+      {
+        key: 'gender',
+        label: 'Gender',
+        kind: 'enum',
+        icon: UserRound,
+        ops: ['is', 'is_not'],
+        options: mapFacet(facets.data?.gender),
+      },
+      {
+        key: 'missing',
+        label: 'Missing info',
+        kind: 'enum',
+        icon: CircleAlert,
+        ops: ['is', 'is_not', 'is_empty', 'is_not_empty'],
+        options: mapFacet(facets.data?.missing),
+      },
+      { key: 'dyad', label: 'Dyad', kind: 'enum', icon: UsersRound, ops: ['is', 'is_not'], options: mapFacet(facets.data?.dyad) },
+      { key: 'goal', label: 'Weekly goal', kind: 'enum', icon: Target, ops: ['is'], options: mapFacet(facets.data?.goal) },
+      { key: 'standing', label: 'Standing sessions', kind: 'enum', icon: Repeat, ops: ['is'], options: mapFacet(facets.data?.standing) },
+      { key: 'startDate', label: 'Start date', kind: 'date', icon: CalendarCheck },
+      { key: 'availability', label: 'Client availability', kind: 'enum', icon: UserRoundCheck, ops: ['is'], options: mapFacet(facets.data?.availability) },
+      { key: 'sessionDays', label: 'Session days', kind: 'enum', icon: CalendarDays, ops: ['is', 'is_not'], options: mapFacet(facets.data?.sessionDays) },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
       { key: 'nextSession', label: 'Next session', kind: 'date', icon: CalendarClock },
     ] satisfies FilterFieldDef<ClientFilterField>[];
-    return seesMoney ? fields : fields.filter((f) => !PRICING_FIELDS.has(f.key));
-  }, [facets.data, seesMoney]);
+    return fields.filter((f) => (seesMoney || !PRICING_FIELDS.has(f.key)) && (canPlan || !PLAN_FIELDS.has(f.key)));
+  }, [facets.data, seesMoney, canPlan]);
 
   const hasFilter = countFilterConditions(filterTree) > 0;
   const filterKey = JSON.stringify([search, tab, hasFilter ? filterTree : null, prefs.groupBy, sort ?? null, pageSize]);
@@ -614,6 +699,15 @@ export function ClientsPage() {
       }),
     placeholderData: keepPreviousData,
   });
+
+  const openProfile = (id: string) =>
+    openClientProfile(id, undefined, {
+      ...(search ? { search } : {}),
+      tab,
+      ...(hasFilter ? { filter: filterTree } : {}),
+      groupBy: prefs.groupBy,
+      ...(sort ? { sort } : {}),
+    });
 
   // Live debounced preview count while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
@@ -822,7 +916,7 @@ export function ClientsPage() {
 
   const toggleSort = (key: ClientSortKey) => {
     setActiveViewId(null);
-    const defaultDir = key === 'lastSession' ? 'desc' : 'asc';
+    const defaultDir = key === 'lastSession' || key === 'missing' ? 'desc' : 'asc';
     const otherDir = defaultDir === 'desc' ? 'asc' : 'desc';
     setSort((cur) => {
       if (!cur || cur.key !== key) return { key, dir: defaultDir };
@@ -889,6 +983,22 @@ export function ClientsPage() {
         return <SessionCell iso={c.lastSessionAt} empty="None yet" />;
       case 'nextSession':
         return <SessionCell iso={c.nextSessionAt} empty="None booked" />;
+      case 'missing':
+        return <MissingCell needed={needsClientInfo(c)} labels={c.missing.map((k) => CLIENT_MISSING_LABELS[k])} />;
+      case 'dyad':
+        return <ValueCell value={c.dyad && DYAD_LABELS[c.dyad]} />;
+      case 'goal':
+        return <GoalsCell goals={c.plan?.goals ?? []} />;
+      case 'standing':
+        return <ValueCell value={c.plan?.standing ? `${c.plan.standing} a week` : null} />;
+      case 'gender':
+        return <ValueCell value={c.gender && GENDER_LABELS[c.gender]} />;
+      case 'startDate':
+        return <ValueCell value={c.startDate && formatDate(`${c.startDate}T12:00:00`)} />;
+      case 'availability':
+        return <ValueCell value={c.plan?.availability.map((d) => WEEKDAYS_SHORT[d - 1]).join(', ')} />;
+      case 'sessionDays':
+        return <ValueCell value={c.sessionDays && SESSION_DAYS_LABELS[c.sessionDays]} />;
       default:
         return null;
     }
@@ -992,6 +1102,7 @@ export function ClientsPage() {
               Archived
             </Badge>
           )}
+          <MissingBadge labels={c.missing.map((k) => CLIENT_MISSING_LABELS[k])} />
         </>
       ),
       secondary: secondaryParts.join(' · ') || 'No services',
@@ -1404,7 +1515,7 @@ export function ClientsPage() {
                               align={col.align}
                             />
                           ) : (
-                            <span className="block truncate">{col.label}</span>
+                            <span className="block truncate">{COLUMN_HELP[col.key] ? <HelpTarget help={COLUMN_HELP[col.key]!}>{col.label}</HelpTarget> : col.label}</span>
                           )}
                         </TableHead>
                       );
@@ -1475,7 +1586,7 @@ export function ClientsPage() {
               )}
             </Card>
 
-            {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} />}
+            {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openId)} />}
             <ClientBulkEditDialog
               key={bulkOpen ? 'open' : 'closed'}
               ids={picked.map((p) => p.id)}

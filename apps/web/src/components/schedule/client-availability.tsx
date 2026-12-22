@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm, locationsQuery } from '@/lib/locations';
 import { useCan } from '@/lib/session';
@@ -28,8 +29,6 @@ import { useCan } from '@/lib/session';
 
 export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`));
-/** Quarter-hour times; 24:00 = end of day. */
-const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const ANY = '__any__';
 
 /** "Mon 3:00 PM – 6:00 PM · Clinic, Main Clinic · until Jun 30, 2027". */
@@ -69,7 +68,7 @@ export function ClientAvailabilitySection({ clientId, schedule, onSaved }: { cli
           <CalendarClock className="size-4 text-primary" aria-hidden="true" />
           <HelpTarget help={SCHEDULE_HELP.clientAvailability}>Client availability</HelpTarget>
         </h3>
-        <Button variant="outline" size="sm" className="h-7" onClick={() => setEditing({ entry: null })}>
+        <Button variant="outline" size="sm" className="h-7" data-fill="availability" onClick={() => setEditing({ entry: null })}>
           <Plus aria-hidden="true" />
           Add
         </Button>
@@ -124,6 +123,19 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
   const [endsOn, setEndsOn] = useState(entry?.endsOn ?? '');
   const [error, setError] = useState<string | null>(null);
 
+  const startBlank = !start;
+  const endBlank = !end;
+  const startOffStep = offStep(start, 15);
+  const endOffStep = offStep(end, 15);
+  const rangeBad = !startBlank && !endBlank && !startOffStep && !endOffStep && start >= end;
+  const timeError = startOffStep || endOffStep
+    ? 'Use times on a 15-minute step.'
+    : startBlank || endBlank
+      ? 'Enter both a start and end time.'
+      : rangeBad
+        ? 'The end must be after the start.'
+        : null;
+
   const save = useMutation({
     mutationFn: (body: unknown) =>
       api<AgreedSchedule>(entry ? `/clients/${clientId}/availability/${entry.id}` : `/clients/${clientId}/availability`, { method: entry ? 'PUT' : 'POST', body }),
@@ -136,6 +148,7 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (timeError) return;
     const parsed = clientAvailabilityInputSchema.safeParse({
       weekday,
       start,
@@ -176,37 +189,43 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor={`${ids}-start`}>From</Label>
-              <Select value={start} onValueChange={setStart}>
-                <SelectTrigger id={`${ids}-start`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-64">
-                  {TIMES.map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {formatHm(v)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor={`${ids}-start`}>From</Label>
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={15}
+                  value={start}
+                  aria-invalid={startBlank || rangeBad || undefined}
+                  aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                  onChange={(v) => {
+                    setStart(v);
+                    setError(null);
+                  }}
+                />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <Label htmlFor={`${ids}-end`}>To</Label>
+                <EndTimeField
+                  id={`${ids}-end`}
+                  stepMinutes={15}
+                  start={start}
+                  value={end}
+                  aria-invalid={endBlank || rangeBad || undefined}
+                  aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                  onChange={(v) => {
+                    setEnd(v);
+                    setError(null);
+                  }}
+                />
+              </div>
             </div>
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor={`${ids}-end`}>To</Label>
-              <Select value={end} onValueChange={setEnd}>
-                <SelectTrigger id={`${ids}-end`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-64">
-                  {[...TIMES.slice(1), '24:00'].map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v === '24:00' ? 'End of day' : formatHm(v)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {timeError && (
+              <p id={`${ids}-time-error`} role="alert" className="text-xs text-destructive">
+                {timeError}
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
             <div className="min-w-0 space-y-2">
@@ -267,7 +286,7 @@ function WindowDialog({ clientId, entry, onSaved, onClose }: { clientId: string;
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || !!timeError}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {entry ? 'Save' : 'Add time'}
             </Button>

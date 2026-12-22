@@ -12,6 +12,7 @@ import {
   MapPin,
   Pencil,
   ReceiptText,
+  Repeat,
   Tag,
   Trash2,
   UserRound,
@@ -20,12 +21,16 @@ import {
 import { toast } from 'sonner';
 import {
   NEEDS_ASSISTANT_TEXT,
+  NOTE_READ_PERMISSION,
   sessionSetting,
   type AppointmentDetail,
   type AppointmentFilterOptions,
   type AppointmentUpdate,
+  type CreateOptions,
   type EditOptions,
+  type EditScope,
   type NamedOption,
+  type ScopeResult,
   type ServiceOptions,
   type StatusPreview,
   type StatusPreviewResponse,
@@ -36,7 +41,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -44,6 +48,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney, formatTimeRange } from '@/lib/format';
@@ -51,9 +56,13 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { NotesSection } from '@/components/notes/notes-section';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { AddStandingDialog } from '@/components/add-standing-dialog';
+import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -62,6 +71,7 @@ import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 export const NO_SERVICE = '__none__';
+const CURRENT_STAFF = '__current__';
 
 // ─── Form state (local time; the browser is expected to be in the clinic's time zone) ───
 
@@ -78,6 +88,8 @@ interface FormState {
   room: string;
   /** Non-null only when the person picked a status different from the preselected one. */
   status: string | null;
+  /** A new therapist (our staff id); null keeps the session's own. */
+  staffId: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -96,6 +108,7 @@ function toForm(a: AppointmentDetail): FormState {
     location: a.location ?? '',
     room: a.room ?? '',
     status: null,
+    staffId: null,
   };
 }
 
@@ -119,6 +132,7 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     location: f.location.trim() || null,
     room: f.room.trim() || null,
     ...(f.status !== null ? { status: f.status } : {}),
+    ...(f.staffId !== null ? { staffId: f.staffId } : {}),
   };
 }
 
@@ -186,7 +200,10 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
   return (
     <div className="rounded-lg border border-t-4 border-t-primary bg-card p-4 shadow-xs">
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-lg leading-tight font-semibold break-words">{a.clientName ?? 'No client'}</p>
+        <p className="min-w-0 text-lg leading-tight font-semibold break-words">
+          {a.clientName ?? 'No client'}
+          <RecurringMark kind={a.recurring} className="ml-1.5 align-[-1px]" />
+        </p>
         {a.serviceName && (
           <Badge variant="outline" className="max-w-40 shrink-0 border-transparent bg-primary/10 text-primary" title={a.serviceName}>
             <span className="truncate">{a.serviceName}</span>
@@ -210,6 +227,22 @@ export type ComboOption = NamedOption & {
   note?: string;
   disabled?: boolean;
   icon?: ReactNode;
+};
+
+/** How a {@link Combobox} narrows its list, e.g. to the therapists who offer the chosen service. */
+export type ComboNarrow = {
+  /** Changes when the narrowing does (e.g. the service id); the list then starts narrowed again. */
+  key: string;
+  /** Options to keep when narrowed. */
+  keep: (id: string) => boolean;
+  /** Button that turns the narrowing off, e.g. "Show all therapists". The count of hidden options is added. */
+  allLabel: string;
+  /** Button that turns it back on, e.g. "Only therapists who offer this service". */
+  onlyLabel: string;
+  /** Shown when nothing narrowed matches. */
+  emptyText?: string;
+  /** Note on a current pick that falls outside the narrowing. */
+  outsideNote?: string;
 };
 
 /**
@@ -238,11 +271,25 @@ export function Combobox(props: {
   disabled?: boolean;
   'aria-label'?: string;
   className?: string;
+  /** Show only some options (e.g. therapists who offer the chosen service), with a button to show everyone. */
+  narrow?: ComboNarrow;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  // A new narrowing (another service) starts narrowed again.
+  const narrowKey = props.narrow?.key;
+  useEffect(() => setShowAll(false), [narrowKey]);
   const all = [...props.options, ...(props.groups ?? []).flatMap((g) => g.options), ...(props.hidden?.options ?? [])];
   const selected = all.find((o) => o.id === props.value);
+  const narrowing = !!props.narrow && !showAll;
+  // The current pick always stays listed, even when it falls outside the narrowing.
+  const kept = (o: ComboOption) => !props.narrow || o.id === props.value || props.narrow.keep(o.id);
+  const shown = (list: ComboOption[]) =>
+    !narrowing
+      ? list
+      : list.filter(kept).map((o) => (props.narrow!.keep(o.id) || !props.narrow!.outsideNote ? o : { ...o, note: o.note ? `${o.note}, ${props.narrow!.outsideNote}` : props.narrow!.outsideNote }));
+  const outside = props.narrow ? all.filter((o) => !kept(o)).length : 0;
   const item = (o: ComboOption) => (
     <CommandItem
       key={o.id}
@@ -289,11 +336,20 @@ export function Combobox(props: {
         <Command filter={matchesName}>
           <CommandInput placeholder={props.searchPlaceholder ?? 'Search…'} value={search} onValueChange={setSearch} />
           <CommandList>
-            <CommandEmpty>No match.</CommandEmpty>
-            {props.options.length > 0 && <CommandGroup>{props.options.map(item)}</CommandGroup>}
-            {props.groups?.map((g) => g.options.length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{g.options.map(item)}</CommandGroup>)}
-            {props.hidden && search.trim() && props.hidden.options.length > 0 && <CommandGroup heading={props.hidden.heading}>{props.hidden.options.map(item)}</CommandGroup>}
+            <CommandEmpty>{narrowing && props.narrow!.emptyText ? props.narrow!.emptyText : 'No match.'}</CommandEmpty>
+            {shown(props.options).length > 0 && <CommandGroup>{shown(props.options).map(item)}</CommandGroup>}
+            {props.groups?.map((g) => shown(g.options).length > 0 && <CommandGroup key={g.heading} heading={g.heading}>{shown(g.options).map(item)}</CommandGroup>)}
+            {props.hidden && search.trim() && shown(props.hidden.options).length > 0 && (
+              <CommandGroup heading={props.hidden.heading}>{shown(props.hidden.options).map(item)}</CommandGroup>
+            )}
           </CommandList>
+          {props.narrow && (showAll || outside > 0) && (
+            <div className="border-t p-1">
+              <Button type="button" variant="ghost" size="sm" className="w-full justify-start font-normal text-muted-foreground" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? props.narrow.onlyLabel : `${props.narrow.allLabel} (${outside} more)`}
+              </Button>
+            </div>
+          )}
         </Command>
       </PopoverContent>
     </Popover>
@@ -310,6 +366,8 @@ export function TagPicker(props: {
   searchPlaceholder?: string;
   unknownLabel?: string;
   disabled?: boolean;
+  /** Name for openFill (missing-info.tsx). */
+  fill?: string;
   /** Optional symbol and hover text per picked badge (e.g. where a service came from). */
   tagDecor?: (id: string) => { icon?: ReactNode; title?: string; className?: string } | undefined;
 }) {
@@ -320,7 +378,7 @@ export function TagPicker(props: {
     <div className="space-y-2">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button id={props.id} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
+          <Button id={props.id} data-fill={props.fill} variant="outline" role="combobox" aria-expanded={open} className="w-full justify-between font-normal" disabled={props.disabled}>
             <span className="text-muted-foreground">{props.value.length ? `${props.value.length} selected` : (props.placeholder ?? 'Add tags')}</span>
             <ChevronsUpDown className="text-muted-foreground" aria-hidden="true" />
           </Button>
@@ -390,13 +448,6 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(a.workspaceId)}`),
     staleTime: 5 * 60_000,
   });
-  const services = useQuery({
-    queryKey: ['appointment-services', a.workspaceId, form.clientId],
-    queryFn: () =>
-      api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}`),
-    enabled: !!form.clientId,
-    staleTime: 5 * 60_000,
-  });
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
@@ -411,15 +462,56 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     retry: false,
   });
 
+  // Changing the therapist creates the session for them and deletes the old one: needs both rights.
+  const canCreate = useCan('appointments.create');
+  const canDelete = useCan('appointments.delete');
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId;
+  const staffOptions = useQuery({
+    queryKey: ['appointments', 'create-options'],
+    queryFn: () => api<CreateOptions>('/appointments/create-options'),
+    enabled: canChangeStaff,
+    staleTime: 5 * 60_000,
+  });
+  const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
+  // Services follow the client and the therapist: the one picked, else the session's own (found by name).
+  const serviceStaffId = form.staffId ?? therapists.find((s) => s.name === a.staffName)?.id ?? null;
+  const services = useQuery({
+    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId],
+    queryFn: () =>
+      api<ServiceOptions>(
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}`,
+      ),
+    enabled: !!form.clientId,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
+  });
+  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}`);
+  const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
+
+  // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).
+  const series = useSeries(a, 'appointments.edit');
+  const scopeState = useScopeState(a.id);
+  const [asking, setAsking] = useState(false);
+
   const save = useMutation({
-    mutationFn: (u: AppointmentUpdate) => api<AppointmentDetail>(`/appointments/${a.id}`, { method: 'PATCH', body: u }),
-    onSuccess: (saved) => {
+    mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
+      api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
+        method: 'PATCH',
+        body: v.scope && v.scope !== 'one' ? { ...v.u, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
+      }),
+    onSuccess: ({ series: result, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
-      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+      queryClient.setQueryData(['appointments', 'detail', saved.id], saved);
+      // Other sessions may have changed too: their details are stale.
+      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
-      toast.success('Saved to Clockify.');
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
+      if (result) showScopeResult(result, 'changed');
+      else toast.success('Saved to Clockify.');
+      setAsking(false);
       onDone(saved);
     },
+    onError: () => setAsking(false),
   });
 
   const start = startOf(form);
@@ -440,6 +532,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         })
       : null;
   const update = toUpdate(form);
+  const waitingForSeries = series.isLoading;
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
   const yesterday = toInputDate(addDays(new Date(), -1));
@@ -451,7 +544,10 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
-        if (update && dirty && !roomBlocked && !closedBlocked) save.mutate(update);
+        if (!update || !dirty || roomBlocked || closedBlocked || waitingForSeries) return;
+        // Moving it to another client changes only this session.
+        if (series.data?.kind && form.clientId === initial.clientId) setAsking(true);
+        else save.mutate({ u: update });
       }}
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-4">
@@ -503,23 +599,45 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           {services.isPending && form.clientId ? (
             <Skeleton className="h-9 w-full" />
           ) : (
-            <Select value={form.serviceId ?? NO_SERVICE} onValueChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}>
-              <SelectTrigger id={`${ids}-service`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_SERVICE}>
-                  <span className="text-muted-foreground">No service</span>
-                </SelectItem>
-                {(services.data?.services ?? []).map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              id={`${ids}-service`}
+              value={form.serviceId ?? NO_SERVICE}
+              options={[{ id: NO_SERVICE, name: 'No service' }, ...(services.data?.services ?? [])]}
+              narrow={servicesNarrow}
+              placeholder="Pick a service"
+              searchPlaceholder="Search services…"
+              onChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
+            />
           )}
         </div>
+
+        {canChangeStaff && (
+          <div className="space-y-1.5">
+            <HelpTarget help={APPOINTMENTS_HELP.changeTherapist}>
+              <Label htmlFor={`${ids}-staff`}>Therapist</Label>
+            </HelpTarget>
+            {staffOptions.isPending ? (
+              <Skeleton className="h-9 w-full" />
+            ) : staffOptions.isError ? (
+              <p className="text-xs text-muted-foreground">Couldn’t load therapists. The therapist stays as it is.</p>
+            ) : (
+              <Combobox
+                id={`${ids}-staff`}
+                value={form.staffId ?? CURRENT_STAFF}
+                options={[
+                  { id: CURRENT_STAFF, name: a.staffName ?? 'Current therapist' },
+                  ...therapists
+                    .filter((s) => s.name !== a.staffName)
+                    .map((s) => ({ id: s.id, name: s.name, note: s.bookingStatus === 'no_new_clients' ? 'no new clients' : undefined })),
+                ]}
+                placeholder="Pick a therapist"
+                searchPlaceholder="Search therapists…"
+                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+              />
+            )}
+            {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between">
@@ -556,18 +674,17 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-start`}>Start</Label>
-            <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+            <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${ids}-end`}>End</Label>
-            <Input
+            <TimeField
               id={`${ids}-end`}
-              type="time"
-              step={60}
+              stepMinutes={1}
               value={end ? hhmmOf(end) : ''}
               disabled={!start}
-              onChange={(e) => {
-                const durationMinutes = durationTo(form.startTime, e.target.value);
+              onChange={(v) => {
+                const durationMinutes = durationTo(form.startTime, v);
                 if (durationMinutes !== null) set({ durationMinutes });
               }}
               required
@@ -611,6 +728,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           // The form's client: moving the session to a client on the avoid list is refused.
           projectId={form.clientId || null}
           service={services.data?.services.find((x) => x.id === form.serviceId)?.name ?? null}
+          staffId={form.staffId}
           onConflict={setUnavailable}
           onClosed={setClosedName}
         />
@@ -687,11 +805,23 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
         <Button type="button" variant="outline" className="max-md:flex-1" onClick={() => onDone()} disabled={save.isPending}>
           Cancel
         </Button>
-        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending}>
+        <Button type="submit" className="max-md:flex-1" disabled={!update || !dirty || !!roomBlocked || closedBlocked || save.isPending || waitingForSeries}>
           <Check aria-hidden="true" />
           {save.isPending ? 'Saving…' : unavailable ? 'Save anyway' : 'Save changes'}
         </Button>
       </SheetFooter>
+      {series.data?.kind && update && (
+        <ScopeDialog
+          open={asking}
+          id={a.id}
+          change={{ start: update.start, end: update.end, location: update.location ?? null }}
+          series={series.data}
+          pending={save.isPending}
+          state={scopeState}
+          onCancel={() => setAsking(false)}
+          onConfirm={(c) => save.mutate({ u: update, scope: c.scope, ids: c.ids })}
+        />
+      )}
     </form>
   );
 }
@@ -709,7 +839,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
+  const canSeeNotes = useCan(NOTE_READ_PERMISSION.appointment);
   const [deleting, setDeleting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
 
@@ -759,6 +891,25 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
           {canPlan && <SessionWarningsSection id={a.id} />}
+          {a.recurring && (
+            <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Repeat className="size-3.5" aria-hidden="true" />
+              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Part of a recurring series">
+                {a.recurring === 'standing' ? 'Part of a standing session' : 'Part of a recurring series'}
+              </HelpTarget>
+            </p>
+          )}
+          {canPlan && a.recurring !== 'standing' && a.projectId && a.taskId && a.endAt && (
+            <div className="mt-3">
+              <HelpTarget help={APPOINTMENTS_HELP.addStanding}>
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                  <Repeat aria-hidden="true" />
+                  Add to standing sessions
+                </Button>
+              </HelpTarget>
+              <AddStandingDialog id={a.id} open={adding} onClose={() => setAdding(false)} />
+            </div>
+          )}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">
               <HelpTarget help={APPOINTMENTS_HELP.assistantMissing} label={NEEDS_ASSISTANT_TEXT}>
@@ -819,6 +970,11 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
               )}
             </DetailRow>
           </div>
+          {canSeeNotes && (
+            <div className="mt-4 border-t pt-4">
+              <NotesSection entityType="appointment" entityId={a.id} recordName={a.clientName ?? 'this appointment'} />
+            </div>
+          )}
         </div>
       )}
       {a && canDelete && (
@@ -835,8 +991,21 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   );
 }
 
-/** The edit form, sliding over the page. Saves to Clockify. */
-export function AppointmentEditSheet({ id, open, onClose }: { id: string | null; open: boolean; onClose: () => void }) {
+/**
+ * The edit form, sliding over the page. Saves to Clockify. A therapist change replaces the session with
+ * a new one (new id): `onReplaced` lets the page follow it.
+ */
+export function AppointmentEditSheet({
+  id,
+  open,
+  onClose,
+  onReplaced,
+}: {
+  id: string | null;
+  open: boolean;
+  onClose: () => void;
+  onReplaced?: (oldId: string, newId: string) => void;
+}) {
   const [dirty, setDirty] = useState(false);
   useEffect(() => setDirty(false), [id, open]);
   const detail = useQuery({ ...detailQuery(id), enabled: open && !!id });
@@ -873,7 +1042,15 @@ export function AppointmentEditSheet({ id, open, onClose }: { id: string | null;
             ))}
           </div>
         ) : (
-          <EditForm key={a.id} a={a} onDirty={setDirty} onDone={onClose} />
+          <EditForm
+            key={a.id}
+            a={a}
+            onDirty={setDirty}
+            onDone={(saved) => {
+              if (saved && saved.id !== a.id) onReplaced?.(a.id, saved.id);
+              onClose();
+            }}
+          />
         )}
       </SheetContent>
     </Sheet>

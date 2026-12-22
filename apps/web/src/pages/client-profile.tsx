@@ -1,8 +1,8 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserX, Users, UsersRound } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail } from '@vitalhis/shared';
+import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
+import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,13 +19,20 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { TherapistLeftCard } from '@/components/caseload/therapist-left-card';
+import { ClientMissingCard, openFill } from '@/components/missing-info';
+import { GenderValue } from '@/components/gender/gender-value';
+import { GENDER_HELP } from '@/components/gender/help';
 import { ScheduleCalendar } from '@/pages/calendar';
 import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { cn } from '@/lib/utils';
+import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
+import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
+import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 
@@ -50,6 +57,7 @@ const initials = (name: string) =>
 export function ClientProfilePage() {
   const allowed = useCan('clients.read');
   const clientId = useProfileClientId();
+  const { listKey } = useProfileList();
   const search = useSearch({ from: '/app/clients/profile' });
   const navigate = useNavigate();
   const detail = useQuery({
@@ -98,8 +106,9 @@ export function ClientProfilePage() {
   if (!detail.data) return <ProfileSkeleton />;
 
   // Replace the history entry, keeping the client in its state.
-  const setTab = (tab: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId }, replace: true });
-  return <Profile c={detail.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
+  const setTab = (tab: ClientProfileTab) => void navigate({ to: '/clients/profile', search: tab === 'overview' ? {} : { tab }, state: { clientId, ...listState(listKey) }, replace: true });
+  // Keyed, so nothing typed or opened for one client carries over to the next.
+  return <Profile key={clientId} c={detail.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
 }
 
 function BackLink() {
@@ -160,6 +169,25 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
   ];
   // A tab this account can't use (e.g. an old link) falls back to Overview.
   const tab = tabs.some((t) => t.id === requested) ? requested : 'overview';
+  // Services are on the Agreed schedule for someone who can plan; phones have the header on Details.
+  const toFill = (key: ClientMissing) => {
+    const header = phone ? 'details' : tab;
+    const tabs: Record<ClientMissing, ClientProfileTab> = {
+      services: canPlan ? 'agreed' : 'services',
+      therapistLeft: 'overview',
+      serviceLocation: 'agreed',
+      goal: 'agreed',
+      standing: 'agreed',
+      availability: 'availability',
+      dyad: 'preferences',
+      sessionDays: 'preferences',
+      contact: header,
+      gender: header,
+      startDate: header,
+    };
+    if (tabs[key] !== tab) onTab(tabs[key]);
+    openFill(key);
+  };
   const toFlags = () => {
     onTab('preferences');
     setTimeout(() => document.getElementById(FLAGS_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -172,7 +200,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} onFill={toFill} />}
         {tab === 'details' && <DetailsTab c={c} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
@@ -263,18 +291,19 @@ function PhoneHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void }) {
       <div className="flex min-w-0 items-center gap-3">
         <BackLink />
         <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight">{c.name}</h1>
-        <CareStatusMenu c={c} />
-      </div>
-      {(hasFlags(c) || c.archived) && (
-        <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
-          {c.archived && (
-            <HelpTarget help={CLIENTS_HELP.archived}>
-              <Badge variant="outline">Archived in Clockify</Badge>
-            </HelpTarget>
-          )}
-          <FlagChips c={c} onFlags={onFlags} />
+        <div className="ml-auto shrink-0">
+          <ProfilePager compact />
         </div>
-      )}
+      </div>
+      <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+        <CareStatusMenu c={c} />
+        {c.archived && (
+          <HelpTarget help={CLIENTS_HELP.archived}>
+            <Badge variant="outline">Archived in Clockify</Badge>
+          </HelpTarget>
+        )}
+        <FlagChips c={c} onFlags={onFlags} />
+      </div>
     </div>
   );
 }
@@ -295,6 +324,7 @@ function DetailsTab({ c }: { c: ClientDetail }) {
               { icon: <CalendarClock />, label: 'Next session', help: CLIENTS_HELP.nextSession, value: <SessionDate iso={c.nextSessionAt} empty="None booked" /> },
               { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
               { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
+              { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} /> },
               { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
               { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
               {
@@ -360,10 +390,13 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         </div>
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.4fr)_repeat(4,minmax(0,1fr))]">
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_repeat(4,minmax(0,1fr))]">
         <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-1">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
+        <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="col-span-2 @lg:col-span-4 @5xl:col-span-1">
+          <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
+        </Fact>
         <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate}>
           <StartDateValue c={c} />
         </Fact>
@@ -421,16 +454,22 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
   );
 }
 
-function OverviewTab({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void }) {
+function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
+  // Has a card of its own, naming who left.
+  const missing = c.missing.filter((k) => k !== 'therapistLeft');
+  const [openId, setOpenId] = useState<string | null>(null);
   return (
-    <div className="space-y-4">
+    <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
+      <TherapistLeftCard c={c} />
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
+      {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
+      {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} />}
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
         </CardContent>
       </Card>
-    </div>
+    </OverviewWithAppointment>
   );
 }
 

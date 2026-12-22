@@ -2,6 +2,10 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
 export const SCHEDULE_HELP = {
+  therapistByService: {
+    title: 'Therapist',
+    body: 'Once a service is picked, only the therapists who offer it are listed (their Services offered on the Staff page). To pick someone else, such as a cover therapist, press Show all therapists at the bottom of the list.',
+  },
   agreedSchedule: {
     title: 'Agreed schedule',
     body: 'What was agreed with the family when the client started: how much therapy they get each week, and the regular weekly sessions that deliver it. Weekly drafts will be built from it.',
@@ -30,6 +34,11 @@ export const SCHEDULE_HELP = {
     title: 'Draft week',
     body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the standing sessions, then fix the week for time off, cancellations and make-ups.',
     note: 'Goal ticks and therapists’ hours count draft sessions together with those already in Clockify.',
+  },
+  draftWeekPerson: {
+    title: 'Draft week',
+    body: 'This person’s sessions in the week’s draft. The draft is one plan for the whole clinic, kept in VitalHIS until it’s published to Clockify; here you see and change only their part.',
+    note: 'Marking the week ready, publishing and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
   },
   newDraft: {
     title: 'New draft',

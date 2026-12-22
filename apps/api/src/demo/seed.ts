@@ -63,6 +63,9 @@ const ownerId = await createUser(db, { email, name: 'Dev Owner', role: 'owner', 
   if (hash) await q(`UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id`, [hash, ownerId]);
 }
 
+// A made-up second owner, for scripts and tools that take the screenshots. The demo database is local only.
+await createUser(db, { email: 'demo@example.test', name: 'Demo Manager', role: 'owner', password: 'demo-clinic-local' }, { userId: null, via: 'cli' });
+
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
 await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
@@ -153,6 +156,9 @@ const STAFF: StaffSeed[] = [
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
   // Mornings only, so sick-day cover has one session with someone free and one without.
   { name: 'Tess Nolan', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('08:30', '13:00', 'Main Clinic'), startedYearsAgo: 1 },
+  // Two more supervisors: one to hand clients to, and one who has left with clients still theirs.
+  { name: 'Marcus Bell', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 2 },
+  { name: 'Dana Whitfield', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), lastDay: addDays(today, -4), startedYearsAgo: 4 },
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
@@ -199,6 +205,12 @@ for (const [i, [name, care]] of CLIENTS.entries()) {
   client[name.slice(-3, -1)] = { id, project, name };
 }
 const C = (initials: string) => client[initials]!;
+// The gender rule (Settings): made-up genders. Nina and Owen are left out, so the settings page has someone
+// not set. Jade's sessions with Sam break the rule: the sessions to flag.
+for (const [g, names] of [['male', ['Sam Okafor', 'Omar Haddad']], ['female', ['Alex Rivera', 'Priya Shah', 'Jordan Lee', 'Leo Martin', 'Grace Kim', 'Front Desk', 'Tess Nolan']]] as const)
+  for (const n of names) await q(`UPDATE staff SET gender = $2 WHERE id = $1 RETURNING id`, [staff[n]!.id, g]);
+for (const [g, names] of [['male', ['BC', 'DB', 'FW', 'IM', 'KB', 'MR', 'LW']], ['female', ['AT', 'CN', 'EF', 'HI', 'JW', 'LC', 'NP', 'MS']]] as const)
+  for (const c of names) await q(`UPDATE clients SET gender = $2 WHERE id = $1 RETURNING id`, [C(c).id, g]);
 // Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
 for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
   await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);
@@ -219,8 +231,8 @@ const PARENTS: [client: string, name: string, relationship: string, email: strin
   ['LC', 'Mei Chen', 'Mother', 'mei.chen@example.com'],
 ];
 for (const [i, [c, name, relationship, email]] of PARENTS.entries())
-  await q(`INSERT INTO client_contacts (client_id, name, relationship, email, created_by, updated_by, created_at) VALUES ($1, $2, $3, $4, $5, $5, now() - make_interval(mins => $6)) RETURNING id`,
-    [C(c).id, name, relationship, email, ownerId, PARENTS.length - i]);
+  await q(`INSERT INTO client_contacts (client_id, name, relationship, email, phone, created_by, updated_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6, now() - make_interval(mins => $7)) RETURNING id`,
+    [C(c).id, name, relationship, email, `(555) 010-${String(i + 101).padStart(4, '0')}`, ownerId, PARENTS.length - i]);
 
 // ---------------------------------------------------------------- standing sessions (the agreed weekly plan)
 type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
@@ -338,6 +350,7 @@ async function entry(c: string | null, service: string, st: string, date: string
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo') RETURNING id`,
     [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw],
   );
+  return clockifyId;
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
 for (const monday of [lastMonday, thisMonday]) {
@@ -367,6 +380,12 @@ for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickl
 // Jade has a different therapist for each service: Sam is kept for OT, and Jordan is preferred for speech.
 for (const [service, who, keep, note] of [['Occupational Therapy - Clinic', 'Sam Okafor', true, null], ['Speech Therapy - Clinic', 'Jordan Lee', false, 'Settles well with her']] as const)
   await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [C('JW').id, svc[service], staff[who]!.id, keep, note, ownerId]);
+// Each client's ABA Supervision has one supervisor, and only they do it. Dana has left: Kai and Mason need someone new.
+await addClientService('KB', 'ABA Supervision');
+await addClientService('MR', 'ABA Supervision');
+for (const [c, who] of [['AT', 'Priya Shah'], ['HI', 'Priya Shah'], ['KB', 'Dana Whitfield'], ['MR', 'Dana Whitfield']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, created_by) VALUES ($1, $2, $3, true, $4) RETURNING id`, [C(c).id, svc['ABA Supervision'], staff[who]!.id, ownerId]);
+await q(`UPDATE staff SET active = false, last_day_done = last_day WHERE id = $1 RETURNING id`, [staff['Dana Whitfield']!.id]);
 // Grouping: Jade and Liam are siblings; Jade's OT and speech belong on one day.
 await q(`UPDATE clients SET sibling_group = gen_random_uuid() WHERE id = $1 RETURNING id`, [C('JW').id]);
 await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients WHERE id = $2) WHERE id = $1 RETURNING id`, [C('LW').id, C('JW').id]);
@@ -429,8 +448,13 @@ for (const r of standingRows) {
 await q(`UPDATE staff_availability_schedules SET locked_until = ends_on WHERE label = 'This term' RETURNING id`);
 await q(`UPDATE staff SET user_id = $1 WHERE id = $2 RETURNING id`, [ownerId, staff['Omar Haddad']!.id]);
 const omarFrom = addDays(nextMonday, 14);
+// Booked in one go before weekly bookings made standing sessions: an old series, which "Add to standing sessions" turns into one.
+const imSeries = String(await one(`SELECT gen_random_uuid() AS id`));
 for (let w = 2; w <= 5; w++)
-  for (const wd of [1, 3]) await entry('IM', 'ABA Direct - Online', 'Omar Haddad', dayOf(addDays(nextMonday, 7 * (w - 1)), wd), '16:00', 60, null, null);
+  for (const wd of [1, 3]) {
+    const clockifyId = await entry('IM', 'ABA Direct - Online', 'Omar Haddad', dayOf(addDays(nextMonday, 7 * (w - 1)), wd), '16:00', 60, null, null);
+    await q(`INSERT INTO booked_series_entries (workspace_id, clockify_entry_id, series_id, created_by) VALUES ($1, $2, $3, $4) RETURNING series_id`, [DEMO_WORKSPACE, clockifyId, imSeries, ownerId]);
+  }
 const omarReq = await one(
   `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, status, note, created_by, created_at)
    VALUES ($1, 'Winter term', $2, 'pending', 'Evening classes start in January, so I can only work later.', $3, now() - interval '2 days') RETURNING id`,

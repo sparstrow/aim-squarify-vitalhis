@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const CLIENTS_HELP = {
   contacts: {
     title: 'Parents and contacts',
-    body: 'The parents or guardians the clinic writes to, with their email. When an email comes in from a parent, search their name or email on the Clients page to find the child.',
+    body: 'The parents or guardians the clinic writes to, with their email and phone number. When an email comes in from a parent, search their name or email on the Clients page to find the child.',
     note: 'Kept in VitalHIS only, not in Clockify. Add as many as the family needs.',
   },
   parentName: {
@@ -67,8 +67,8 @@ export const CLIENTS_HELP = {
   },
   dyad: {
     title: 'Dyad',
-    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes make a dyad; anything else is shown as double-booked.',
-    note: 'Sick-day cover only suggests a dyad for clients set to Yes. Kept in VitalHIS only.',
+    body: 'Whether this client can share a therapist with another client at the same time. Only two clients set to Yes, in the same service that allows dyads (such as ABA Direct), make a dyad; anything else is shown as double-booked.',
+    note: 'Sick-day cover only suggests a dyad for clients set to Yes in a service that allows dyads. Kept in VitalHIS only.',
     options: [
       { value: 'unset', label: 'Not set', desc: 'Nobody has said yet, so no dyads are suggested.' },
       { value: 'yes', label: 'Yes', desc: 'Can share a therapist.' },
@@ -80,6 +80,11 @@ export const CLIENTS_HELP = {
     title: 'Start date',
     body: 'The day this client starts service. Standing sessions start from it, and sessions made ahead automatically never come before it.',
     note: 'It can’t be after the last day. Sessions already booked in Clockify are not changed.',
+  },
+  missing: {
+    title: 'Missing information',
+    body: 'What scheduling needs to know about this client and nobody has filled in yet. Each gap turns off a check or leaves them out of something, so filling it in can change what the app suggests and warns about.',
+    note: 'Open the client’s profile: the same list is on Overview, and clicking an item takes you to where it’s filled in. Nothing counts as missing for clients who stopped service or are archived.',
   },
   lastDay: {
     title: 'Last day',
@@ -116,6 +121,15 @@ export const CLIENTS_HELP = {
     title: 'Where a service came from',
     body: 'The small symbol on each service shows how it got on the list: added by a person, added by a person and used in sessions, or added automatically from Clockify sessions. An amber warning means it needs review.',
     note: 'Hover a service to see how many sessions use it and when the last one was.',
+  },
+  serviceHold: {
+    title: 'Service on hold',
+    body: 'This one service is paused, for example while the family is away or between programs. Their other services carry on. New drafts leave it out until someone confirms with the family and presses Resume. A reminder is raised a week before the return date.',
+    note: 'Needs the “Edit clients” permission to change.',
+  },
+  serviceEnded: {
+    title: 'Service ended',
+    body: 'This service finished on that day. Sessions after it are no longer made; the service stays listed so the clinic knows what they used to take. Bring back undoes it.',
   },
   serviceReview: {
     title: 'Services that need review',

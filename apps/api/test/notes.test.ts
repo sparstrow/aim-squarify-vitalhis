@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { notesQueryResponseSchema, notesResponseSchema, type Note, type NoteWithEntity } from '@vitalhis/shared';
+import { noteRecordsResponseSchema, notesQueryResponseSchema, notesResponseSchema, type Note, type NoteWithEntity } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
 
@@ -130,7 +130,7 @@ describe('record notes', () => {
     expect((await req('POST', '/api/notes/query', staff, {})).statusCode).toBe(403);
 
     const missing = '00000000-0000-0000-0000-000000000000';
-    for (const type of ['client', 'staff', 'location', 'service'] as const) {
+    for (const type of ['client', 'staff', 'location', 'service', 'appointment'] as const) {
       expect((await req('GET', `/api/notes/${type}/${missing}`, sched)).statusCode).toBe(404);
       expect((await req('POST', `/api/notes/${type}/${missing}`, sched, { body: 'Nope' })).statusCode).toBe(404);
     }
@@ -216,16 +216,16 @@ describe('record notes', () => {
     const allRes = await req('POST', '/api/notes/query', sched, {});
     expect(allRes.statusCode).toBe(200);
     const all = notesQueryResponseSchema.parse(allRes.json());
-    expect(all.types).toEqual(['client', 'staff', 'location', 'service']);
+    expect(all.types).toEqual(['client', 'staff', 'location', 'service', 'appointment']);
     expect(all.counts).toEqual({ total: 7, invalid: 2 });
     expect(all.authors.map((a) => a.id).sort()).toEqual([acctId, schedId].sort());
     // Staff uses full_name when set, else name.
     const jordanNote = all.notes.find((n: NoteWithEntity) => n.entity.id === staffRecId);
     const caseyNote = all.notes.find((n: NoteWithEntity) => n.entity.id === staffNoFullNameId);
-    expect(jordanNote?.entity).toEqual({ type: 'staff', id: staffRecId, name: 'Jordan Therapist' });
-    expect(caseyNote?.entity).toEqual({ type: 'staff', id: staffNoFullNameId, name: 'Casey Short' });
+    expect(jordanNote?.entity).toEqual({ type: 'staff', id: staffRecId, name: 'Jordan Therapist', session: null });
+    expect(caseyNote?.entity).toEqual({ type: 'staff', id: staffNoFullNameId, name: 'Casey Short', session: null });
     // Newest first: service note was added last.
-    expect(all.notes[0]!.entity).toEqual({ type: 'service', id: serviceId, name: 'Speech Therapy' });
+    expect(all.notes[0]!.entity).toEqual({ type: 'service', id: serviceId, name: 'Speech Therapy', session: null });
 
     // Type filter.
     const onlyLoc = await req('POST', '/api/notes/query', sched, { types: ['location'] });
@@ -275,5 +275,73 @@ describe('record notes', () => {
     // Cannot invalidate a client note without clients.read even if holding locations.read.
     const clientNoteId = all.notes.find((n: NoteWithEntity) => n.entity.type === 'client')!.id;
     expect((await req('POST', `/api/notes/${clientNoteId}/invalidate`, staff, { reason: 'Sneaky' })).statusCode).toBe(403);
+  });
+});
+
+describe('appointment notes', () => {
+  const session = async (clockifyId: string, startAt: string, ws = WS, client: string | null = 'Ana Child') =>
+    (
+      await t.db.query<{ id: string }>(
+        `INSERT INTO clockify_time_entries (workspace_id, clockify_id, project_name, task_name, user_name, start_at, end_at, raw, source_hash)
+         VALUES ($1, $2, $3, 'OT', 'Jordan T.', $4::timestamptz, $4::timestamptz + interval '1 hour', '{}', 'x') RETURNING id`,
+        [ws, clockifyId, client, startAt],
+      )
+    ).rows[0]!.id;
+  let late: string;
+  let early: string;
+
+  beforeAll(async () => {
+    // 11 PM on Mar 3 and 9 AM on Mar 4 in the clinic (Toronto): different days there, the same day in UTC.
+    late = await session('e-late', '2026-03-04T04:00:00Z');
+    early = await session('e-early', '2026-03-04T14:00:00Z', WS, null);
+    await session('e-other', '2026-03-04T15:00:00Z', OTHER_WS);
+  });
+
+  it('lists records to add a note to, appointments by clinic day', async () => {
+    const list = async (path: string, who = sched) => {
+      const res = await req('GET', `/api/notes/records/${path}`, who);
+      expect(res.statusCode).toBe(200);
+      return noteRecordsResponseSchema.parse(res.json()).records;
+    };
+    expect(await list('appointment?date=2026-03-03')).toEqual([
+      { id: late, name: 'Ana Child', session: { startAt: '2026-03-04T04:00:00.000Z', serviceName: 'OT', staffName: 'Jordan T.' } },
+    ]);
+    expect((await list('appointment?date=2026-03-04')).map((r) => [r.id, r.name])).toEqual([[early, 'No client']]);
+    expect(await lastAudit('notes.records_viewed')).toEqual({ entity_type: 'appointment', entity_id: null, metadata: { count: 1 } });
+    expect(await list('client')).toEqual([{ id: clientId, name: 'Ana Child', session: null }]);
+    expect((await list('staff')).map((r) => r.name)).toEqual(['Casey Short', 'Jordan Therapist']);
+    expect((await list('service')).map((r) => r.id)).toEqual([serviceId]);
+    expect((await list('location')).map((r) => r.id)).toContain(locationId);
+    expect((await req('GET', '/api/notes/records/appointment?date=tomorrow', sched)).statusCode).toBe(400);
+  });
+
+  it('needs access to all sessions, not only one’s own', async () => {
+    expect((await req('GET', `/api/notes/appointment/${late}`, staff)).statusCode).toBe(403);
+    expect((await req('POST', `/api/notes/appointment/${late}`, staff, { body: 'No' })).statusCode).toBe(403);
+    expect((await req('GET', '/api/notes/records/appointment', staff)).statusCode).toBe(403);
+    expect((await req('GET', '/api/notes/records/client', staff)).statusCode).toBe(403);
+  });
+
+  it('adds, lists and keeps notes of a session deleted in Clockify', async () => {
+    const added = await req('POST', `/api/notes/appointment/${late}`, sched, { body: 'Parent will be ten minutes late' });
+    expect(added.statusCode).toBe(201);
+    const list = async () => {
+      const res = await req('POST', '/api/notes/query', sched, { types: ['appointment'], search: 'ana child' });
+      return notesQueryResponseSchema.parse(res.json()).notes.map((n) => n.entity);
+    };
+    const entity = { type: 'appointment', id: late, name: 'Ana Child', session: { startAt: '2026-03-04T04:00:00.000Z', serviceName: 'OT', staffName: 'Jordan T.', deleted: false } };
+    expect(await list()).toEqual([entity]);
+
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = $1`, [late]);
+    expect(await list()).toEqual([{ ...entity, session: { ...entity.session, deleted: true } }]);
+    expect((await req('POST', `/api/notes/appointment/${late}`, sched, { body: 'Too late' })).statusCode).toBe(404);
+  });
+
+  it('only lets a note move between appointments, unchanged', async () => {
+    const id = (await t.db.query<{ id: string }>(`SELECT id FROM notes WHERE entity_type = 'appointment'`)).rows[0]!.id;
+    await expect(t.db.query(`UPDATE notes SET entity_id = $2, body = 'Changed' WHERE id = $1`, [id, early])).rejects.toThrow(/append-only/);
+    await expect(t.db.query(`UPDATE notes SET entity_id = $1 WHERE entity_type = 'client'`, [early])).rejects.toThrow(/append-only/);
+    await t.db.query(`UPDATE notes SET entity_id = $2 WHERE id = $1`, [id, early]);
+    expect((await req('GET', `/api/notes/appointment/${early}`, sched)).json().notes).toHaveLength(1);
   });
 });

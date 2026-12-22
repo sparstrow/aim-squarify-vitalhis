@@ -23,8 +23,23 @@
 
 ### Scheduling rules
 Under **Features**:
+- **No male therapists for female clients** (on by default): new pairs are refused and existing ones flagged. Shows how many sessions break it and who has no gender set; turning it on lists the affected sessions first. See [gender-rule](../gender-rule/README.md).
 - **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, standing and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
 - **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
+
+Under **Appointment warnings** (migration 0078; these used to be fixed in code): which checks give a warning, everywhere warnings show (booking, the session form, calendars, drafts, standing sessions, programs, the upcoming warnings on profiles). All on by default:
+
+| Setting | Key | What it checks |
+|---|---|---|
+| Therapist's hours | `checkHours` | outside the weekly hours, or no hours set |
+| Where the therapist is | `checkWorkLocation` | another location than the hours at that time |
+| Time off waiting for approval | `checkPendingTimeOff` | requested time off; approved time off is always checked |
+| When the client can come | `checkClientAvailability` | outside the client's times |
+| Upcoming warnings: weeks ahead | `warningWeeks` (1–12, default 4) | how far the profile card looks |
+
+The switches change warnings only: the Slot Finder, sick-day cover and Recommend schedule still use hours and client times to look for people. Double bookings, approved time off, first and last days, paused or ended services, full rooms and closed days are facts, not policy, and are always checked.
+
+Under **Limits and reminders** (migration 0078): **Goal tolerance** (`goalToleranceMinutes`, 0–60, 5), **Proposal check weeks** (`proposalCheckWeeks`, 1–12, 4), **Paused service reminder** (`resumeReminderDays`, 1–60, 7), **Leaving soon** (`leavingSoonDays`, 1–180, 30) and **Hours end soon** (`hoursEndSoonDays`, 1–180, 21).
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 
@@ -41,7 +56,7 @@ Off by default: whether staff can use the AI chat. It can't be turned on until a
 Off by default: when turned on, changing a session's [Session Status](../session-status/README.md) in this app also sets whether it is billable and switches to the matching cancellation fee service (with a monthly free emergency cancellation allowance per client). Changes made in Clockify never trigger it. See [cancellation-policy](../cancellation-policy/README.md).
 
 ### Clockify names
-How the app reads Clockify service, tag, and Session Status names (the therapist assistant's service, which services, tags, and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
+How the app reads Clockify service, tag, and Session Status names (the therapist assistant's service, which services, tags, and statuses mean a cancelled session, completed/unconfirmed statuses, other fees, the words that say which therapy a service is, and the words and tags that say a session's setting). See [name-rules](../name-rules/README.md) and [session-status](../session-status/README.md).
 
 ### Notifications
 Which notifications owners and admins get, grouped by module (today **Therapists → A therapist's last day has passed**). See [staff-last-day](../staff-last-day/README.md).
@@ -49,7 +64,7 @@ Which notifications owners and admins get, grouped by module (today **Therapists
 States: loading skeleton, error with retry, no-access for roles without Settings access (`settings.access`) and the page's own permission. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together`, `gender_rule` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 

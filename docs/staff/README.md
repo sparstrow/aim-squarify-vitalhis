@@ -3,11 +3,27 @@
 ## Overview
 Staff are the people who log sessions in Clockify. Clockify's users API doesn't return **limited members**, so staff are found from the **detailed report** instead: every time entry carries the user's id and current name.
 
-Screen: **Staff** (`/staff`), with **Cards** (default) and **List** views switched from the toolbar (remembered per browser in `localStorage` under `vitalhis.staff.layout`). Both views share the same Active / Inactive / All tabs, search, Filter / Advanced, Group by status, sort, saved Views and Export. **Cards** shows a responsive grid of profile cards (initials avatar, status badge, services offered, recent sessions/hours and next/last session) where one tap opens the full profile (`/staff/:id`); grouped views show collapsible headed sections. **List** shows the [table toolkit](../table-toolkit/README.md) with Display (density, column picking, freezing), keyboard shortcuts, bulk select with **Mark active** / **Mark inactive**, and the side details pane. Name cells carry the status badges (Last day, Starts, No new clients, Not bookable; see [staff-profile](../staff-profile/README.md)), and Filter has **Booking** (Open / No new clients / Not bookable) and **Leaving** (Leaving soon = last day within 30 days, or Last day passed). Columns: name, status, services offered, app account, last and next session, sessions and hours in the last 30 days; each one sorts and filters. The ~80 rows are loaded once and filtered in the browser.
+Screen: **Staff** (`/staff`), with **Cards** (default) and **List** views switched from the toolbar (remembered per browser in `localStorage` under `vitalhis.staff.layout`). Both views share the same Active / Inactive / All tabs, search, Filter / Advanced, Group by status, sort, saved Views and Export. **Cards** shows a responsive grid of profile cards (initials avatar, status badge, services offered, recent sessions/hours and next/last session) where one tap opens the full profile (`/staff/:id`); grouped views show collapsible headed sections. **List** shows the [table toolkit](../table-toolkit/README.md) with Display (density, column picking, freezing), keyboard shortcuts, bulk select with **Mark active** / **Mark inactive**, and the side details pane. Name cells carry the status badges (Last day, Starts, No new clients, Not bookable; see [staff-profile](../staff-profile/README.md)), and Filter has **Booking** (Open / No new clients / Not bookable) and **Leaving** (Leaving soon = last day within 30 days (setting **Leaving soon**), or Last day passed). Columns: name, status, services offered, app account, last and next session, sessions and hours in the last 30 days; each one sorts and filters. The ~80 rows are loaded once and filtered in the browser.
 
 **Details pane (List view):** click a row (or Enter on it) to open a pane beside the table, as on Clients: status, app account, services offered (multi-select with **Reset** / **Save services**), last and next session, hours in the last 30 days, the next 5 upcoming sessions and the 10 most recent (date, time, client, service). Esc or the close button shuts it. Users without `staff.edit` see it read-only.
 
 **Profile:** click a card in Cards view, double-click a row in List view, or press **View profile** in the pane, to open the full staff profile (`/staff/:id`) with Overview, Schedule, Availability, Services, Time off and Access tabs. See [staff-profile](../staff-profile/README.md).
+
+## Missing information
+What scheduling needs to know about a therapist and nobody has filled in, in one list like the one for [clients](../clients/README.md#missing-information): `STAFF_MISSING` and `staffMissing()` in `packages/shared/src/staff-missing.ts`. It's worked out from the staff record, so the page, the profile and the export use the same function.
+
+| Item | Missing when |
+|---|---|
+| Services offered | none |
+| Availability | no approved hours in effect today or starting later |
+| Weekly hours goal | neither a least nor a most |
+| Where they work | no settings picked (only while the clinic setting is on) |
+| Gender | not set |
+
+- Nothing counts as missing for people who are inactive, Not bookable or past their last day.
+- **Staff page:** columns **Missing info** (sorts by how many), **Availability** (weekdays of the hours in effect, or the next ones) and **Weekly hours goal**; Booking, Gender, Where they work, Job title, Joined the clinic and Last day under Display. Each has a filter except Job title. Cards show a "N missing" badge. All are in the Excel export.
+- **Profile, Overview tab:** the **Missing information** card; clicking an item opens the tab or pop-up where it's filled in (`apps/web/src/components/missing-info.tsx`).
+- Which things count is clinic policy, kept in code for now; it could become a setting.
 
 ## Where staff come from
 - **Every Clockify sync** (scheduled, manual, CLI) upserts staff from the entries it fetched, inside the same transaction as the sessions. New staff start **active**.
@@ -37,7 +53,7 @@ The **App account** column links a staff member to someone who signs in to Vital
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }] }] }`, sorted by name. |
+| GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }], hoursSchedules: [{ startsOn, endsOn, days }], … }] }`, sorted by name. `days` are the ISO weekdays with approved hours. |
 | GET | `/api/staff/:id/sessions` | `staff.read` | `{ recent (10, newest first), upcoming (5, soonest first) }`, each `{ id, startAt, endAt, durationSeconds, clientName, serviceName }`. Names clients, so audited (`staff.sessions_viewed`: counts only). 404 if the staff member is gone. |
 | PUT | `/api/staff/:id/services` | `staff.edit` | Body `{ serviceIds }` (≤ 100), replaces the set. New picks must be active client services; one already there may stay. 400 `bad_choice` otherwise. No-op (no audit) when unchanged. Returns the member. |
 | GET | `/api/staff/linkable-users` | `staff.edit` | `{ users: [{ id, name, email, role }] }`: active app accounts, for the picker. |

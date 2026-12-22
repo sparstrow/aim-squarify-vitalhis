@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { DYAD_SETTINGS } from './dyad.ts';
+import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
-import { clientGroupingSchema } from './grouping.ts';
+import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
+import { therapistLeftSchema } from './caseload.ts';
+import { CLIENT_MISSING } from './client-missing.ts';
+import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
 
 /**
@@ -40,15 +44,28 @@ export const CLIENT_FILTER_FIELDS = [
   'rateMatch',
   'priceCheck',
   'serviceCheck',
+  'gender',
+  'missing',
+  'dyad',
+  'goal',
+  'standing',
+  'startDate',
+  'availability',
+  'sessionDays',
   'lastSession',
   'nextSession',
 ] as const;
 export type ClientFilterField = (typeof CLIENT_FILTER_FIELDS)[number];
 
+/** Weekly goals, standing sessions and availability: read, filtered and sorted with schedule.plan only. */
+export const CLIENT_PLAN_FIELDS = ['goal', 'standing', 'availability'] as const;
+/** Values of the filters that ask whether something is filled in. */
+export const CLIENT_SET_VALUES = ['set', 'not_set'] as const;
+
 export const CLIENT_GROUP_BY = ['none', 'careStatus', 'priceGroup', 'rateMatch', 'archived'] as const;
 export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
 
-export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'lastSession', 'nextSession'] as const;
+export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'missing', 'gender', 'startDate', 'goal', 'standing', 'lastSession', 'nextSession'] as const;
 export type ClientSortKey = (typeof CLIENT_SORT_KEYS)[number];
 
 export const clientFilterTreeSchema = filterTreeSchema(CLIENT_FILTER_FIELDS);
@@ -80,6 +97,14 @@ export const clientsQuerySchema = z.object({
 });
 export type ClientsQuery = z.input<typeof clientsQuerySchema>;
 
+/** The clients list without its pages: what Previous / Next on a client profile walk through. */
+export const clientsOrderQuerySchema = clientsQuerySchema.omit({ page: true, pageSize: true });
+export type ClientsOrderQuery = z.input<typeof clientsOrderQuerySchema>;
+
+/** Ids only, in list order. */
+export const clientsOrderResponseSchema = z.object({ ids: z.array(z.string().uuid()) });
+export type ClientsOrderResponse = z.infer<typeof clientsOrderResponseSchema>;
+
 export const serviceSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -105,12 +130,33 @@ export const linkedServiceSchema = serviceSchema.extend({
   needsReview: z.boolean(),
   /** Who added or kept it (source = user), when known. */
   addedBy: z.string().nullable(),
+  /** Paused (clients only): `until` is the day the family expects to restart, or null when not known yet. Staff services are always null. */
+  hold: z.object({ until: z.string().nullable() }).nullable(),
+  /** The last day of the service when it has ended (clients only), kept as history. */
+  endedOn: z.string().nullable(),
 });
 export type LinkedService = z.infer<typeof linkedServiceSchema>;
 
 export const SERVICE_REVIEW_ACTIONS = ['remove', 'keep'] as const;
 export const serviceReviewActionSchema = z.object({ action: z.enum(SERVICE_REVIEW_ACTIONS) });
 export type ServiceReviewAction = z.infer<typeof serviceReviewActionSchema>;
+
+/** Pause one service of a client. `until` (a day today or later) is when they expect to restart; null = not known yet. */
+export const serviceHoldSchema = z.object({
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Also remove the unpublished draft sessions that fall in the pause (needs schedule access). Booked sessions are cancelled or deleted separately. */
+  cleanup: z.boolean().optional(),
+});
+export type ServiceHold = z.infer<typeof serviceHoldSchema>;
+/** End one service of a client on a day (they keep what they had up to then); null brings it back. */
+export const serviceEndSchema = z.object({
+  endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  /** Also end the standing sessions and remove the draft sessions after that day (needs schedule access). Booked sessions are deleted separately. */
+  cleanup: z.boolean().optional(),
+});
+export type ServiceEnd = z.infer<typeof serviceEndSchema>;
+export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;
@@ -136,6 +182,8 @@ export const clientSchema = z.object({
   lastDay: z.string().nullable(),
   /** The day they start service (YYYY-MM-DD), or null. Standing sessions start from it by default. */
   startDate: z.string().nullable(),
+  /** Set on the profile; null = not set (the gender rule then checks nothing). */
+  gender: z.enum(GENDERS).nullable(),
   services: z.array(linkedServiceSchema),
   /** The price group the client is on (set here), or null. */
   priceGroup: priceGroupRefSchema.nullable(),
@@ -146,6 +194,10 @@ export const clientSchema = z.object({
   /** Latest session that has started, and the next one ahead (sessions logged ahead in Clockify). */
   lastSessionAt: z.string().nullable(),
   nextSessionAt: z.string().nullable(),
+  /** Can share a therapist with another client (see dyad.ts). Null = not set. */
+  dyad: z.enum(DYAD_SETTINGS).nullable(),
+  /** What scheduling needs and isn't filled in (client-missing.ts). Only what the reader may see. */
+  missing: z.array(z.enum(CLIENT_MISSING)),
 });
 export type Client = z.infer<typeof clientSchema>;
 
@@ -153,6 +205,17 @@ export type Client = z.infer<typeof clientSchema>;
 export const clientListRowSchema = clientSchema.extend({
   contact: z.object({ name: z.string(), email: z.string().nullable() }).nullable(),
   contactCount: z.number().int(),
+  sessionDays: z.enum(SESSION_DAYS).nullable(),
+  /** Not ended; null without schedule.plan. */
+  plan: z
+    .object({
+      goals: z.array(z.object({ service: z.string(), unit: z.enum(['hours', 'sessions'] satisfies GoalUnit[]), amount: z.number() })),
+      /** Standing sessions a week, running or starting later. */
+      standing: z.number().int(),
+      /** ISO weekdays they can come, 1 = Monday. */
+      availability: z.array(z.number().int()),
+    })
+    .nullable(),
 });
 export type ClientListRow = z.infer<typeof clientListRowSchema>;
 
@@ -207,6 +270,14 @@ export const clientsFacetsResponseSchema = z.object({
   rateMatch: z.array(clientFacetOptionSchema),
   priceCheck: z.array(clientFacetOptionSchema),
   serviceCheck: z.array(clientFacetOptionSchema),
+  gender: z.array(clientFacetOptionSchema),
+  missing: z.array(clientFacetOptionSchema),
+  dyad: z.array(clientFacetOptionSchema),
+  sessionDays: z.array(clientFacetOptionSchema),
+  /** Empty without schedule.plan. */
+  goal: z.array(clientFacetOptionSchema),
+  standing: z.array(clientFacetOptionSchema),
+  availability: z.array(clientFacetOptionSchema),
 });
 export type ClientsFacetsResponse = z.infer<typeof clientsFacetsResponseSchema>;
 
@@ -230,9 +301,9 @@ export const clientRateSchema = z.object({
 export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
-  /** Can share a therapist with another client (see dyad.ts). Null = not set. */
-  dyad: z.enum(DYAD_SETTINGS).nullable(),
   flags: clientFlagsSchema,
+  /** Services whose kept therapist has left with nobody taking over. */
+  therapistLeft: z.array(therapistLeftSchema),
   grouping: clientGroupingSchema,
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),
@@ -275,15 +346,48 @@ export const clientBulkUpdateSchema = z.object({
       careStatus: z.enum(CARE_STATUSES).optional(),
       /** A price group id, or null to clear. */
       priceGroupId: z.string().uuid().nullable().optional(),
+      /** null clears it. */
+      gender: z.enum(GENDERS).nullable().optional(),
       /** Add these services to every client, or remove them. */
       services: z
         .object({ mode: z.enum(['add', 'remove']), serviceIds: z.array(z.string().uuid()).min(1).max(50) })
         .optional(),
     })
-    .refine((c) => c.careStatus !== undefined || c.priceGroupId !== undefined || c.services !== undefined, {
+    .refine((c) => c.careStatus !== undefined || c.priceGroupId !== undefined || c.services !== undefined || c.gender !== undefined, {
       message: 'Pick at least one change.',
     }),
 });
 export type ClientBulkUpdate = z.infer<typeof clientBulkUpdateSchema>;
-export const clientBulkResultSchema = z.object({ updated: z.number().int(), unchanged: z.number().int() });
+export const clientBulkResultSchema = z.object({
+  updated: z.number().int(),
+  unchanged: z.number().int(),
+  /** Sessions ahead the gender rule flags because of this edit. */
+  flagged: z.number().int(),
+});
 export type ClientBulkResult = z.infer<typeof clientBulkResultSchema>;
+
+/**
+ * What is still planned for a client's service in the window a pause or an end covers: sessions
+ * already booked in Clockify that haven't happened yet, sessions in unpublished drafts, and (ending
+ * only) standing sessions that carry on. Booked sessions are split by the clinic's notice hours: a
+ * session that starts sooner than that is a late cancellation.
+ */
+export const servicePlansSchema = z.object({
+  standing: z.number().int(),
+  drafts: z.number().int(),
+  booked: z.number().int(),
+  /** Booked sessions that start within the notice hours (a client cancelling now is late). */
+  bookedLate: z.number().int(),
+  /** The booked ones this user may cancel or delete, capped; `booked` is the full count. Empty without edit or delete access. */
+  bookedIds: z.array(z.string().uuid()),
+  /** Of those, the late ones. */
+  lateIds: z.array(z.string().uuid()),
+  canPlan: z.boolean(),
+  canDeleteBooked: z.boolean(),
+  /** May cancel them (change their status) and the Session Status field is set up in Clockify. */
+  canCancelBooked: z.boolean(),
+  noticeHours: z.number().int(),
+  /** The statuses a client cancellation is saved as (from the cancellation policy). */
+  statuses: z.object({ onTime: z.string(), late: z.string() }),
+});
+export type ServicePlans = z.infer<typeof servicePlansSchema>;

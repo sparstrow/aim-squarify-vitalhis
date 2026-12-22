@@ -237,6 +237,26 @@ describe('edit options', () => {
 });
 
 describe('editing', () => {
+  it('refuses moving a male therapist’s session to a female client; other edits to a pair already booked are fine', async () => {
+    const id = await rowId();
+    for (const p of ['p1', 'p2']) await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING`, [WS, p]);
+    const genders = async (staff: string | null, client: string | null, project: string) => {
+      await t.db.query(`UPDATE staff SET gender = $1`, [staff]);
+      await t.db.query(`UPDATE clients SET gender = $1 WHERE clockify_project_id = $2`, [client, project]);
+    };
+    await genders('male', 'female', 'p2');
+    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3' });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('gender_rule');
+    expect((await lastAudit()).metadata).toMatchObject({ reason: 'gender_rule' });
+    expect(fake.updates).toHaveLength(0);
+    await genders('male', null, 'p2');
+    await genders('male', 'female', 'p1');
+    expect((await patch(id, { ...base, room: 'Room 9' })).statusCode).toBe(200);
+    await genders(null, null, 'p1');
+    await t.db.query(`DELETE FROM clients WHERE clockify_project_id IN ('p1', 'p2')`);
+  });
+
   it('writes the change to Clockify, keeping notes and other custom fields, and updates our copy', async () => {
     const id = await rowId();
     const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', start: at(1), end: at(2.5), billable: false, tagIds: ['g2'], location: '  Mississauga ', room: 'Room 2' });
@@ -654,9 +674,9 @@ describe('booking new sessions', () => {
 
   it('lists the therapists who can be booked', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner });
-    expect(res.json()).toEqual({ staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS, bookingStatus: 'open', workSettings: [] }], workspaceIds: [WS] });
+    expect(res.json()).toEqual({ autoSessionsOn: false, staff: [{ id: await staffId(), name: 'Therapist One', workspaceId: WS, bookingStatus: 'open', workSettings: [] }], workspaceIds: [WS] });
     await t.db.query(`UPDATE staff SET active = false WHERE clockify_user_id = 'u1'`);
-    expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ staff: [], workspaceIds: [WS] });
+    expect((await t.app.inject({ method: 'GET', url: '/api/appointments/create-options', headers: owner })).json()).toEqual({ autoSessionsOn: false, staff: [], workspaceIds: [WS] });
     expect((await book({ sessions: [{ start: ahead(90), end: ahead(90, 1) }] })).statusCode).toBe(404);
     await t.db.query(`UPDATE staff SET active = true, booking_status = 'open' WHERE clockify_user_id = 'u1'`);
   });
@@ -673,10 +693,11 @@ describe('booking new sessions', () => {
       bookingNote: null,
       wrongSetting: null,
       excluded: false,
+      genderRule: false,
       keep: null,
       results: [
-        { conflict: null, hoursSet: false, booked: 1, dyad: null, clientAway: false, closed: null, outsideAvailability: false, onHold: false, workLocation: null },
-        { conflict: null, hoursSet: false, booked: 0, dyad: null, clientAway: false, closed: null, outsideAvailability: false, onHold: false, workLocation: null },
+        { conflict: null, hoursSet: false, booked: 1, dyad: null, clientAway: false, serviceHold: null, closed: null, outsideAvailability: false, onHold: false, travel: null, workLocation: null },
+        { conflict: null, hoursSet: false, booked: 0, dyad: null, clientAway: false, serviceHold: null, closed: null, outsideAvailability: false, onHold: false, travel: null, workLocation: null },
       ],
     });
   });
@@ -689,7 +710,7 @@ describe('booking new sessions', () => {
     const one = [{ start: ahead(100), end: ahead(100, 1) }];
     const many = (location: string | null) =>
       t.app.inject({ method: 'POST', url: '/api/staff-availability/check-many', headers: owner, payload: { staffId: id, location, sessions: one } }).then((r) => r.json().results[0]);
-    expect(await many('Mississauga')).toEqual({ conflict: { kind: 'wrong_location', locations: ['Brampton'] }, hoursSet: true, booked: 0, dyad: null, clientAway: false, closed: null, outsideAvailability: false, onHold: false, workLocation: 'Brampton' });
+    expect(await many('Mississauga')).toEqual({ conflict: { kind: 'wrong_location', locations: ['Brampton'] }, hoursSet: true, booked: 0, dyad: null, clientAway: false, serviceHold: null, closed: null, outsideAvailability: false, onHold: false, travel: null, workLocation: 'Brampton' });
     expect(await many('brampton')).toMatchObject({ conflict: null, workLocation: 'Brampton' });
     expect(await many(null)).toMatchObject({ conflict: null });
     await t.db.query(`DELETE FROM staff_availability WHERE staff_id = $1`, [id]);

@@ -7,6 +7,7 @@ import {
   APPOINTMENT_READ_PERMISSIONS,
   availabilityMinutes,
   ROLE_LABELS,
+  staffMissing,
   STAFF_RECENT_DAYS,
   TIME_OFF_LABELS,
   yearsOfExperience,
@@ -15,6 +16,7 @@ import {
   type Role,
   type StaffAccess,
   type StaffMember,
+  type StaffMissing,
   type TimeOffList,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -27,9 +29,12 @@ import { AccessSection } from '@/components/staff-access';
 import { ServicesEditorBody, StatusBadge, StatusCell, staffMemberQuery, useServicesEditor } from '@/components/staff-panel';
 import { AvailabilityTab, availabilityQuery, currentSchedule, formatMinutes } from '@/components/staff-profile/availability';
 import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staff-profile/hours-badge';
-import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
+import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, todayIso, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
+import { CaseloadTab } from '@/components/caseload/caseload-tab';
+import { StaffMissingCard, openFill } from '@/components/missing-info';
+import { GenderCard } from '@/components/gender/gender-value';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { NotesSection } from '@/components/notes/notes-section';
@@ -38,8 +43,11 @@ import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { isToday, useCalendar, weekStart } from '@/lib/calendar';
 import { formatDate, formatRelative } from '@/lib/format';
+import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
+import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
+import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
 import { useTabTitle } from '@/lib/tab-title';
 import { HelpTarget } from '@/components/help/help-target';
@@ -54,7 +62,7 @@ import type { HelpEntry } from '@/components/help/types';
  */
 
 /** 'details' is offered on phones only; a wider screen has those facts in the header. */
-export const STAFF_PROFILE_TABS = ['overview', 'details', 'schedule', 'availability', 'services', 'timeoff', 'access'] as const;
+export const STAFF_PROFILE_TABS = ['overview', 'details', 'schedule', 'availability', 'services', 'clients', 'timeoff', 'access'] as const;
 type ProfileTab = (typeof STAFF_PROFILE_TABS)[number];
 
 const initials = (name: string) =>
@@ -71,6 +79,7 @@ export function StaffProfilePage() {
   const { staffId } = useParams({ from: '/app/staff/$staffId' });
   const search = useSearch({ from: '/app/staff/$staffId' });
   const navigate = useNavigate();
+  const { listKey } = useProfileList();
   const member = useQuery({ ...staffMemberQuery(staffId), enabled: allowed, retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2 });
 
   useTabTitle(member.data ? (member.data.fullName ?? member.data.name) : 'Staff profile');
@@ -93,8 +102,9 @@ export function StaffProfilePage() {
   }
   if (!member.data) return <ProfileSkeleton />;
 
-  const setTab = (tab: ProfileTab) => void navigate({ to: '/staff/$staffId', params: { staffId }, search: tab === 'overview' ? {} : { tab }, replace: true });
-  return <Profile member={member.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
+  const setTab = (tab: ProfileTab) => void navigate({ to: '/staff/$staffId', params: { staffId }, search: tab === 'overview' ? {} : { tab }, state: listState(listKey), replace: true });
+  // Keyed, so nothing typed or opened for one person carries over to the next.
+  return <Profile key={staffId} member={member.data} tab={search.tab ?? 'overview'} onTab={setTab} />;
 }
 
 function BackLink() {
@@ -129,6 +139,7 @@ function ProfileSkeleton() {
 function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: ProfileTab; onTab: (t: ProfileTab) => void }) {
   const canEdit = useCan('staff.edit');
   const canManage = useCan('users.manage');
+  const canPlan = useCan('schedule.plan');
   const seesSessions = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const availability = useQuery(availabilityQuery(member.id));
   const timeOff = useQuery(timeOffQuery(member.id));
@@ -145,6 +156,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
     { id: 'availability', label: 'Availability' },
     { id: 'services', label: 'Services', count: member.services.length },
+    ...(canPlan ? [{ id: 'clients' as const, label: 'Clients' }] : []),
     { id: 'timeoff', label: 'Time off', count: timeOff.data ? upcomingTimeOff(timeOff.data.timeOff).length : undefined },
     ...(canManage ? [{ id: 'access' as const, label: 'Access' }] : []),
   ];
@@ -158,11 +170,12 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       </div>
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
         {tab === 'services' && <ServicesTab member={member} canEdit={canEdit} />}
+        {tab === 'clients' && <CaseloadTab member={member} />}
         {tab === 'timeoff' && <TimeOffTab member={member} canEdit={canEdit} />}
         {tab === 'access' && (
           <div className="max-w-xl">
@@ -251,6 +264,7 @@ function staffFacts(member: StaffMember, availability: Availability | undefined)
 
 /** Phones: who they are and what limits booking them. The rest is on the Details tab, so the tabs sit near the top. */
 function PhoneHeader({ member }: { member: StaffMember }) {
+  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
   return (
     <div className="flex min-w-0 items-center gap-3">
       <BackLink />
@@ -260,7 +274,7 @@ function PhoneHeader({ member }: { member: StaffMember }) {
             <h1 className="text-lg leading-tight font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
           </HelpTarget>
           <StatusBadge active={member.active} />
-          {hoursBadgeText(member) ? (
+          {hoursBadgeText(member, endsSoon) ? (
             <HelpTarget help={STAFF_HELP.hoursBadge}>
               <HoursBadge member={member} className="py-0.5 text-xs" />
             </HelpTarget>
@@ -269,6 +283,7 @@ function PhoneHeader({ member }: { member: StaffMember }) {
         </div>
         {member.jobTitle && <p className="truncate text-sm text-muted-foreground">{member.jobTitle}</p>}
       </div>
+      <ProfilePager compact />
     </div>
   );
 }
@@ -305,6 +320,7 @@ function DetailsTab({ member, availability, role, canEdit }: { member: StaffMemb
 }
 
 function ProfileHeader({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
+  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
   const [editing, setEditing] = useState(false);
   return (
     <Card className="py-5">
@@ -324,7 +340,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 <h1 className="text-xl font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
               </HelpTarget>
               <StatusBadge active={member.active} />
-              {hoursBadgeText(member) ? (
+              {hoursBadgeText(member, endsSoon) ? (
                 <HelpTarget help={STAFF_HELP.hoursBadge}>
                   <HoursBadge member={member} className="py-0.5 text-xs" />
                 </HelpTarget>
@@ -402,6 +418,7 @@ function OverviewTab({
   timeOff,
   seesSessions,
   canEdit,
+  canPlan,
   onTab,
 }: {
   member: StaffMember;
@@ -409,25 +426,36 @@ function OverviewTab({
   timeOff: TimeOffList | undefined;
   seesSessions: boolean;
   canEdit: boolean;
+  canPlan: boolean;
   onTab: (t: ProfileTab) => void;
 }) {
+  const [openId, setOpenId] = useState<string | null>(null);
   const from = weekStart(new Date());
   const week = useCalendar('profile', from, addDays(from, 7), seesSessions, member.id);
   const sessions = week.data?.sessions ?? [];
   const today = sessions.filter((s) => isToday(new Date(s.startAt))).length;
   const upcoming = timeOff ? upcomingTimeOff(timeOff.timeOff) : [];
   // Shown only while the feature is on (Settings page).
-  const whereTheyWork = useClinicSettings().data?.whereTheyWork ?? false;
+  const settings = useClinicSettings();
+  const whereTheyWork = settings.data?.whereTheyWork ?? false;
+  // Wait for the settings, so an item doesn't appear late; without them, the switch counts as off.
+  const missing = settings.isPending ? [] : staffMissing(member, { today: todayIso(), whereTheyWork });
+  const toFill = (key: StaffMissing) => {
+    if (key === 'services' || key === 'hours') onTab(key === 'hours' ? 'availability' : 'services');
+    openFill(key);
+  };
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
-    <div className="min-w-0 space-y-4">
+    <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : week.isError ? '—' : loading} label="Sessions today" />}
         {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : week.isError ? '—' : loading} label="Sessions this week" />}
         <Stat icon={<Stethoscope />} value={member.services.length} label="Services offered" />
         <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
+      {missing.length > 0 && <StaffMissingCard missing={missing} onFill={toFill} />}
+      {canPlan && <UpcomingWarningsCard person={{ kind: 'staff', id: member.id }} openId={openId} onOpen={setOpenId} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="min-w-0 space-y-4">
           <Card>
@@ -471,10 +499,11 @@ function OverviewTab({
         <div className="min-w-0 space-y-4">
         <WeekHoursCard member={member} canEdit={canEdit} weekSeconds={!seesSessions ? null : week.data ? finishedSeconds(sessions) : undefined} />
         {whereTheyWork && <WhereTheyWorkCard member={member} canEdit={canEdit} locations={<LocationList availability={availability} />} onHours={() => onTab('availability')} />}
+        <GenderCard id={member.id} gender={member.gender} name={member.name} />
         <AvoidListCard side="staff" id={member.id} name={member.name} />
         </div>
       </div>
-    </div>
+    </OverviewWithAppointment>
   );
 }
 

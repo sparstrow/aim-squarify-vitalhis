@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientBulkResult, type ClientBulkUpdate } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, GENDERS, GENDER_LABELS, GENDER_NOT_SET, type Gender, type CareStatus, type ClientBulkResult, type ClientBulkUpdate } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,8 @@ import { TagPicker } from '@/components/appointment-panel';
 import { priceGroupsQuery, servicesQuery } from '@/components/client-panel';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { GENDER_HELP } from '@/components/gender/help';
+import { deletedToast, GenderImpactDialog, useGenderPreview, type GenderChoice } from '@/components/gender/impact-dialog';
 import { useCan } from '@/lib/session';
 import { api } from '@/lib/api';
 
@@ -28,6 +30,8 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
 
   const [status, setStatus] = useState<CareStatus | typeof KEEP>(KEEP);
   const [group, setGroup] = useState<string>(KEEP);
+  const [gender, setGender] = useState<Gender | 'unset' | typeof KEEP>(KEEP);
+  const impact = useGenderPreview();
   const [servicesMode, setServicesMode] = useState<ServicesMode>(KEEP);
   const [serviceIds, setServiceIds] = useState<string[]>([]);
 
@@ -43,14 +47,22 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
   const changes: ClientBulkUpdate['changes'] = {
     ...(status !== KEEP ? { careStatus: status } : {}),
     ...(group !== KEEP ? { priceGroupId: group === NO_GROUP ? null : group } : {}),
+    ...(gender !== KEEP ? { gender: gender === 'unset' ? null : gender } : {}),
     ...(servicesMode !== KEEP && serviceIds.length ? { services: { mode: servicesMode, serviceIds } } : {}),
   };
   const hasChange = Object.keys(changes).length > 0;
   const servicesIncomplete = servicesMode !== KEEP && serviceIds.length === 0;
 
   const save = useMutation({
-    mutationFn: () => api<ClientBulkResult>('/clients/bulk-update', { method: 'POST', body: { ids, changes } }),
-    onSuccess: (r) => {
+    mutationFn: async (choice: GenderChoice) => {
+      const r = await api<ClientBulkResult>('/clients/bulk-update', { method: 'POST', body: { ids, changes } });
+      return { r, removed: await impact.finish(choice, { change: 'clients', ids }) };
+    },
+    onSuccess: ({ r, removed }) => {
+      if (removed) {
+        deletedToast(removed);
+        void queryClient.invalidateQueries();
+      }
       void queryClient.invalidateQueries({ queryKey: ['clients'] });
       void queryClient.invalidateQueries({ queryKey: ['services', 'catalog'] });
       toast.success(
@@ -63,6 +75,8 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
     onError: (err) => toast.error(err.message),
   });
 
+  // Marking clients female can flag sessions they already have: show which, before saving.
+  const submit = () => (gender === 'female' ? impact.check({ change: 'clients', ids }, () => save.mutate('keep')) : save.mutate('keep'));
   const noun = ids.length === 1 ? 'client' : 'clients';
 
   return (
@@ -123,6 +137,28 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
           )}
 
           <div className="space-y-1.5">
+            <Label htmlFor="bulk-gender">
+              <HelpTarget help={GENDER_HELP.gender}>Gender</HelpTarget>
+            </Label>
+            <Select value={gender} onValueChange={(v) => setGender(v as Gender | 'unset' | typeof KEEP)}>
+              <SelectTrigger id="bulk-gender" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={KEEP}>No change</SelectItem>
+                <SelectSeparator />
+                {GENDERS.map((g) => (
+                  <SelectItem key={g} value={g}>
+                    {GENDER_LABELS[g]}
+                  </SelectItem>
+                ))}
+                <SelectSeparator />
+                <SelectItem value="unset">{GENDER_NOT_SET}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
             <Label htmlFor="bulk-services-mode">
               <HelpTarget help={CLIENTS_HELP.bulkServices} label="services taken">
                 Services taken
@@ -164,11 +200,14 @@ export function ClientBulkEditDialog({ ids, open, onClose }: { ids: string[]; op
           <Button variant="outline" onClick={() => onClose(false)} disabled={save.isPending}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate()} disabled={!hasChange || servicesIncomplete || save.isPending}>
-            {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          <Button onClick={submit} disabled={!hasChange || servicesIncomplete || save.isPending || impact.checking}>
+            {(save.isPending || impact.checking) && <Loader2 className="animate-spin" aria-hidden="true" />}
             Update {ids.length.toLocaleString()} {noun}
           </Button>
         </DialogFooter>
+        {impact.found && (
+          <GenderImpactDialog preview={impact.found} title="Some of their sessions will be flagged" confirm="Update clients" busy={save.isPending} onCancel={impact.clear} onConfirm={(choice) => save.mutate(choice)} />
+        )}
       </DialogContent>
     </Dialog>
   );

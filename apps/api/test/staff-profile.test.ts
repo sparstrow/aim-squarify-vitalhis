@@ -149,6 +149,7 @@ describe('staff availability', () => {
     expect(res.json()).toEqual({
       schedules: [],
       primaryLocation: null,
+      oneLocationPerDay: false,
       knownLocations: ['brampton', 'Oakville', 'Vaughan'],
       requests: [],
     });
@@ -187,6 +188,7 @@ describe('staff availability', () => {
         },
       ],
       primaryLocation: 'Vaughan',
+      oneLocationPerDay: false,
       knownLocations: ['brampton', 'Mississauga', 'Oakville', 'Vaughan'],
       requests: [],
     });

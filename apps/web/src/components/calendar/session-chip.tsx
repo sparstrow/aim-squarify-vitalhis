@@ -1,10 +1,12 @@
 import { Fragment, type CSSProperties } from 'react';
-import { CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
+import { Repeat } from 'lucide-react';
+import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, type CalendarResponse, type CalendarSession } from '@vitalhis/shared';
 import { formatTime, formatTimeRange } from '@/lib/format';
 import { toneFor } from '@/lib/calendar';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
+import { MARK_TEXT } from '@/components/series-scope';
 import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
@@ -20,6 +22,7 @@ export function describeSession(s: CalendarSession): string {
     s.staffName ? `with ${s.staffName}` : null,
     [s.location, s.room].filter(Boolean).join(' · ') || null,
     statusLabel,
+    s.recurring ? MARK_TEXT[s.recurring] : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -68,6 +71,7 @@ export function SessionChip({
     ? (s.warnings ?? [])
     : [
         ...(s.excluded ? [CLIENT_EXCLUDED_TEXT] : []),
+        ...(s.genderRule ? [GENDER_RULE_TEXT] : []),
         ...(conflict ? [conflictText(conflict)] : []),
         ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
       ];
@@ -79,6 +83,8 @@ export function SessionChip({
   const other = statusKind === 'other';
   const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
   const primaryField = fields.find((f) => f !== 'time');
+  // Always the top right corner, so it lines up from card to card. Its meaning is in the label. Left out of a very narrow card, where the time needs the room.
+  const repeats = s.recurring ? <Repeat className="ml-auto hidden size-3 shrink-0 opacity-70 @min-[4.5rem]:block" aria-hidden="true" /> : null;
   const markBadge = statusMark ? (
     <span
       className={cn(
@@ -106,7 +112,7 @@ export function SessionChip({
       aria-pressed={selected}
       style={style}
       className={cn(
-        'block w-full min-w-0 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight',
+        '@container block w-full min-w-0 overflow-hidden rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight',
         'transition-[box-shadow,transform,filter] duration-(--dur-instant) ease-(--ease-standard) hover:brightness-[0.97] active:scale-[0.98] dark:hover:brightness-110',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
@@ -129,6 +135,7 @@ export function SessionChip({
             ))}
           </span>
           {markBadge}
+          {repeats}
         </span>
       ) : (
         parts.map((p, i) => {
@@ -140,7 +147,14 @@ export function SessionChip({
           );
           return (
             <Fragment key={p.f}>
-              <span className={cn('block truncate', lineClass)}>{p.v}</span>
+              {i === 0 && repeats ? (
+                <span className="flex items-center gap-1">
+                  <span className={cn('min-w-0 truncate', lineClass)}>{p.v}</span>
+                  {repeats}
+                </span>
+              ) : (
+                <span className={cn('block truncate', lineClass)}>{p.v}</span>
+              )}
               {/* On its own line, so it never squeezes out the time in a narrow column. */}
               {i === Math.min(1, parts.length - 1) && markBadge && <span className="flex">{markBadge}</span>}
             </Fragment>
@@ -168,6 +182,10 @@ export function DisciplineLegend({ disciplines, className, draft }: { discipline
       <li className="flex items-center gap-1.5">
         <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
         <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
+      </li>
+      <li className="flex items-center gap-1.5">
+        <Repeat className="size-3" aria-hidden="true" />
+        <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
       </li>
       {draft && (
         <li className="flex items-center gap-1.5">

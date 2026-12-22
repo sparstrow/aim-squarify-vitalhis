@@ -51,7 +51,7 @@ export function WeekHoursCard({ member, canEdit, weekSeconds }: { member: StaffM
           <HelpTarget help={STAFF_HELP.weekHours}>Weekly hours goal</HelpTarget>
         </CardTitle>
         {canEdit && (
-          <Button variant="link" size="sm" className="h-auto gap-1 p-0" onClick={() => setEditing(true)}>
+          <Button variant="link" size="sm" className="h-auto gap-1 p-0" data-fill="weekHours" onClick={() => setEditing(true)}>
             {label ? (
               <>
                 <Pencil className="size-3" aria-hidden="true" />

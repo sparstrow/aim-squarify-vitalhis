@@ -31,7 +31,7 @@ Each week's draft is built from them (step 5). Goals and standing sessions are k
   - One card per standing session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended standing sessions**.
   - Each current goal shows what its standing sessions add up to: "✓ Standing sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the standing sessions that apply in the week the goal is in effect from today.
   - **Checks**, run on each standing session's next date: the therapist's hours and location (as in booking), before their first day, starts before the client's start date, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another standing session of the therapist at that time (any client), and another standing session of this client with someone else at that time. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
-  - The form: service, therapist (those not taking sessions are listed last), day, start, length (defaults to the goal's agreed length), location and room (room space shown for the next date), from and until.
+  - The form: service, therapist (only those who offer the picked service, with Show all therapists for anyone else; those not taking sessions are listed last), day, start, length (defaults to the goal's agreed length), location and room (room space shown for the next date), from and until.
   - **Remove** is for mistakes; to stop one, set an end date.
 - **Clients page details pane and client profile Overview:** "N standing sessions a week", with the "to check" badge.
 - **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
@@ -44,6 +44,7 @@ Each week's draft is built from them (step 5). Goals and standing sessions are k
 **Weekly drafts (step 5)**
 A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS until it's published to Clockify. Only with `schedule.plan`; therapists never see drafts.
 - **Draft switch** in the Staff and Client week views (toolbar; remembered in the browser as a display choice, no data). When it's on, a **Draft week** bar shows under the toolbar.
+- **On a profile:** the Schedule tab of a client or staff profile has the same switch (`ScheduleCalendar` with `staffId` / `clientId`). Day and Week add that person's draft sessions (filtered in the browser from the same `GET /api/schedule/weeks/:weekStart`), with the same sheet to add, change and remove them; Month and Agenda show Clockify only. The bar counts only their sessions and leaves out **Mark ready**, **Back to draft**, **Publish** and **Discard**, which affect the whole clinic's week: those are in the Calendar's Staff and Client views (**Whole clinic’s draft** goes there). **New draft** is offered, and says it's for everyone.
 - **New draft** for the week shown, starting from:
   - **standing sessions** (the default): each standing session in effect on its day that week;
     A client only gets a session on a day they are receiving service: not before their **start date**, not after their **last day**, and not while their care status is **On hold** or **Discharged**. The same rules apply when the "Make sessions ahead" job builds weeks ([auto-sessions](../auto-sessions/README.md)); the other sources are not filtered this way.
@@ -70,7 +71,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 
 **How progress is counted**
 - Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the discipline filter shows. Running timers don't count.
-- Hours are met within 5 minutes of the target, because Clockify times drift a little.
+- Hours are met within 5 minutes of the target (setting **Goal tolerance**), because Clockify times drift a little.
 - If a goal changes mid-week, the one that started last counts for that week.
 - A cancelled session (deleted in Clockify) leaves the client short, which is the cue to book a make-up.
 

@@ -12,6 +12,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Whether the session counts toward invoices. Billable sessions carry an amount; non-billable ones don’t.',
     note: 'Saved in Clockify. Staff who only see their own sessions don’t see amounts.',
   },
+  changeTherapist: {
+    title: 'Therapist',
+    body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
+    note: 'Needs the right to book and to delete sessions. For a session from a standing session you are asked which sessions the change reaches.',
+  },
   tags: {
     title: 'Tags',
     body: 'Clockify tags on the session, for extra labels such as a type of visit. They are chosen from the tags that already exist in Clockify.',
@@ -59,6 +64,7 @@ export const APPOINTMENTS_HELP = {
   service: {
     title: 'Service',
     body: 'The kind of session, from the client’s services in Clockify. Required, because Clockify won’t accept a session without one.',
+    note: 'Only the services on the client’s profile that the therapist offers are listed. Type to search, or press “Show all services” at the bottom of the list for the rest.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',
@@ -70,14 +76,24 @@ export const APPOINTMENTS_HELP = {
     body: 'This client needs a therapist assistant for this service, and no therapist assistant session covers this session’s time.',
     note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
+  recurring: {
+    title: 'Recurring series',
+    body: 'The repeat symbol after a client’s name means the session repeats every week: it is part of the client’s standing session.',
+    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, all events, or the dates you select. Sessions that already happened are never changed that way.',
+  },
+  addStanding: {
+    title: 'Add to standing sessions',
+    body: 'Makes this appointment repeat every week as one of the client’s standing sessions. You see what will happen and confirm first.',
+    note: 'Appointments already booked at the same weekly time join it. The weekly job books the weeks after that.',
+  },
   repeatDays: {
     title: 'Repeats weekly: days',
-    body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',
-    note: 'Weekly only, up to 104 sessions and never more than two years ahead.',
+    body: 'Each day becomes a standing session for the client, from the date above. The first weeks are listed below and booked now; any one can be left out, for example a holiday.',
+    note: 'Make sessions ahead books the later weeks. The client must have the service on their profile.',
   },
   repeatEnds: {
     title: 'How the series ends',
-    body: 'End the series after a set number of sessions, or on a last day. The list below shows exactly which sessions will be booked.',
+    body: 'Keep going until someone ends the standing session, or stop after a set number of sessions or on a last day.',
   },
   sessionList: {
     title: 'Sessions to book',
@@ -133,6 +149,11 @@ export const APPOINTMENTS_HELP = {
     title: 'Warnings',
     body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
     note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
+  },
+  upcomingWarnings: {
+    title: 'Upcoming appointment warnings',
+    body: 'This person’s coming appointments that have a problem to look at, such as time off, a double booking or a time outside the hours. Click one to see its details, or Edit to change it. It leaves the list once the problem is gone.',
+    note: 'Which checks are on, and how many weeks ahead this looks, is in Settings → Scheduling rules.',
   },
   hasWarnings: {
     title: 'Has warnings',

@@ -13,6 +13,32 @@ export type SessionWarnings = z.infer<typeof sessionWarningsSchema>;
 /** GET /api/appointments/warnings?from=&to= (clinic-local dates, `from` today or later). */
 export const sessionWarningsQuerySchema = z.object({ from: isoDate, to: isoDate });
 
+/** POST /api/appointments/warnings/upcoming: one client's or one therapist's (never in the URL). */
+export const upcomingWarningsQuerySchema = z.union([z.object({ clientId: z.string().uuid() }).strict(), z.object({ staffId: z.string().uuid() }).strict()]);
+export type UpcomingWarningsQuery = z.infer<typeof upcomingWarningsQuerySchema>;
+
+/** Their sessions from now to `to` (the setting `warningWeeks`) with something to check, soonest first. */
+export const upcomingWarningsSchema = z.object({
+  weeks: z.number().int(),
+  to: isoDate,
+  /** Upcoming sessions checked. */
+  checked: z.number().int(),
+  sessions: z.array(
+    z.object({
+      id: z.string().uuid(),
+      startAt: z.string(),
+      endAt: z.string(),
+      clientName: z.string(),
+      staffName: z.string(),
+      serviceName: z.string(),
+      location: z.string().nullable(),
+      /** What to check (no notes). */
+      warnings: z.array(draftWarningSchema).min(1),
+    }),
+  ),
+});
+export type UpcomingWarnings = z.infer<typeof upcomingWarningsSchema>;
+
 /** Ids of the client sessions in the range with at least one warning, and how many per kind. */
 export const sessionWarningsListSchema = z.object({
   from: isoDate,

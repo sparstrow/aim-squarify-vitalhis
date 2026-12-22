@@ -39,7 +39,7 @@ export const PROPOSAL_HELP = {
   },
   acceptCheck: {
     title: 'Checked again',
-    body: 'Every session is checked again for the 4 weeks from the start date, because time off, hours or bookings may have changed since it was proposed. You can still accept, and fix standing sessions afterwards.',
+    body: 'Every session is checked again for the weeks from the start date (how many is in Settings → Scheduling rules), because time off, hours or bookings may have changed since it was proposed. You can still accept, and fix standing sessions afterwards.',
   },
   history: {
     title: 'Earlier versions',
@@ -52,7 +52,7 @@ export const PROPOSAL_HELP = {
   },
   version: {
     title: 'Version and week',
-    body: 'Each time the schedule is proposed it’s kept as a version. Every session is checked over the 4 weeks shown, so time off, a therapist’s last day and sessions already booked in those weeks count.',
+    body: 'Each time the schedule is proposed it’s kept as a version. Every session is checked over the weeks shown (how many is in Settings → Scheduling rules), so time off, a therapist’s last day and sessions already booked in those weeks count.',
   },
   recommend: {
     title: 'Recommend schedule',

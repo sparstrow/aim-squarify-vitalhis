@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DraftWarning, SessionWarnings, SessionWarningsList } from '@vitalhis/shared';
+import { multiLocationDays, travelBlockGaps, type DraftWarning, type SessionWarnings, type AgreedSchedule, type SessionWarningsList, type UpcomingWarnings } from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -93,8 +93,77 @@ beforeAll(async () => {
   );
   ids.running = running.rows[0]!.id;
   ids.admin = await session('p1', 'u-ann', day(0), '14:00', 60, {}, 'Admin');
+  // Cat works Mondays at Brampton until 11:15 and at Mississauga after (hours at both locations).
+  await t.db.query(`UPDATE staff_availability SET end_time = '11:15' WHERE staff_id = $1 AND weekday = 1`, [staff['u-cat']]);
+  await t.db.query(
+    `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time)
+     SELECT staff_id, schedule_id, 'Mississauga', 1, '11:15', '17:00' FROM staff_availability WHERE staff_id = $1 AND weekday = 1 LIMIT 1`,
+    [staff['u-cat']],
+  );
+  // Travel: Cat at Brampton 10-11, Mississauga 11:30-12:30 (30 min apart), Mississauga 14:30-15:30 (2 h later).
+  ids.travelA = await session('p3', 'u-cat', day(7), '10:00', 60, { location: 'Brampton' });
+  ids.travelB = await session('p2', 'u-cat', day(7), '11:30', 60, { location: 'Mississauga' });
+  ids.travelC = await session('p3', 'u-cat', day(7), '14:30', 60, { location: 'Mississauga' });
 });
 afterAll(async () => t?.close());
+
+describe('travel between locations', () => {
+  const put = (travelGapMinutes: number) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.admin!, payload: { travelGapMinutes } });
+  beforeAll(async () => {
+    await createUser(t.db, { email: 'admin@example.test', name: 'Admin', role: 'admin', password: pw }, { userId: null, via: 'cli' });
+    h.admin = await signIn(t, 'admin@example.test', pw);
+  });
+
+  it('flags a session at another location closer than the travel time, on both sides', async () => {
+    expect(await warnings(ids.travelA!)).toEqual([{ kind: 'travel_gap', gap: 30, needed: 45, location: 'Mississauga', side: 'after' }]);
+    expect(await warnings(ids.travelB!)).toEqual([{ kind: 'travel_gap', gap: 30, needed: 45, location: 'Brampton', side: 'before' }]);
+  });
+
+  it('leaves it alone with enough time, or at the same location', async () => {
+    expect(await warnings(ids.travelC!)).toEqual([]);
+  });
+
+  it('follows the setting: a shorter time clears it, 0 turns it off, and bad values are refused', async () => {
+    expect((await put(30)).statusCode).toBe(200);
+    expect(await warnings(ids.travelA!)).toEqual([]);
+    expect((await put(240)).statusCode).toBe(200);
+    expect((await warnings(ids.travelC!)).map((w) => w.kind)).toEqual(['travel_gap']);
+    expect((await put(0)).statusCode).toBe(200);
+    expect(await warnings(ids.travelA!)).toEqual([]);
+    expect((await put(241)).statusCode).toBe(400);
+    expect((await put(-1)).statusCode).toBe(400);
+    expect((await put(45)).statusCode).toBe(200);
+  });
+
+  it('one location per day: any session at another location that day is flagged, however far apart, and it is audited', async () => {
+    const cat = (await t.db.query<{ id: string }>(`SELECT id FROM staff WHERE clockify_user_id = 'u-cat'`)).rows[0]!.id;
+    const set = (headers: Record<string, string>, oneLocationPerDay: boolean) => t.app.inject({ method: 'PUT', url: `/api/staff/${cat}/availability/preference`, headers, payload: { oneLocationPerDay } });
+    expect((await set(h.staff!, true)).statusCode).toBe(403);
+    const res = await set(h.admin!, true);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ oneLocationPerDay: true });
+    expect(await warnings(ids.travelC!)).toEqual([{ kind: 'travel_gap', gap: 210, needed: 45, location: 'Brampton', side: 'before', oneLocation: true }]);
+    // The other day is not affected.
+    expect(await warnings(ids.room2!)).toEqual([{ kind: 'room_full', capacity: 1 }]);
+    // It holds even with the travel time off.
+    expect((await put(0)).statusCode).toBe(200);
+    expect((await warnings(ids.travelA!)).map((w) => w.kind)).toEqual(['travel_gap']);
+    expect((await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`)).rows[0]).toEqual({ metadata: { changed: ['oneLocationPerDay'], oneLocationPerDay: true } });
+    // Back off.
+    expect((await set(h.admin!, false)).json()).toMatchObject({ oneLocationPerDay: false });
+    expect(await warnings(ids.travelC!)).toEqual([]);
+    expect((await put(45)).statusCode).toBe(200);
+  });
+
+  it('finds tight hours at two locations in a day', () => {
+    const b = (location: string, start: string, end: string) => ({ location, weekday: 2, start, end });
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:30', '17:00')], 45)).toEqual([{ weekday: 2, from: '12:00', to: '12:30', gap: 30 }]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:45', '17:00')], 45)).toEqual([]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b(' brampton ', '12:00', '17:00')], 45)).toEqual([]);
+    expect(travelBlockGaps([b('Brampton', '09:00', '12:00'), b('Mississauga', '12:00', '17:00')], 0)).toEqual([]);
+    expect(multiLocationDays([b('Brampton', '09:00', '12:00'), b('Mississauga', '13:00', '17:00'), { location: 'Brampton', weekday: 3, start: '09:00', end: '12:00' }])).toEqual([2]);
+  });
+});
 
 describe('warnings on one session', () => {
   it('finds time off, outside hours, a double booking, a full room and a closed day', async () => {
@@ -166,6 +235,119 @@ describe('sessions with warnings in a range', () => {
     const a = await lastAudit('appointment.warnings_listed');
     expect(a.metadata).toEqual({ from: today, to: day(6), checked: 8, count: 7 });
     expect(JSON.stringify(a)).not.toMatch(/Client|Ann|Bob/);
+  });
+});
+
+describe('upcoming warnings on a profile', () => {
+  const upcoming = (body: object, headers = h.scheduler!) => t.app.inject({ method: 'POST', url: '/api/appointments/warnings/upcoming', headers, payload: body });
+  const settings = async (payload: object) => expect((await t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.admin!, payload })).statusCode).toBe(200);
+  const idOf = async (table: 'clients' | 'staff', name: string) => (await t.db.query<{ id: string }>(`SELECT id FROM ${table} WHERE name = $1 AND workspace_id = $2`, [name, WS])).rows[0]!.id;
+
+  it('lists a therapist’s or a client’s sessions with something to check, soonest first', async () => {
+    const ann = (await upcoming({ staffId: await idOf('staff', 'Ann') })).json() as UpcomingWarnings;
+    expect(ann.weeks).toBe(4);
+    expect(ann.sessions.map((s) => s.id)).toEqual([ids.outside, ids.off, ids.dbl1, ids.dbl2]);
+    expect(ann.checked).toBe(5);
+    expect(ann.sessions[0]).toMatchObject({ clientName: 'Client One', staffName: 'Ann', serviceName: 'OT - Clinic', location: 'Brampton', warnings: [{ kind: 'outside_hours' }] });
+    const one = (await upcoming({ clientId: await idOf('clients', 'Client One') })).json() as UpcomingWarnings;
+    expect(one.sessions.map((s) => s.id)).toEqual([ids.outside, ids.off, ids.dbl1, ids.room1]);
+  });
+
+  it('looks as many weeks ahead as the clinic set', async () => {
+    const staffId = await idOf('staff', 'Ann');
+    await settings({ warningWeeks: 1 });
+    expect((await upcoming({ staffId })).json()).toMatchObject({ weeks: 1, to: addDays(today, 6), checked: 0, sessions: [] });
+    await settings({ warningWeeks: 4 });
+    expect((await t.app.inject({ method: 'PUT', url: '/api/settings', headers: h.admin!, payload: { warningWeeks: 13 } })).statusCode).toBe(400);
+  });
+
+  it('leaves out past, deleted and cancelled sessions', async () => {
+    const staffId = await idOf('staff', 'Ann');
+    const past = await session('p1', 'u-ann', addDays(today, -7), '06:00', 60);
+    const gone = await session('p1', 'u-ann', day(0), '06:00', 60);
+    await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE id = $1`, [gone]);
+    const cancelled = await session('p1', 'u-ann', day(0), '07:00', 30);
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Cancellation - 24hr' WHERE id = $1`, [cancelled]);
+    const got = ((await upcoming({ staffId })).json() as UpcomingWarnings).sessions.map((s) => s.id);
+    for (const id of [past, gone, cancelled]) expect(got).not.toContain(id);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [[past, gone, cancelled]]);
+  });
+
+  it('is for schedule.plan only, one person at a time, and audited with counts', async () => {
+    const staffId = await idOf('staff', 'Ann');
+    expect((await upcoming({ staffId }, h.staff!)).statusCode).toBe(403);
+    expect((await upcoming({ staffId }, {})).statusCode).toBeGreaterThanOrEqual(401);
+    expect((await upcoming({})).statusCode).toBe(400);
+    expect((await upcoming({ staffId, clientId: staffId })).statusCode).toBe(400);
+    expect((await upcoming({ clientId: staffId })).statusCode).toBe(404);
+    await upcoming({ staffId });
+    const a = await lastAudit('appointment.warnings_listed');
+    expect(a).toMatchObject({ entity_type: 'staff', entity_id: staffId, metadata: { weeks: 4, checked: 5, count: 4 } });
+    expect(JSON.stringify(a)).not.toMatch(/Client|Ann|Bob/);
+  });
+
+  it('follows the checks the clinic switched off: hours, location, pending time off and client times', async () => {
+    const ann = await idOf('staff', 'Ann');
+    const client = await idOf('clients', 'Client Two');
+    const book = async (start: string, location = 'Brampton') => {
+      const { rows } = await t.db.query<{ s: Date; e: Date }>(`SELECT ($1::date + $2::time) AT TIME ZONE $3 AS s, ($1::date + $2::time) AT TIME ZONE $3 + interval '1 hour' AS e`, [day(8), start, t.config.timeZone]);
+      const res = await t.app.inject({
+        method: 'POST', url: '/api/staff-availability/check-many', headers: h.scheduler!,
+        payload: { staffId: ann, projectId: 'p2', location, sessions: [{ start: rows[0]!.s.toISOString(), end: rows[0]!.e.toISOString() }] },
+      });
+      expect(res.statusCode).toBe(200);
+      return res.json().results[0] as { conflict: { kind: string } | null; hoursSet: boolean; outsideAvailability: boolean };
+    };
+    // A standing session with the same problems: before the hours, and before the client can come.
+    const service = (await t.db.query<{ id: string }>(`SELECT id FROM services WHERE workspace_id = $1 AND name = 'OT - Clinic'`, [WS])).rows[0]!.id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user')`, [client, service]);
+    const standing = async (start: string, location: string) =>
+      (await t.db.query<{ id: string }>(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, starts_on) VALUES ($1, $2, $3, 2, $4, 60, $5, $6) RETURNING id`, [client, service, ann, start, location, day(8)])).rows[0]!.id;
+    const early = await standing('07:00', 'Brampton');
+    const elsewhere = await standing('14:00', 'Mississauga');
+    const agreed = async (id: string) =>
+      ((await get(`/api/clients/${client}/agreed-schedule`, h.scheduler!)).json() as AgreedSchedule).standing.find((s) => s.id === id)!.warnings.map((w) => w.kind);
+    await t.db.query(`INSERT INTO client_availability (client_id, weekday, start_time, end_time) VALUES ($1, 2, '10:00', '16:00')`, [client]);
+
+    const s1 = await session('p2', 'u-ann', day(8), '07:30', 60);
+    const s2 = await session('p2', 'u-ann', day(8), '14:00', 60, { location: 'Mississauga' });
+    expect(kinds(await warnings(s1))).toEqual(['outside_hours', 'outside_availability']);
+    expect(kinds(await warnings(s2))).toEqual(['wrong_location']);
+    expect(await agreed(early)).toEqual(['outside_hours', 'outside_availability']);
+    expect(await agreed(elsewhere)).toContain('wrong_location');
+    expect(await book('07:30')).toMatchObject({ conflict: { kind: 'outside_hours' }, outsideAvailability: true });
+    expect((await book('12:00', 'Mississauga')).conflict?.kind).toBe('wrong_location');
+
+    await settings({ checkHours: false });
+    expect(kinds(await warnings(s1))).toEqual(['outside_availability']);
+    expect(kinds(await warnings(s2))).toEqual(['wrong_location']);
+    expect(await agreed(early)).toEqual(['outside_availability']);
+    expect((await book('07:30')).conflict).toBeNull();
+    await settings({ checkClientAvailability: false });
+    expect(await warnings(s1)).toEqual([]);
+    expect(await agreed(early)).toEqual([]);
+    expect((await book('07:30')).outsideAvailability).toBe(false);
+    await settings({ checkWorkLocation: false });
+    expect(await warnings(s2)).toEqual([]);
+    expect(await agreed(elsewhere)).not.toContain('wrong_location');
+    expect((await book('12:00', 'Mississauga')).conflict).toBeNull();
+
+    // Requested time off can be left out; approved time off never.
+    const off = (await t.db.query<{ id: string }>(`INSERT INTO staff_time_off (staff_id, kind, starts_on, ends_on, status) VALUES ($1, 'vacation', $2, $2, 'pending') RETURNING id`, [ann, day(8)])).rows[0]!.id;
+    expect(kinds(await warnings(s1))).toEqual(['time_off']);
+    await settings({ checkPendingTimeOff: false });
+    expect(await warnings(s1)).toEqual([]);
+    expect((await book('12:00')).conflict).toBeNull();
+    await t.db.query(`UPDATE staff_time_off SET status = 'approved' WHERE id = $1`, [off]);
+    expect(kinds(await warnings(s1))).toEqual(['time_off']);
+    expect((await book('12:00')).conflict?.kind).toBe('time_off');
+
+    // Back as it was.
+    await settings({ checkHours: true, checkWorkLocation: true, checkPendingTimeOff: true, checkClientAvailability: true });
+    await t.db.query(`DELETE FROM staff_time_off WHERE id = $1`, [off]);
+    await t.db.query(`DELETE FROM clockify_time_entries WHERE id = ANY($1::uuid[])`, [[s1, s2]]);
+    await t.db.query(`DELETE FROM standing_sessions WHERE id = ANY($1::uuid[])`, [[early, elsewhere]]);
+    await t.db.query(`DELETE FROM client_availability WHERE client_id = $1`, [client]);
   });
 });
 

@@ -215,7 +215,7 @@ describe('price groups', () => {
   it('marks a service internal and keeps the multi-select list to client services', async () => {
     const admin = await serviceId('Admin Hours');
     const res = await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'internal' } });
-    expect(res.json()).toEqual({ id: admin, kind: 'internal', disciplineId: null });
+    expect(res.json()).toEqual({ id: admin, kind: 'internal', disciplineId: null, dyadAllowed: false });
     const list = (await t.app.inject({ method: 'GET', url: '/api/services', headers: owner })).json().services;
     expect(list.find((s: { id: string }) => s.id === admin).kind).toBe('internal');
     expect((await t.app.inject({ method: 'PATCH', url: `/api/services/${admin}`, headers: owner, payload: { kind: 'other' } })).statusCode).toBe(400);
@@ -349,6 +349,29 @@ describe('clients API', () => {
   it('lists the services catalogue', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/services', headers: owner });
     expect(res.json().services.map((s: { name: string }) => s.name)).toContain('Speech Therapy');
+  });
+
+  it('gives the ids of a list in the same order as the list, and only ids', async () => {
+    const order = (payload: Record<string, unknown>, headers = owner) => t.app.inject({ method: 'POST', url: '/api/clients/order', headers, payload });
+    for (const q of [
+      {},
+      { tab: 'all' },
+      { tab: 'all', sort: { key: 'name', dir: 'desc' } },
+      { tab: 'all', sort: { key: 'nextSession', dir: 'asc' } },
+      { tab: 'all', groupBy: 'archived' },
+      { tab: 'all', groupBy: 'priceGroup' },
+      { tab: 'all', search: 'Beta' },
+      { tab: 'all', filter: { match: 'all', items: [{ field: 'lastSession', op: 'is_empty' }] } },
+    ]) {
+      const res = await order(q);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ids: (await query(q)).json().clients.map((c: { id: string }) => c.id) });
+    }
+    await order({ tab: 'all', search: 'Beta' });
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'clients.viewed' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ count: 1, idsOnly: true, tab: 'all', filterFields: [], searched: true });
+    expect((await order({}, staff)).statusCode).toBe(403);
+    expect((await order({}, CSRF)).statusCode).toBe(401);
   });
 
   it('refuses staff, anonymous users and missing CSRF', async () => {
@@ -677,7 +700,7 @@ describe('clients bulk edit', () => {
 
     const res = await bulk({ ids: [alpha, old, alpha], changes: { careStatus: 'on_hold', priceGroupId: brampton, services: { mode: 'add', serviceIds: [speech] } } });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ updated: 2, unchanged: 0 });
+    expect(res.json()).toEqual({ updated: 2, unchanged: 0, flagged: 0 });
     expect(await state(old)).toMatchObject({ care_status: 'on_hold', price_group_id: brampton, services: ['Speech Therapy'] });
     expect((await state(alpha)).care_status).toBe('on_hold');
 
@@ -691,11 +714,11 @@ describe('clients bulk edit', () => {
     expect(summary[0].metadata).toEqual({ requested: 2, updated: 2, fields: ['careStatus', 'priceGroup', 'services'] });
 
     // Same again: nothing to change.
-    expect((await bulk({ ids: [alpha, old], changes: { careStatus: 'on_hold' } })).json()).toEqual({ updated: 0, unchanged: 2 });
+    expect((await bulk({ ids: [alpha, old], changes: { careStatus: 'on_hold' } })).json()).toEqual({ updated: 0, unchanged: 2, flagged: 0 });
 
     // Remove the service and clear the group; back to active.
     const undo = await bulk({ ids: [old], changes: { careStatus: 'active', priceGroupId: null, services: { mode: 'remove', serviceIds: [speech] } } });
-    expect(undo.json()).toEqual({ updated: 1, unchanged: 0 });
+    expect(undo.json()).toEqual({ updated: 1, unchanged: 0, flagged: 0 });
     expect(await state(old)).toMatchObject({ care_status: 'active', price_group_id: null, services: [] });
     await bulk({
       ids: [alpha],

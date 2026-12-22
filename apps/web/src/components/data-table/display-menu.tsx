@@ -96,7 +96,8 @@ export function DisplayMenu({
     onChangeColumns(next);
   };
 
-  const allChecked = columns.length === defaultColumns.length;
+  const allKeys = [...defaultColumns, ...allColumns.filter((c) => c.optional && !c.locked).map((c) => c.key)];
+  const allChecked = columns.length === allKeys.length;
   const someChecked = columns.length > 0 && !allChecked;
 
   const PinButtons = ({ colKey, label }: { colKey: string; label: string }) => (
@@ -175,7 +176,7 @@ export function DisplayMenu({
           <span className="w-4 shrink-0" />
           <Checkbox
             checked={allChecked ? true : someChecked ? 'indeterminate' : false}
-            onCheckedChange={() => onChangeColumns(allChecked ? [] : defaultColumns)}
+            onCheckedChange={() => onChangeColumns(allChecked ? [] : allKeys)}
           />
           <span>Select all</span>
         </label>

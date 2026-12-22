@@ -51,6 +51,7 @@ export function PreferredAssistants({
       providerIds.has(s.id) &&
       !schedule.assistant.preferred.some((p) => p.staffId === s.id) &&
       !schedule.excludedStaffIds.includes(s.id) &&
+      !schedule.genderBlockedStaffIds.includes(s.id) &&
       s.bookingStatus !== 'not_bookable',
   );
 

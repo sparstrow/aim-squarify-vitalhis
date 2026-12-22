@@ -1,10 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pairing, type AgreedSchedule, type AvailabilityCheck, type AvailabilityCheckMany, type CoverResult, type DraftWeek, type DyadSide } from '@vitalhis/shared';
+import {
+  pairing,
+  type AgreedSchedule,
+  type AvailabilityCheck,
+  type AvailabilityCheckMany,
+  type CoverResult,
+  type DraftWeek,
+  type DyadSide,
+  type ServicesCatalog,
+  type ServiceUpdateResult,
+} from '@vitalhis/shared';
 import { createUser } from '../src/users/create.ts';
 import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
 
 const WS = 'ws-dyad';
 const pw = 'password-1234';
+const ADMIN = { email: 'admin@example.test', name: 'Admin', role: 'admin' as const, password: pw };
 const SCHEDULER = { email: 'sched@example.test', name: 'Sched', role: 'scheduler' as const, password: pw };
 const STAFF = { email: 'staff@example.test', name: 'Staff', role: 'staff' as const, password: pw };
 
@@ -18,6 +29,8 @@ const h: Record<string, Record<string, string>> = {};
 const id: Record<string, string> = {};
 const client: Record<string, string> = {};
 let aba: string;
+let abaHome: string;
+let speech: string;
 
 const setDyad = (headers: Record<string, string>, name: string, dyad: unknown) =>
   t.app.inject({ method: 'PUT', url: `/api/clients/${client[name]}/dyad`, headers, payload: { dyad } });
@@ -29,26 +42,26 @@ async function staff(name: string) {
     await t.db.query<{ id: string }>(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, $2, $3, now()) RETURNING id`, [WS, `u-${name}`, name])
   ).rows[0]!.id;
   id[name] = sid;
-  await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [sid, aba]);
+  for (const svc of [aba, abaHome, speech]) await t.db.query(`INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2)`, [sid, svc]);
   const sch = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [sid])).rows[0]!.id;
   await t.db.query(
     `INSERT INTO staff_availability (staff_id, schedule_id, weekday, start_time, end_time) SELECT $1, $2, d, '08:00', '19:00' FROM generate_series(1, 5) d`,
     [sid, sch],
   );
 }
-const entry = async (who: string, name: string, start: string, end: string) =>
+const entry = async (who: string, name: string, start: string, end: string, task = 'ABA Direct - Clinic') =>
   (
     await t.db.query<{ id: string }>(
       `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_project_id, clockify_user_id, task_name, start_at, end_at, raw, source_hash)
-       VALUES ($1, gen_random_uuid()::text, $2, $3, 'ABA Direct - Clinic', $4, $5, '{}', 'h') RETURNING id`,
-      [WS, `p-${name}`, `u-${who}`, at(start), at(end)],
+       VALUES ($1, gen_random_uuid()::text, $2, $3, $4, $5, $6, '{}', 'h') RETURNING id`,
+      [WS, `p-${name}`, `u-${who}`, task, at(start), at(end)],
     )
   ).rows[0]!.id;
 const clearEntries = () => t.db.query(`DELETE FROM clockify_time_entries WHERE workspace_id = $1`, [WS]);
-const standing = async (who: string, name: string, weekday: number) =>
+const standing = async (who: string, name: string, weekday: number, serviceId = aba) =>
   t.db.query(`INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, $4, '09:00', 60, '2027-01-01')`, [
     client[name],
-    aba,
+    serviceId,
     id[who],
     weekday,
   ]);
@@ -59,12 +72,20 @@ const standingChecks = async (name: string) =>
 
 beforeAll(async () => {
   t = await setup({ CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS });
-  for (const u of [SCHEDULER, STAFF]) {
+  for (const u of [ADMIN, SCHEDULER, STAFF]) {
     await createUser(t.db, u, { userId: null, via: 'cli' });
     h[u.role] = await signIn(t, u.email, u.password);
   }
   await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
-  aba = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
+  aba = (
+    await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, dyad_allowed) VALUES ($1, 'ABA Direct - Clinic', 'client', true) RETURNING id`, [WS])
+  ).rows[0]!.id;
+  abaHome = (
+    await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, dyad_allowed) VALUES ($1, 'ABA Direct - In home', 'client', true) RETURNING id`, [WS])
+  ).rows[0]!.id;
+  speech = (
+    await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, dyad_allowed) VALUES ($1, 'Speech Therapy', 'client', false) RETURNING id`, [WS])
+  ).rows[0]!.id;
   for (const c of ['a', 'b', 'c', 'd', 'e'])
     client[c] = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3) RETURNING id`, [WS, `p-${c}`, `Client ${c}`])).rows[0]!.id;
   for (const s of ['Sam', 'Leo', 'Tess', 'Kim']) await staff(s);
@@ -72,12 +93,23 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 describe('the dyad rules', () => {
-  const side = (who: string, over: Partial<DyadSide> = {}): DyadSide => ({ client: who, dyad: 'yes', assistant: false, start: 540, end: 600, location: 'Clinic', ...over });
+  const side = (who: string, over: Partial<DyadSide> = {}): DyadSide => ({
+    client: who,
+    dyad: 'yes',
+    assistant: false,
+    service: 'ABA Direct - Clinic',
+    dyadService: true,
+    start: 540,
+    end: 600,
+    location: 'Clinic',
+    ...over,
+  });
 
   it('takes two clients who are both yes', () => {
     expect(pairing(side('a'), [])).toBeNull();
     expect(pairing(side('a'), [side('b')])).toEqual({ kind: 'dyad' });
     expect(pairing(side('a'), [side('b', { start: 555, end: 585 })])).toEqual({ kind: 'dyad' });
+    expect(pairing(side('a'), [side('b', { service: 'aba direct - clinic' })])).toEqual({ kind: 'dyad' });
   });
 
   it('calls everything else a double-booking', () => {
@@ -88,6 +120,8 @@ describe('the dyad rules', () => {
     expect(pairing(side('a'), [side('b', { location: 'Home' })])).toEqual(clash);
     expect(pairing(side('a'), [side('b', { assistant: true })])).toEqual(clash);
     expect(pairing(side('a'), [side('x', { client: null })])).toEqual(clash);
+    expect(pairing(side('a', { service: 'Speech Therapy', dyadService: false }), [side('b', { service: 'Speech Therapy', dyadService: false })])).toEqual(clash);
+    expect(pairing(side('a'), [side('b', { service: 'ABA Direct - In home', dyadService: true })])).toEqual(clash);
     // Never three at once, but two one after the other are fine.
     expect(pairing(side('a'), [side('b'), side('c')])).toEqual(clash);
     expect(pairing(side('a'), [side('b', { end: 570 }), side('c', { start: 570 })])).toEqual({ kind: 'dyad' });
@@ -204,23 +238,131 @@ describe('double-booking warnings', () => {
   it('tells the booking and editing forms', async () => {
     await clearEntries();
     await entry('Leo', 'b', '09:00', '10:00');
-    const many = async (name: string) =>
+    const many = async (name: string, service = 'ABA Direct - Clinic') =>
       (
         await t.app.inject({
           method: 'POST',
           url: '/api/staff-availability/check-many',
           headers: h.scheduler!,
-          payload: { staffId: id.Leo, projectId: `p-${name}`, sessions: [{ start: iso('09:00'), end: iso('10:00') }] },
+          payload: { staffId: id.Leo, projectId: `p-${name}`, service, sessions: [{ start: iso('09:00'), end: iso('10:00') }] },
         })
       ).json() as AvailabilityCheckMany;
     expect((await many('a')).results[0]).toMatchObject({ booked: 1, dyad: 'ok' });
     expect((await many('c')).results[0]).toMatchObject({ booked: 1, dyad: ['parents'] });
     expect((await many('d')).results[0]).toMatchObject({ booked: 1, dyad: null });
+    // Different service (even one that allows dyads) or a non-dyad service is a clash.
+    expect((await many('a', 'ABA Direct - In home')).results[0]).toMatchObject({ booked: 1, dyad: null });
+    expect((await many('a', 'Speech Therapy')).results[0]).toMatchObject({ booked: 1, dyad: null });
 
     const appointmentId = await entry('Leo', 'a', '09:00', '10:00');
     const one = (
       await t.app.inject({ method: 'POST', url: '/api/staff-availability/check', headers: h.scheduler!, payload: { appointmentId, start: iso('09:00'), end: iso('10:00') } })
     ).json() as AvailabilityCheck;
     expect(one).toMatchObject({ booked: 1, dyad: 'ok' });
+    // Editing the service to another service turns the overlap into a double-booking.
+    const changedService = (
+      await t.app.inject({
+        method: 'POST',
+        url: '/api/staff-availability/check',
+        headers: h.scheduler!,
+        payload: { appointmentId, start: iso('09:00'), end: iso('10:00'), service: 'ABA Direct - In home' },
+      })
+    ).json() as AvailabilityCheck;
+    expect(changedService).toMatchObject({ booked: 1, dyad: null });
+  });
+
+  it('requires the same dyad-allowed service across standing sessions, drafts and cover', async () => {
+    await dyad('a', 'yes');
+    await dyad('b', 'yes');
+    await dyad('e', 'yes');
+
+    // Standing sessions: two Yes clients on Speech (dyad_allowed false) = clash; Clinic + In home = clash.
+    await t.db.query(`DELETE FROM standing_sessions WHERE client_id = ANY($1::uuid[])`, [[client.a, client.b]]);
+    await standing('Kim', 'a', 1, aba);
+    await standing('Kim', 'b', 1, aba);
+    await standing('Kim', 'a', 2, speech);
+    await standing('Kim', 'b', 2, speech);
+    await standing('Kim', 'a', 4, aba);
+    await standing('Kim', 'b', 4, abaHome);
+    expect(await standingChecks('a')).toEqual([['dyad'], ['therapist_clash'], ['therapist_clash']]);
+
+    // Week draft: Speech + Speech = staff_booked; Clinic + In home = staff_booked.
+    const week = (await t.db.query<{ id: string }>(`INSERT INTO schedule_weeks (week_start, source) VALUES ('2027-04-12', 'empty') RETURNING id`)).rows[0]!.id;
+    for (const [who, name, date, svc] of [
+      ['Kim', 'a', '2027-04-12', aba],
+      ['Kim', 'b', '2027-04-12', aba],
+      ['Kim', 'a', '2027-04-13', speech],
+      ['Kim', 'b', '2027-04-13', speech],
+      ['Kim', 'a', '2027-04-15', aba],
+      ['Kim', 'b', '2027-04-15', abaHome],
+    ] as const)
+      await t.db.query(`INSERT INTO draft_sessions (week_id, client_id, service_id, staff_id, on_date, start_time, minutes) VALUES ($1, $2, $3, $4, $5, '09:00', 60)`, [
+        week,
+        client[name],
+        svc,
+        id[who],
+        date,
+      ]);
+    const draft = (await t.app.inject({ method: 'GET', url: '/api/schedule/weeks/2027-04-12', headers: h.scheduler! })).json() as DraftWeek;
+    const draftKinds = (date: string) => draft.sessions.find((s) => s.clientId === client.a && s.date === date)!.warnings.map((w) => w.kind);
+    expect(draftKinds('2027-04-12')).toContain('dyad');
+    expect(draftKinds('2027-04-12')).not.toContain('staff_booked');
+    expect(draftKinds('2027-04-13')).toContain('staff_booked');
+    expect(draftKinds('2027-04-13')).not.toContain('dyad');
+    expect(draftKinds('2027-04-15')).toContain('staff_booked');
+    expect(draftKinds('2027-04-15')).not.toContain('dyad');
+
+    // Sick-day cover: never suggests a Speech dyad or a Clinic + In home dyad.
+    await clearEntries();
+    await entry('Sam', 'a', '09:00', '10:00', 'Speech Therapy');
+    await entry('Leo', 'b', '09:00', '10:00', 'Speech Therapy');
+    await entry('Tess', 'e', '09:00', '10:00', 'Speech Therapy');
+    await entry('Kim', 'd', '09:00', '10:00', 'Speech Therapy');
+    expect((await cover()).sessions[0]!.dyads).toEqual([]);
+
+    await clearEntries();
+    await entry('Sam', 'a', '09:00', '10:00', 'ABA Direct - Clinic');
+    await entry('Leo', 'b', '09:00', '10:00', 'ABA Direct - In home');
+    await entry('Tess', 'e', '09:00', '10:00', 'ABA Direct - In home');
+    await entry('Kim', 'd', '09:00', '10:00', 'Speech Therapy');
+    // Neither Leo nor Tess can take Client a as a join (Clinic vs In home), but Tess CAN take Client b+Client e (both In home) so Leo is free to take Client a!
+    const cross = (await cover()).sessions[0]!.dyads;
+    expect(cross.some((d) => d.kind === 'join')).toBe(false);
+    expect(cross.some((d) => d.kind === 'free')).toBe(true);
+  });
+});
+
+describe('which services allow dyads', () => {
+  it('returns dyadAllowed in the catalog and toggles it via PATCH with an audit', async () => {
+    const catalog = async () =>
+      ((await t.app.inject({ method: 'GET', url: '/api/services/catalog', headers: h.admin! })).json() as ServicesCatalog).services;
+    const byId = async (sid: string) => (await catalog()).find((s) => s.id === sid)!;
+
+    expect((await byId(aba)).dyadAllowed).toBe(true);
+    expect((await byId(abaHome)).dyadAllowed).toBe(true);
+    expect((await byId(speech)).dyadAllowed).toBe(false);
+
+    // Toggle Speech on, then back off.
+    const on = await t.app.inject({ method: 'PATCH', url: `/api/services/${speech}`, headers: h.admin!, payload: { dyadAllowed: true } });
+    expect(on.statusCode).toBe(200);
+    expect(on.json() as ServiceUpdateResult).toMatchObject({ id: speech, dyadAllowed: true });
+    expect((await byId(speech)).dyadAllowed).toBe(true);
+
+    const { rows: auditOn } = await t.db.query<{ entity_id: string; metadata: Record<string, unknown> }>(
+      `SELECT entity_id, metadata FROM audit_log WHERE action = 'service.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`,
+      [speech],
+    );
+    expect(auditOn[0]).toEqual({ entity_id: speech, metadata: { changed: ['dyadAllowed'], dyadAllowed: true } });
+
+    const off = await t.app.inject({ method: 'PATCH', url: `/api/services/${speech}`, headers: h.admin!, payload: { dyadAllowed: false } });
+    expect(off.statusCode).toBe(200);
+    expect(off.json() as ServiceUpdateResult).toMatchObject({ id: speech, dyadAllowed: false });
+    expect((await byId(speech)).dyadAllowed).toBe(false);
+
+    const { rows: auditOff } = await t.db.query<{ entity_id: string; metadata: Record<string, unknown> }>(
+      `SELECT entity_id, metadata FROM audit_log WHERE action = 'service.updated' AND entity_id = $1 ORDER BY id DESC LIMIT 1`,
+      [speech],
+    );
+    expect(auditOff[0]).toEqual({ entity_id: speech, metadata: { changed: ['dyadAllowed'], dyadAllowed: false } });
   });
 });

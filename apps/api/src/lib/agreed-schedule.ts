@@ -1,4 +1,5 @@
 import {
+  availabilityChecks,
   availabilityConflict,
   clientAvailableAt,
   clientAwayAt,
@@ -7,8 +8,10 @@ import {
   isOtherLocation,
   sessionSetting,
   settingMismatch,
+  travelGapConflict,
   type WorkSetting,
   type AgreedSchedule,
+  type ClientServiceStaff,
   type BookingStatus,
   type ClientGoal,
   type StandingSession,
@@ -23,13 +26,15 @@ import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
-import { keptInstead, loadClientFlags } from './client-flags.ts';
+import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
-import { loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
+import { loadServiceHolds } from './service-hold.ts';
+import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
 
 /**
  * A client's agreed schedule (scheduling assistant steps 2–3): goals per service and the standing
@@ -117,6 +122,7 @@ interface StandingRow {
   client_id: string;
   service_id: string;
   service_name: string;
+  dyad_allowed: boolean;
   staff_id: string;
   staff_name: string;
   weekday: number;
@@ -131,10 +137,12 @@ interface StandingRow {
   client_start: string | null;
   booking_status: BookingStatus;
   work_settings: WorkSetting[];
+  one_location: boolean;
   excluded: boolean;
+  gender_rule: boolean;
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
-  therapist_others: { client: string; dyad: DyadSetting | null; service: string; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
+  therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
   client_clash: number;
 }
 
@@ -150,16 +158,17 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const today = clinicToday(config.timeZone);
   const rules = await loadNameRules(q);
   const { rows } = await q.query<StandingRow>(
-    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, ss.staff_id, st.name AS staff_name,
+    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, sv.dyad_allowed, ss.staff_id, st.name AS staff_name,
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
-            st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
+            st.booking_status, st.one_location_per_day AS one_location, ${workSettingsSql('st.work_settings')} AS work_settings,
             ${excludedSql('ss.staff_id', 'ss.client_id')} AS excluded,
+            ${genderBlockedSql('ss.staff_id', 'ss.client_id')} AS gender_rule,
             (SELECT dyad FROM clients WHERE id = ss.client_id) AS dyad,
             (SELECT to_char(start_date, 'YYYY-MM-DD') FROM clients WHERE id = ss.client_id) AS client_start,
             (SELECT coalesce(json_agg(json_build_object(
-                      'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name,
+                      'client', o.client_id, 'dyad', oc.dyad, 'service', osv.name, 'dyadAllowed', osv.dyad_allowed,
                       'start', (extract(epoch FROM o.start_time) / 60)::int, 'minutes', o.minutes, 'location', o.location,
                       'from', to_char(o.starts_on, 'YYYY-MM-DD'), 'to', to_char(o.ends_on, 'YYYY-MM-DD'))), '[]')
                FROM standing_sessions o
@@ -204,6 +213,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const flags = await loadClientFlags(q, [], clientIds);
   const grouped = await standingGrouping(q, rows, today);
   const away = byClient(await loadClientTimeOff(q, clientIds, today, null));
+  const holds = await loadServiceHolds(q, rows.map((r) => ({ clientId: r.client_id, serviceId: r.service_id })));
   const windows = byClient(await loadClientAvailability(q, clientIds));
   const flagged = await q.query<{ client_id: string; service_id: string }>(
     `SELECT cas.client_id, cas.service_id
@@ -225,6 +235,21 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     [clientIds],
   );
   const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
+  // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
+  const settings = await loadClinicSettings(q);
+  const travelGap = settings.travelGapMinutes;
+  const checks = availabilityChecks(settings);
+  const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
+    ? (
+        await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
+          `SELECT id, staff_id, weekday, (extract(epoch FROM start_time) / 60)::int AS start, minutes, location,
+                  to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
+             FROM standing_sessions
+            WHERE deleted_at IS NULL AND location IS NOT NULL AND location <> '' AND staff_id = ANY($1::uuid[])`,
+          [[...new Set(rows.map((r) => r.staff_id))]],
+        )
+      ).rows
+    : [];
 
   return rows.map((r) => {
     const first = nextWeekday(r.starts_on > today ? r.starts_on : today, r.weekday);
@@ -232,6 +257,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
     const warnings: StandingWarning[] = [];
     // Clients to avoid (added after it was saved): drafts made from it can't be published.
     if (r.excluded) warnings.push({ kind: 'client_excluded' });
+    // Same for a male therapist with a female client.
+    if (r.gender_rule) warnings.push({ kind: 'gender_rule' });
     // Starts before the client's start date.
     if (r.client_start && r.starts_on < r.client_start) warnings.push({ kind: 'before_client_start', date: r.client_start });
     if (checkedOn) {
@@ -245,9 +272,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const conflict = availabilityConflict(schedules, [], span, r.location, {
         startsOn: r.staff_starts_on,
         lastDay: r.last_day,
-      });
+      }, checks);
       if (conflict) warnings.push(conflict);
-      else if (!schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
+      else if (checks.hours && !schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
@@ -256,14 +283,14 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
-      const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules);
+      const keep = keptInsteadBetween(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules, checkedOn, r.ends_on);
       if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
-      const side = (client: string, dyad: DyadSetting | null, service: string, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
-        client, dyad, assistant: isAssistantService(service, rules), start, end: start + minutes, location, from, to,
+      const side = (client: string, dyad: DyadSetting | null, service: string, dyadService: boolean, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
+        client, dyad, assistant: isAssistantService(service, rules), service, dyadService, start, end: start + minutes, location, from, to,
       });
       const pair = pairing(
-        side(r.client_id, r.dyad, r.service_name, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
-        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.start, o.minutes, o.location, o.from, o.to)),
+        side(r.client_id, r.dyad, r.service_name, r.dyad_allowed, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
+        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.dyadAllowed, o.start, o.minutes, o.location, o.from, o.to)),
       );
       if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
       else if (pair) {
@@ -272,6 +299,14 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       }
       warnings.push(...(grouped.get(r.id) ?? []));
       if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
+      const travel = travelGapConflict(
+        span,
+        r.location,
+        placed.filter((o) => o.id !== r.id && o.staff_id === r.staff_id && o.weekday === r.weekday && o.starts_on <= checkedOn && (o.ends_on === null || o.ends_on >= checkedOn)).map((o) => ({ start: o.start, end: o.start + o.minutes, location: o.location })),
+        travelGap,
+        r.one_location ? {} : null,
+      );
+      if (travel) warnings.push({ kind: 'travel_gap', ...travel });
       if (needsAssistant.has(`${r.client_id}|${r.service_id}`) && !isAssistantService(r.service_name, rules)) {
         const covered = rows.some(
           (a) =>
@@ -292,7 +327,10 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
       if (off) warnings.push({ kind: 'client_away', reason: off.reason });
-      if (clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+      const hold = holds.get(`${r.client_id}|${r.service_id}`);
+      if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
+      else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
+      if (settings.checkClientAvailability && clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
       id: r.id,
@@ -353,12 +391,14 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);
   const availability = await loadClientAvailability(q, [client.id]);
-  const serviceStaff = await q.query<{ serviceId: string; staffId: string; keep: boolean; note: string | null }>(
-    `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", p.keep, p.note
+  const serviceStaff = await q.query<ClientServiceStaff>(
+    `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", st.name AS "staffName", p.keep, p.note,
+            to_char(p.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(p.ends_on, 'YYYY-MM-DD') AS "endsOn"
        FROM client_service_staff p JOIN staff st ON st.id = p.staff_id JOIN services sv ON sv.id = p.service_id
        JOIN client_services cs ON cs.client_id = p.client_id AND cs.service_id = p.service_id AND cs.deleted_at IS NULL
-      WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(sv.name), lower(st.name)`,
-    [client.id],
+      WHERE p.client_id = $1 AND p.deleted_at IS NULL AND (p.ends_on IS NULL OR p.ends_on >= $2::date)
+      ORDER BY lower(sv.name), p.starts_on NULLS FIRST, lower(st.name)`,
+    [client.id, clinicToday(config.timeZone)],
   );
   const preferredAssistants = await q.query<{ staffId: string; note: string | null }>(
     `SELECT p.staff_id AS "staffId", p.note FROM client_preferred_assistants p JOIN staff st ON st.id = p.staff_id
@@ -390,6 +430,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),
+    genderBlockedStaffIds: await genderBlockedStaff(q, client.id),
     availability: availability.map(({ clientId: _c, ...w }) => w),
     serviceStaff: serviceStaff.rows,
   };

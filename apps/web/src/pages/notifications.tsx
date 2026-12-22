@@ -19,6 +19,7 @@ import {
   useNotificationsSummary,
   useReviewFromNotification,
 } from '@/lib/notifications';
+import { useResumeService } from '@/components/service-hold';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +36,10 @@ function closedLine(n: Notification): string {
         return `Service kept${by} · ${when(n.resolved.at)}`;
       case 'in_use_again':
         return `Resolved by itself: a session uses the service again · ${when(n.resolved.at)}`;
+      case 'resumed':
+        return `Service resumed${by} · ${when(n.resolved.at)}`;
+      case 'rescheduled':
+        return `Return date changed${by}, so this reminder was replaced · ${when(n.resolved.at)}`;
       case 'gone':
         return `Resolved: the profile no longer exists · ${when(n.resolved.at)}`;
     }
@@ -52,6 +57,8 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
   const busy = dismiss.isPending || review.isPending;
   const open = status === 'open';
   // A closed-by-me notification can still be acted on while the service needs review.
+  const resume = useResumeService(n.subject.id);
+  const resumable = canEditClients && n.kind === 'service_resume' && !n.resolved;
   const actionable = canEdit && n.kind === 'service_review' && !n.resolved && n.link?.source === 'sessions';
   const left = n.kind === 'staff_left' || n.kind === 'client_left';
   const SubjectIcon = n.subject.type === 'client' ? UserRound : UserCog;
@@ -105,7 +112,24 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   )}
                 </>
               )}
-              {n.service && (
+              {n.service && n.kind === 'service_resume' && (
+                <>
+                  <div className="flex gap-1">
+                    <dt className="flex items-center gap-1">
+                      <Stethoscope className="size-3" aria-hidden="true" />
+                      Service:
+                    </dt>
+                    <dd className="font-medium text-foreground">{n.service.name}</dd>
+                  </div>
+                  {n.resumeOn && (
+                    <div className="flex gap-1">
+                      <dt>Back on:</dt>
+                      <dd className="font-medium text-foreground">{formatDate(`${n.resumeOn}T12:00:00`)}</dd>
+                    </div>
+                  )}
+                </>
+              )}
+              {n.service && n.kind !== 'service_resume' && (
                 <>
                   <div className="flex gap-1">
                     <dt className="flex items-center gap-1">
@@ -161,12 +185,18 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   </HelpTarget>
                 </>
               )}
-              {left && (
+              {resumable && (
+                <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy || resume.isPending} onClick={() => resume.mutate(n.service!.id)}>
+                  {resume.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                  Resume service
+                </Button>
+              )}
+              {(left || n.kind === 'service_resume') && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
                   <Link to={n.subject.type === 'client' ? '/clients' : '/staff'}>Open {n.subject.type === 'client' ? 'Clients' : 'Staff'}</Link>
                 </Button>
               )}
-              {!left && !n.resolved && (
+              {!left && n.kind !== 'service_resume' && !n.resolved && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
                   <Link to={n.subject.type === 'client' ? '/clients' : '/staff'} search={{ services: 'review' }}>
                     Show {n.subject.type === 'client' ? 'clients' : 'staff'} to review

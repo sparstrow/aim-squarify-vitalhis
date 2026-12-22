@@ -1,10 +1,11 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarDays, CalendarPlus, CalendarX2, Check, CircleCheck, CircleSlash, ReceiptText, Repeat, Undo2, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   APPOINTMENT_CREATE_MAX,
-  CLIENT_EXCLUDED_TEXT, keepTherapistText,
+  GENDER_RULE_TEXT, type GenderForClient, CLIENT_EXCLUDED_TEXT, keepTherapistText,
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
@@ -23,8 +24,9 @@ import {
   type WorkSetting,
   DYAD_TEXT,
   dyadRefusedText,
+  travelGapText,
 } from '@vitalhis/shared';
-import { useNameRules } from '@/lib/clinic-settings';
+import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -39,6 +41,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { ErrorState } from '@/components/states';
+import { TimeField } from '@/components/time-field';
 import { Combobox, TagPicker, durationChoices, durationTo, hhmmOf } from '@/components/appointment-panel';
 import { StatusSelect } from '@/components/session-status';
 import { PlacePicker } from '@/components/locations/place-picker';
@@ -47,6 +50,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
 /**
@@ -87,7 +91,7 @@ interface Form {
   durationMinutes: number;
   repeat: boolean;
   weekdays: number[];
-  endMode: 'count' | 'date';
+  endMode: 'never' | 'count' | 'date';
   count: number;
   until: string;
   location: string;
@@ -103,7 +107,7 @@ function nextHour(): string {
   return `${String(Math.min(d.getHours() + 1, 23)).padStart(2, '0')}:00`;
 }
 
-function initialForm(d: CreateDefaults): Form {
+function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
   const date = d.date ?? toInputDate(new Date());
   return {
     staffId: d.staffId ?? '',
@@ -112,9 +116,9 @@ function initialForm(d: CreateDefaults): Form {
     date,
     startTime: d.startTime ?? nextHour(),
     durationMinutes: d.durationMinutes ?? 60,
-    repeat: (d.repeatWeeks ?? 1) > 1,
+    repeat: canRepeat && (d.repeatWeeks ?? 1) > 1,
     weekdays: [fromInputDate(date)?.getDay() ?? 1],
-    endMode: 'count',
+    endMode: (d.repeatWeeks ?? 1) > 1 ? 'count' : 'never',
     count: d.repeatWeeks && d.repeatWeeks > 1 ? d.repeatWeeks : 10,
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
     location: '',
@@ -147,6 +151,15 @@ export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'wee
 
 const key = (d: Date) => d.toISOString();
 
+/** The end (exclusive) of the weeks booked now: what "Make sessions ahead" covers, and at least one week from the start. */
+function bookedThrough(startDate: string, weeksAhead: number): Date {
+  const now = new Date();
+  const nextMonday = addDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), ((8 - now.getDay()) % 7) || 7);
+  const jobEnd = addDays(nextMonday, weeksAhead * 7);
+  const firstWeek = addDays(fromInputDate(startDate) ?? now, 7);
+  return firstWeek > jobEnd ? firstWeek : jobEnd;
+}
+
 interface BookingOutcome {
   therapist: AppointmentCreateResult;
   assistant?: {
@@ -162,7 +175,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const seesBillable = useCan('billing.status');
   const queryClient = useQueryClient();
   const ids = useId();
-  const initial = useMemo(() => initialForm(defaults), [defaults]);
+  // Repeating makes a standing session: scheduling.
+  const canRepeat = useCan('schedule.plan');
+  const initial = useMemo(() => initialForm(defaults, canRepeat), [defaults, canRepeat]);
   const [form, setForm] = useState<Form>(initial);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   /** Sessions of the series the user took out (e.g. a holiday), by start time. */
@@ -194,8 +209,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const services = useQuery({
-    queryKey: ['appointment-services', workspaceId, form.clientId],
-    queryFn: () => api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}`),
+    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId],
+    queryFn: () =>
+      api<ServiceOptions>(
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}`,
+      ),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
@@ -206,6 +225,15 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  // The gender rule: therapists this client isn't booked with are greyed out before they're picked.
+  const genderRuleOn = useClinicSettings().data?.genderRule ?? false;
+  const blocked = useQuery({
+    queryKey: ['gender-rule', 'for-client', form.clientId],
+    queryFn: () => api<GenderForClient>('/gender-rule/for-client', { method: 'POST', body: { projectId: form.clientId } }),
+    enabled: genderRuleOn && !!form.clientId,
+    staleTime: 5 * 60_000,
+  });
+  const genderBlocked = new Set(form.clientId ? blocked.data?.blockedStaffIds : []);
   // From the Slot Finder: pick its service once the client's services are known.
   useEffect(() => {
     if (!defaults.serviceName || form.serviceId || !services.data) return;
@@ -214,7 +242,15 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [defaults.serviceName, form.serviceId, services.data]);
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
-  const all = occurrences(form);
+  // Repeating: the first weeks are booked now (as far as the weekly job looks); the job makes the rest.
+  const weeksAhead = useClinicSettings().data?.autoSessionWeeks ?? null;
+  const series = occurrences(form);
+  const horizon = weeksAhead === null ? null : bookedThrough(form.date, weeksAhead);
+  const all = form.repeat && horizon ? series.filter((d) => d < horizon) : series;
+  const lastOne = series[series.length - 1];
+  const endsOn = form.endMode === 'never' ? null : form.endMode === 'date' ? form.until : lastOne ? toInputDate(lastOne) : null;
+  const jobOn = options.data?.autoSessionsOn ?? true;
+  const later = form.repeat && (form.endMode === 'never' || series.length > all.length);
   const tooMany = all.length > APPOINTMENT_CREATE_MAX;
   const unskippedStarts = all.slice(0, APPOINTMENT_CREATE_MAX).filter((d) => !skipped.has(key(d)));
   const checkedSessions = unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + form.durationMinutes * 60_000).toISOString() }));
@@ -296,7 +332,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.outsideAvailability || c.onHold)).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold || c.travel)).length;
   const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
@@ -304,10 +340,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const wrongSetting = form.staffId && check.data && !bookingOutcome ? check.data.wrongSetting : null;
   // Clients to avoid: the server refuses the booking, so it can't be sent.
   const excluded = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.excluded);
+  const genderRule = !!(form.staffId && form.clientId && check.data && !bookingOutcome && check.data.genderRule);
   const keep = form.staffId && form.clientId && check.data && !bookingOutcome ? check.data.keep : null;
   const assistantBookingNote = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.bookingNote : null;
   const assistantWrongSetting = alsoBookAssistant && assistantStaffId && assistantCheck.data && !bookingOutcome ? assistantCheck.data.wrongSetting : null;
   const assistantExcluded = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.excluded);
+  const assistantGenderRule = !!(alsoBookAssistant && assistantStaffId && form.clientId && assistantCheck.data && !bookingOutcome && assistantCheck.data.genderRule);
   const assistantMissingPick = alsoBookAssistant && !assistantStaffId;
   // Therapists who work in the service's setting first, then those with none set, then the rest.
   const fit = (s: { workSettings: WorkSetting[] }) => (!setting ? 0 : s.workSettings.includes(setting) ? 0 : s.workSettings.length ? 2 : 1);
@@ -329,7 +367,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
   const body: AppointmentCreate | null =
-    form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
+    form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany && (!form.repeat || (horizon && form.weekdays.length))
       ? {
           staffId: form.staffId,
           projectId: form.clientId,
@@ -340,6 +378,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
           sessions,
+          ...(form.repeat
+            ? {
+                standing: {
+                  weekdays: form.weekdays.map((d) => d || 7),
+                  startsOn: form.date,
+                  endsOn,
+                  skip: all.filter((d) => skipped.has(key(d))).map(toInputDate),
+                },
+              }
+            : {}),
         }
       : null;
 
@@ -371,6 +419,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         location: b.location,
         room: b.room,
         ...(b.status ? { status: b.status } : {}),
+        ...(b.standing ? { standing: b.standing } : {}),
         sessions: assistantSessions,
       };
       try {
@@ -389,7 +438,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         };
       }
     },
-    onSuccess: (res) => {
+    onSuccess: (res, sent) => {
+      if (sent.standing) for (const queryKey of [['standing-sessions'], ['agreed-schedule'], ['clients']]) void queryClient.invalidateQueries({ queryKey });
       const therapistClean = !res.therapist.skipped && !res.therapist.failed;
       const assistantClean = !res.assistant || (!res.assistant.error && !!res.assistant.result && !res.assistant.result.skipped && !res.assistant.result.failed);
       if (therapistClean && assistantClean) {
@@ -422,7 +472,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const hasAnyNote = !!(bookingNote || wrongSetting || otherLocation || assistantBookingNote || assistantWrongSetting);
   // Don't book before we know whether this client needs an assistant.
   const assistantLoading = !!form.clientId && assistantOptions.isLoading;
-  const canSubmit = !!body && !roomBlocked && !excluded && !assistantLoading && !assistantMissingPick && !assistantExcluded && !locked;
+  const canSubmit = !!body && !roomBlocked && !excluded && !genderRule && !assistantLoading && !assistantMissingPick && !assistantExcluded && !assistantGenderRule && !locked;
 
   return (
     <form
@@ -455,7 +505,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <Combobox
                 id={`${ids}-staff`}
                 value={form.staffId}
-                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable')}
+                options={staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && !genderBlocked.has(s.id))}
+                groups={[
+                  {
+                    heading: 'Male therapists aren’t booked with female clients',
+                    options: staffOptions.filter((s) => s.bookingStatus !== 'not_bookable' && genderBlocked.has(s.id)).map((s) => ({ ...s, disabled: true })),
+                  },
+                ]}
                 // Supervisors and managers who don't do sessions: only when searched for by name.
                 hidden={{ heading: 'Not bookable', options: staffOptions.filter((s) => s.bookingStatus === 'not_bookable') }}
                 placeholder="Pick a therapist"
@@ -483,6 +539,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                 <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                 {CLIENT_EXCLUDED_TEXT}. Pick another therapist.
+              </p>
+            )}
+            {genderRule && (
+              <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                {GENDER_RULE_TEXT}. Pick another therapist.
               </p>
             )}
             {keep && (
@@ -540,18 +602,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             ) : services.isError ? (
               <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
             ) : (
-              <Select value={form.serviceId ?? ''} onValueChange={(v) => set({ serviceId: v })} disabled={!form.clientId || locked}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(services.data?.services ?? []).map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-service`}
+                value={form.serviceId ?? ''}
+                options={services.data?.services ?? []}
+                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}`)}
+                placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
+                searchPlaceholder="Search services…"
+                onChange={(serviceId) => set({ serviceId })}
+                disabled={!form.clientId || locked}
+              />
             )}
           </div>
 
@@ -589,26 +649,19 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   <Label htmlFor={`${ids}-assistant`}>
                     Therapist assistant <span className="text-destructive">*</span>
                   </Label>
-                  <Select
+                  <Combobox
+                    id={`${ids}-assistant`}
                     value={assistantStaffId}
-                    onValueChange={(v) => {
+                    options={assistantChoices.map((a) => ({ id: a.staffId, name: a.name, note: a.preferred ? 'Preferred' : undefined }))}
+                    placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'}
+                    searchPlaceholder="Search assistants…"
+                    className="bg-background"
+                    onChange={(v) => {
                       setAssistantStaffId(v);
                       setAssistantTouched(true);
                     }}
                     disabled={locked || !assistantChoices.length}
-                  >
-                    <SelectTrigger id={`${ids}-assistant`} className="w-full bg-background">
-                      <SelectValue placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assistantChoices.map((a) => (
-                        <SelectItem key={a.staffId} value={a.staffId}>
-                          {a.name}
-                          {a.preferred && <span className="text-muted-foreground"> · Preferred</span>}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                   {assistantBookingNote && (
                     <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                       <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -621,6 +674,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                     <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
                       <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                       {CLIENT_EXCLUDED_TEXT}. Pick another assistant.
+                    </p>
+                  )}
+                  {assistantGenderRule && (
+                    <p className="flex items-start gap-1.5 text-xs text-destructive" role="alert">
+                      <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                      {GENDER_RULE_TEXT}. Pick another assistant.
                     </p>
                   )}
                   {assistantWrongSetting && (
@@ -695,18 +754,17 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-start`}>Start</Label>
-              <Input id={`${ids}-start`} type="time" step={60} value={form.startTime} onChange={(e) => set({ startTime: e.target.value })} required />
+              <TimeField id={`${ids}-start`} stepMinutes={1} value={form.startTime} onChange={(startTime) => set({ startTime })} required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-end`}>End</Label>
-              <Input
+              <TimeField
                 id={`${ids}-end`}
-                type="time"
-                step={60}
+                stepMinutes={1}
                 value={firstEnd ? hhmmOf(firstEnd) : ''}
                 disabled={!first}
-                onChange={(e) => {
-                  const durationMinutes = durationTo(form.startTime, e.target.value);
+                onChange={(v) => {
+                  const durationMinutes = durationTo(form.startTime, v);
                   if (durationMinutes !== null) set({ durationMinutes });
                 }}
                 required
@@ -739,11 +797,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               </span>
               <span className="flex-1">
                 <span className="block text-sm font-medium">Repeats weekly</span>
-                <span className="block text-xs text-muted-foreground">Book a series on the days you pick</span>
+                <span className="block text-xs text-muted-foreground">{canRepeat ? 'Makes a standing session for each day you pick' : 'Needs the “Plan schedules” permission'}</span>
               </span>
               <Switch
                 id={`${ids}-repeat`}
                 checked={form.repeat}
+                disabled={!canRepeat}
                 onCheckedChange={(repeat) => set({ repeat, ...(repeat && !form.weekdays.length ? { weekdays: [fromInputDate(form.date)?.getDay() ?? 1] } : {}) })}
               />
             </label>
@@ -786,6 +845,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="never">Keeps going</SelectItem>
                         <SelectItem value="count">After a number of sessions</SelectItem>
                         <SelectItem value="date">On a date</SelectItem>
                       </SelectContent>
@@ -803,13 +863,24 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         onChange={(e) => set({ count: Math.max(1, Math.min(APPOINTMENT_CREATE_MAX, Number(e.target.value) || 1)) })}
                       />
                     </div>
-                  ) : (
+                  ) : form.endMode === 'date' ? (
                     <div className="space-y-1.5">
                       <Label htmlFor={`${ids}-until`}>Last day</Label>
                       <Input id={`${ids}-until`} type="date" min={form.date} value={form.until} onChange={(e) => set({ until: e.target.value })} />
                     </div>
-                  )}
+                  ) : null}
                 </div>
+                {later && all.length > 0 && (
+                  <p className={cn('flex items-start gap-1.5 text-xs', jobOn ? 'text-muted-foreground' : 'text-warning')} role="status">
+                    {!jobOn && <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />}
+                    <span>
+                      Sessions up to {rowDate.format(all[all.length - 1])} are booked now.{' '}
+                      {jobOn
+                        ? 'Make sessions ahead adds the later ones every week, with the default status and no tags.'
+                        : 'Later ones won’t be made: Make sessions ahead is switched off in Settings, Scheduled jobs.'}
+                    </span>
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -931,11 +1002,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         : 'No sessions to book'
                       : excluded
                         ? 'Can’t be booked with this client'
+                        : genderRule
+                        ? GENDER_RULE_TEXT
                         : assistantMissingPick
                           ? assistantChoices.length
                             ? 'Pick a therapist assistant'
                             : 'No assistant available. Untick to book without one'
-                          : assistantExcluded
+                          : assistantExcluded || assistantGenderRule
                             ? 'Assistant can’t be booked with this client'
                             : totalWarnings
                               ? `${totalWarnings} with a warning`
@@ -1070,8 +1143,10 @@ function SessionList(p: {
       !!c?.booked ||
       c?.dyad === 'ok' ||
       !!c?.clientAway ||
+      !!c?.serviceHold ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
+      !!c?.travel ||
       c?.hoursSet === false ||
       !!ac?.conflict ||
       !!ac?.booked ||
@@ -1120,11 +1195,15 @@ function SessionList(p: {
                 ? `${c.booked === 1 ? 'Already has a session then' : `Already has ${c.booked} sessions then`}${Array.isArray(c.dyad) ? `. ${dyadRefusedText(c.dyad)}` : ''}`
                 : c?.clientAway
                   ? 'Client away then'
-                  : c?.outsideAvailability
+                  : c?.serviceHold
+                    ? serviceWarningText(c.serviceHold)
+                    : c?.outsideAvailability
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
                       ? 'On hold for a proposal'
-                      : null;
+                      : c?.travel
+                        ? travelGapText(c.travel)
+                        : null;
           // Not warnings: a dyad, or nothing to check this day against.
           const dyadNote = !r && !note && c?.dyad === 'ok';
           const noHours = !r && !note && c && !c.hoursSet;
@@ -1159,7 +1238,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.outsideAvailability || c?.onHold || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

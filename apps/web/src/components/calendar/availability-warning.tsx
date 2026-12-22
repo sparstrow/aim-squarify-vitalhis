@@ -1,7 +1,8 @@
+import { serviceWarningText } from '@/components/service-hold';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
-import { CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT } from '@vitalhis/shared';
+import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT, travelGapText } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -20,6 +21,7 @@ export function AvailabilityWarning({
   setting,
   projectId,
   service,
+  staffId,
   onConflict,
   onClosed,
 }: {
@@ -33,12 +35,14 @@ export function AvailabilityWarning({
   projectId?: string | null;
   /** The form's service name; null = the session's own. */
   service?: string | null;
+  /** The form's therapist (our staff id), when it may change them; undefined = the session's own. */
+  staffId?: string | null;
   onConflict: (c: boolean) => void;
   onClosed?: (name: string | null) => void;
 }) {
   const body: AvailabilityCheckQuery | null =
     start && end && start < end
-      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}) }
+      ? { appointmentId, start: start.toISOString(), end: end.toISOString(), location: location.trim() || null, ...(setting !== undefined ? { setting } : {}), ...(projectId !== undefined ? { projectId } : {}), ...(service ? { service } : {}), ...(staffId ? { staffId } : {}) }
       : null;
   const check = useQuery({
     queryKey: ['staff-availability', 'check', body],
@@ -53,15 +57,18 @@ export function AvailabilityWarning({
   // Sessions that make a dyad aren't a double-booking.
   const booked = dyad === 'ok' ? 0 : sessions;
   const clientAway = body ? !!check.data?.clientAway : false;
+  const serviceHold = body ? (check.data?.serviceHold ?? null) : null;
   const closed = body ? (check.data?.closed ?? null) : null;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
+  const genderRule = body ? !!check.data?.genderRule : false;
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!closed || outside || !!wrongSetting || excluded || !!keep), [conflict, booked, clientAway, closed, outside, wrongSetting, excluded, keep, onConflict]);
+  const travel = body ? (check.data?.travel ?? null) : null;
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!serviceHold || !!closed || outside || !!wrongSetting || excluded || genderRule || !!keep || !!travel), [conflict, booked, clientAway, serviceHold, closed, outside, wrongSetting, excluded, genderRule, keep, travel, onConflict]);
   useEffect(() => onClosed?.(closed), [closed, onClosed]);
-  if (!conflict && !sessions && !clientAway && !closed && !outside && !wrongSetting && !excluded && !keep && !notice) return null;
+  if (!conflict && !sessions && !clientAway && !serviceHold && !closed && !outside && !wrongSetting && !excluded && !genderRule && !keep && !notice && !travel) return null;
   return (
     <div className="space-y-2">
       {closed && (
@@ -76,6 +83,13 @@ export function AvailabilityWarning({
           <CircleSlash aria-hidden="true" />
           <AlertTitle>{CLIENT_EXCLUDED_TEXT}</AlertTitle>
           <AlertDescription>They’re on the avoid list. A session already booked can stay, but a session can’t be moved to this client.</AlertDescription>
+        </Alert>
+      )}
+      {genderRule && (
+        <Alert variant="destructive" role="alert">
+          <CircleSlash aria-hidden="true" />
+          <AlertTitle>{GENDER_RULE_TEXT}</AlertTitle>
+          <AlertDescription>The clinic doesn’t book this. A session already booked can stay, but a session can’t be moved to this pair. Pick another therapist.</AlertDescription>
         </Alert>
       )}
       {notice && (
@@ -117,6 +131,13 @@ export function AvailabilityWarning({
           </AlertDescription>
         </Alert>
       )}
+      {travel && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>Not much time to travel</AlertTitle>
+          <AlertDescription>{travelGapText(travel)}. Check before saving.</AlertDescription>
+        </Alert>
+      )}
       {dyad === 'ok' && (
         <Alert role="status">
           <Users aria-hidden="true" />
@@ -146,6 +167,17 @@ export function AvailabilityWarning({
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>Client away then</AlertTitle>
           <AlertDescription>The client has time off at this time. You can still save, for example for a make-up.</AlertDescription>
+        </Alert>
+      )}
+      {serviceHold && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{serviceWarningText(serviceHold)}</AlertTitle>
+          <AlertDescription>
+            {serviceHold.kind === 'service_held'
+              ? 'This client’s service is paused. You can still save, for example once the family has confirmed they’re back.'
+              : 'This client’s service has ended. You can still save, for example for a make-up.'}
+          </AlertDescription>
         </Alert>
       )}
       {outside && (

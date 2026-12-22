@@ -65,7 +65,7 @@ beforeAll(async () => {
     h[u.role] = await signIn(t, u.email, u.password);
   }
   await t.db.query(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Clinic')`, [WS]);
-  aba = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'ABA Direct - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
+  aba = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind, dyad_allowed) VALUES ($1, 'ABA Direct - Clinic', 'client', true) RETURNING id`, [WS])).rows[0]!.id;
   speech = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'Speech Therapy - Clinic', 'client') RETURNING id`, [WS])).rows[0]!.id;
   for (const c of ['a', 'b', 'e']) {
     client[c] = (await t.db.query<{ id: string }>(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3) RETURNING id`, [WS, `p-${c}`, `Client ${c}`])).rows[0]!.id;
@@ -79,14 +79,14 @@ describe('who a client keeps', () => {
   const set: FlagSet = { notice: false, kept: [{ id: '1', name: 'Leo', services: [{ id: 's-aba', name: 'ABA Direct - Clinic' }] }] };
 
   it('applies only to the services they are kept for, and never to assistants', () => {
-    expect(keptInstead(set, '2', { id: 's-aba' }, R)).toEqual(['Leo']);
-    expect(keptInstead(set, '2', { name: 'aba direct -  clinic' }, R)).toEqual(['Leo']);
-    expect(keptInstead(set, '1', { id: 's-aba' }, R)).toBeNull();
-    expect(keptFor(set, { id: 's-speech', name: 'Speech' }, R)).toBeNull();
-    expect(keptFor(set, { name: 'Therapist Assistant' }, R)).toBeNull();
+    expect(keptInstead(set, '2', { id: 's-aba' }, R, TUE)).toEqual(['Leo']);
+    expect(keptInstead(set, '2', { name: 'aba direct -  clinic' }, R, TUE)).toEqual(['Leo']);
+    expect(keptInstead(set, '1', { id: 's-aba' }, R, TUE)).toBeNull();
+    expect(keptFor(set, { id: 's-speech', name: 'Speech' }, R, TUE)).toBeNull();
+    expect(keptFor(set, { name: 'Therapist Assistant' }, R, TUE)).toBeNull();
     // Nothing known about the service: warn.
-    expect(keptInstead(set, '2', {}, R)).toEqual(['Leo']);
-    expect(keptFor(undefined, { id: 's-aba' }, R)).toBeNull();
+    expect(keptInstead(set, '2', {}, R, TUE)).toEqual(['Leo']);
+    expect(keptFor(undefined, { id: 's-aba' }, R, TUE)).toBeNull();
   });
 });
 

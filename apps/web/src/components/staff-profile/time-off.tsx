@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { EmptyState, ErrorState } from '@/components/states';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { useClinicSettings } from '@/lib/clinic-settings';
@@ -101,9 +102,6 @@ function nextBlock(blocks: readonly { start: string; end: string }[]) {
 /** "Wed, Dec 2, 2026 · 2:00 PM – end of day", "Mon, Dec 21 – Fri, Dec 25, 2026 · 5 days". */
 export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hours'>) =>
   `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
-
-/** Times on 15-minute steps for the part-of-day pickers: 00:00 … 24:00. */
-const QUARTERS = Array.from({ length: 97 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 
 /** "3 sessions booked then": sessions to move before (or because of) this time off. Not for declined ones. */
 export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'status'> }) {
@@ -461,6 +459,16 @@ export function TimeOffDialog({
     ...(showApprovedOn && (approvedOn || request === 'edit') ? { approvedOn: approvedOn || null } : {}),
   };
   const check = timeOffInputSchema.safeParse(body);
+  const anyBlank = withTimes && blocks.some((b) => !b.start || !b.end);
+  const anyOffStep = withTimes && blocks.some((b) => offStep(b.start, 15) || offStep(b.end, 15));
+  const anyBadRange = withTimes && blocks.some((b) => b.start && b.end && !offStep(b.start, 15) && !offStep(b.end, 15) && b.start >= b.end);
+  const blockTimeError = anyOffStep
+    ? 'Use times on a 15-minute step.'
+    : anyBlank
+      ? 'Enter both a start and end time.'
+      : anyBadRange
+        ? 'Each start time must be before its end.'
+        : null;
   const askedLate = !!request && requestedOn > todayIso();
   const approvedBad = showApprovedOn && !!approvedOn && (approvedOn > todayIso() || (!!requestedOn && approvedOn < requestedOn));
   const save = useMutation({
@@ -473,7 +481,7 @@ export function TimeOffDialog({
   });
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (check.success && !askedLate && !approvedBad && !save.isPending) save.mutate();
+    if (!blockTimeError && check.success && !askedLate && !approvedBad && !save.isPending) save.mutate();
   };
 
   return (
@@ -597,66 +605,67 @@ export function TimeOffDialog({
           )}
           {oneDay && (
             <div className="space-y-3 rounded-md border px-3 py-2.5">
-              <label className="flex items-center justify-between gap-3 text-sm">
-                <span>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0 space-y-0.5">
                   <HelpTarget help={STAFF_HELP.partOfDay}>
-                    <span className="font-medium">Part of the day</span>
+                    <Label htmlFor="timeoff-part-day">Part of the day</Label>
                   </HelpTarget>
-                  <span className="block text-xs text-muted-foreground">Only some hours, e.g. off 9–11 AM and after 2 PM.</span>
-                </span>
-                <Switch checked={partDay} onCheckedChange={setPartDay} aria-label="Part of the day" />
-              </label>
+                  <p className="text-xs text-muted-foreground">Only some hours, e.g. off 9–11 AM and after 2 PM.</p>
+                </div>
+                <Switch id="timeoff-part-day" checked={partDay} onCheckedChange={setPartDay} />
+              </div>
               {partDay && (
                 <div className="space-y-2">
-                  {blocks.map((b, i) => (
-                    <div key={i} className="flex items-end gap-2">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <Label htmlFor={`timeoff-start-${i}`} className={cn(i > 0 && 'sr-only')}>
-                          From
-                        </Label>
-                        <Select value={b.start} onValueChange={(v) => setBlock(i, { start: v })}>
-                          <SelectTrigger id={`timeoff-start-${i}`} className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-64">
-                            {QUARTERS.slice(0, -1).map((t) => (
-                              <SelectItem key={t} value={t}>
-                                {clockText(t)}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                  {blocks.map((b, i) => {
+                    const badRange = !!b.start && !!b.end && !offStep(b.start, 15) && !offStep(b.end, 15) && b.start >= b.end;
+                    return (
+                      <div key={i} className="grid grid-cols-1 gap-2 rounded-md border p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-start sm:border-0 sm:p-0">
+                        <div className="min-w-0 space-y-1.5">
+                          <Label htmlFor={`timeoff-start-${i}`} className={cn(i > 0 && 'sm:sr-only')}>
+                            From
+                          </Label>
+                          <TimeField
+                            id={`timeoff-start-${i}`}
+                            stepMinutes={15}
+                            value={b.start}
+                            onChange={(v) => setBlock(i, { start: v })}
+                            aria-invalid={!b.start || badRange || undefined}
+                            aria-describedby={blockTimeError ? 'timeoff-times-error' : undefined}
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <Label htmlFor={`timeoff-end-${i}`} className={cn(i > 0 && 'sm:sr-only')}>
+                            To
+                          </Label>
+                          <EndTimeField
+                            id={`timeoff-end-${i}`}
+                            stepMinutes={15}
+                            start={b.start}
+                            value={b.end}
+                            onChange={(v) => setBlock(i, { end: v })}
+                            aria-invalid={!b.end || badRange || undefined}
+                            aria-describedby={blockTimeError ? 'timeoff-times-error' : undefined}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className={cn('shrink-0 justify-self-end', i === 0 && 'sm:mt-5')}
+                          disabled={blocks.length === 1}
+                          onClick={() => setBlocks((x) => x.filter((_, j) => j !== i))}
+                          aria-label={b.start && b.end ? `Remove ${clockText(b.start)} – ${clockText(b.end)}` : `Remove time block ${i + 1}`}
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
                       </div>
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <Label htmlFor={`timeoff-end-${i}`} className={cn(i > 0 && 'sr-only')}>
-                          To
-                        </Label>
-                        <Select value={b.end} onValueChange={(v) => setBlock(i, { end: v })}>
-                          <SelectTrigger id={`timeoff-end-${i}`} className="w-full" aria-invalid={b.end <= b.start}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-64">
-                            {QUARTERS.slice(1).map((t) => (
-                              <SelectItem key={t} value={t}>
-                                {t === '24:00' ? 'End of day' : clockText(t)}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="shrink-0"
-                        disabled={blocks.length === 1}
-                        onClick={() => setBlocks((x) => x.filter((_, j) => j !== i))}
-                        aria-label={`Remove ${clockText(b.start)} – ${clockText(b.end)}`}
-                      >
-                        <X aria-hidden="true" />
-                      </Button>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  {blockTimeError && (
+                    <p id="timeoff-times-error" role="alert" className="text-xs text-destructive">
+                      {blockTimeError}
+                    </p>
+                  )}
                   {blocks.length < TIME_OFF_MAX_BLOCKS && (
                     <Button type="button" variant="outline" size="sm" onClick={() => setBlocks((x) => [...x, nextBlock(x)])}>
                       <Plus aria-hidden="true" />
@@ -676,7 +685,7 @@ export function TimeOffDialog({
               For the clinic, e.g. “covering: Sam”. Don’t add health details.
             </p>
           </div>
-          {(!check.success || askedLate || save.isError) && (
+          {((!check.success && !blockTimeError) || askedLate || save.isError) && (
             <p role="alert" className="text-sm text-destructive">
               {save.isError ? save.error.message : askedLate ? 'The day it was asked for can’t be after today.' : check.error?.issues[0]?.message}
             </p>
@@ -685,7 +694,7 @@ export function TimeOffDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!check.success || askedLate || save.isPending}>
+            <Button type="submit" disabled={!!blockTimeError || !check.success || askedLate || approvedBad || save.isPending}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {submitLabel}
             </Button>

@@ -9,11 +9,14 @@ An API key lets a trusted program, such as the clinic's AI assistant, use the AP
 - A key **expires** (90 days unless another number of days is given, at most 365) and can be **revoked** at any time. Turning the account off also stops its keys.
 - There's no screen for keys yet. They're made, listed and revoked on the server's command line, so only someone with access to the server (the owner) can do it.
 
+## The Assistant role
+`--create-account` puts the account in the **Assistant** role. To change what the program can do, tick or untick that role on **Settings → Roles & access**; it applies from the next request. It starts with: see, book and edit sessions (cancel through Session Status), and see clients, staff, services and locations. Delete and standing sessions are off. The role can never be given Settings, users, billing, the audit log or exports.
+
 ## Making, listing and revoking keys
 Locally: `pnpm apikey …`. In production, in Coolify's **Terminal** for the container: `node dist/cli/api-key.js …`.
 
 ```
-# Make the account and its key in one go (the account gets the Scheduler role and a random password nobody knows)
+# Make the account and its key in one go (the account gets the Assistant role and a random password nobody knows)
 node dist/cli/api-key.js create --email assistant@clinic.ca --name "Claude assistant" --create-account
 
 # A key for an account that already exists, for 30 days, with fewer permissions
@@ -35,7 +38,7 @@ x-vitalhis-csrf: 1        (on POST, PUT, PATCH and DELETE, as for the web app)
 
 The API answers exactly as it would for that account signed in, limited to the key's permissions. A key that's unknown, revoked, expired, or whose account is off gets `401`. Other `Authorization` schemes (such as a proxy's Basic sign-in) are ignored.
 
-## Data model (`apps/api/migrations/0070_api_keys.sql`)
+## Data model (`apps/api/migrations/0080_api_keys.sql`)
 `api_keys`: `user_id` (the account), `name`, `key_prefix` (the first characters, to recognise a key in the list), `key_hash` (SHA-256), `permissions` (text[]), `expires_at`, `last_used_at` (refreshed at most once a minute), `revoked_at`, timestamps.
 
 ## API

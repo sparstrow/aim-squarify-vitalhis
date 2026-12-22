@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 /** Plain-language row booking error codes (all in one map). */
 export const PROGRAM_BOOK_ERRORS: Record<string, string> = {
   client_excluded: 'This therapist can’t be booked with this client. Pick another therapist.',
+  gender_rule: 'A male therapist isn’t booked with a female client. Pick another therapist.',
   client_not_in_clockify: 'This client’s project isn’t active in Clockify.',
   service_not_on_project: 'The service isn’t on this project in Clockify.',
   already_linked: 'A matching session in Clockify is already linked to another row.',

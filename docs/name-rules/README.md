@@ -13,6 +13,7 @@ Clockify has no field for "this is the therapist assistant's service", "this ses
 | **Session settings: tags** | Community: Community · School: School | Same, and checked first. |
 | **Completed status** (exact name) | Completed | The [Session Status](../session-status/README.md) that means "went as planned". Upcoming sessions with it show as Scheduled. |
 | **Cancelled statuses: starting with** | Cancellation, Free Emergency Cancellation, Therapist Cancellation, Holiday | Session Status values starting with one of these count as cancelled (no cover needed, therapist is free, ignored in draft and sibling checks). |
+| **Therapies** (whole words, per therapy) | ABA: ABA, Behavior, Behaviour, Behavioral, Behavioural · OT: Occupational, OT · Speech: Speech, SLP | Which therapy a service is (`therapyWords`), for the session-day warnings: the discipline is read first, then the service name. Rules saved before this existed use the defaults. |
 | **Unconfirmed statuses: starting with** | To Be Confirmed | Session Status values starting with one of these mean the session still needs confirmation from the family or therapist. |
 | **Holiday status** (exact name) | Holiday | The [Session Status](../session-status/README.md) sessions get when marked for a clinic holiday on Settings → Holidays (see [holidays](../holidays/README.md)). |
 

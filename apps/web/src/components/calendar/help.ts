@@ -13,11 +13,13 @@ export const CALENDAR_HELP = {
   },
   onlyStaff: {
     title: 'Only staff with sessions',
-    body: 'On, the list leaves out staff with no sessions in the range shown. Turn it off to list everyone.',
+    body: 'On, the list leaves out staff with no sessions in the range shown. Off (the default), everyone is listed.',
+    note: 'Your choice is remembered in this browser for next time.',
   },
   onlyClients: {
     title: 'Only clients with sessions',
-    body: 'On, the list leaves out clients with no sessions this week, so it stays short. Turn it off to list every client in care. Clients with a weekly goal stay listed either way.',
+    body: 'On, the list leaves out clients with no sessions this week, so it stays short. Off (the default), every client in care is listed. Clients with a weekly goal stay listed either way.',
+    note: 'Your choice is remembered in this browser for next time.',
   },
   discipline: {
     title: 'Discipline filter',
@@ -43,6 +45,11 @@ export const CALENDAR_HELP = {
   timerRunning: {
     title: 'Timer running',
     body: 'A dashed outline means the session has no end time yet: the timer is still running in Clockify. It shows its real length once it is stopped.',
+  },
+  repeats: {
+    title: 'Repeats weekly',
+    body: 'The repeat symbol in the corner of a session means it is part of a standing session, so it happens every week.',
+    note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to standing sessions.',
   },
   unavailable: {
     title: 'Unavailable',

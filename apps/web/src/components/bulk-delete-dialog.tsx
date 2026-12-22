@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Appointment, AppointmentBulkDeleteResult, AppointmentDetail } from '@vitalhis/shared';
+import type { Appointment, AppointmentBulkDeleteResult, AppointmentDetail, ScopeResult } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { HelpTarget } from '@/components/help/help-target';
@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { api, ApiRequestError } from '@/lib/api';
 import { formatDate, formatDuration, formatTimeRange } from '@/lib/format';
+import { ScopePicker, SeriesImpact, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 
 const plural = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
@@ -144,12 +145,21 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
   const queryClient = useQueryClient();
   const id = useId();
   const [understood, setUnderstood] = useState(false);
-  const del = useMutation({
-    mutationFn: () => api<void>(`/appointments/${a.id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => q.queryKey[1] !== 'detail' });
+  // A session of a recurring series asks which events to delete (a standing session's only with schedule.plan).
+  const series = useSeries(a, 'appointments.delete');
+  const scopeState = useScopeState(a.id);
+  const scoped = !!series.data?.kind;
+  const del = useMutation<ScopeResult | void>({
+    mutationFn: () =>
+      scoped && scopeState.scope !== 'one'
+        ? api<ScopeResult>(`/appointments/${a.id}`, { method: 'DELETE', body: { scope: scopeState.scope, ...(scopeState.scope === 'chosen' ? { ids: [...scopeState.ticked] } : {}) } })
+        : api<void>(`/appointments/${a.id}`, { method: 'DELETE' }),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
-      toast.success('Session deleted in Clockify.');
+      void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
+      if (result) showScopeResult(result, 'deleted');
+      else toast.success('Session deleted in Clockify.');
       onClose(true);
     },
     onError: (e) => {
@@ -161,6 +171,7 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
   useEffect(() => {
     if (open) {
       setUnderstood(false);
+      scopeState.reset();
       del.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,19 +208,33 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
             </p>
           </li>
         </ul>
+        {scoped && series.data && (
+          <>
+            <ScopePicker series={series.data} mode="delete" scope={scopeState.scope} onScope={scopeState.setScope} ticked={scopeState.ticked} onTicked={scopeState.setTicked} disabled={del.isPending} />
+            <SeriesImpact
+              id={a.id}
+              enabled={open}
+              query={{ mode: 'delete', scope: scopeState.scope, ...(scopeState.scope === 'chosen' ? { ids: [...scopeState.ticked].sort() } : {}) }}
+            />
+          </>
+        )}
         <div className="flex items-start gap-2">
           <Checkbox id={`${id}-ok`} checked={understood} onCheckedChange={(v) => setUnderstood(v === true)} disabled={del.isPending} />
           <Label htmlFor={`${id}-ok`} className="text-sm leading-snug font-normal">
-            I understand this session will be permanently deleted in Clockify.
+            I understand {scoped && scopeState.scope !== 'one' ? 'these sessions' : 'this session'} will be permanently deleted in Clockify.
           </Label>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onClose(false)} disabled={del.isPending}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={() => del.mutate()} disabled={!understood || del.isPending}>
+          <Button
+            variant="destructive"
+            onClick={() => del.mutate()}
+            disabled={!understood || del.isPending || series.isLoading || (scoped && scopeState.scope === 'chosen' && scopeState.ticked.size === 0)}
+          >
             {del.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-            Delete session
+            {scoped && scopeState.scope !== 'one' ? 'Delete sessions' : 'Delete session'}
           </Button>
         </DialogFooter>
       </DialogContent>

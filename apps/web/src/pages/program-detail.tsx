@@ -172,7 +172,7 @@ export function ProgramDetailPage() {
     const isNotFound = err instanceof ApiRequestError && err.status === 404;
     return (
       <div className="mx-auto w-full max-w-5xl space-y-4">
-        <PageHeader title="Programs & events" tabTitle="Programs & events" />
+        <PageHeader title="Programs & events" />
         {backLink}
         {isNotFound ? (
           <EmptyState
@@ -196,7 +196,7 @@ export function ProgramDetailPage() {
   if (detailQuery.isPending || !detail || (canEdit && (!activeBase || !draft || optionsQuery.isPending))) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-4" aria-busy="true" aria-label="Loading program">
-        <PageHeader title="Programs & events" tabTitle="Programs & events" />
+        <PageHeader title="Programs & events" />
         {backLink}
         <Skeleton className="h-44 w-full" />
         <Skeleton className="h-56 w-full" />
@@ -208,7 +208,7 @@ export function ProgramDetailPage() {
   if (canEdit && optionsQuery.isError) {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-4">
-        <PageHeader title={detail.name} tabTitle="Programs & events" help={PROGRAMS_HELP.detailPage} />
+        <PageHeader title={detail.name} help={PROGRAMS_HELP.detailPage} />
         {backLink}
         <ErrorState message={optionsQuery.error.message} onRetry={() => void optionsQuery.refetch()} />
       </div>
@@ -219,7 +219,7 @@ export function ProgramDetailPage() {
     return (
       <div className="mx-auto w-full max-w-5xl space-y-4">
         {backLink}
-        <PageHeader title={detail.name} tabTitle="Programs & events" help={PROGRAMS_HELP.readOnlySchedule} />
+        <PageHeader title={detail.name} help={PROGRAMS_HELP.readOnlySchedule} />
         <ProgramReadOnlyView detail={detail} isOwnOnly={isOwnOnly} />
       </div>
     );
@@ -253,7 +253,6 @@ export function ProgramDetailPage() {
 
       <PageHeader
         title={currentDraft.details.name.trim() || currentBase.name}
-        tabTitle="Programs & events"
         help={PROGRAMS_HELP.detailPage}
         actions={
           <LockedHint locked={anyBooked} reason={LOCKED_BOOKED_DETAILS_REASON}>

@@ -29,7 +29,7 @@ describe('roles & access', () => {
     const res = await req('GET', '/api/roles', h.admin!);
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.roles.map((r: { role: string }) => r.role)).toEqual(['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff']);
+    expect(body.roles.map((r: { role: string }) => r.role)).toEqual(['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff', 'assistant']);
     for (const r of body.roles) expect(r.permissions).toEqual(DEFAULT_GRANTS[r.role as keyof typeof DEFAULT_GRANTS]);
     expect(roleOf(body, 'owner')).toMatchObject({ locked: true, accounts: 1 });
     expect(roleOf(body, 'scheduler')).toMatchObject({ locked: false, accounts: 1, label: 'Scheduler' });

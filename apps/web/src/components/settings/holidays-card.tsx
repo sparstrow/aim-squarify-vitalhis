@@ -22,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { clockLabel } from '@/lib/format';
 import { useDeleteHoliday, useHolidays, useMarkHolidaySessions, useSaveHoliday } from '@/lib/holidays';
@@ -29,13 +30,6 @@ import { useCan } from '@/lib/session';
 import { SETTINGS_HELP } from './help';
 
 const WHOLE_CLINIC = '__whole_clinic__';
-
-/** Quarter-hour times for the part-day pickers ("00:00" .. "23:45"). */
-const TIMES = Array.from(
-  { length: 96 },
-  (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`,
-);
-const END_TIMES = [...TIMES.slice(1), '24:00'];
 
 const formatHolidayDate = (iso: string) => format(new Date(`${iso}T00:00:00`), 'EEE, MMM d, yyyy');
 
@@ -372,9 +366,22 @@ function HolidayDialog({
     if (save.isError) save.reset();
   };
 
+  const startBlank = !allDay && !start;
+  const endBlank = !allDay && !end;
+  const startOffStep = !allDay && offStep(start, 15);
+  const endOffStep = !allDay && offStep(end, 15);
+  const rangeBad = !allDay && !startBlank && !endBlank && !startOffStep && !endOffStep && start >= end;
+  const timeError = startOffStep || endOffStep
+    ? 'Use times on a 15-minute step.'
+    : startBlank || endBlank
+      ? 'Enter both a start and end time.'
+      : rangeBad
+        ? 'The end must be after the start.'
+        : null;
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || timeError) return;
     const parsed = holidayInputSchema.safeParse({
       name,
       date,
@@ -483,49 +490,43 @@ function HolidayDialog({
             </div>
 
             {!allDay && (
-              <div className="grid grid-cols-2 gap-3 border-t pt-3">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor={`${ids}-from`}>From</Label>
-                  <Select
-                    value={start}
-                    onValueChange={(v) => {
-                      setStart(v);
-                      clearErrors();
-                    }}
-                  >
-                    <SelectTrigger id={`${ids}-from`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-64">
-                      {TIMES.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {clockLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+              <div className="space-y-2 border-t pt-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor={`${ids}-from`}>From</Label>
+                    <TimeField
+                      id={`${ids}-from`}
+                      stepMinutes={15}
+                      value={start}
+                      aria-invalid={startBlank || rangeBad || undefined}
+                      aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                      onChange={(v) => {
+                        setStart(v);
+                        clearErrors();
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor={`${ids}-to`}>To</Label>
+                    <EndTimeField
+                      id={`${ids}-to`}
+                      stepMinutes={15}
+                      start={start}
+                      value={end}
+                      aria-invalid={endBlank || rangeBad || undefined}
+                      aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                      onChange={(v) => {
+                        setEnd(v);
+                        clearErrors();
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor={`${ids}-to`}>To</Label>
-                  <Select
-                    value={end}
-                    onValueChange={(v) => {
-                      setEnd(v);
-                      clearErrors();
-                    }}
-                  >
-                    <SelectTrigger id={`${ids}-to`} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="max-h-64">
-                      {END_TIMES.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {t === '24:00' ? 'End of day' : clockLabel(t)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {timeError && (
+                  <p id={`${ids}-time-error`} role="alert" className="text-xs text-destructive">
+                    {timeError}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -550,7 +551,7 @@ function HolidayDialog({
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || !!timeError}>
               {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
               {holiday ? 'Save' : 'Add holiday'}
             </Button>

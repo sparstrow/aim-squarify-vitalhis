@@ -10,6 +10,8 @@ import {
   type NotificationSettingKind,
   type NotificationSettings,
   type NotificationSettingsUpdate,
+  TRAVEL_GAP_MAX,
+  WARNINGS_MAX_WEEKS,
 } from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -23,6 +25,7 @@ import { ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
+import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
@@ -49,6 +52,13 @@ function useSaveSettings() {
     onError: (e: Error) => toast.error(e.message),
   });
 }
+
+const WARNING_CHECKS = [
+  { key: 'checkHours', label: 'Therapist’s hours', description: 'A session outside the therapist’s weekly hours.' },
+  { key: 'checkWorkLocation', label: 'Where the therapist is', description: 'A session at another location than the therapist’s hours at that time.' },
+  { key: 'checkPendingTimeOff', label: 'Time off waiting for approval', description: 'A session during time off that isn’t approved yet. Approved time off is always checked.' },
+  { key: 'checkClientAvailability', label: 'When the client can come', description: 'A session outside the times the client can come.' },
+] as const;
 
 /** Settings → Configuration → Scheduling rules: the scheduling switches and numbers. */
 export function SchedulingSettingsPage() {
@@ -107,6 +117,7 @@ export function SchedulingSettingsPage() {
               />
             </div>
           )}
+          {settings.data && <GenderRuleSetting on={settings.data.genderRule} />}
           {settings.data && (
             <NumberSetting
               id="setting-notice-days"
@@ -135,6 +146,19 @@ export function SchedulingSettingsPage() {
           )}
           {settings.data && (
             <NumberSetting
+              id="setting-travel-gap"
+              label="Travel time between locations (minutes)"
+              help={SETTINGS_HELP.travelGapMinutes}
+              description="Time a therapist needs to get from one location to another. Sessions closer than this at different locations are flagged. 0 turns it off."
+              min={0}
+              max={TRAVEL_GAP_MAX}
+              value={settings.data.travelGapMinutes}
+              disabled={save.isPending}
+              onSave={(travelGapMinutes) => save.mutate({ travelGapMinutes })}
+            />
+          )}
+          {settings.data && (
+            <NumberSetting
               id="setting-auto-session-weeks"
               label="Weeks of sessions ahead"
               help={SETTINGS_HELP.autoSessionWeeks}
@@ -145,6 +169,111 @@ export function SchedulingSettingsPage() {
               disabled={save.isPending}
               onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
             />
+          )}
+        </CardContent>
+      </Card>
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={SETTINGS_HELP.appointmentWarnings}>Appointment warnings</HelpTarget>
+          </CardTitle>
+          <CardDescription>Which of these checks give a warning. None of them stops a save.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isError ? (
+            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+          ) : !settings.data ? (
+            <Skeleton className="h-40 w-full" />
+          ) : (
+            <>
+              {WARNING_CHECKS.map((c) => (
+                <SwitchSetting key={c.key} id={`setting-${c.key}`} label={c.label} help={SETTINGS_HELP[c.key]} description={c.description} on={settings.data[c.key]} disabled={save.isPending} onChange={(on) => save.mutate({ [c.key]: on })} />
+              ))}
+              <NumberSetting
+                id="setting-warning-weeks"
+                label="Upcoming warnings: weeks ahead"
+                help={SETTINGS_HELP.warningWeeks}
+                description="How many weeks of appointments the warnings on client and staff profiles look through."
+                min={1}
+                max={WARNINGS_MAX_WEEKS}
+                value={settings.data.warningWeeks}
+                disabled={save.isPending}
+                onSave={(warningWeeks) => save.mutate({ warningWeeks })}
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={SETTINGS_HELP.timeWindows}>Limits and reminders</HelpTarget>
+          </CardTitle>
+          <CardDescription>How far ahead the app looks, how early it reminds you, and how exact booked time has to be.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {settings.isError ? (
+            <ErrorState message={settings.error.message} onRetry={() => void settings.refetch()} />
+          ) : !settings.data ? (
+            <Skeleton className="h-40 w-full" />
+          ) : (
+            <>
+              <NumberSetting
+                id="setting-goal-tolerance"
+                label="Goal tolerance (minutes)"
+                help={SETTINGS_HELP.goalToleranceMinutes}
+                description="How far booked time may be from a client’s weekly goal, or a session from its agreed length, and still count as met."
+                min={0}
+                max={60}
+                value={settings.data.goalToleranceMinutes}
+                disabled={save.isPending}
+                onSave={(goalToleranceMinutes) => save.mutate({ goalToleranceMinutes })}
+              />
+              <NumberSetting
+                id="setting-proposal-check-weeks"
+                label="Proposal check weeks"
+                help={SETTINGS_HELP.proposalCheckWeeks}
+                description="How many weeks a proposed schedule is checked over for time off, last days and bookings."
+                min={1}
+                max={12}
+                value={settings.data.proposalCheckWeeks}
+                disabled={save.isPending}
+                onSave={(proposalCheckWeeks) => save.mutate({ proposalCheckWeeks })}
+              />
+              <NumberSetting
+                id="setting-resume-reminder"
+                label="Paused service reminder (days before)"
+                help={SETTINGS_HELP.resumeReminderDays}
+                description="How long before a paused service is due back you’re reminded to confirm with the family."
+                min={1}
+                max={60}
+                value={settings.data.resumeReminderDays}
+                disabled={save.isPending}
+                onSave={(resumeReminderDays) => save.mutate({ resumeReminderDays })}
+              />
+              <NumberSetting
+                id="setting-leaving-soon"
+                label="Leaving soon (days)"
+                help={SETTINGS_HELP.leavingSoonDays}
+                description="How soon before their last day a therapist is listed as Leaving soon on the Staff page."
+                min={1}
+                max={180}
+                value={settings.data.leavingSoonDays}
+                disabled={save.isPending}
+                onSave={(leavingSoonDays) => save.mutate({ leavingSoonDays })}
+              />
+              <NumberSetting
+                id="setting-hours-end-soon"
+                label="Hours end soon (days)"
+                help={SETTINGS_HELP.hoursEndSoonDays}
+                description="How soon before a therapist’s weekly hours run out the “Hours end” badge shows."
+                min={1}
+                max={180}
+                value={settings.data.hoursEndSoonDays}
+                disabled={save.isPending}
+                onSave={(hoursEndSoonDays) => save.mutate({ hoursEndSoonDays })}
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -356,6 +485,21 @@ function NotificationSettingsCard() {
   );
 }
 
+/** An on/off clinic setting, saved at once. */
+function SwitchSetting({ id, label, help, description, on, disabled, onChange }: { id: string; label: string; help: HelpEntry; description: string; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 first:mt-0 first:border-t-0 first:pt-0">
+      <div className="min-w-0 space-y-0.5">
+        <HelpTarget help={help}>
+          <Label htmlFor={id}>{label}</Label>
+        </HelpTarget>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <Switch id={id} checked={on} disabled={disabled} onCheckedChange={onChange} />
+    </div>
+  );
+}
+
 /** A whole-number clinic setting, saved when the field loses focus. */
 function NumberSetting({
   id,
@@ -386,7 +530,7 @@ function NumberSetting({
     else if (!valid) setText(String(value));
   };
   return (
-    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5">
+    <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 first:mt-0 first:border-t-0 first:pt-0">
       <div className="min-w-0 space-y-0.5">
         <HelpTarget help={help}>
           <Label htmlFor={id}>{label}</Label>
@@ -398,7 +542,7 @@ function NumberSetting({
         type="number"
         min={min}
         max={max}
-        className="w-20"
+        className="w-20 shrink-0"
         value={text}
         disabled={disabled}
         aria-invalid={!valid}

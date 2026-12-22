@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { awayText, clientDay, type ClientDays } from '@/components/calendar/client-days';
 import { closedLabel, closedOnDay, closedTitle, hasClinicClosure } from '@/components/calendar/closed-days';
+import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
 import { toneFor } from '@/lib/calendar';
 import { formatTimeRange } from '@/lib/format';
@@ -81,10 +82,13 @@ export function Agenda({
                     {formatTimeRange(s.startAt, s.endAt)}
                   </span>
                   <span className={cn('size-2.5 shrink-0 rounded-full', toneFor(disciplines, s.disciplineId).dot)} aria-hidden="true" />
-                  <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>{s.clientName ?? 'No client'}</span>
+                  <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>
+                    {client ? (s.staffName ?? 'No therapist') : (s.clientName ?? 'No client')}
+                  </span>
+                  <RecurringMark kind={s.recurring} />
                   {statusMark && kind && <SessionStatusBadge status={{ label: statusMark, kind }} />}
                   <span className="min-w-0 break-words text-muted-foreground">{s.serviceName ?? 'No service'}</span>
-                  {s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
+                  {!client && s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
                   {place && <span className="min-w-0 break-words text-xs text-muted-foreground md:ml-auto">{place}</span>}
                 </button>
               </li>

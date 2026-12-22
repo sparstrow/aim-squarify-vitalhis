@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import {
+  availabilityChecks,
   availabilityConflict,
   dayIntervals,
   employmentOn,
@@ -18,6 +19,7 @@ import {
   type WorkSetting,
 } from '@vitalhis/shared';
 import { dayKey, sessionEnd } from '@/lib/calendar';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from './help';
@@ -77,7 +79,8 @@ export function spanOf(s: CalendarSession): LocalSpan {
 
 export function useSessionConflict(s: CalendarSession): AvailabilityConflict | null {
   const av = useStaffAvailability(s.staffId);
-  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location, av.employment) : null;
+  const settings = useClinicSettings().data;
+  return av ? availabilityConflict(av.schedules, av.timeOff, spanOf(s), s.location, av.employment, settings && availabilityChecks(settings)) : null;
 }
 
 /** The session's setting when its therapist doesn't work in it (Where they work), else null. */

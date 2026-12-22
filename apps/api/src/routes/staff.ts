@@ -10,12 +10,21 @@ import {
   staffServicesUpdateSchema,
   staffUserLinkSchema,
   serviceReviewActionSchema,
+  BOOKING_STATUS_LABELS,
+  GENDER_LABELS,
+  hoursNowOrNext,
+  STAFF_MISSING_LABELS,
+  staffMissing,
+  WEEKDAYS_SHORT,
+  weekHoursLabel,
+  WORK_SETTING_LABELS,
   type LinkedService,
   type StaffBulkResult,
   type StaffExportColumn,
   type StaffLinkableUsersResponse,
   type StaffListResponse,
   type BookingStatus,
+  type Gender,
   type Role,
   type StaffMember,
   type StaffSession,
@@ -26,6 +35,7 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
@@ -61,7 +71,8 @@ interface Row {
   min_week_hours: number | null;
   max_week_hours: number | null;
   work_settings: WorkSetting[];
-  hours_schedules: { startsOn: string | null; endsOn: string | null }[];
+  gender: Gender | null;
+  hours_schedules: StaffMember['hoursSchedules'];
 }
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -72,9 +83,10 @@ const SELECT = `
   SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
          s.full_name, s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.booking_status, s.status_note,
-         s.min_week_hours::float8 AS min_week_hours, s.max_week_hours::float8 AS max_week_hours, s.work_settings,
+         s.min_week_hours::float8 AS min_week_hours, s.max_week_hours::float8 AS max_week_hours, s.work_settings, s.gender,
          ${linkedServicesJson('staff', 's.id')} AS services,
-         coalesce((SELECT json_agg(json_build_object('startsOn', to_char(h.starts_on, 'YYYY-MM-DD'), 'endsOn', to_char(h.ends_on, 'YYYY-MM-DD'))
+         coalesce((SELECT json_agg(json_build_object('startsOn', to_char(h.starts_on, 'YYYY-MM-DD'), 'endsOn', to_char(h.ends_on, 'YYYY-MM-DD'),
+                                                     'days', (SELECT json_agg(DISTINCT a.weekday ORDER BY a.weekday) FROM staff_availability a WHERE a.schedule_id = h.id))
                                    ORDER BY h.starts_on NULLS FIRST)
                      FROM staff_availability_schedules h
                     WHERE h.staff_id = s.id AND h.status = 'approved' AND EXISTS (SELECT 1 FROM staff_availability a WHERE a.schedule_id = h.id)), '[]') AS hours_schedules,
@@ -119,14 +131,18 @@ const toMember = (r: Row): StaffMember => ({
   minWeekHours: r.min_week_hours,
   maxWeekHours: r.max_week_hours,
   workSettings: r.work_settings,
+  gender: r.gender,
   hoursSchedules: r.hours_schedules,
 });
 
 export { SELECT as STAFF_SELECT, toMember as toStaffMember, notFound as staffNotFound };
 export type { Row as StaffRow };
 
-function staffExportColumns(keys: readonly StaffExportColumn[], timeZone: string): XlsxColumn<Row>[] {
+const NOT_SET = 'Not set';
+
+function staffExportColumns(keys: readonly StaffExportColumn[], timeZone: string, whereTheyWork: boolean): XlsxColumn<Row>[] {
   const cols: XlsxColumn<Row>[] = [];
+  const today = clinicToday(timeZone);
   for (const key of keys) {
     switch (key) {
       case 'name':
@@ -138,6 +154,33 @@ function staffExportColumns(keys: readonly StaffExportColumn[], timeZone: string
         break;
       case 'services':
         cols.push({ header: 'Services offered', width: 36, cell: (r) => textCell(r.services.map((s) => s.name).join(', ')) });
+        break;
+      case 'missing':
+        cols.push({ header: 'Missing information', width: 40, cell: (r) => textCell(staffMissing(toMember(r), { today, whereTheyWork }).map((k) => STAFF_MISSING_LABELS[k]).join(', ')) });
+        break;
+      case 'availability':
+        cols.push({ header: 'Availability', width: 26, cell: (r) => textCell(hoursNowOrNext(r.hours_schedules, today)?.days.map((d) => WEEKDAYS_SHORT[d - 1]).join(', ') || NOT_SET) });
+        break;
+      case 'weekHours':
+        cols.push({ header: 'Weekly hours goal', width: 18, cell: (r) => textCell(weekHoursLabel(r.min_week_hours, r.max_week_hours) ?? NOT_SET) });
+        break;
+      case 'booking':
+        cols.push({ header: 'Booking', width: 16, cell: (r) => textCell(BOOKING_STATUS_LABELS[r.booking_status]) });
+        break;
+      case 'gender':
+        cols.push({ header: 'Gender', width: 12, cell: (r) => textCell(r.gender ? GENDER_LABELS[r.gender] : NOT_SET) });
+        break;
+      case 'workSettings':
+        cols.push({ header: 'Where they work', width: 26, cell: (r) => textCell(r.work_settings.map((w) => WORK_SETTING_LABELS[w]).join(', ') || NOT_SET) });
+        break;
+      case 'jobTitle':
+        cols.push({ header: 'Job title', width: 28, cell: (r) => textCell(r.job_title ?? NOT_SET) });
+        break;
+      case 'joined':
+        cols.push({ header: 'Joined the clinic', width: 18, cell: (r) => textCell(r.clinic_start_on ?? NOT_SET) });
+        break;
+      case 'lastDay':
+        cols.push({ header: 'Last day', width: 14, cell: (r) => textCell(r.last_day) });
         break;
       case 'account':
         cols.push({ header: 'App account', width: 24, cell: (r) => textCell(r.user_name) });
@@ -182,7 +225,7 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
       const byId = new Map(rows.map((r) => [r.id, r]));
       const ordered = uniqueIds.map((id) => byId.get(id)).filter((r): r is Row => r !== undefined);
 
-      const columns = staffExportColumns(body.columns, config.timeZone);
+      const columns = staffExportColumns(body.columns, config.timeZone, (await loadClinicSettings(db)).whereTheyWork);
       const buffer = await buildWorkbook('Staff', columns, ordered);
 
       await writeAudit(db, {

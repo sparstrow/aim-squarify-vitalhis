@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  PROPOSAL_CHECK_WEEKS,
   PROPOSAL_REPLY_NOTE_MAX,
   PROPOSAL_STATUS_LABELS,
   proposalGoalText,
@@ -47,9 +46,11 @@ import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import { WEEKDAY_NAMES } from '@/components/schedule/client-availability';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
 import { problemText } from '@/components/slot-finder/problem-text';
+import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { usePhone } from '@/lib/use-media';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 
 /**
@@ -60,7 +61,6 @@ import { cn } from '@/lib/utils';
 export const proposalKey = (clientId: string) => ['proposal', clientId] as const;
 const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOUR_PX = 52;
-const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
 const NONE = '__none__';
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const addDays = (iso: string, n: number) => {
@@ -74,12 +74,15 @@ const dateFmtShort = new Intl.DateTimeFormat(undefined, {
 });
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(`${iso}T00:00:00`));
 
+/** Weeks a schedule is checked over (clinic setting); 0 until it's loaded. */
+const useCheckWeeks = () => useClinicSettings().data?.proposalCheckWeeks ?? 0;
+
 /** Everything in the way for a session, as text. */
-export function sessionIssues(s: ProposalSession): string[] {
+export function sessionIssues(s: ProposalSession, checkWeeks: number): string[] {
   return [
     ...(s.cantDo ? ['The family can’t do this one'] : []),
     ...(s.staffId ? [] : ['No therapist yet']),
-    ...s.problems.map((p) => problemText(p, PROPOSAL_CHECK_WEEKS)),
+    ...s.problems.map((p) => problemText(p, checkWeeks)),
     ...(s.outsideAvailability ? ['Outside when the client can come'] : []),
     ...(s.clientAway ? ['Client away then'] : []),
     ...(s.clash.client ? ['Overlaps another session in this schedule'] : []),
@@ -159,6 +162,7 @@ function ProposalBody({
   agreed: AgreedSchedule | undefined;
   onChange: (r: ClientProposalResponse) => void;
 }) {
+  const checkWeeks = useCheckWeeks();
   const [editing, setEditing] = useState<{
     session: ProposalSession | null;
   } | null>(null);
@@ -175,14 +179,14 @@ function ProposalBody({
     },
     onError: (err) => toast.error(err.message),
   });
-  const issues = proposal.sessions.filter((s) => sessionIssues(s).length).length;
+  const issues = proposal.sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <HelpTarget help={PROPOSAL_HELP.version}>
-            Version {proposal.version.number} · checked over the {PROPOSAL_CHECK_WEEKS} weeks from {dateText(proposal.version.weekOf)}
+            Version {proposal.version.number} · checked over {checkWeeks === 1 ? 'the week' : `the ${checkWeeks} weeks`} from {dateText(proposal.version.weekOf)}
           </HelpTarget>
           <Badge variant="secondary">{PROPOSAL_STATUS_LABELS[proposal.version.status]}</Badge>
         </p>
@@ -278,6 +282,7 @@ function WeekSchedule({ proposal, agreed, onOpen }: { proposal: ScheduleProposal
 
 /** Phone view of the proposal week: days and sessions as a vertical list, with no sideways scroll. */
 function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const checkWeeks = useCheckWeeks();
   const windows = agreed?.availability ?? [];
   const days = [1, 2, 3, 4, 5, 6, 7].filter(
     (d) => proposal.sessions.some((s) => s.weekday === d) || windows.some((w) => w.weekday === d),
@@ -307,7 +312,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
             ) : (
               <ul className="mt-2 space-y-2">
                 {mine.map((s) => {
-                  const bad = sessionIssues(s);
+                  const bad = sessionIssues(s, checkWeeks);
                   return (
                     <li key={s.id}>
                       <button
@@ -361,6 +366,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
 }
 
 function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const checkWeeks = useCheckWeeks();
   const windows = agreed?.availability ?? [];
   const { days, from, to } = useMemo(() => {
     const used = new Set([...windows.map((w) => w.weekday), ...proposal.sessions.map((s) => s.weekday)]);
@@ -421,7 +427,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                 // Side by side when sessions overlap.
                 const lane = mine.filter((o) => toMin(o.start) < toMin(s.end) && toMin(s.start) < toMin(o.end));
                 const i = lane.indexOf(s);
-                const bad = sessionIssues(s);
+                const bad = sessionIssues(s, checkWeeks);
                 return (
                   <button
                     key={s.id}
@@ -485,6 +491,7 @@ function SessionDialog({
   onSaved: (r: ClientProposalResponse) => void;
   onClose: () => void;
 }) {
+  const checkWeeks = useCheckWeeks();
   const ids = useId();
   const services = agreed?.services ?? proposal.goals.map((g) => ({ id: g.serviceId, name: g.serviceName }));
   const firstGoal = proposal.goals.find((g) => !g.met) ?? proposal.goals[0];
@@ -496,16 +503,29 @@ function SessionDialog({
   const [location, setLocation] = useState(session?.location ?? '');
   const [error, setError] = useState<string | null>(null);
 
+  const startBlank = !start;
+  const endBlank = !end;
+  const startOffStep = offStep(start, 15);
+  const endOffStep = offStep(end, 15);
+  const rangeBad = !startBlank && !endBlank && !startOffStep && !endOffStep && start >= end;
+  const timeError = startOffStep || endOffStep
+    ? 'Use times on a 15-minute step.'
+    : startBlank || endBlank
+      ? 'Enter both a start and end time.'
+      : rangeBad
+        ? 'The end must be after the start.'
+        : null;
+
   // Who could take it: the Slot Finder for this slot.
-  const valid = !!serviceId && start < end;
+  const valid = !!serviceId && !timeError;
   const finder = useQuery({
-    queryKey: ['proposal-slot', proposal.id, weekday, start, end, serviceId, location],
+    queryKey: ['proposal-slot', proposal.id, checkWeeks, weekday, start, end, serviceId, location],
     queryFn: () =>
       api<SlotFinderResult>('/slot-finder', {
         method: 'POST',
         body: {
           date: addDays(proposal.version.weekOf, weekday - 1),
-          weeks: PROPOSAL_CHECK_WEEKS,
+          weeks: checkWeeks,
           start,
           end,
           serviceId,
@@ -513,7 +533,7 @@ function SessionDialog({
           clientId: proposal.clientId,
         },
       }),
-    enabled: valid && !readOnly,
+    enabled: valid && !readOnly && checkWeeks > 0,
     staleTime: 30_000,
   });
   const fits = finder.data?.candidates.filter((c) => c.group === 'fits') ?? [];
@@ -544,6 +564,7 @@ function SessionDialog({
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (timeError) return;
     const parsed = proposalSessionInputSchema.safeParse({
       weekday,
       start,
@@ -559,7 +580,7 @@ function SessionDialog({
     setError(null);
     save.mutate(parsed.data);
   };
-  const issues = session ? sessionIssues(session) : [];
+  const issues = session ? sessionIssues(session, checkWeeks) : [];
   const busy = save.isPending || remove.isPending;
 
   return (
@@ -600,49 +621,56 @@ function SessionDialog({
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-start`}>From</Label>
-                <Select value={start} onValueChange={setStart}>
-                  <SelectTrigger id={`${ids}-start`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {TIMES.map((v) => (
-                      <SelectItem key={v} value={v}>
-                        {formatHm(v)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <TimeField
+                  id={`${ids}-start`}
+                  stepMinutes={15}
+                  value={start}
+                  aria-invalid={startBlank || rangeBad || undefined}
+                  aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                  onChange={(v) => {
+                    setStart(v);
+                    setError(null);
+                  }}
+                />
               </div>
               <div className="min-w-0 space-y-2">
                 <Label htmlFor={`${ids}-end`}>To</Label>
-                <Select value={end} onValueChange={setEnd}>
-                  <SelectTrigger id={`${ids}-end`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {TIMES.slice(1).map((v) => (
-                      <SelectItem key={v} value={v}>
-                        {formatHm(v)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {end === '24:00' ? (
+                  <EndTimeField
+                    id={`${ids}-end`}
+                    stepMinutes={15}
+                    start={start}
+                    value={end}
+                    aria-invalid={endBlank || rangeBad || undefined}
+                    aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                    onChange={(v) => {
+                      setEnd(v);
+                      setError(null);
+                    }}
+                  />
+                ) : (
+                  <TimeField
+                    id={`${ids}-end`}
+                    stepMinutes={15}
+                    value={end}
+                    aria-invalid={endBlank || rangeBad || undefined}
+                    aria-describedby={timeError ? `${ids}-time-error` : undefined}
+                    onChange={(v) => {
+                      setEnd(v);
+                      setError(null);
+                    }}
+                  />
+                )}
               </div>
             </div>
+            {timeError && (
+              <p id={`${ids}-time-error`} role="alert" className="-mt-2 text-xs text-destructive">
+                {timeError}
+              </p>
+            )}
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
-              <Select value={serviceId} onValueChange={setServiceId}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder="Pick a service" />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox id={`${ids}-service`} value={serviceId} options={services} placeholder="Pick a service" searchPlaceholder="Search services…" onChange={setServiceId} />
             </div>
             <div className="space-y-2">
               <span className="flex items-center gap-2">
@@ -661,7 +689,7 @@ function SessionDialog({
                   { heading: 'Fits', options: fits.map((c) => ({ id: c.staffId, name: c.name, note: c.preferred ? 'preferred' : undefined })) },
                   {
                     heading: 'Almost fits',
-                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : undefined })),
+                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], checkWeeks, c.dyadWith) : undefined })),
                   },
                 ]}
                 placeholder="No therapist yet"
@@ -1066,6 +1094,7 @@ function AcceptedState({
 
 /** Accept: pick the start date, see every check again for it, then make the standing sessions. */
 function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClose: () => void }) {
+  const checkWeeks = useCheckWeeks();
   const queryClient = useQueryClient();
   const formId = useId();
   const today = todayIso();
@@ -1083,6 +1112,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
     onSuccess: (r) => {
       void queryClient.invalidateQueries({ queryKey: proposalKey(proposal.clientId) });
       void queryClient.invalidateQueries({ queryKey: agreedScheduleKey(proposal.clientId) });
+      void queryClient.invalidateQueries({ queryKey: ['clients'] });
       void queryClient.invalidateQueries({ queryKey: ['schedule-proposals'] });
       toast.success(`Accepted: ${r.standingSessions} standing ${r.standingSessions === 1 ? 'session' : 'sessions'} from ${dateText(r.startDate)}`);
       onClose();
@@ -1090,7 +1120,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
     onError: (err) => toast.error(err.message),
   });
   const sessions = [...(check.data?.proposal?.sessions ?? [])].sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
-  const bad = sessions.filter((s) => sessionIssues(s).length).length;
+  const bad = sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (bad && !window.confirm(`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. Accept anyway? You can change standing sessions afterwards.`)) return;
@@ -1128,7 +1158,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
             ) : (
               <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">
                 {sessions.map((s) => {
-                  const issues = sessionIssues(s);
+                  const issues = sessionIssues(s, checkWeeks);
                   return (
                     <li key={s.id} className="flex items-start gap-2 px-3 py-2 text-sm">
                       {issues.length ? (
