@@ -29,12 +29,12 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `change_client_service` | clients.edit, schedule.plan | One service at a time: add, pause, resume, end, restart, remove |
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |
 | `change_therapist_services` | staff.scheduling | One service a therapist offers: add (with dates), change its first or last day, remove |
-| `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status |
+| `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status, the day they joined |
 | `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, locations, holidays, programs, proposals, draft weeks, settings, users, roles, notification settings, scheduled jobs |
 | `view_notes` | clients.read | Notes, 50 at a time |
 | `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
 
-Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither does the rest of a staff profile (names, job title, dates, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key.
+Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither does the rest of a staff profile (names, job title, career start, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key.
 
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
@@ -45,7 +45,7 @@ What holds a save back:
 - **Pausing, ending or removing a client's service:** booked, draft or standing sessions of it in that time; for a removal, also a weekly goal still running. Nothing is cleaned up automatically.
 - **Therapist's hours:** only hours the clinic locked. The save and the check are one transaction: `PUT /api/staff/:id/availability/from-date?unlessLocked=true` answers `409 hours_locked`. Booked, draft or standing sessions that fit the hours now and wouldn't after don't hold the save back: they're kept, flagged in the app, and counted in the answer's `warnings`. It replaces hours the way approving a therapist's request does (`clearDates` in `apps/api/src/lib/hours-requests.ts`).
 - **Services a therapist offers:** booked, draft or standing sessions ahead that are for a service they offer now and wouldn't after the change (the same list the app's pop-up shows).
-- **Therapist's scheduling details:** nothing is held back. After a change to where they work or booking status, the upcoming sessions the app flags because of it are counted in the answer's `warnings`. It also says when the clinic setting *Where they work* is off, since nothing is checked then.
+- **Therapist's scheduling details:** nothing is held back. After a change to where they work, booking status or the day they joined, the upcoming sessions the app flags because of it are counted in the answer's `warnings`. It also says when the clinic setting *Where they work* is off, since nothing is checked then.
 - **Weekly goal:** nothing is held back; a goal doesn't touch sessions.
 - **Time off, client or therapist:** never for sessions: they're kept, flagged in the app and counted in the answer's `warnings`. When approved time off goes back to waiting, sessions already marked for it are counted too. Marking a therapist's sessions happens in the app when someone approves. Refused only when they already have time off then (such as an email read twice).
 - **Last day, start date, on hold or stopped service:** booked, draft or standing sessions still planned on the wrong side of it.
@@ -63,7 +63,7 @@ Customize → Connectors → Add → Add custom connector. Address: `https://<th
 - API keys only: a browser session gets `401`. That's why this route alone doesn't need the CSRF header.
 - `tools/list` shows only what the account's role and key allow right now; every route checks again.
 - Everything is audited by the routes it calls, with the assistant's account as the actor. Tool inputs and results are never logged; errors name fields, not values.
-- `staff.hours` changes weekly hours only, and `staff.scheduling` only the services offered, weekly hours limits, where they work and booking status. Everything else about staff (profile, last day, account link, active) needs `staff.edit` or `users.manage`, which a key can't carry. Only the Assistant role can have these two.
+- `staff.hours` changes weekly hours only, and `staff.scheduling` only the services offered, weekly hours limits, where they work, booking status and the day they joined the clinic (`PUT /api/staff/:id/clinic-start`). Everything else about staff (profile, last day, account link, active) needs `staff.edit` or `users.manage`, which a key can't carry. Only the Assistant role can have these two.
 - `time_off.edit` enters staff time off as `pending` and can't approve it or set an approval date; changing the dates, times or kind of approved time off puts it back to `pending`. The route enforces this, whatever the caller sends.
 - `settings.read` and `time_off.read` are view-only and can only be given to the Assistant role. The routes that change those things need `settings.access`, `users.manage` or `time_off.approve`, which a key can't carry.
 - `find_sessions` leaves out session notes. Dollar values need `billing.read`.
