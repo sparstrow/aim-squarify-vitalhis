@@ -46,7 +46,8 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { bookSession } from '../lib/book-session.ts';
 import { loadAssistantProviders, missingAssistantIds } from '../lib/assistant.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from '../lib/clinic-settings.ts';
-import { localSpan } from '../lib/clinic-time.ts';
+import { clinicToday, localSpan } from '../lib/clinic-time.ts';
+import { offeredOnSql } from '../lib/staff-offers.ts';
 import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
 import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
@@ -302,7 +303,7 @@ export async function appointmentEditRoutes(
 
   app.get('/api/appointments/edit-options/services', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const q = z
-      .object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/), staffId: z.string().uuid().optional() })
+      .object({ workspaceId: z.string().max(64), clientId: z.string().regex(/^[\w-]{1,64}$/), staffId: z.string().uuid().optional(), date: z.iso.date().optional() })
       .parse(req.query);
     if (!config.clockify.workspaceIds.includes(q.workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
     const list = await tasks(q.workspaceId, q.clientId);
@@ -322,10 +323,11 @@ export async function appointmentEditRoutes(
         [q.workspaceId, q.clientId],
       ),
       q.staffId
-        ? db.query<{ name: string }>(
-            `SELECT s.name FROM staff_services ss JOIN services s ON s.id = ss.service_id
+        ? db.query<{ name: string; then: boolean }>(
+            // Every one on their list, and whether they offer it on the session's date.
+            `SELECT s.name, ${offeredOnSql('ss', '$3::date')} AS then FROM staff_services ss JOIN services s ON s.id = ss.service_id
               WHERE ss.staff_id = $1 AND ss.deleted_at IS NULL AND s.workspace_id = $2`,
-            [q.staffId, q.workspaceId],
+            [q.staffId, q.workspaceId, q.date ?? clinicToday(config.timeZone)],
           )
         : null,
     ]);
@@ -334,7 +336,7 @@ export async function appointmentEditRoutes(
       return services.filter((s) => wanted.has(s.name.trim().toLowerCase())).map((s) => s.id);
     };
     const clientTakes = taken.rows.length ? idsNamed(taken.rows) : null;
-    const staffOffers = offered?.rows.length ? idsNamed(offered.rows) : null;
+    const staffOffers = offered?.rows.length ? idsNamed(offered.rows.filter((r) => r.then)) : null;
     // Where the client has a service, and which services they take, is client data: record when it was read.
     if (clientId && services.some((s) => 'usualLocation' in s)) {
       await writeAudit(db, { ...auditContext(req), action: 'client.service_locations_viewed', outcome: 'success', entityType: 'clients', entityId: clientId });

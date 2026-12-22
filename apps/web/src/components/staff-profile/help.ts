@@ -161,8 +161,17 @@ export const STAFF_HELP = {
   },
   services: {
     title: 'Services offered',
-    body: 'The client services this person provides. Pick them in the list and press Save services.',
-    note: 'Only people who can edit staff can change it.',
+    body: 'The client services this person provides, kept by hand. Pickers list only these, and a session for another service, or outside its dates, gets a warning. When a session is booked for one that isn’t here, a notification asks whether to add it or ignore it as a one-off.',
+    note: 'Only people who can edit staff can change it. The number under each one shows how much it’s used.',
+  },
+  serviceDates: {
+    title: 'First and last day',
+    body: 'When they offer this service, both days included. Leave one empty for no limit. Set a last day when they stop, rather than removing the service, so it stays here as Ended. Remove one only when it’s here by mistake.',
+  },
+  servicesOutside: {
+    title: 'Sessions for a service they won’t offer then',
+    body: 'Sessions still to come for a service this person offers now, and won’t on that day after you save. Saving changes only their services. The sessions are listed under Upcoming appointment warnings, and standing sessions show the warning in the client’s agreed schedule.',
+    note: 'Sessions already outside their services aren’t listed again.',
   },
   upcomingTimeOff: {
     title: 'Upcoming time off',

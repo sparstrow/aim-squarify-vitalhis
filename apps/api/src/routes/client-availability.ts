@@ -138,9 +138,9 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       const staffIds = [...new Set(added.map((r) => r.staffId))];
       if (staffIds.length) {
         const { rows: ok } = await tx.query<{ id: string; service_id: string }>(
-          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL
+          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL AND (ss.ends_on IS NULL OR ss.ends_on >= $3::date)
             WHERE st.id = ANY($1::uuid[]) AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
-          [staffIds, client.workspace_id],
+          [staffIds, client.workspace_id, clinicToday(config.timeZone)],
         );
         const offers = new Set(ok.map((r) => `${r.id}|${r.service_id}`));
         if (added.some((r) => !offers.has(`${r.staffId}|${r.serviceId}`))) throw new HttpError(400, 'bad_choice', 'Pick therapists who offer that service.');

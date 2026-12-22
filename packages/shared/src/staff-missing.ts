@@ -1,4 +1,4 @@
-import type { StaffMember } from './staff.ts';
+import { notEnded, type StaffMember } from './staff.ts';
 import { scheduleOn } from './staff-profile.ts';
 
 /**
@@ -46,7 +46,7 @@ export function staffMissing(
 ): StaffMissing[] {
   if (!needsStaffInfo(s, opts.today)) return [];
   const gone: Record<StaffMissing, boolean> = {
-    services: s.services.length === 0,
+    services: notEnded(s.services, opts.today).length === 0,
     hours: hoursNowOrNext(s.hoursSchedules, opts.today) === null,
     weekHours: s.minWeekHours === null && s.maxWeekHours === null,
     workSettings: opts.whereTheyWork && s.workSettings.length === 0,

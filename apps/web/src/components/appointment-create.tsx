@@ -9,6 +9,7 @@ import {
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
+  notOfferedText,
   isOtherLocation,
   usualLocationText,
   serviceKey,
@@ -209,10 +210,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const services = useQuery({
-    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId],
+    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId, form.date],
     queryFn: () =>
       api<ServiceOptions>(
-        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}`,
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}${fromInputDate(form.date) ? `&date=${form.date}` : ''}`,
       ),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
     enabled: !!workspaceId && !!form.clientId,
@@ -332,8 +333,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold || c.travel)).length;
-  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
+  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.notOffered || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !bookingOutcome ? check.data.bookingNote : null;
@@ -606,7 +607,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 id={`${ids}-service`}
                 value={form.serviceId ?? ''}
                 options={services.data?.services ?? []}
-                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}`)}
+                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}|${form.date}`)}
                 placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
                 searchPlaceholder="Search services…"
                 onChange={(serviceId) => set({ serviceId })}
@@ -1144,12 +1145,14 @@ function SessionList(p: {
       c?.dyad === 'ok' ||
       !!c?.clientAway ||
       !!c?.serviceHold ||
+      !!c?.notOffered ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
       !!c?.travel ||
       c?.hoursSet === false ||
       !!ac?.conflict ||
       !!ac?.booked ||
+      !!ac?.notOffered ||
       !!ac?.onHold ||
       ac?.hoursSet === false
     );
@@ -1197,6 +1200,8 @@ function SessionList(p: {
                   ? 'Client away then'
                   : c?.serviceHold
                     ? serviceWarningText(c.serviceHold)
+                    : c?.notOffered
+                    ? notOfferedText(c.notOffered)
                     : c?.outsideAvailability
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
@@ -1219,6 +1224,8 @@ function SessionList(p: {
                   ? ac.booked === 1
                     ? 'Already has a session then'
                     : `Already has ${ac.booked} sessions then`
+                  : !r && ac?.notOffered
+                    ? notOfferedText(ac.notOffered)
                   : !r && ac?.onHold
                     ? 'On hold for a proposal'
                     : null;
@@ -1238,7 +1245,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.notOffered || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.notOffered || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

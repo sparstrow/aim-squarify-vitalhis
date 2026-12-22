@@ -47,13 +47,15 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { processDepartures, type Departure } from '../lib/staff-departures.ts';
-import { approvedSchedules, countOutside, dropUnusedPrimary, loadHoursRequests, sessionsOutside } from '../lib/hours-requests.ts';
+import { approvedSchedules, dropUnusedPrimary, loadHoursRequests, sessionsOutside } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { clientsToHandOver } from '../lib/caseload.ts';
 import { serviceHoldAtDates } from '../lib/service-hold.ts';
+import { countOutside } from '../lib/planned-sessions.ts';
+import { notOfferedAtDates } from '../lib/staff-offers.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { loadClinicSettings, loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
@@ -560,7 +562,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
     const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded, genderRule } satisfies AvailabilityCheck;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, notOffered: null, excluded, genderRule } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -581,6 +583,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       closed,
       outsideAvailability: !!outsideAvailability,
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
+      notOffered: (await notOfferedAtDates(db, rows[0].workspace_id, staffId, service, rules, [span.date]))[0] ?? null,
       excluded,
       genderRule,
       hoursSet: !checks.hours || schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
@@ -665,6 +668,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     }
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const holds = await serviceHoldAtDates(db, staff.workspace_id, q.projectId, q.service, spans.map((sp) => sp.date));
+    const unoffered = await notOfferedAtDates(db, staff.workspace_id, q.staffId, q.service, rules, spans.map((sp) => sp.date));
     const outside = settings.checkClientAvailability ? await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans) : [];
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const travel = await travelAtSpans(
@@ -701,6 +705,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         dyad: dyad[i]!,
         clientAway: away[i] ?? false,
         serviceHold: holds[i] ?? null,
+        notOffered: unoffered[i] ?? null,
         closed: closedAt(closedDays, span, q.location)?.name ?? null,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,

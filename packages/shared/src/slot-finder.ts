@@ -55,7 +55,7 @@ export const SLOT_PROBLEMS = [
 ] as const;
 export type SlotProblemKind = (typeof SLOT_PROBLEMS)[number];
 
-/** Problems that rule someone out on their own, whatever else fits. */
+/** Problems that rule someone out on their own, whatever else fits (unless it's only on some of the days). */
 export const SLOT_HARD_PROBLEMS: readonly SlotProblemKind[] = ['no_service', 'not_bookable', 'excluded', 'gender_rule'];
 
 export const slotProblemSchema = z.object({
@@ -133,9 +133,9 @@ export const slotFinderResultSchema = z.object({
 export type SlotFinderResult = z.infer<typeof slotFinderResultSchema>;
 
 /** Fits / Almost fits / Can't from someone's problems (several kinds = Can't). */
-export function slotGroup(problems: readonly Pick<SlotProblem, 'kind'>[]): SlotGroup {
+export function slotGroup(problems: readonly (Pick<SlotProblem, 'kind'> & Partial<Pick<SlotProblem, 'dates'>>)[]): SlotGroup {
   if (!problems.length) return 'fits';
-  if (problems.some((p) => SLOT_HARD_PROBLEMS.includes(p.kind))) return 'cant';
+  if (problems.some((p) => SLOT_HARD_PROBLEMS.includes(p.kind) && !p.dates?.length)) return 'cant';
   return new Set(problems.map((p) => p.kind)).size === 1 ? 'almost' : 'cant';
 }
 

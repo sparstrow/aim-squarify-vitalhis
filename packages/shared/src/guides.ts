@@ -239,10 +239,10 @@ export const GUIDES: Guide[] = [
         text: 'Open New session (Calendar or Appointments). Pick the therapist, then the client. Type part of a name in any list to find it quickly.',
       },
       {
-        text: 'Open Service. Only the services the client takes that this therapist offers are listed. Type to search them. Change the therapist and the list changes with them.',
+        text: 'Open Service. Only the services the client takes that this therapist offers on the session’s date are listed. Type to search them. Change the therapist or the date and the list changes too.',
       },
       {
-        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden.',
+        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden. Booking one the therapist doesn’t offer shows a warning, and you can still book it.',
       },
     ],
     situations: [
@@ -1810,6 +1810,44 @@ export const GUIDES: Guide[] = [
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
+    ],
+  },
+  {
+    id: 'therapist-services',
+    area: 'Staff',
+    title: 'Keep a therapist’s services up to date',
+    summary:
+      'List the services a therapist offers, and from when until when. In home, in clinic and online are separate services, so this is also where you say how they work. Sessions never change the list: the app asks you instead.',
+    who: 'Admins and owners (anyone who can edit staff)',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and click the Services tab. Under each service you can see how many sessions it has and when the last one was.',
+      },
+      {
+        text: 'Click Add a service and pick the ones they offer. Click the X to remove one that’s there by mistake.',
+      },
+      {
+        text: 'Set a First day if they start a service later, and a Last day if they’re stopping. Leave a date empty for no limit. Don’t remove a service they’re stopping: with a last day, it stays on the list as Ended.',
+        shot: { src: 'therapist-services-dates.png', caption: 'One service ending on December 23, and another starting on January 15.' },
+      },
+      {
+        text: 'Click Save services. If sessions still to come would be left without a service they offer, they’re listed. Click Save anyway, or Go back to change the dates.',
+        shot: { src: 'therapist-services-outside.png', caption: 'The sessions after the last day, before saving.' },
+      },
+      {
+        text: 'When a session is booked for a service that isn’t on their list, a notification tells you. Click Add to their services if they offer it now, or Ignore, one-off if they were covering.',
+        shot: { src: 'therapist-services-notification.png', caption: 'A therapist booked for an in-home session who only offers clinic sessions.' },
+      },
+      {
+        text: 'Booking follows the list: Service shows only what the therapist offers on the session’s date. Show all services lists the rest, for coverage. Booking one of those shows a warning, and you can still press Book anyway.',
+        shot: { src: 'therapist-services-booking.png', caption: 'Booking after the last day: “The therapist offers this service until Dec 23, 2026”.' },
+      },
+    ],
+    situations: [
+      { when: 'You save anyway', shows: 'Only the services change. Booked sessions show under Upcoming appointment warnings, and standing sessions show the warning too.' },
+      { when: 'You ignore a notification and it happens again', shows: 'You’re told again, for the new session.' },
+      { when: 'The session was under the wrong service', shows: 'Correct the session. The notification closes by itself after the next sync.' },
+      { when: 'A therapist’s services were never entered', shows: 'Their sessions aren’t checked, and Missing information on their profile says Services offered.' },
     ],
   },
   {

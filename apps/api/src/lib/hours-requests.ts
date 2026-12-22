@@ -1,9 +1,10 @@
-import { availabilityChecks, availabilityConflict, toMinutes, type AvailabilitySchedule, type HoursOutside, type HoursPreview, type HoursRequest } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, toMinutes, type AvailabilitySchedule, type HoursPreview, type HoursRequest } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { nextWeekday } from './agreed-schedule.ts';
-import { cancelledSql, loadClinicSettings } from './clinic-settings.ts';
+import { loadClinicSettings } from './clinic-settings.ts';
 import { localSpan } from './clinic-time.ts';
+import { byKindAndDate, clock, countOutside, plannedSessions } from './planned-sessions.ts';
 
 /**
  * New hours therapists send (scheduling plan step 9): schedules with status pending, approved or
@@ -204,62 +205,28 @@ export async function sessionsOutside(
     const now = check(before) ? null : check(after);
     return now?.kind === 'outside_hours' || now?.kind === 'wrong_location' ? now.kind : null;
   };
-  // One query at a time: q is a transaction's client.
-  // The same client sessions the appointment warnings look at (lib/session-warnings.ts).
-  const booked = await q.query<{ start_at: Date; end_at: Date; location: string | null; client: string; service: string }>(
-    `SELECT e.start_at, e.end_at, nullif(e.location, '') AS location, c.name AS client, sv.name AS service
-       FROM clockify_time_entries e
-       JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id
-       JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
-       JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client'
-      WHERE st.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at > now() AND e.end_at IS NOT NULL
-        AND (e.start_at AT TIME ZONE $4)::date >= $2::date AND ($3::date IS NULL OR (e.start_at AT TIME ZONE $4)::date <= $3::date)
-        AND NOT ${cancelledSql('e', settings.nameRules)}`,
-    [staffId, from, to, config.timeZone],
-  );
-  const drafts = await q.query<{ on_date: string; start: string; minutes: number; location: string | null; client: string; service: string }>(
-    `SELECT to_char(d.on_date, 'YYYY-MM-DD') AS on_date, left(d.start_time::text, 5) AS start, d.minutes, d.location, c.name AS client, sv.name AS service
-       FROM draft_sessions d JOIN clients c ON c.id = d.client_id JOIN services sv ON sv.id = d.service_id
-      WHERE d.staff_id = $1 AND d.deleted_at IS NULL AND d.clockify_entry_id IS NULL AND d.on_date >= $2::date AND ($3::date IS NULL OR d.on_date <= $3::date)`,
-    [staffId, from, to],
-  );
-  const standing = await q.query<{ weekday: number; start: string; minutes: number; location: string | null; starts_on: string; ends_on: string | null; client: string; service: string }>(
-    `SELECT s.weekday, left(s.start_time::text, 5) AS start, s.minutes, s.location, to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
-            c.name AS client, sv.name AS service
-       FROM standing_sessions s JOIN clients c ON c.id = s.client_id JOIN services sv ON sv.id = s.service_id
-      WHERE s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date)`,
-    [staffId, from],
-  );
+  const planned = await plannedSessions(q, config, staffId, from, to);
   const out: OutsideSession[] = [];
   const add = (kind: OutsideSession['kind'], date: string, startMin: number, endMin: number, r: { client: string; service: string; location: string | null }) => {
     const why = problem(date, startMin, endMin, r.location);
     if (why) out.push({ kind, date, start: clock(startMin), end: clock(endMin), client: r.client, service: r.service, location: r.location, problem: why });
     return !!why;
   };
-  for (const r of booked.rows) {
-    const s = localSpan(r.start_at, r.end_at, config.timeZone);
+  for (const r of planned.booked) {
+    const s = localSpan(r.startAt, r.endAt, config.timeZone);
     add('booked', s.date, s.startMin, s.endMin, r);
   }
-  for (const r of drafts.rows) add('draft', r.on_date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r);
+  for (const r of planned.drafts) add('draft', r.date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r);
   // A standing session goes on for ever: look at its first date after each day the hours change.
   const turns = [from, ...[...before, ...after].map((s) => s.startsOn).filter((d): d is string => !!d && d > from)].sort();
-  for (const r of standing.rows)
+  for (const r of planned.standing)
     for (const d of turns) {
-      const date = nextWeekday(d > r.starts_on ? d : r.starts_on, r.weekday);
-      if ((to && date > to) || (r.ends_on && date > r.ends_on)) continue;
+      const date = nextWeekday(d > r.startsOn ? d : r.startsOn, r.weekday);
+      if ((to && date > to) || (r.endsOn && date > r.endsOn)) continue;
       if (add('standing', date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r)) break;
     }
-  const rank = { standing: 0, booked: 1, draft: 2 };
-  return out.sort((a, b) => rank[a.kind] - rank[b.kind] || a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  return out.sort(byKindAndDate);
 }
-
-const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-
-export const countOutside = (sessions: readonly OutsideSession[]): HoursOutside => ({
-  booked: sessions.filter((s) => s.kind === 'booked').length,
-  drafts: sessions.filter((s) => s.kind === 'draft').length,
-  standing: sessions.filter((s) => s.kind === 'standing').length,
-});
 
 /** The same, as lines for the assistant's connector: counts only. */
 export async function hoursBreaks(...args: Parameters<typeof sessionsOutside>): Promise<string[]> {

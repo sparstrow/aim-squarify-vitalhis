@@ -21,6 +21,7 @@ import {
   type StandingSort,
   type StandingTab,
   isWarningNote,
+  type OfferedService,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -29,6 +30,7 @@ import { requirePermission } from '../auth/plugin.ts';
 import { findClient, loadStanding, type AgreedClient } from '../lib/agreed-schedule.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { serviceDatesSql } from '../lib/staff-offers.ts';
 import { compileFilterTree, invalidFilter, type SqlCustomBuilder, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 import { deleteStandingSession, updateStandingSession } from './standing-sessions.ts';
@@ -301,10 +303,11 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
         ORDER BY lower(c.name)`,
       [config.clockify.workspaceIds],
     );
-    const staff = await db.query<{ id: string; name: string; bookingStatus: BookingStatus; serviceIds: string[] }>(
+    const staff = await db.query<{ id: string; name: string; bookingStatus: BookingStatus; serviceIds: string[]; serviceDates: OfferedService[] }>(
       `SELECT st.id, st.name, st.booking_status AS "bookingStatus",
               coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN services sv ON sv.id = ss.service_id AND sv.kind = 'client'
-                         WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS "serviceIds"
+                         WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS "serviceIds",
+              ${serviceDatesSql('st.id')} AS "serviceDates"
          FROM staff st
         WHERE st.deleted_at IS NULL AND st.active AND st.workspace_id = ANY($1::text[]) ORDER BY lower(st.name)`,
       [config.clockify.workspaceIds],

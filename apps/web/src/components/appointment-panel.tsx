@@ -476,16 +476,16 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Services follow the client and the therapist: the one picked, else the session's own (found by name).
   const serviceStaffId = form.staffId ?? therapists.find((s) => s.name === a.staffName)?.id ?? null;
   const services = useQuery({
-    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId],
+    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId, form.date],
     queryFn: () =>
       api<ServiceOptions>(
-        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}`,
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}${fromInputDate(form.date) ? `&date=${form.date}` : ''}`,
       ),
     enabled: !!form.clientId,
     staleTime: 5 * 60_000,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
   });
-  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}`);
+  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}|${form.date}`);
   const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
 
   // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).

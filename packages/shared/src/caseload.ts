@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serviceDatesSchema } from './offered-services.ts';
 import type { CareStatus } from './clients.ts';
 
 /**
@@ -30,7 +31,7 @@ export const caseloadSchema = z.object({
   staff: z.object({ id: z.uuid(), name: z.string(), active: z.boolean(), lastDay: isoDate.nullable() }),
   rows: z.array(caseloadRowSchema),
   /** Who could take over, for the services above: active therapists who offer them and take sessions. */
-  others: z.array(z.object({ id: z.uuid(), name: z.string(), lastDay: isoDate.nullable(), serviceIds: z.array(z.uuid()) })),
+  others: z.array(z.object({ id: z.uuid(), name: z.string(), lastDay: isoDate.nullable(), serviceIds: z.array(z.uuid()), serviceDates: serviceDatesSchema })),
 });
 export type Caseload = z.infer<typeof caseloadSchema>;
 

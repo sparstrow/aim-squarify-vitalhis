@@ -17,11 +17,11 @@ export type LinkKind = keyof typeof LINKS;
  */
 export function linkedServicesJson(kind: LinkKind, ownerExpr: string): string {
   const { table, owner } = LINKS[kind];
-  const hold =
+  const extra =
     kind === 'client'
       ? `'hold', CASE WHEN lsl_.on_hold THEN json_build_object('until', to_char(lsl_.hold_until, 'YYYY-MM-DD')) END,
-             'endedOn', to_char(lsl_.ended_on, 'YYYY-MM-DD')`
-      : `'hold', NULL, 'endedOn', NULL`;
+             'startsOn', NULL, 'endedOn', to_char(lsl_.ended_on, 'YYYY-MM-DD')`
+      : `'hold', NULL, 'startsOn', to_char(lsl_.starts_on, 'YYYY-MM-DD'), 'endedOn', to_char(lsl_.ends_on, 'YYYY-MM-DD')`;
   // Aliases are prefixed (lsv_, lsl_, lsu_) so they can't shadow the caller's (e.g. staff s).
   return `coalesce((
     SELECT json_agg(json_build_object(
@@ -29,7 +29,7 @@ export function linkedServicesJson(kind: LinkKind, ownerExpr: string): string {
              'source', lsl_.source, 'sessions', lsl_.session_count, 'lastSessionAt', lsl_.last_session_at,
              'needsReview', (lsl_.source = 'sessions' AND lsl_.session_count = 0),
              'addedBy', CASE WHEN lsl_.source = 'user' THEN lsu_.name END,
-             ${hold}
+             ${extra}
            ) ORDER BY lower(lsv_.name))
       FROM ${table} lsl_
       JOIN services lsv_ ON lsv_.id = lsl_.service_id
@@ -58,6 +58,8 @@ export async function reviewServiceLink(
   );
   if (!rows[0]) throw new HttpError(404, 'not_found', 'This service is no longer on the profile. Reload the page.');
   const userId = req.auth!.user.id;
+  // Sessions there already don't open a "not on their services" notification after this.
+  if (kind === 'staff') await tx.query(`UPDATE staff_services SET reviewed_at = now() WHERE staff_id = $1 AND service_id = $2`, [ownerId, serviceId]);
   if (action === 'remove') {
     await tx.query(`UPDATE ${table} SET deleted_at = now() WHERE ${owner} = $1 AND service_id = $2`, [ownerId, serviceId]);
   } else if (rows[0].source !== 'user') {

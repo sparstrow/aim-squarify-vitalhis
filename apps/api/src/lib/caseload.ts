@@ -6,6 +6,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { cancelledSql, loadNameRules, loadStatusBilling } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
+import { offeredOnSql, serviceDatesSql } from './staff-offers.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { changeStandingFrom, dropDraftsFrom, endStandingFrom, followStanding, loadStandingRow } from './standing-scope.ts';
@@ -50,11 +51,11 @@ export async function loadCaseload(q: DbClient, staff: CaseloadStaff, today: str
     [staff.id, today],
   );
   const { rows: others } = await q.query<Caseload['others'][number]>(
-    `SELECT st.id, st.name, to_char(st.last_day, 'YYYY-MM-DD') AS "lastDay", array_agg(ss.service_id) AS "serviceIds"
-       FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL AND ss.service_id = ANY($1::uuid[])
+    `SELECT st.id, st.name, to_char(st.last_day, 'YYYY-MM-DD') AS "lastDay", array_agg(ss.service_id) AS "serviceIds", ${serviceDatesSql('st.id')} AS "serviceDates"
+       FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL AND ss.service_id = ANY($1::uuid[]) AND (ss.ends_on IS NULL OR ss.ends_on >= $4::date)
       WHERE st.workspace_id = $2 AND st.id <> $3 AND st.deleted_at IS NULL AND st.active AND st.booking_status <> 'not_bookable'
       GROUP BY st.id ORDER BY lower(st.name), st.id`,
-    [[...new Set(rows.map((r) => r.serviceId))], staff.workspace_id, staff.id],
+    [[...new Set(rows.map((r) => r.serviceId))], staff.workspace_id, staff.id, today],
   );
   return { staff: { id: staff.id, name: staff.name, active: staff.active, lastDay: staff.last_day }, rows, others };
 }
@@ -72,7 +73,7 @@ async function checkItems(q: DbClient, staff: CaseloadStaff, from: string, today
   const { rows } = await q.query<{ i: number; listed: boolean; offers: boolean; excluded: boolean; gender: boolean; leaves: boolean }>(
     `SELECT u.i::int AS i,
             EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service AND (k.ends_on IS NULL OR k.ends_on >= $3::date)) AS listed,
-            EXISTS (SELECT 1 FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.service_id = u.service AND ss.deleted_at IS NULL
+            EXISTS (SELECT 1 FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.service_id = u.service AND ${offeredOnSql('ss', '$3::date')}
                      WHERE st.id = u.staff AND st.workspace_id = $4 AND st.active AND st.deleted_at IS NULL) AS offers,
             ${excludedSql('u.staff', 'u.client')} AS excluded, ${genderBlockedSql('u.staff', 'u.client')} AS gender,
             EXISTS (SELECT 1 FROM staff st WHERE st.id = u.staff AND st.last_day < $3::date) AS leaves
@@ -81,7 +82,7 @@ async function checkItems(q: DbClient, staff: CaseloadStaff, from: string, today
     [staff.id, today, from, staff.workspace_id, items.map((i) => i.clientId), items.map((i) => i.serviceId), items.map((i) => i.toStaffId)],
   );
   if (rows.some((r) => !r.listed)) throw new HttpError(409, 'not_on_caseload', 'Some of these clients are no longer with this therapist then. Reload the page.');
-  if (rows.some((r) => !r.offers)) throw new HttpError(400, 'bad_choice', 'Pick active therapists who offer that service.');
+  if (rows.some((r) => !r.offers)) throw new HttpError(400, 'bad_choice', 'Pick active therapists who offer that service then.');
   return rows.map((r): SwitchRefusal | null => (r.excluded ? 'client_excluded' : r.gender ? 'gender_rule' : r.leaves ? 'leaves_before' : null));
 }
 

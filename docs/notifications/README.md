@@ -1,5 +1,7 @@
 # Notifications and service reviews
 
+> **Therapists' services are kept by hand since `0086`:** the sync no longer adds them. A session for a service a therapist doesn't offer opens a `service_not_offered` notification instead, with **Add to their services** and **Ignore, one-off**: see [service-dates](../service-dates/README.md). Below, sessions adding services applies to **clients**; services the sync added to therapists before that still show their symbol and review.
+
 ## Overview
 Services on a client ("services taken") or staff profile ("services offered") come from two places: a person adds them, or **Clockify sessions** add them. Every Clockify sync adds the services this run's sessions use to the client and the staff member on each session. It never removes a service, and never re-adds one a person removed.
 
@@ -43,9 +45,9 @@ Every service now carries `source`, `sessions`, `lastSessionAt`, `needsReview` a
 ## Access & audit
 - Owners and admins see notifications (the Staff role has neither read permission). Each user only sees notifications about clients if they have `clients.read`, and about staff if they have `staff.read`.
 - Notifications tie a client to a service (PHI): every list read is audited with counts only; the summary count is not.
-- Remove / Keep audit as `client.updated` or `staff.updated` with `{ changed: ['services'], via: 'review', review, serviceId, added, removed, notificationId }`. Services the sync adds audit per profile with `via: 'sync'`; the sync's `clockify.sync.succeeded` metadata adds `clientServicesAdded`, `staffServicesAdded`, `reviewsOpened`, `reviewsResolved`. No names in any metadata.
+- Remove / Keep audit as `client.updated` or `staff.updated` with `{ changed: ['services'], via: 'review', review, serviceId, added, removed, notificationId }`. Services the sync adds audit per profile with `via: 'sync'`; the sync's `clockify.sync.succeeded` metadata adds `clientServicesAdded`, `reviewsOpened`, `reviewsResolved`. No names in any metadata.
 
 ## Notes
-- The sync only looks at the sessions it fetched (the lookback window) to **add** services, but usage is recounted over all stored sessions, so an old correction still flags.
+- The sync only looks at the sessions it fetched (the lookback window) to **add** services (clients only), but usage is recounted over all stored sessions, so an old correction still flags.
 - Remove soft-deletes the service; sessions using it later don't bring it back. Add it by hand to restore it.
 - No email or push: the bell refreshes every minute and after any change in the app.

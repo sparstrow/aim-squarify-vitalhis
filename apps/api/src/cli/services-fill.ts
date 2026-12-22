@@ -42,7 +42,7 @@ if (!from || to === null) {
         for (const r of raw) {
           const p = reportEntrySchema.safeParse(r);
           const id = p.success ? (p.data._id ?? p.data.id) : undefined;
-          if (p.success && id) byId.set(id, { project_id: p.data.projectId ?? null, user_id: p.data.userId ?? null, task_name: p.data.taskName ?? null });
+          if (p.success && id) byId.set(id, { project_id: p.data.projectId ?? null, task_name: p.data.taskName ?? null });
         }
         process.stdout.write('.');
       }
@@ -50,13 +50,12 @@ if (!from || to === null) {
       try {
         await tx.query('BEGIN');
         const r = await fillServicesFromReport(tx, ws, byId.values());
-        await refreshServiceState(tx, ws);
+        await refreshServiceState(tx, ws, config.timeZone);
         await tx.query(dryRun ? 'ROLLBACK' : 'COMMIT');
         console.log(
           `\n${ws}${dryRun ? ' (dry run, nothing saved)' : ''}: ${r.entries} entries, ${r.matched} matched a service, ${r.fees} fees skipped, ` +
             `${r.unmatchedNames} task names with no matching service.\n` +
-            `  Clients: ${r.clients.added} services added across ${r.clients.updated} clients.\n` +
-            `  Staff:   ${r.staff.added} services added across ${r.staff.updated} staff.`,
+            `  Clients: ${r.clients.added} services added across ${r.clients.updated} clients.`,
         );
       } catch (err) {
         await tx.query('ROLLBACK');

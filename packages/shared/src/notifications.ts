@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { SERVICE_SOURCES } from './clients.ts';
 
 /**
- * Notifications for owners and admins. Two kinds:
+ * Notifications for owners and admins:
  * - service_review: a service that Clockify sessions added to a client or staff profile and that no
  *   session uses any more;
  * - staff_left: a therapist's last day passed, so they were set to inactive (and their account
@@ -10,7 +10,9 @@ import { SERVICE_SOURCES } from './clients.ts';
  * - service_resume: a client's paused service is due back in a week; confirm with the family, then
  *   Resume it (or move the date);
  * - client_left: a client's last day passed, so their status was set to stopped service. Can be
- *   turned off in Settings too.
+ *   turned off in Settings too;
+ * - service_not_offered: a session was booked with a therapist for a service that isn't on their list
+ *   (or is outside its dates). Add it to their services, or Ignore it as a one-off.
  * A notification is
  * closed for everyone when it is resolved, and for one person when they dismiss it; closed ones stay
  * as history.
@@ -21,21 +23,23 @@ export type StaffLeftAccount = (typeof STAFF_LEFT_ACCOUNT)[number];
 export const NOTIFICATION_STATUSES = ['open', 'closed'] as const;
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
-export const NOTIFICATION_RESOLUTIONS = ['removed', 'kept', 'in_use_again', 'gone', 'resumed', 'rescheduled'] as const;
+export const NOTIFICATION_RESOLUTIONS = ['removed', 'kept', 'in_use_again', 'gone', 'resumed', 'rescheduled', 'added', 'ignored', 'not_used'] as const;
 export type NotificationResolution = (typeof NOTIFICATION_RESOLUTIONS)[number];
 
 export const notificationSchema = z.object({
   id: z.string().uuid(),
-  kind: z.enum(['service_review', 'staff_left', 'client_left', 'service_resume']),
+  kind: z.enum(['service_review', 'staff_left', 'client_left', 'service_resume', 'service_not_offered']),
   createdAt: z.string(),
   subject: z.object({ type: z.enum(['client', 'staff']), id: z.string().uuid(), name: z.string() }),
-  /** service_review only. */
+  /** The kinds about a service. */
   service: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   /** staff_left and client_left: the last day, and (staff) their app account: turned off, kept (an owner, or already off), or none. */
   left: z.object({ lastDay: z.string(), account: z.enum(STAFF_LEFT_ACCOUNT) }).nullable(),
   /** service_resume: the day the held service is expected back. */
   resumeOn: z.string().nullable(),
-  /** The service on the profile as it is now, or null once removed. */
+  /** service_not_offered: how many sessions, and the first and last day of them. */
+  notOffered: z.object({ sessions: z.number().int(), firstOn: z.string(), lastOn: z.string() }).nullable(),
+  /** service_review: the service on the profile as it is now, or null once removed. */
   link: z
     .object({
       source: z.enum(SERVICE_SOURCES),

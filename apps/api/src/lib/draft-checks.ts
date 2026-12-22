@@ -1,4 +1,4 @@
-import { availabilityChecks, availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -10,6 +10,7 @@ import { keptInstead, loadClientFlags } from './client-flags.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadClosedDays } from './holidays.ts';
 import { loadServiceHolds } from './service-hold.ts';
+import { loadOffers } from './staff-offers.ts';
 import { loadGenderBlocked } from './gender-rule.ts';
 
 /**
@@ -177,6 +178,7 @@ export async function checkDrafts(
   const locations = drafts.some((d) => d.location && d.room) ? await loadLocations(q) : [];
   const away = byClient(await loadClientTimeOff(q, [...new Set(drafts.map((d) => d.clientId))], dates[0]!, dates[dates.length - 1]!));
   const holds = await loadServiceHolds(q, drafts);
+  const offers = await loadOffers(q, staffIds);
   const genderRule = await loadGenderBlocked(q, drafts);
   const closedDays = await loadClosedDays(q, dates[0]!, dates[dates.length - 1]!);
   const windows = byClient(await loadClientAvailability(q, [...new Set(drafts.map((d) => d.clientId))]));
@@ -257,6 +259,8 @@ export async function checkDrafts(
 
     const wrongSetting = settingMismatch(sessionSetting(d.serviceName, [], rules), d.workSettings);
     if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
+    const unoffered = d.serviceId && !isFeeService(d.serviceName, rules) ? notOffered(offers.get(d.staffId), d.serviceId, d.date) : null;
+    if (unoffered) warnings.push({ kind: 'service_not_offered', ...unoffered });
 
     if (d.bookingStatus === 'not_bookable') warnings.push({ kind: 'not_bookable' });
     else if (d.bookingStatus === 'no_new_clients' && !(d.clockifyUserId && [...(seen.get(`${d.workspaceId}|${d.clockifyUserId}|${d.projectId}`) ?? [])].some((id) => id !== d.entryId))) {

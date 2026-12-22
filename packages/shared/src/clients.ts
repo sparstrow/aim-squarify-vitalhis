@@ -132,7 +132,9 @@ export const linkedServiceSchema = serviceSchema.extend({
   addedBy: z.string().nullable(),
   /** Paused (clients only): `until` is the day the family expects to restart, or null when not known yet. Staff services are always null. */
   hold: z.object({ until: z.string().nullable() }).nullable(),
-  /** The last day of the service when it has ended (clients only), kept as history. */
+  /** The first day a therapist offers it (staff only); null = no limit. Client services are always null. */
+  startsOn: z.string().nullable(),
+  /** The last day of the service: a client's that has ended, kept as history, or a therapist's (can be ahead). */
   endedOn: z.string().nullable(),
 });
 export type LinkedService = z.infer<typeof linkedServiceSchema>;

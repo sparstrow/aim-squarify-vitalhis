@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
 import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
@@ -260,6 +261,8 @@ export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held
 export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
+/** The therapist doesn't offer the service that day: not on their list, or outside its dates. */
+export const serviceNotOfferedWarningSchema = notOfferedSchema.extend({ kind: z.literal('service_not_offered') });
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
 /** The clinic's gender rule: a male therapist with a female client. Publishing refuses it. */
@@ -309,6 +312,7 @@ export const standingWarningSchema = z.union([
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
+  serviceNotOfferedWarningSchema,
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
@@ -383,6 +387,7 @@ export const agreedScheduleSchema = z.object({
       workSettings: z.array(z.enum(WORK_SETTINGS)),
       /** Every client service they offer, so a service just added to the client can list them before it's saved. */
       serviceIds: z.array(z.string().uuid()),
+      serviceDates: serviceDatesSchema,
     }),
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
@@ -538,6 +543,7 @@ export const draftWarningSchema = z.union([
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
+  serviceNotOfferedWarningSchema,
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,

@@ -514,6 +514,14 @@ for (const wd of [1, 2, 3, 4]) {
   }
 }
 
+// ---------------------------------------------------------------- a cover for a service not offered
+// Tess covers one in-home session, which isn't on her services.
+const coverDay = dayOf(nextMonday, 2);
+await entry('EF', 'ABA Direct - In home', 'Tess Nolan', coverDay, '10:00', 120, null, null, { status: 'Scheduled' });
+await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id, details) VALUES ($1, 'service_not_offered', 'staff', $2, $3, $4) RETURNING id`, [
+  DEMO_WORKSPACE, staff['Tess Nolan']!.id, svc['ABA Direct - In home'], JSON.stringify({ sessions: 1, firstOn: coverDay, lastOn: coverDay }),
+]);
+
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
 

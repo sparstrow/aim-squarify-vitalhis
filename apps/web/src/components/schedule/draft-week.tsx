@@ -18,6 +18,9 @@ import {
   type DraftScope,
   sessionSetting,
   settingMismatch,
+  isFeeService,
+  notOffered,
+  notOfferedText,
   type DraftSession,
   type NameRules,
   type DraftWarning,
@@ -115,6 +118,8 @@ export function draftWarningText(w: DraftWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'service_not_offered':
+      return notOfferedText(w);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
@@ -675,7 +680,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     : [];
   const staff = data
     ? s && !data.staff.some((x) => x.id === s.staffId)
-      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [] }]
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [], serviceDates: [] }]
       : data.staff
     : [];
   const lengths = [
@@ -684,6 +689,13 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
   const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
+  // The same for the services they offer on that day.
+  const therapist = staff.find((x) => x.id === staffId);
+  const liveOffer =
+    serviceId && therapist?.serviceIds.length && !isFeeService(services.find((x) => x.id === serviceId)?.name ?? '', rules)
+      ? notOffered(therapist.serviceIds.map((id) => therapist.serviceDates.find((d) => d.serviceId === id) ?? { serviceId: id, startsOn: null, endsOn: null }), serviceId, date)
+      : null;
+  const showOffer = liveOffer && !s?.warnings.some((w) => w.kind === 'service_not_offered' && serviceId === s.serviceId && staffId === s.staffId && date === s.date);
   const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
   const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
@@ -787,7 +799,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 id={`${ids}-service`}
                 value={serviceId}
                 options={services}
-                narrow={narrowToTherapist(staff, staffId)}
+                narrow={narrowToTherapist(staff, staffId, date)}
                 placeholder={services.length ? 'Pick a service' : 'This client takes no services'}
                 searchPlaceholder="Search services…"
                 onChange={(id) => {
@@ -806,7 +818,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               <Combobox
                 id={`${ids}-staff`}
                 value={staffId}
-                narrow={narrowToService(staff, [serviceId])}
+                narrow={narrowToService(staff, [serviceId], date)}
                 options={staff
                   .filter((x) => x.bookingStatus !== 'not_bookable')
                   .map((x) => ({
@@ -834,6 +846,12 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                   <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                   {wrongSettingText(liveSetting)}
+                </p>
+              )}
+              {showOffer && (
+                <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                  <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  {notOfferedText(liveOffer)}
                 </p>
               )}
             </div>

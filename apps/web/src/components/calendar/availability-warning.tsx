@@ -2,7 +2,7 @@ import { serviceWarningText } from '@/components/service-hold';
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarX2, CircleSlash, Megaphone, TriangleAlert, Users } from 'lucide-react';
-import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT, travelGapText } from '@vitalhis/shared';
+import { GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT, OUTSIDE_AVAILABILITY_TEXT, type AvailabilityCheck, type AvailabilityCheckQuery, type WorkSetting, DYAD_TEXT, dyadRefusedText, keepTherapistText, NOTICE_TEXT, notOfferedText, travelGapText } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { api } from '@/lib/api';
 import { conflictText, wrongSettingText } from './availability';
@@ -61,14 +61,15 @@ export function AvailabilityWarning({
   const closed = body ? (check.data?.closed ?? null) : null;
   const outside = body ? !!check.data?.outsideAvailability : false;
   const wrongSetting = body ? (check.data?.wrongSetting ?? null) : null;
+  const unoffered = body ? (check.data?.notOffered ?? null) : null;
   const excluded = body ? !!check.data?.excluded : false;
   const genderRule = body ? !!check.data?.genderRule : false;
   const keep = body ? (check.data?.keep ?? null) : null;
   const notice = body ? !!check.data?.notice : false;
   const travel = body ? (check.data?.travel ?? null) : null;
-  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!serviceHold || !!closed || outside || !!wrongSetting || excluded || genderRule || !!keep || !!travel), [conflict, booked, clientAway, serviceHold, closed, outside, wrongSetting, excluded, genderRule, keep, travel, onConflict]);
+  useEffect(() => onConflict(!!conflict || booked > 0 || clientAway || !!serviceHold || !!closed || outside || !!wrongSetting || !!unoffered || excluded || genderRule || !!keep || !!travel), [conflict, booked, clientAway, serviceHold, closed, outside, wrongSetting, unoffered, excluded, genderRule, keep, travel, onConflict]);
   useEffect(() => onClosed?.(closed), [closed, onClosed]);
-  if (!conflict && !sessions && !clientAway && !serviceHold && !closed && !outside && !wrongSetting && !excluded && !genderRule && !keep && !notice && !travel) return null;
+  if (!conflict && !sessions && !clientAway && !serviceHold && !closed && !outside && !wrongSetting && !unoffered && !excluded && !genderRule && !keep && !notice && !travel) return null;
   return (
     <div className="space-y-2">
       {closed && (
@@ -160,6 +161,13 @@ export function AvailabilityWarning({
           <TriangleAlert aria-hidden="true" className="text-warning" />
           <AlertTitle>{wrongSettingText(wrongSetting)}</AlertTitle>
           <AlertDescription>This therapist’s profile doesn’t list this setting under Where they work. Check before saving.</AlertDescription>
+        </Alert>
+      )}
+      {unoffered && (
+        <Alert role="status" className="border-warning/40">
+          <TriangleAlert aria-hidden="true" className="text-warning" />
+          <AlertTitle>{notOfferedText(unoffered)}</AlertTitle>
+          <AlertDescription>Their profile’s Services tab says so. You can still save, for example for coverage.</AlertDescription>
         </Alert>
       )}
       {clientAway && (

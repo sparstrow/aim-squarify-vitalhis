@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, BellOff, Check, CheckCircle2, History, Loader2, Stethoscope, Trash2, UserCog, UserMinus, UserRound, X } from 'lucide-react';
+import { AlertTriangle, BellOff, Check, CheckCircle2, History, Loader2, Plus, Stethoscope, Trash2, UserCog, UserMinus, UserRound, X } from 'lucide-react';
 import type { Notification, NotificationStatus } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import {
   describeNotification,
   useCanSeeNotifications,
   useDismissNotification,
+  useNotOfferedAction,
   useNotifications,
   useNotificationsSummary,
   useReviewFromNotification,
@@ -36,6 +37,12 @@ function closedLine(n: Notification): string {
         return `Service kept${by} · ${when(n.resolved.at)}`;
       case 'in_use_again':
         return `Resolved by itself: a session uses the service again · ${when(n.resolved.at)}`;
+      case 'added':
+        return `Services updated${by} · ${when(n.resolved.at)}`;
+      case 'ignored':
+        return `Ignored as a one-off${by} · ${when(n.resolved.at)}`;
+      case 'not_used':
+        return `Resolved by itself: the sessions were changed or cancelled · ${when(n.resolved.at)}`;
       case 'resumed':
         return `Service resumed${by} · ${when(n.resolved.at)}`;
       case 'rescheduled':
@@ -54,12 +61,14 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
   const dismiss = useDismissNotification();
   const review = useReviewFromNotification();
   const d = describeNotification(n);
-  const busy = dismiss.isPending || review.isPending;
+  const offer = useNotOfferedAction();
+  const busy = dismiss.isPending || review.isPending || offer.isPending;
   const open = status === 'open';
   // A closed-by-me notification can still be acted on while the service needs review.
   const resume = useResumeService(n.subject.id);
   const resumable = canEditClients && n.kind === 'service_resume' && !n.resolved;
   const actionable = canEdit && n.kind === 'service_review' && !n.resolved && n.link?.source === 'sessions';
+  const unoffered = n.kind === 'service_not_offered';
   const left = n.kind === 'staff_left' || n.kind === 'client_left';
   const SubjectIcon = n.subject.type === 'client' ? UserRound : UserCog;
 
@@ -129,7 +138,27 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   )}
                 </>
               )}
-              {n.service && n.kind !== 'service_resume' && (
+              {n.service && unoffered && n.notOffered && (
+                <>
+                  <div className="flex gap-1">
+                    <dt className="flex items-center gap-1">
+                      <Stethoscope className="size-3" aria-hidden="true" />
+                      Service:
+                    </dt>
+                    <dd className="font-medium text-foreground">{n.service.name}</dd>
+                  </div>
+                  <div className="flex gap-1">
+                    <dt>Sessions:</dt>
+                    <dd>
+                      {n.notOffered.sessions}
+                      {n.notOffered.lastOn === n.notOffered.firstOn
+                        ? ` on ${formatDate(`${n.notOffered.firstOn}T12:00:00`)}`
+                        : `, from ${formatDate(`${n.notOffered.firstOn}T12:00:00`)} to ${formatDate(`${n.notOffered.lastOn}T12:00:00`)}`}
+                    </dd>
+                  </div>
+                </>
+              )}
+              {n.service && n.kind === 'service_review' && (
                 <>
                   <div className="flex gap-1">
                     <dt className="flex items-center gap-1">
@@ -185,6 +214,28 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   </HelpTarget>
                 </>
               )}
+              {canEditStaff && unoffered && !n.resolved && (
+                <>
+                  <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy} onClick={() => offer.mutate({ n, action: 'add' })}>
+                    {offer.isPending && offer.variables?.action === 'add' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                    Add to their services
+                  </Button>
+                  <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy} onClick={() => offer.mutate({ n, action: 'ignore' })}>
+                    {offer.isPending && offer.variables?.action === 'ignore' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+                    Ignore, one-off
+                  </Button>
+                  <HelpTarget help={ADMIN_HELP.notOfferedActions}>
+                    <span className="text-xs text-muted-foreground">Add or ignore?</span>
+                  </HelpTarget>
+                </>
+              )}
+              {unoffered && (
+                <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
+                  <Link to="/staff/$staffId" params={{ staffId: n.subject.id }} search={{ tab: 'services' }}>
+                    Open their services
+                  </Link>
+                </Button>
+              )}
               {resumable && (
                 <Button size="sm" variant="outline" className="h-8 max-md:flex-1" disabled={busy || resume.isPending} onClick={() => resume.mutate(n.service!.id)}>
                   {resume.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
@@ -196,7 +247,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   <Link to={n.subject.type === 'client' ? '/clients' : '/staff'}>Open {n.subject.type === 'client' ? 'Clients' : 'Staff'}</Link>
                 </Button>
               )}
-              {!left && n.kind !== 'service_resume' && !n.resolved && (
+              {n.kind === 'service_review' && !n.resolved && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" asChild>
                   <Link to={n.subject.type === 'client' ? '/clients' : '/staff'} search={{ services: 'review' }}>
                     Show {n.subject.type === 'client' ? 'clients' : 'staff'} to review
@@ -237,7 +288,7 @@ export function NotificationsPage() {
       <PageHeader
         help={ADMIN_HELP.notifications}
         title="Notifications"
-        description="Things to check: services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History."
+        description="Things to check: sessions for a service a therapist doesn’t offer, services no session uses any more, and clients and therapists whose last day has passed. Close one with X; closed ones stay in History."
       />
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 self-start">
@@ -264,11 +315,11 @@ export function NotificationsPage() {
         ) : !items.length ? (
           status === 'open' ? (
             <EmptyState icon={<CheckCircle2 />} title="You’re all caught up">
-              Nothing to check. Services no session uses any more, and clients and therapists whose last day has passed, show up here.
+              Nothing to check. Sessions for a service a therapist doesn’t offer, services no session uses any more, and clients and therapists whose last day has passed, show up here.
             </EmptyState>
           ) : (
             <EmptyState icon={<History />} title="No history yet">
-              Notifications you close, and ones resolved by Remove, Keep or a new session, are kept here.
+              Notifications you close, and ones resolved by a button or by themselves, are kept here.
             </EmptyState>
           )
         ) : (

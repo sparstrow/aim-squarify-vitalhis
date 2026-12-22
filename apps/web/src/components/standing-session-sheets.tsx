@@ -349,7 +349,7 @@ function BulkForm({ rows, save, onClose }: { rows: StandingListRow[]; save: Retu
             <Combobox
               aria-label="Therapist"
               value={staffId}
-              narrow={narrowToService(options.data?.staff ?? [], rows.map((r) => r.serviceId))}
+              narrow={narrowToService(options.data?.staff ?? [], rows.map((r) => r.serviceId), format(new Date(), 'yyyy-MM-dd'))}
               options={(options.data?.staff ?? []).map((s) => ({
                 ...s,
                 note: s.bookingStatus === 'open' ? undefined : s.bookingStatus === 'not_bookable' ? 'not taking sessions' : 'no new clients',

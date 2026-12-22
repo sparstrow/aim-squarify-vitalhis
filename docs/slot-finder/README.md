@@ -36,7 +36,7 @@ Within a group, best first: already sees this client, wants more hours (under th
 States: skeleton while the pickers load, error with retry, a start message before the first search, skeleton while searching, an error with *Try again*, "No active therapists", and a no-access page without `schedule.plan`. ⓘ help on the page title, the form, each field that needs it, each group, the hours and the client note (`apps/web/src/components/slot-finder/help.ts`).
 
 ## Data model
-No tables of its own: it reads `staff` (booking status, work settings, first and last day, weekly min/max), `staff_services`, approved `staff_availability_schedules` / `staff_availability`, `staff_time_off`, `staff_client_exclusions`, `clockify_time_entries`, `client_time_off`, `client_services`, `locations` and `schedule_weeks`.
+No tables of its own: it reads `staff` (booking status, work settings, first and last day, weekly min/max), `staff_services` (with their [dates](../service-dates/README.md)), approved `staff_availability_schedules` / `staff_availability`, `staff_time_off`, `staff_client_exclusions`, `clockify_time_entries`, `client_time_off`, `client_services`, `locations` and `schedule_weeks`.
 
 Shared: `packages/shared/src/slot-finder.ts` (`slotFinderQuerySchema`, `slotFinderResultSchema`, `slotFinderOptionsSchema`, `SLOT_PROBLEMS`, `slotGroup`).
 

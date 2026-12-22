@@ -51,6 +51,8 @@ import {
   type StandingListResponse,
   type TimeOff,
   type TimeOffList,
+  notEnded,
+  notOfferedText,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -169,7 +171,7 @@ function conflictReason(c: NonNullable<Conflict>): string {
 }
 
 /** The warnings about one time; both checks (a new session and a changed one) share these. */
-function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' | 'clientAway' | 'serviceHold' | 'closed' | 'outsideAvailability' | 'travel'> & { onHold?: boolean }): string[] {
+function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' | 'clientAway' | 'serviceHold' | 'notOffered' | 'closed' | 'outsideAvailability' | 'travel'> & { onHold?: boolean }): string[] {
   return [
     r.closed && `The clinic is closed (${r.closed})`,
     r.conflict && conflictReason(r.conflict),
@@ -178,6 +180,7 @@ function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' |
     r.outsideAvailability && 'The client can’t come at that time',
     r.serviceHold?.kind === 'service_held' && 'This service is on hold for the client',
     r.serviceHold?.kind === 'service_ended' && 'This service has ended for the client',
+    r.notOffered && notOfferedText(r.notOffered),
     r.onHold && 'The therapist’s time is held for another client’s proposed schedule',
     r.travel && travelGapText(r.travel),
   ].filter((x): x is string => !!x);
@@ -489,7 +492,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     run: async (ctx) => {
       const { staff } = await call<StaffListResponse>(ctx, 'GET', '/api/staff');
       return {
-        therapists: staff.filter((s) => s.active).map((s) => ({ staffId: s.id, name: s.fullName ?? s.name, bookingStatus: s.bookingStatus, services: s.services.map((x) => x.name) })),
+        therapists: staff.filter((s) => s.active).map((s) => ({ staffId: s.id, name: s.fullName ?? s.name, bookingStatus: s.bookingStatus, services: notEnded(s.services, clinicToday(ctx.config.timeZone)).map((x) => x.name) })),
       };
     },
   }),

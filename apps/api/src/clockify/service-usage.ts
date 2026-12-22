@@ -1,4 +1,7 @@
+import { isFeeService } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
+import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
+import { offeredOnSql } from '../lib/staff-offers.ts';
 
 /**
  * Keeps, for every service on a client or staff profile, how many stored sessions use it, and opens
@@ -115,8 +118,61 @@ export async function refreshServiceReviews(db: DbClient, workspaceId: string): 
   return { opened: opened.rowCount ?? 0, resolved: resolved.rowCount ?? 0 };
 }
 
-/** Recount usage, then open and close review notifications. */
-export async function refreshServiceState(db: DbClient, workspaceId: string): Promise<ReviewRefreshResult> {
+/**
+ * Client sessions booked with a therapist for a service they don't offer that day, since someone last
+ * decided about it, per staff member and service. $1 = workspace, $2 = time zone, $3 = fee services
+ * (never offered by anyone). Sessions from before the lists were kept by hand (assigned_at NULL) don't count.
+ */
+const notOfferedSql = (cancelled: string) => `
+  SELECT st.id AS staff_id, sv.id AS service_id, count(*)::int AS n,
+         to_char(min(e.start_at AT TIME ZONE $2), 'YYYY-MM-DD') AS first_on, to_char(max(e.start_at AT TIME ZONE $2), 'YYYY-MM-DD') AS last_on
+    FROM clockify_time_entries e
+    JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL AND st.active
+    JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+    JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client' AND NOT (sv.id = ANY($3::uuid[]))
+    LEFT JOIN staff_services ss ON ss.staff_id = st.id AND ss.service_id = sv.id
+   WHERE e.workspace_id = $1 AND e.deleted_in_source_at IS NULL AND e.assigned_at IS NOT NULL AND NOT ${cancelled}
+     AND (ss.staff_id IS NULL OR NOT ${offeredOnSql('ss', '(e.start_at AT TIME ZONE $2)::date')})
+     AND e.assigned_at > coalesce(ss.reviewed_at, '-infinity')
+     AND e.assigned_at > coalesce((SELECT max(n.resolved_at) FROM notifications n
+                                    WHERE n.kind = 'service_not_offered' AND n.subject_type = 'staff' AND n.subject_id = st.id AND n.service_id = sv.id), '-infinity')
+   GROUP BY st.id, sv.id`;
+
+/** Open, update and close the "not on their services" notifications (staff only). */
+async function refreshNotOffered(db: DbClient, workspaceId: string, timeZone: string): Promise<ReviewRefreshResult> {
+  const rules = await loadNameRules(db);
+  const { rows: services } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE workspace_id = $1 AND kind = 'client'`, [workspaceId]);
+  const params = [workspaceId, timeZone, services.filter((s) => isFeeService(s.name, rules)).map((s) => s.id)];
+  const now = notOfferedSql(cancelledSql('e', rules));
+  const resolved = await db.query(
+    `WITH now_ AS (${now})
+     UPDATE notifications n
+        SET resolved_at = now(),
+            resolution = CASE
+              WHEN NOT EXISTS (SELECT 1 FROM staff s WHERE s.id = n.subject_id AND s.deleted_at IS NULL) THEN 'gone'
+              WHEN EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = n.subject_id AND ss.service_id = n.service_id AND ss.reviewed_at >= n.created_at AND ss.deleted_at IS NULL) THEN 'added'
+              WHEN EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = n.subject_id AND ss.service_id = n.service_id AND ss.reviewed_at >= n.created_at) THEN 'removed'
+              ELSE 'not_used' END
+      WHERE n.workspace_id = $1 AND n.kind = 'service_not_offered' AND n.resolved_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM now_ WHERE now_.staff_id = n.subject_id AND now_.service_id = n.service_id)`,
+    params,
+  );
+  const opened = await db.query<{ inserted: boolean }>(
+    `WITH now_ AS (${now})
+     INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id, details)
+     SELECT $1, 'service_not_offered', 'staff', staff_id, service_id, jsonb_build_object('sessions', n, 'firstOn', first_on, 'lastOn', last_on) FROM now_
+     ON CONFLICT (kind, subject_type, subject_id, service_id) WHERE resolved_at IS NULL
+     DO UPDATE SET details = EXCLUDED.details WHERE notifications.details IS DISTINCT FROM EXCLUDED.details
+     RETURNING (xmax = 0) AS inserted`,
+    params,
+  );
+  return { opened: opened.rows.filter((r) => r.inserted).length, resolved: resolved.rowCount ?? 0 };
+}
+
+/** Recount usage, then open and close the notifications about services. */
+export async function refreshServiceState(db: DbClient, workspaceId: string, timeZone: string): Promise<ReviewRefreshResult> {
   await refreshServiceUsage(db, workspaceId);
-  return refreshServiceReviews(db, workspaceId);
+  const reviews = await refreshServiceReviews(db, workspaceId);
+  const unoffered = await refreshNotOffered(db, workspaceId, timeZone);
+  return { opened: reviews.opened + unoffered.opened, resolved: reviews.resolved + unoffered.resolved };
 }

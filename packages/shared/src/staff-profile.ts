@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notOfferedSchema } from './offered-services.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 import { travelGapSchema } from './travel.ts';
@@ -144,6 +145,13 @@ export const hoursPreviewSchema = z.object({
   ),
 });
 export type HoursPreview = z.infer<typeof hoursPreviewSchema>;
+
+/** PUT /api/staff/:id/services?preview=true: the same for a change to the services they offer. */
+export const servicesPreviewSchema = z.object({
+  ...hoursOutsideCounts,
+  sessions: z.array(hoursPreviewSchema.shape.sessions.element.omit({ problem: true })),
+});
+export type ServicesPreview = z.infer<typeof servicesPreviewSchema>;
 
 /** A saved schedule: the availability after it, and what is now outside the hours. */
 export type AvailabilitySaved = Availability & { outside: HoursOutside };
@@ -759,6 +767,8 @@ export const availabilityCheckSchema = z.object({
   outsideAvailability: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist doesn't offer the session's service that day (a warning, never a refusal). */
+  notOffered: notOfferedSchema.nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
   excluded: z.boolean(),
   /** A male therapist with a female client, and the clinic's gender rule is on (a new pair is refused). */
@@ -807,6 +817,8 @@ export const availabilityCheckManySchema = z.object({
       clientAway: z.boolean(),
       /** The client's service (projectId and service sent) is on hold, or this time is after it ended. */
       serviceHold: serviceHoldCheckSchema,
+      /** The therapist doesn't offer the service (sent) on this day. */
+      notOffered: notOfferedSchema.nullable(),
       /** The clinic is closed then: the holiday's name (booking is refused). */
       closed: z.string().nullable(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
