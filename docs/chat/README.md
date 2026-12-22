@@ -1,25 +1,25 @@
 # Team chat
 
 ## Overview
-One-to-one chats and groups between staff who sign in to VitalHIS, with replies, `@mentions`, quick reactions, and shared records (appointments, clients, staff).
+One-to-one chats and groups between staff who sign in to VitalHIS, with replies, `@mentions`, reactions, forwarding, and shared records (appointments, clients, staff).
 
 - **Where:** sidebar item **Team chat** at `/chat` (`?chat=<id>&at=<message number>`; ids only).
-  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only).
+  - **Left:** list of chats with search, a **New chat** button (choose a person, or **New group** with name and people), a bell for phone alerts, and for owners the tabs **My chats** and **All chats** (read only). **VitalHIS AI** is pinned at the top of the list when Ask VitalHIS is on, set up, and the role may use it; it shares its conversation with the sidebar's Ask VitalHIS and isn't stored.
   - **Right:** the conversation. On a phone, the conversation fills the screen with a back arrow.
 - **Conversation header:** name, people, search in this chat, and info (people, add people, rename, make admin, remove, mute, leave). Chat info tells staff: *"Messages are kept by the clinic as part of its records."*
-- **Writing a message:** **Share** (a paperclip on a phone: Appointment by date, Client, Staff), text with `@mentions`, and Send (`Enter`; `Shift+Enter` for a new line). Before sending a shared record, the message box names anyone in the chat who can't open it.
-- **Messages:** each message has a menu with 6 quick reactions (`👍`, `❤️`, `😂`, `😮`, `🙏`, `✅`), **Reply**, **Copy text**, **Edit** (own messages, 15 min), **Delete for everyone** (own messages, 60 min), and **Seen by**.
+- **Writing a message:** **Share** (a paperclip on a phone: Appointment by date, Client, Staff), an emoji button in the message box on a computer, text with `@mentions`, and Send (`Enter`; `Shift+Enter` for a new line). Before sending a shared record, the message box names anyone in the chat who can't open it.
+- **Messages:** each message has a menu with 7 quick reactions (`👍`, `❤️`, `😂`, `😮`, `😢`, `🙏`, `✅`) plus `+` for the full emoji picker with search, **Reply**, **Forward** (pick several chats or people), **Ask VitalHIS AI** (when Ask VitalHIS is available; shows the message above the question with *"This message goes to the AI service with your question."* and isn't stored), **Copy text**, **Edit** (own non-forwarded messages, 15 min), **Delete for everyone** (own messages, 60 min), and **Seen by**. On a phone, press and hold a message for the menu, and swipe a message right to reply.
 - **Shared records:** a card that shows the record as it is now. An appointment opens beside the chat; a client or staff member opens their profile. If the reader can't open it, the card says *"You don't have access to this"* with no name. When a session gets a new therapist and is re-created in Clockify (`recreate` in `apps/api/src/routes/standing-scope.ts`), its appointment cards move to the new session.
 - **Conversations on records:** on the appointment, client, and staff panes and on the client and staff profile **Overview** tab, a **Conversations** section has a **Share in chat** button and the list of chats (that you're in) where the record was shared; clicking one opens it at that message.
 
-## Data model (`apps/api/migrations/0091_chat.sql`)
+## Data model (`apps/api/migrations/0091_chat.sql`, migration 0092)
 - `chats`: `id` (uuid PK), `kind` (`'direct' | 'group'`), `name` (non-empty, ≤80 for groups), `direct_key` (unique, lowest user id first, ensuring one direct chat per pair), `created_by`, `last_message_at`, `created_at`, `updated_at`, `deleted_at`.
-- `chat_messages`: `id` (uuid PK), `seq` (identity bigint, message order), `chat_id`, `author_user_id`, `body` (≤4000), `event` (`jsonb` for system events: created, renamed, added, removed, left), `reply_to_id`, `client_key` (unique per author for idempotent sends), `edited_at`, `created_at`, `updated_at`, `deleted_at`.
+- `chat_messages`: `id` (uuid PK), `seq` (identity bigint, message order), `chat_id`, `author_user_id`, `body` (≤4000), `event` (`jsonb` for system events: created, renamed, added, removed, left), `reply_to_id`, `forwarded` (boolean, migration 0092), `client_key` (unique per author for idempotent sends), `edited_at`, `created_at`, `updated_at`, `deleted_at`.
 - `chat_message_edits`: `id`, `message_id`, `body` (previous text before each edit), `created_at`.
 - `chat_members`: `(chat_id, user_id)` PK, `is_admin`, `muted`, `visible_from_seq` (new members only see messages after joining), `last_read_seq`, `joined_at`, `left_at` (ends access), `updated_at`.
 - `chat_message_records`: `(message_id, position)` PK, `entity_type` (`'appointment' | 'client' | 'staff'`), `entity_id` (uuid; for appointments, `clockify_time_entries.id`).
 - `chat_mentions`: `(message_id, user_id)` PK.
-- `chat_reactions`: `(message_id, user_id)` PK, `emoji` (≤16), `created_at`. One reaction per person per message.
+- `chat_reactions`: `(message_id, user_id)` PK, `emoji`, `created_at`. One reaction per person per message; accepts any single emoji (checked with `\p{RGI_Emoji}`).
 - `push_subscriptions`: `id` (uuid PK), `user_id`, `endpoint` (unique, ≤1000), `p256dh`, `auth`, `created_at`, `updated_at`.
 - Shared (`packages/shared/src/chat.ts`): `CHAT_RECORD_TYPES`, `CHAT_RECORD_PERMISSION`, `CHAT_BODY_MAX` (4000), `CHAT_NAME_MAX` (80), `CHAT_RECORDS_MAX` (10), `CHAT_MEMBERS_MAX` (200), `CHAT_PAGE_SIZE` (50), `CHAT_REACTIONS`, and Zod schemas for chats, messages, search, record sharing, live events, and push alerts.
 
@@ -40,10 +40,10 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 | PATCH | `/api/chats/:id/members/:userId` | `chat.use` (+ group admin) | Toggle `isAdmin` (refuses removing the last admin). |
 | PUT | `/api/chats/:id/mute` | `chat.use` (+ member) | Body `{ muted }`. |
 | POST | `/api/chats/:id/messages/query` | `chat.use` (+ member or `chat.read_all`) | Body `chatMessagesQuerySchema` (`before`, `after`, `around`, or `ids`). |
-| POST | `/api/chats/:id/messages` | `chat.use` (+ member) | Body `chatSendSchema` (`body`, `records`, `mentions`, `replyToId`, `clientKey`). 201 message. |
-| PATCH | `/api/chats/messages/:id` | `chat.use` (+ author, ≤15 min) | Edit message body and mentions; saves old body in `chat_message_edits`. |
+| POST | `/api/chats/:id/messages` | `chat.use` (+ member) | Body `chatSendSchema` (`body`, `records`, `mentions`, `replyToId`, `forwardOfId`, `clientKey`). With `{ forwardOfId, clientKey }`, passes on a message from any chat the sender is in (text plus only the cards the sender can open; others are left out; nothing left returns `403 cant_share`), marks it `forwarded`, can't be edited, can be deleted. 201 message. |
+| PATCH | `/api/chats/messages/:id` | `chat.use` (+ author, ≤15 min) | Edit message body and mentions (not allowed for forwarded messages); saves old body in `chat_message_edits`. |
 | DELETE | `/api/chats/messages/:id` | `chat.use` (+ author, ≤60 min) | Soft-deletes message for everyone. |
-| PUT | `/api/chats/messages/:id/reaction` | `chat.use` (+ member) | Body `{ emoji }` (`null` clears reaction). |
+| PUT | `/api/chats/messages/:id/reaction` | `chat.use` (+ member) | Body `{ emoji }` (`null` clears reaction). Accepts any single emoji (checked with `\p{RGI_Emoji}`), else `400 not_an_emoji`. |
 | POST | `/api/chats/:id/read` | `chat.use` (+ member) | Body `{ seq }`. Advances `last_read_seq`. |
 | POST | `/api/chats/:id/typing` | `chat.use` (+ member) | Broadcasts typing event. |
 | POST | `/api/chats/search` | `chat.use` | Body `{ search, chatId? }` (POST keeps search words out of URLs). |
@@ -68,5 +68,6 @@ One-to-one chats and groups between staff who sign in to VitalHIS, with replies,
 - **Live updates:** SSE (`GET /api/chats/events`) backed by Postgres `LISTEN/NOTIFY` (`apps/api/src/lib/chat-live.ts`, channel `vitalhis_chat`). Only IDs travel over the stream; the client fetches changes through the normal permission-checked routes. `useChatLive` (`apps/web/src/lib/chat.ts`) holds the one connection per tab, and everything is fetched again after it drops. Requires a direct or session-pooled Postgres connection (not a transaction pooler). The SSE heartbeat checks the session without refreshing `last_seen_at`, so an open tab never holds off auto-logoff.
 - **Values that could become settings:** edit window 15 min (`CHAT_EDIT_MINUTES`), delete window 60 min (`CHAT_DELETE_MINUTES`), and keeping messages with no expiry.
 - **Technical constants:** alert delay 8 s (`ALERT_DELAY_MS`, so someone actively reading isn't alerted), `CHAT_BODY_MAX` (4000), `CHAT_NAME_MAX` (80), `CHAT_RECORDS_MAX` (10), `CHAT_MEMBERS_MAX` (200), `CHAT_PAGE_SIZE` (50).
+- **Emoji picker data:** comes from `emojibase-data` 18.0.0 (MIT), generated into `apps/web/src/components/chat/emoji-data.json` (up to emoji version 15, no skin tone variants).
 - **Tests:** `apps/api/test/chat.test.ts`.
 - **Later, not built:** photos/files, voice notes, polls, tasks, pinned messages.

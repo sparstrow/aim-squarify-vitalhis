@@ -48,7 +48,7 @@ export function RecordCard({ record, onOpen, onRemove, className }: { record: Ch
             </span>
             <span className="block text-xs text-muted-foreground">{[s.serviceName, s.staffName, [s.location, s.room].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>
             {(s.deleted || s.status) && (
-              <span className={cn('mt-1 inline-block rounded-full px-2 py-0.5 text-xs', off ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>
+              <span className={cn('mt-1 inline-block rounded-full px-2 py-0.5 text-xs', off ? 'bg-destructive/10 text-destructive' : 'bg-foreground/8 text-muted-foreground')}>
                 {s.deleted ? 'Deleted' : s.status!.label}
               </span>
             )}

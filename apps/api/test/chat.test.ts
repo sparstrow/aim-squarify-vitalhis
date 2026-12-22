@@ -583,6 +583,24 @@ describe('messages, unread, replies, edit/delete windows, idempotency, reactions
     const listed = chatMessagesSchema.parse((await req('POST', `/api/chats/${groupId}/messages/query`, sched, { after: first.seq })).json());
     expect(listed.messages.map((m) => m.id)).toEqual(expectedOrder);
   });
+
+  it('accepts any single emoji reaction (flag, family, skin-toned hand, heart) and refuses non-emojis', async () => {
+    const groupId = (await req('POST', '/api/chats', sched, { name: 'Emoji Validation', userIds: [acctId] })).json().id as string;
+    const msg = chatMessageSchema.parse((await sendMsg(groupId, sched, { body: 'React to this' })).json());
+    const loadOne = async () => chatMessagesSchema.parse((await req('POST', `/api/chats/${groupId}/messages/query`, sched, { ids: [msg.id] })).json()).messages[0]!;
+
+    for (const emoji of ['🇨🇦', '👨‍👩‍👧‍👦', '👍🏽', '❤️']) {
+      const res = await req('PUT', `/api/chats/messages/${msg.id}/reaction`, sched, { emoji });
+      expect(res.statusCode, `expected 204 for ${emoji}`).toBe(204);
+      expect((await loadOne()).reactions).toEqual([{ emoji, people: [{ id: schedId, name: SCHED.name }] }]);
+    }
+
+    for (const bad of ['ok', '👍👍', '<b>', ' ', '5']) {
+      const res = await req('PUT', `/api/chats/messages/${msg.id}/reaction`, sched, { emoji: bad });
+      expect(res.statusCode, `expected 400 for ${JSON.stringify(bad)}`).toBe(400);
+      expect(res.json().error.code).toBe('not_an_emoji');
+    }
+  });
 });
 
 describe('shared records, permissions, billing status, and about', () => {
@@ -1166,5 +1184,190 @@ describe('live stream', () => {
     } finally {
       await live.close();
     }
+  });
+});
+
+describe('forwarding', () => {
+  const forwardMsg = (chatId: string, headers: Record<string, string>, forwardOfId: string, clientKey = randomUUID()) =>
+    req('POST', `/api/chats/${chatId}/messages`, headers, { forwardOfId, clientKey });
+
+  it('forwards text and card to a group and a direct chat, marks forwarded, refuses edit, allows delete, hides origin, and audits forwardOf without text', async () => {
+    const originGroupId = (await req('POST', '/api/chats', admin, { name: 'Origin Secret Group', userIds: [schedId] })).json().id as string;
+    const orig = chatMessageSchema.parse(
+      (await sendMsg(originGroupId, admin, { body: 'FORWARD_AUDIT_SECRET_TEXT', records: [{ type: 'client', id: clientId }] })).json(),
+    );
+
+    const targetGroupId = (await req('POST', '/api/chats', sched, { name: 'Forward Target Group', userIds: [therapistAId] })).json().id as string;
+    const directChatId = (await req('POST', '/api/chats/direct', sched, { userId: noBillId })).json().id as string;
+
+    // Forward to a group.
+    const fwdGroupRes = await forwardMsg(targetGroupId, sched, orig.id);
+    expect(fwdGroupRes.statusCode).toBe(201);
+    const fwdGroup = chatMessageSchema.parse(fwdGroupRes.json());
+    expect(fwdGroup).toMatchObject({
+      chatId: targetGroupId,
+      author: { id: schedId, name: SCHED.name },
+      body: 'FORWARD_AUDIT_SECRET_TEXT',
+      forwarded: true,
+      editableUntil: null,
+    });
+    expect(fwdGroup.deletableUntil).not.toBeNull();
+    expect(fwdGroup.records).toEqual([
+      { type: 'client', id: clientId, view: { access: 'full', name: 'UniqueClientZebra', detail: 'Active', session: null } },
+    ]);
+
+    // Original author's name/id and original chat's name/id are not in the new message (send response or recipient query).
+    const groupQueryRes = await req('POST', `/api/chats/${targetGroupId}/messages/query`, therapistA, { ids: [fwdGroup.id] });
+    expect(groupQueryRes.statusCode).toBe(200);
+    for (const raw of [fwdGroupRes.body, groupQueryRes.body]) {
+      expect(raw).not.toContain(ADMIN.name);
+      expect(raw).not.toContain(adminId);
+      expect(raw).not.toContain('Origin Secret Group');
+      expect(raw).not.toContain(originGroupId);
+      expect(raw).not.toContain(orig.id);
+    }
+
+    // Forwarded message cannot be edited, but can be deleted.
+    const editRes = await req('PATCH', `/api/chats/messages/${fwdGroup.id}`, sched, { body: 'Edited forwarded' });
+    expect(editRes.statusCode).toBe(400);
+    expect(editRes.json().error.code).toBe('forwarded');
+
+    // Audit row records forwardOf id and never message text, author name, or origin chat name.
+    const auditRow = await lastAudit('chat.message_sent');
+    expect(auditRow).toMatchObject({
+      entity_type: 'chat',
+      entity_id: targetGroupId,
+      metadata: { messageId: fwdGroup.id, forwardOf: orig.id, records: [{ type: 'client', id: clientId }], mentions: 0 },
+    });
+    const auditDump = JSON.stringify(auditRow.metadata);
+    expect(auditDump).not.toContain('FORWARD_AUDIT_SECRET_TEXT');
+    expect(auditDump).not.toContain(ADMIN.name);
+    expect(auditDump).not.toContain('Origin Secret Group');
+
+    expect((await req('DELETE', `/api/chats/messages/${fwdGroup.id}`, sched)).statusCode).toBe(204);
+
+    // Forward to a direct chat.
+    const fwdDirectRes = await forwardMsg(directChatId, sched, orig.id);
+    expect(fwdDirectRes.statusCode).toBe(201);
+    const fwdDirect = chatMessageSchema.parse(fwdDirectRes.json());
+    expect(fwdDirect).toMatchObject({
+      chatId: directChatId,
+      author: { id: schedId, name: SCHED.name },
+      body: 'FORWARD_AUDIT_SECRET_TEXT',
+      forwarded: true,
+      editableUntil: null,
+    });
+    expect(fwdDirect.records).toEqual([
+      { type: 'client', id: clientId, view: { access: 'full', name: 'UniqueClientZebra', detail: 'Active', session: null } },
+    ]);
+
+    const directQueryRes = await req('POST', `/api/chats/${directChatId}/messages/query`, noBill, { ids: [fwdDirect.id] });
+    expect(directQueryRes.statusCode).toBe(200);
+    for (const raw of [fwdDirectRes.body, directQueryRes.body]) {
+      expect(raw).not.toContain(ADMIN.name);
+      expect(raw).not.toContain(adminId);
+      expect(raw).not.toContain('Origin Secret Group');
+      expect(raw).not.toContain(originGroupId);
+      expect(raw).not.toContain(orig.id);
+    }
+  });
+
+  it('returns 404 when forwarding from an unjoined chat, a removed chat, a pre-join message, a deleted message, or an owner-overseen chat', async () => {
+    const srcGroupId = (await req('POST', '/api/chats', sched, { name: 'Forward Access Src', userIds: [adminId] })).json().id as string;
+    const preJoinMsg = chatMessageSchema.parse((await sendMsg(srcGroupId, sched, { body: 'Before acct joined' })).json());
+
+    expect((await req('POST', `/api/chats/${srcGroupId}/members`, sched, { userIds: [acctId] })).statusCode).toBe(200);
+    const afterJoinMsg = chatMessageSchema.parse((await sendMsg(srcGroupId, sched, { body: 'After acct joined' })).json());
+    const deletedMsg = chatMessageSchema.parse((await sendMsg(srcGroupId, sched, { body: 'Soon deleted' })).json());
+    expect((await req('DELETE', `/api/chats/messages/${deletedMsg.id}`, sched)).statusCode).toBe(204);
+
+    const outsiderGroupId = (await req('POST', '/api/chats', sched, { name: 'Acct Not In', userIds: [adminId] })).json().id as string;
+    const outsiderMsg = chatMessageSchema.parse((await sendMsg(outsiderGroupId, sched, { body: 'Outside acct reach' })).json());
+
+    const acctTargetId = (await req('POST', '/api/chats', acct, { name: 'Acct Target', userIds: [therapistAId] })).json().id as string;
+    const schedTargetId = (await req('POST', '/api/chats', sched, { name: 'Sched Target', userIds: [therapistAId] })).json().id as string;
+    const ownerTargetId = (await req('POST', '/api/chats', owner, { name: 'Owner Target', userIds: [adminId] })).json().id as string;
+
+    // Chat one isn't in -> 404.
+    expect((await forwardMsg(acctTargetId, acct, outsiderMsg.id)).statusCode).toBe(404);
+    // Message from before one joined -> 404.
+    expect((await forwardMsg(acctTargetId, acct, preJoinMsg.id)).statusCode).toBe(404);
+    // Deleted message -> 404.
+    expect((await forwardMsg(schedTargetId, sched, deletedMsg.id)).statusCode).toBe(404);
+    // Owner can read srcGroupId via oversight, but cannot forward from it -> 404.
+    expect((await req('POST', `/api/chats/${srcGroupId}/messages/query`, owner, {})).statusCode).toBe(200);
+    expect((await forwardMsg(ownerTargetId, owner, afterJoinMsg.id)).statusCode).toBe(404);
+    // Removed from chat -> 404 even for a message previously visible.
+    expect((await req('DELETE', `/api/chats/${srcGroupId}/members/${acctId}`, sched)).statusCode).toBe(204);
+    expect((await forwardMsg(acctTargetId, acct, afterJoinMsg.id)).statusCode).toBe(404);
+  });
+
+  it('drops cards a therapist cannot open when forwarding with text, and returns 403 when only the card exists', async () => {
+    const fwdSessionOtherId = (
+      await t.db.query<{ id: string }>(
+        `INSERT INTO clockify_time_entries
+           (workspace_id, clockify_id, clockify_user_id, project_name, task_name, user_name, location, room, start_at, end_at, raw, source_hash)
+         VALUES
+           ($1, 'ce-fwd-other', 'cu-morgan', 'MorganOnlyClient', 'Occupational Therapy', 'Morgan M.', 'Oakville', 'Room 2',
+            '2026-03-05T16:00:00Z'::timestamptz, '2026-03-05T17:00:00Z'::timestamptz, '{}', 'h-fwd')
+         RETURNING id`,
+        [WS],
+      )
+    ).rows[0]!.id;
+
+    const srcGroupId = (await req('POST', '/api/chats', sched, { name: 'Therapist Fwd Src', userIds: [therapistAId] })).json().id as string;
+    const dstGroupId = (await req('POST', '/api/chats', therapistA, { name: 'Therapist Fwd Dst', userIds: [schedId] })).json().id as string;
+
+    const textAndCard = chatMessageSchema.parse(
+      (await sendMsg(srcGroupId, sched, { body: 'Can anyone cover?', records: [{ type: 'appointment', id: fwdSessionOtherId }] })).json(),
+    );
+    const cardOnly = chatMessageSchema.parse(
+      (await sendMsg(srcGroupId, sched, { records: [{ type: 'appointment', id: fwdSessionOtherId }] })).json(),
+    );
+
+    // Therapist A forwards text + Morgan's session -> text only, card stripped.
+    const fwdTextOnlyRes = await forwardMsg(dstGroupId, therapistA, textAndCard.id);
+    expect(fwdTextOnlyRes.statusCode).toBe(201);
+    const fwdTextOnly = chatMessageSchema.parse(fwdTextOnlyRes.json());
+    expect(fwdTextOnly).toMatchObject({ body: 'Can anyone cover?', forwarded: true, records: [] });
+
+    // Even Sched (who can open Morgan's session) sees no card on the forwarded message.
+    const asSched = chatMessagesSchema.parse((await req('POST', `/api/chats/${dstGroupId}/messages/query`, sched, { ids: [fwdTextOnly.id] })).json()).messages[0]!;
+    expect(asSched.records).toEqual([]);
+
+    // Therapist A forwards card-only message with Morgan's session -> 403 cant_share.
+    const fwdCardOnlyRes = await forwardMsg(dstGroupId, therapistA, cardOnly.id);
+    expect(fwdCardOnlyRes.statusCode).toBe(403);
+    expect(fwdCardOnlyRes.json().error.code).toBe('cant_share');
+  });
+
+  it('refuses forwardOfId combined with body, records, mentions, or replyToId and deduplicates same clientKey', async () => {
+    const srcGroupId = (await req('POST', '/api/chats', sched, { name: 'Fwd Validation Src', userIds: [acctId] })).json().id as string;
+    const dstGroupId = (await req('POST', '/api/chats', sched, { name: 'Fwd Validation Dst', userIds: [acctId] })).json().id as string;
+    const orig = chatMessageSchema.parse((await sendMsg(srcGroupId, sched, { body: 'Forwardable' })).json());
+    const existing = chatMessageSchema.parse((await sendMsg(dstGroupId, sched, { body: 'Existing in target' })).json());
+
+    for (const extra of [
+      { body: 'Extra text' },
+      { records: [{ type: 'client', id: clientId }] },
+      { mentions: [acctId] },
+      { replyToId: existing.id },
+    ]) {
+      const res = await req('POST', `/api/chats/${dstGroupId}/messages`, sched, {
+        forwardOfId: orig.id,
+        clientKey: randomUUID(),
+        ...extra,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+
+    // Same clientKey twice creates only one forwarded message.
+    const key = randomUUID();
+    const first = chatMessageSchema.parse((await forwardMsg(dstGroupId, sched, orig.id, key)).json());
+    const second = chatMessageSchema.parse((await forwardMsg(dstGroupId, sched, orig.id, key)).json());
+    expect(second.id).toBe(first.id);
+    expect(second.seq).toBe(first.seq);
+    const { rows } = await t.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM chat_messages WHERE client_key = $1`, [key]);
+    expect(rows[0]!.n).toBe(1);
   });
 });

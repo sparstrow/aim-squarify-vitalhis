@@ -1,7 +1,7 @@
 # Ask VitalHIS (AI chat)
 
 ## Overview
-A chat panel (sidebar; top bar on a phone) that answers staff questions from the app, so people don't have to ask whoever holds the schedule in their head. It only reads, and only what the person could already see. **Off by default**: an owner or admin turns it on in Settings once an AI provider is set up on the server.
+A chat panel (sidebar; top bar on a phone) that answers staff questions from the app, so people don't have to ask whoever holds the schedule in their head. It is also pinned at the top of Team chat as **VitalHIS AI** (only when Ask VitalHIS is on, set up, and the role may use it), sharing its conversation with the sidebar panel. From any Team chat message menu, staff can choose **Ask VitalHIS AI** to ask about that message; the message shows above the question with the note *"This message goes to the AI service with your question."* It only reads, and only what the person could already see. **Off by default**: an owner or admin turns it on in Settings once an AI provider is set up on the server.
 
 It can look up:
 | Lookup | Answers | Needs |
@@ -31,7 +31,7 @@ Each lookup calls one of the app's own read-only routes (the `ReadRoute` list in
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/ai-chat` | `ai_chat.use` | `{ enabled, configured, provider, remaining }` |
-| `POST /api/ai-chat` | `ai_chat.use` | `{ messages: [{ role, text }] }` → `{ answer, sources, syncedAt, remaining }`. |
+| `POST /api/ai-chat` | `ai_chat.use` | `{ messages: [{ role, text, about? }] }` → `{ answer, sources, syncedAt, remaining }`. User messages from Team chat may carry `about` (the message asked about, max 6000), put into the prompt between marker lines as data. |
 
 Provider problems come back as `502` with `ai_key`, `ai_model`, `ai_busy` or `ai_failed`, never with the provider's own message (it can quote the request).
 
@@ -44,12 +44,13 @@ Server env vars; any provider works, one at a time:
 Only Gemini has been tried against a live service. Ask the questions in Notes again after changing model: small models differ in how well they use the lookups.
 
 ## Access & audit
-- **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data.
-- `ai_chat.asked` is written before anything is sent; `ai_chat.answered` after, with the provider, lookup names, steps, tokens, and a code on failure. Never the question, answer or names. Each lookup also writes the page's usual event.
+- **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data. When someone asks about a Team chat message, the chosen message's text, its cards' details as that person sees them, and the message it replies to go to the provider; nothing else from Team chat does.
+- `ai_chat.asked` is written before anything is sent (with `fromTeamChat: true` when `about` is present); `ai_chat.answered` after, with the provider, lookup names, steps, tokens, and a code on failure. Never the question, answer, message text, or names. Each lookup also writes the page's usual event.
 
 ## Notes
 - Dates and times are written out for the AI ("Tue, Dec 22, 2026", "4:30 PM") because models got weekdays wrong working them out.
 - Staff are found by Clockify name or full name.
 - For days to come, `find_sessions` sees booked sessions only and says drafts and standing sessions may be missing. Sick-day cover includes drafts, marked as not booked.
 - Tests: `apps/api/test/ai-chat.test.ts`, with a stand-in AI; they check what reaches it for each role.
+- Demo clinic: uses a stand-in AI (`apps/api/src/demo/ai.ts`) when no provider is set.
 - Try in the demo clinic: "Who is off next week?", "Who can do in-home ABA this Friday 4:30 to 6:30?", "How many hours is each therapist booked this week?", "How much did we bill last week?" as a Scheduler and as an Admin, "Cancel all sessions tomorrow".

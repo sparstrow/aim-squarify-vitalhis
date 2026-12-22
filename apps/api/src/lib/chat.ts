@@ -181,6 +181,7 @@ interface MessageRow {
   author_user_id: string;
   author_name: string;
   body: string;
+  forwarded: boolean;
   event: StoredEvent | null;
   created_at: Date;
   edited_at: Date | null;
@@ -201,7 +202,7 @@ const recordsSql = (alias: string) =>
   `(SELECT json_agg(json_build_object('type', r.entity_type, 'id', r.entity_id) ORDER BY r.position) FROM chat_message_records r WHERE r.message_id = ${alias}.id)`;
 
 const MESSAGE_SQL = `
-  SELECT m.id, m.chat_id, m.seq, m.author_user_id, a.name AS author_name, m.body, m.event, m.created_at, m.edited_at, m.deleted_at,
+  SELECT m.id, m.chat_id, m.seq, m.author_user_id, a.name AS author_name, m.body, m.forwarded, m.event, m.created_at, m.edited_at, m.deleted_at,
          ${recordsSql('m')} AS records,
          (SELECT json_agg(json_build_object('id', u.id, 'name', u.name)) FROM chat_mentions x JOIN users u ON u.id = x.user_id WHERE x.message_id = m.id) AS mentions,
          (SELECT json_agg(json_build_object('emoji', x.emoji, 'id', u.id, 'name', u.name) ORDER BY x.created_at) FROM chat_reactions x JOIN users u ON u.id = x.user_id WHERE x.message_id = m.id) AS reactions,
@@ -265,6 +266,7 @@ export async function loadMessages(q: DbClient, viewer: Viewer, chatId: string, 
       body: deleted ? '' : r.body,
       event: toEvent(r.event, people),
       records: deleted ? [] : cards(r.records),
+      forwarded: !deleted && r.forwarded,
       mentions: deleted ? [] : (r.mentions ?? []),
       reactions: [...reactions].map(([emoji, by]) => ({ emoji, people: by })),
       replyTo:
@@ -281,7 +283,7 @@ export async function loadMessages(q: DbClient, viewer: Viewer, chatId: string, 
       createdAt: r.created_at.toISOString(),
       editedAt: deleted ? null : (r.edited_at?.toISOString() ?? null),
       deleted,
-      editableUntil: r.body ? until(r, CHAT_EDIT_MINUTES) : null,
+      editableUntil: r.body && !r.forwarded ? until(r, CHAT_EDIT_MINUTES) : null,
       deletableUntil: until(r, CHAT_DELETE_MINUTES),
     };
   });

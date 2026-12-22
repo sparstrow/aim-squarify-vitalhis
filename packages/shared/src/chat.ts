@@ -20,7 +20,8 @@ export const CHAT_NAME_MAX = 80;
 export const CHAT_RECORDS_MAX = 10;
 export const CHAT_MEMBERS_MAX = 200;
 export const CHAT_PAGE_SIZE = 50;
-export const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '🙏', '✅'] as const;
+/** The reactions offered first. Any emoji can be picked. */
+export const CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '✅'] as const;
 
 export const chatPersonSchema = z.object({ id: z.uuid(), name: z.string() });
 export type ChatPerson = z.infer<typeof chatPersonSchema>;
@@ -70,6 +71,8 @@ export const chatMessageSchema = z.object({
   body: z.string(),
   event: chatEventSchema.nullable(),
   records: z.array(chatRecordSchema),
+  /** Passed on from another chat. */
+  forwarded: z.boolean(),
   mentions: z.array(chatPersonSchema),
   reactions: z.array(z.object({ emoji: z.string(), people: z.array(chatPersonSchema) })),
   replyTo: z
@@ -143,13 +146,16 @@ export const chatSendSchema = z
     records: z.array(recordRef).max(CHAT_RECORDS_MAX).default([]),
     mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]),
     replyToId: z.uuid().nullable().default(null),
+    /** Pass on this message, from any chat the person is in, instead of writing one. */
+    forwardOfId: z.uuid().nullable().default(null),
     clientKey: z.uuid(),
   })
-  .refine((m) => m.body !== '' || m.records.length > 0, { path: ['body'] });
+  .refine((m) => (m.forwardOfId ? m.body === '' && !m.records.length && !m.mentions.length && !m.replyToId : m.body !== '' || m.records.length > 0), { path: ['body'] });
 export type ChatSend = z.input<typeof chatSendSchema>;
 export const chatEditSchema = z.object({ body: z.string().trim().min(1).max(CHAT_BODY_MAX), mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]) });
 export type ChatEdit = z.input<typeof chatEditSchema>;
-export const chatReactionSchema = z.object({ emoji: z.enum(CHAT_REACTIONS).nullable() });
+/** The server checks it's one emoji. */
+export const chatReactionSchema = z.object({ emoji: z.string().min(1).max(32).nullable() });
 
 /** One page of messages: the newest, those before or after a point, those around one, or some by id. */
 export const chatMessagesQuerySchema = z

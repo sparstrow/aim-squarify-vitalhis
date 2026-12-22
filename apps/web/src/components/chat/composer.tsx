@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, SendHorizontal, X } from 'lucide-react';
+import { Paperclip, SendHorizontal, Smile, X } from 'lucide-react';
 import { CHAT_BODY_MAX, CHAT_RECORDS_MAX, type ChatDetail, type ChatMessage, type ChatPerson, type ChatRecord, type ChatShareCheckResult } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { chatKeys, type PendingMessage } from '@/lib/chat';
 import { useTouch } from '@/lib/use-media';
 import { cn, randomId } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
+import { EmojiPicker } from './emoji-picker';
 import { CHAT_HELP } from './help';
 import { Quote } from './message-item';
 import { RecordCard } from './record-card';
@@ -130,6 +132,19 @@ export function Composer({
     });
   };
 
+  const [emojis, setEmojis] = useState(false);
+  const addEmoji = (emoji: string) => {
+    if (text.length + emoji.length > CHAT_BODY_MAX) return;
+    const next = caret + emoji.length;
+    setText(text.slice(0, caret) + emoji + text.slice(caret));
+    setCaret(next);
+    setEmojis(false);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(next, next);
+    });
+  };
+
   const ready = editing ? !!text.trim() : !!text.trim() || draft.records.length > 0;
   const submit = () => {
     if (!ready) return;
@@ -185,7 +200,7 @@ export function Composer({
   return (
     <div className="relative shrink-0 space-y-2 border-t bg-background p-2 md:p-3">
       {suggestions.length > 0 && (
-        <ul id="chat-mentions" role="listbox" aria-label="People to mention" className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-lg border bg-popover p-1 shadow-md">
+        <ul id="chat-mentions" role="listbox" aria-label="People to mention" className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-lg border bg-popover p-1 shadow-md animate-in fade-in-0 slide-in-from-bottom-1 duration-(--dur-fast)">
           {suggestions.map((p, i) => (
             <li
               key={p.id}
@@ -204,7 +219,7 @@ export function Composer({
         </ul>
       )}
       {(editing || replyTo) && (
-        <div className="flex items-center gap-2 rounded-lg bg-muted p-1.5">
+        <div className="flex items-center gap-2 rounded-lg bg-muted p-1.5 animate-in fade-in-0 slide-in-from-bottom-1 duration-(--dur-base) ease-(--ease-standard)">
           {editing ? (
             <p className="flex-1 px-2 text-sm font-medium">Editing your message</p>
           ) : (
@@ -219,7 +234,7 @@ export function Composer({
         <div className="space-y-2">
           <div className="max-h-48 space-y-2 overflow-y-auto">
             {draft.records.map((r) => (
-              <RecordCard key={`${r.type}:${r.id}`} record={r} className="max-w-md" onRemove={() => setDraft((d) => ({ ...d, records: d.records.filter((x) => x !== r) }))} />
+              <RecordCard key={`${r.type}:${r.id}`} record={r} className="max-w-md animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)" onRemove={() => setDraft((d) => ({ ...d, records: d.records.filter((x) => x !== r) }))} />
             ))}
           </div>
           <CantOpenNote records={draft.records} chatId={chat.id} />
@@ -246,6 +261,17 @@ export function Composer({
             <span className="max-md:hidden">Share</span>
           </Button>
         )}
+        {/* A phone's keyboard has its own. */}
+        <Popover open={emojis} onOpenChange={setEmojis}>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 text-muted-foreground max-md:hidden [@media(hover:none)]:hidden" aria-label="Add an emoji" title="Add an emoji">
+              <Smile />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" side="top" collisionPadding={8} className="w-80 p-2" onCloseAutoFocus={(e) => e.preventDefault()}>
+            <EmojiPicker onPick={addEmoji} autoFocus />
+          </PopoverContent>
+        </Popover>
         <Textarea
           ref={box}
           rows={1}
@@ -267,7 +293,7 @@ export function Composer({
           className="max-h-40 min-h-10 flex-1 resize-none py-2"
           autoFocus={!touch}
         />
-        <Button type="submit" size="icon" className="size-10 shrink-0" disabled={!ready} aria-label={editing ? 'Save changes' : 'Send'} title={editing ? 'Save changes' : 'Send (Enter)'}>
+        <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-[scale,background-color,opacity] duration-(--dur-fast) active:scale-90" disabled={!ready} aria-label={editing ? 'Save changes' : 'Send'} title={editing ? 'Save changes' : 'Send (Enter)'}>
           <SendHorizontal />
         </Button>
       </form>

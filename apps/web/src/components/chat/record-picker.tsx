@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { toInputDate } from '@/lib/date-ranges';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { focusSearch } from './focus-search';
 import { CHAT_HELP } from './help';
 import { RECORD_ICONS, RecordCard } from './record-card';
 
@@ -26,7 +27,7 @@ export function useShareTypes(): ChatRecordType[] {
 export function RecordPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (r: ChatRecord) => void }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-lg">
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-lg" onOpenAutoFocus={focusSearch}>
         <DialogHeader>
           <DialogTitle>
             <HelpTarget help={CHAT_HELP.recordType}>Share a record</HelpTarget>

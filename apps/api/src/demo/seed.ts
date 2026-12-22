@@ -69,8 +69,8 @@ await createUser(db, { email: 'demo@example.test', name: 'Demo Manager', role: '
 
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
-await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
-         ON CONFLICT (id) DO UPDATE SET where_they_work = true`, [ownerId]);
+await q(`INSERT INTO clinic_settings (id, where_they_work, ai_chat, updated_by) VALUES (true, true, true, $1)
+         ON CONFLICT (id) DO UPDATE SET where_they_work = true, ai_chat = true`, [ownerId]);
 
 const disc: Record<string, string> = {};
 for (const name of ['ABA', 'Speech', 'OT'])

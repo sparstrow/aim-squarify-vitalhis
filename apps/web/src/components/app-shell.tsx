@@ -17,7 +17,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { TopBar, UserMenu } from '@/components/top-bar';
 import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
-import { useAiChatStatus } from '@/lib/ai-chat';
+import { useCanAsk } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
 import { useChatLive, useUnreadChats } from '@/lib/chat';
 import { stopAlertsHere } from '@/lib/chat-alerts';
@@ -207,8 +207,7 @@ export function AppShell() {
   const [pinned, setPinned] = useState(() => localStorage.getItem(PINNED_KEY) !== '0');
   const [peek, setPeek] = useState(false);
   const [asking, setAsking] = useState(false);
-  const ai = useAiChatStatus().data;
-  const canAsk = !!ai?.enabled && ai.configured;
+  const canAsk = useCanAsk();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 

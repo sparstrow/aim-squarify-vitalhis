@@ -1,24 +1,24 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { MessageCircle, Search, Send } from 'lucide-react';
+import { MessageCircle, Send } from 'lucide-react';
 import { toast } from 'sonner';
-import { CHAT_BODY_MAX, CHAT_RECORD_PERMISSION, type ChatAbout, type ChatDetail, type ChatMessage, type ChatRecord, type ChatRecordType, type ChatSend } from '@vitalhis/shared';
+import { CHAT_BODY_MAX, CHAT_RECORD_PERMISSION, type ChatAbout, type ChatMessage, type ChatRecord, type ChatRecordType, type ChatSend } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
 import { ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
-import { chatKeys, chatListQuery, chatPeopleQuery, shortWhen } from '@/lib/chat';
+import { chatKeys, shortWhen } from '@/lib/chat';
 import { useCan, useCanAny } from '@/lib/session';
-import { cn, randomId } from '@/lib/utils';
-import { ChatAvatar } from './chat-avatar';
+import { randomId } from '@/lib/utils';
 import { CantOpenNote } from './composer';
+import { focusSearch } from './focus-search';
 import { CHAT_HELP } from './help';
+import { TargetPicker, targetChatId, type Target } from './targets';
 
 /**
  * On an appointment, client or staff member: the chats where it was shared, and Share in chat.
@@ -79,12 +79,10 @@ export function RecordChats({ type, id, label }: { type: ChatRecordType; id: str
   );
 }
 
-type Target = { kind: 'chat' | 'person'; id: string; name: string; group: boolean };
-
 function ShareDialog({ type, id, label, open, onClose }: { type: ChatRecordType; id: string; label: string; open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md">
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-md" onOpenAutoFocus={focusSearch}>
         <DialogHeader>
           <DialogTitle className="pr-6">Share in chat</DialogTitle>
           <DialogDescription className="truncate">{label}</DialogDescription>
@@ -98,25 +96,14 @@ function ShareDialog({ type, id, label, open, onClose }: { type: ChatRecordType;
 function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; onClose: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const chats = useQuery(chatListQuery);
-  const people = useQuery(chatPeopleQuery);
-  const [search, setSearch] = useState('');
   const [to, setTo] = useState<Target | null>(null);
   const [text, setText] = useState('');
   // The same message if Send is pressed again after an error.
   const [clientKey] = useState(() => randomId());
 
-  const list = chats.data?.chats ?? [];
-  const withChat = new Set(list.map((c) => c.personId));
-  const q = search.trim().toLowerCase();
-  const targets: Target[] = [
-    ...list.map((c): Target => ({ kind: 'chat', id: c.id, name: c.name, group: c.kind === 'group' })),
-    ...(people.data?.people ?? []).filter((p) => !withChat.has(p.id)).map((p): Target => ({ kind: 'person', id: p.id, name: p.name, group: false })),
-  ].filter((t) => t.name.toLowerCase().includes(q));
-
   const send = useMutation({
     mutationFn: async (t: Target) => {
-      const chatId = t.kind === 'chat' ? t.id : (await api<ChatDetail>('/chats/direct', { method: 'POST', body: { userId: t.id } })).id;
+      const chatId = await targetChatId(t);
       const body: ChatSend = { body: text.trim(), records: [{ type, id }], clientKey };
       return api<ChatMessage>(`/chats/${chatId}/messages`, { method: 'POST', body });
     },
@@ -127,7 +114,6 @@ function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; on
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const failed = chats.error ?? people.error;
 
   return (
     <form
@@ -140,35 +126,7 @@ function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; on
       <Label htmlFor="chat-share-to">
         <HelpTarget help={CHAT_HELP.shareTo}>Send to</HelpTarget>
       </Label>
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input id="chat-share-to" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setTo(null); }} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} placeholder="Search chats and people" className="pl-8" autoComplete="off" />
-      </div>
-      <div className="min-h-40 flex-1 overflow-y-auto">
-        {failed ? (
-          <ErrorState message={failed.message} onRetry={() => void Promise.all([chats.refetch(), people.refetch()])} />
-        ) : chats.isPending || people.isPending ? (
-          Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="mb-2 h-11 w-full" />)
-        ) : targets.length ? (
-          targets.map((t) => {
-            const on = to?.kind === t.kind && to.id === t.id;
-            return (
-              <button
-                key={`${t.kind}:${t.id}`}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setTo(t)}
-                className={cn('flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none', on && 'bg-primary/10 hover:bg-primary/15')}
-              >
-                <ChatAvatar name={t.name} group={t.group} className="size-9" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
-              </button>
-            );
-          })
-        ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">{q ? 'No chat or person matches.' : 'There’s no one to message yet.'}</p>
-        )}
-      </div>
+      <TargetPicker id="chat-share-to" selected={to ? [to] : []} onToggle={setTo} onSearch={() => setTo(null)} />
       {to && <CantOpenNote records={[{ type, id, view: { access: 'none' } } satisfies ChatRecord]} {...(to.kind === 'chat' ? { chatId: to.id } : { userId: to.id })} />}
       <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={CHAT_BODY_MAX} rows={2} placeholder="Add a message (optional)" aria-label="Add a message (optional)" className="resize-none" />
       <DialogFooter>

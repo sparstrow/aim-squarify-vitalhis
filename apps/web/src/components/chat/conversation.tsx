@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, BellOff, Info, Loader2, MessagesSquare, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { CHAT_REACTIONS, type ChatDetail, type ChatMessage, type ChatMessages, type ChatPerson, type ChatRecord } from '@vitalhis/shared';
+import type { ChatDetail, ChatMessage, ChatMessages, ChatPerson, ChatRecord } from '@vitalhis/shared';
 import { ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
 import { ChatInfoSheet } from './chat-info';
 import { Composer } from './composer';
-import { MessageItem, PendingItem, type MessageActions } from './message-item';
+import { ForwardDialog } from './forward-dialog';
+import { MessageItem, PendingItem, TypingBubble, type MessageActions } from './message-item';
 
 const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 240;
@@ -24,7 +25,7 @@ const TYPING_SHOWN_MS = 5_000;
 const RUN_MS = 5 * 60_000;
 
 /** One chat. `at` = a message to go to (from search, a reply or a record); null = the newest. */
-export function Conversation({ chatId, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: { chatId: string; at: number | null; onJump: (seq: number | null) => void; onBack: () => void; onSearch: () => void; onLeft: () => void; onOpenRecord: (r: ChatRecord) => void }) {
+export function Conversation({ chatId, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAsk }: { chatId: string; at: number | null; onJump: (seq: number | null) => void; onBack: () => void; onSearch: () => void; onLeft: () => void; onOpenRecord: (r: ChatRecord) => void; /** Ask the AI about a message; left out when they can't. */ onAsk?: (m: ChatMessage) => void }) {
   const detail = useQuery(chatDetailQuery(chatId));
   // A group's name can hold anything someone typed, so it stays out of the browser's history.
   useTabTitle(detail.data?.kind === 'direct' ? detail.data.name : detail.data ? 'Group chat' : 'Team chat');
@@ -45,7 +46,7 @@ export function Conversation({ chatId, at, onJump, onBack, onSearch, onLeft, onO
     );
   }
   if (!detail.data) return <ConversationSkeleton />;
-  return <Loaded key={chatId} chat={detail.data} at={at} onJump={onJump} onBack={onBack} onSearch={onSearch} onLeft={onLeft} onOpenRecord={onOpenRecord} />;
+  return <Loaded key={chatId} chat={detail.data} at={at} onJump={onJump} onBack={onBack} onSearch={onSearch} onLeft={onLeft} onOpenRecord={onOpenRecord} onAsk={onAsk} />;
 }
 
 function ConversationSkeleton() {
@@ -67,7 +68,7 @@ const MessagesSkeleton = () => (
   </div>
 );
 
-function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Omit<Parameters<typeof Conversation>[0], 'chatId'> & { chat: ChatDetail }) {
+function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAsk }: Omit<Parameters<typeof Conversation>[0], 'chatId'> & { chat: ChatDetail }) {
   const me = useSession().data?.user.id;
   const queryClient = useQueryClient();
   const options = messagesQuery(queryClient, chat.id, at);
@@ -78,6 +79,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
+  const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
   const [away, setAway] = useState(false);
   const typing = useTypingNames(chat, me);
@@ -212,7 +214,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
   // ─── Actions ───
   const fail = (e: Error) => toast.error(e.message);
   const react = useMutation({
-    mutationFn: ({ m, emoji }: { m: ChatMessage; emoji: (typeof CHAT_REACTIONS)[number] | null }) => api(`/chats/messages/${m.id}/reaction`, { method: 'PUT', body: { emoji } }),
+    mutationFn: ({ m, emoji }: { m: ChatMessage; emoji: string | null }) => api(`/chats/messages/${m.id}/reaction`, { method: 'PUT', body: { emoji } }),
     onSuccess: (_, { m }) => refreshMessage(queryClient, chat.id, m.id),
     onError: fail,
   });
@@ -241,6 +243,8 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
           setReplyTo(m);
         },
         onReact: (m, emoji) => react.mutate({ m, emoji }),
+        onForward: setForwarding,
+        ...(onAsk ? { onAsk } : {}),
         onCopy: (m) => void (navigator.clipboard?.writeText(m.body) ?? Promise.reject()).then(() => toast.success('Copied'), () => toast.error('Couldn’t copy. Select the text instead.')),
         onEdit: (m) => {
           setReplyTo(null);
@@ -282,7 +286,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
       </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-contain px-2 py-3 [overflow-anchor:none] md:px-4" role="log" aria-label={`Messages with ${chat.name}`} tabIndex={0}>
+        <div ref={scroller} onScroll={onScroll} className="chat-canvas flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-3 [overflow-anchor:none] md:px-4" role="log" aria-label={`Messages with ${chat.name}`} tabIndex={0}>
           <div ref={content} className="flex min-h-full flex-col justify-end">
             {query.isError && !query.data ? (
               <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
@@ -297,14 +301,15 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
                     <p>Say hello, or press Share to send an appointment, client or staff member.</p>
                   </div>
                 )}
-                <MessageRows {...{ messages, chat, me, firstNew, highlight, actions, onOpenRecord }} onJump={jump} />
+                <MessageRows {...{ messages, chat, me, firstNew, highlight, actions, onOpenRecord }} openedAt={newTo.current ?? Infinity} onJump={jump} />
                 {!hasNewer && pending.map((p) => <PendingItem key={p.clientKey} p={p} me={me} onRetry={() => void send(p)} onDiscard={() => drop(p.clientKey)} />)}
+                {!hasNewer && typing && <TypingBubble />}
               </>
             )}
           </div>
         </div>
         {away && loaded && (
-          <Button variant="outline" size="sm" className="absolute right-4 bottom-3 rounded-full shadow-md" onClick={latest}>
+          <Button variant="outline" size="sm" className="absolute right-4 bottom-3 rounded-full shadow-md animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)" onClick={latest}>
             <ArrowDown aria-hidden="true" />
             {lastSeq > reported.current ? 'New messages' : 'Latest'}
           </Button>
@@ -331,6 +336,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
       )}
 
       <ChatInfoSheet chat={chat} open={info} onClose={() => setInfo(false)} onLeft={onLeft} />
+      <ForwardDialog message={forwarding} onClose={() => setForwarding(null)} />
       <Dialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -358,6 +364,7 @@ function MessageRows({
   firstNew,
   highlight,
   actions,
+  openedAt,
   onOpenRecord,
   onJump,
 }: {
@@ -367,6 +374,8 @@ function MessageRows({
   firstNew: number | undefined;
   highlight: number | null;
   actions?: MessageActions;
+  /** The newest message when the chat was opened. */
+  openedAt: number;
   onOpenRecord: (r: ChatRecord) => void;
   onJump: (seq: number) => void;
 }) {
@@ -379,7 +388,7 @@ function MessageRows({
       <Fragment key={m.id}>
         {newDay && (
           <p className="my-3 text-center text-xs font-medium text-muted-foreground">
-            <span className="rounded-full bg-muted px-3 py-1">{day}</span>
+            <span className="rounded-full bg-background px-3 py-1 shadow-xs">{day}</span>
           </p>
         )}
         {m.seq === firstNew && (
@@ -403,6 +412,7 @@ function MessageRows({
             readBy={others.filter((p) => p.lastReadSeq >= m.seq)}
             others={others.length}
             highlighted={highlight === m.seq}
+            arrived={m.seq > openedAt && m.author.id !== me}
             actions={actions}
             onOpenRecord={onOpenRecord}
             onJump={onJump}

@@ -26,6 +26,8 @@ export const AI_PROVIDER_LABELS: Record<AiProvider, string> = {
 export const AI_CHAT_MAX_QUESTION = 1000;
 /** Messages sent with a question, the question included. */
 export const AI_CHAT_MAX_MESSAGES = 13;
+/** A Team chat message, and a line for each record shared in it. */
+export const AI_CHAT_MAX_ABOUT = 6000;
 const MAX_ANSWER = 12_000;
 
 export const aiChatAskSchema = z
@@ -33,7 +35,14 @@ export const aiChatAskSchema = z
     messages: z
       .array(
         z.discriminatedUnion('role', [
-          z.object({ role: z.literal('user'), text: z.string().trim().min(1).max(AI_CHAT_MAX_QUESTION) }).strict(),
+          z
+            .object({
+              role: z.literal('user'),
+              text: z.string().trim().min(1).max(AI_CHAT_MAX_QUESTION),
+              /** A Team chat message the person chose to ask about, as they see it. */
+              about: z.string().trim().min(1).max(AI_CHAT_MAX_ABOUT).optional(),
+            })
+            .strict(),
           z.object({ role: z.literal('assistant'), text: z.string().min(1).max(MAX_ANSWER) }).strict(),
         ]),
       )

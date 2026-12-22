@@ -2121,7 +2121,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
-        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). Pick an example or type your own question and press Enter.',
+        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
         shot: { src: 'ask-open.png', caption: 'The panel, with example questions.' },
       },
       {
@@ -2154,6 +2154,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'chat-list.png', caption: 'The list of chats. The number is how many messages you haven’t read.' },
       },
       {
+        text: 'To ask about the schedule, click VitalHIS AI at the top of the list. It looks things up in VitalHIS and answers from what you can already see. Only you see that chat, and it’s cleared when you sign out. If it isn’t there, it’s turned off or your role can’t use it.',
+        shot: { src: 'chat-ai.png', caption: 'VitalHIS AI, with questions to start from.' },
+      },
+      {
         text: 'Click New chat to start a one-to-one chat with someone, or choose New group, enter a group name and pick the people to add.',
       },
       {
@@ -2169,8 +2173,19 @@ export const GUIDES: Guide[] = [
         shot: { src: 'chat-cant-open.png', caption: 'A card ready to send, and who can’t open it.' },
       },
       {
-        text: 'Open the menu on any message to add a quick reaction, reply, copy text, or see who has read it (Seen by). You can edit your own message within 15 minutes, or delete it for everyone within 60 minutes.',
+        text: 'Open the menu beside a message to react, reply, forward it, copy it, ask VitalHIS AI about it or see who has read it. On a phone, press and hold the message, or swipe it right to reply. You can edit your own message for 15 minutes and delete it for everyone for 60 minutes.',
         shot: { src: 'chat-menu.png', caption: 'The menu on a message.' },
+      },
+      {
+        text: 'For any other reaction, click + beside the emoji in the menu and search by name, for example “party”. On a computer, the smiley beside the message box adds one to your message.',
+        shot: { src: 'chat-emoji.png', caption: 'Every emoji, with search.' },
+      },
+      {
+        text: 'To pass a message on, choose Forward and pick one or more chats or people. It’s marked Forwarded and doesn’t say who wrote it. A card goes along only if you can open it.',
+        shot: { src: 'chat-forward.png', caption: 'Forwarding a message to two chats.' },
+      },
+      {
+        text: 'To ask about a message, choose Ask VitalHIS AI in its menu, then pick a question or type your own. The message goes to the AI service with your question.',
       },
       {
         text: 'Use the buttons at the top of a conversation to search inside that chat or open info to see who is in it, mute it, leave a group, or (for group admins) rename the group, add or remove people, and make someone else an admin.',

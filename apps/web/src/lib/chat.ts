@@ -3,6 +3,7 @@ import { queryOptions, skipToken, useQuery, useQueryClient, type QueryClient } f
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
+  AI_CHAT_MAX_ABOUT,
   CHAT_RECORD_LABELS,
   type ChatAll,
   type ChatDetail,
@@ -304,6 +305,26 @@ export function lastLine(c: ChatSummary, me: string | undefined): string {
 
 export const sharedText = (types: ChatRecord['type'][]) =>
   types.length === 1 ? `Shared ${types[0] === 'appointment' ? 'an' : 'a'} ${CHAT_RECORD_LABELS[types[0]!].toLowerCase()}` : `Shared ${types.length} records`;
+
+/** A card in words, with only what this person sees of it. */
+function cardInWords(r: ChatRecord): string {
+  const kind = CHAT_RECORD_LABELS[r.type].toLowerCase();
+  if (r.view.access === 'none') return `(Shared: ${kind} I can’t open)`;
+  const { name, session: s } = r.view;
+  if (!s) return `(Shared: ${kind} ${name})`;
+  const when = `${longFmt.format(new Date(s.startAt))}, ${timeFmt.format(new Date(s.startAt))}${s.endAt ? ` to ${timeFmt.format(new Date(s.endAt))}` : ''}`;
+  return `(Shared appointment: ${[name, when, s.serviceName, s.staffName && `with ${s.staffName}`, s.location, s.deleted ? 'deleted' : s.status?.label].filter(Boolean).join('; ')})`;
+}
+
+const ABOUT_REPLY_MAX = 1000;
+/** Room for the name in front, within what the server takes. */
+const ABOUT_MAX = AI_CHAT_MAX_ABOUT - 300;
+/** A message in words, for asking the AI about it: its text, its cards, and what it replies to, which it may mean little without. */
+export function messageInWords(m: ChatMessage): string {
+  const q = m.replyTo && !m.replyTo.deleted ? m.replyTo : null;
+  const answered = q && `(In reply to ${q.author.name}: ${[q.body.slice(0, ABOUT_REPLY_MAX), ...q.records.map(cardInWords)].filter(Boolean).join(' ')})`;
+  return [m.body, ...m.records.map(cardInWords), answered].filter(Boolean).join('\n').slice(0, ABOUT_MAX);
+}
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });

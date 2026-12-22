@@ -191,7 +191,7 @@ const chatRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/chat',
   component: ChatPage,
-  validateSearch: z.object({ chat: z.uuid().optional().catch(undefined), at: z.number().int().positive().optional().catch(undefined) }),
+  validateSearch: z.object({ chat: z.uuid().optional().catch(undefined), at: z.number().int().positive().optional().catch(undefined), /** VitalHIS AI instead of a chat. */ ai: z.literal(true).optional().catch(undefined) }),
 });
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });

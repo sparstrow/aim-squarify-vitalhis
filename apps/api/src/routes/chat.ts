@@ -71,6 +71,9 @@ const SEARCH_LIMIT = 50;
 const RECORD_LIMIT = 50;
 const SHARES_LIMIT = 50;
 
+/** Exactly one emoji, as Unicode lists them: with a skin tone, a flag, a family. */
+const ONE_EMOJI = new RegExp('^\\p{RGI_Emoji}$', 'v');
+
 const idParams = z.object({ id: z.uuid() });
 const memberParams = z.object({ id: z.uuid(), userId: z.uuid() });
 const likePattern = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -110,12 +113,12 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     await notifyChat(tx, { type: 'message', chatId, messageId: id, authorId: userId, isNew: true });
   }
 
-  async function insertMessage(tx: DbClient, chatId: string, userId: string, body: string, more: { event?: StoredEvent; replyToId?: string | null; clientKey?: string }): Promise<string> {
+  async function insertMessage(tx: DbClient, chatId: string, userId: string, body: string, more: { event?: StoredEvent; replyToId?: string | null; clientKey?: string; forwarded?: boolean }): Promise<string> {
     // Locks the chat first, so messages get their order one at a time and "read up to here" never skips one.
     await tx.query('UPDATE chats SET last_message_at = now() WHERE id = $1', [chatId]);
     const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO chat_messages (chat_id, author_user_id, body, event, reply_to_id, client_key) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [chatId, userId, body, more.event ? JSON.stringify(more.event) : null, more.replyToId ?? null, more.clientKey ?? null],
+      `INSERT INTO chat_messages (chat_id, author_user_id, body, event, reply_to_id, client_key, forwarded) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [chatId, userId, body, more.event ? JSON.stringify(more.event) : null, more.replyToId ?? null, more.clientKey ?? null, more.forwarded ?? false],
     );
     return rows[0]!.id;
   }
@@ -420,20 +423,37 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     );
   }
 
+  const cantShare = () => new HttpError(403, 'cant_share', 'You can’t share this. It may have been deleted, or your role can’t open it.');
   /** 403 unless the person can open every record themselves: nobody shares what they can't see. */
   async function checkShareable(q: DbClient, req: FastifyRequest, refs: readonly ChatRecordRef[]) {
     const found = await resolveRecords(q, viewer(req), refs, ws);
     for (const r of refs) {
       const view = found.get(recordKey(r))!.view;
-      if (view.access === 'none' || view.session?.deleted) throw new HttpError(403, 'cant_share', 'You can’t share this. It may have been deleted, or your role can’t open it.');
+      if (view.access === 'none' || view.session?.deleted) throw cantShare();
     }
+  }
+
+  /**
+   * What a message passes on: its text, and the cards this person can open. A card they can't open is
+   * left out, so forwarding never spreads a record further than the sender's own access.
+   */
+  async function forwardContent(tx: DbClient, req: FastifyRequest, messageId: string): Promise<{ text: string; cards: ChatRecordRef[] }> {
+    const { body } = await messageFor(tx, req, messageId);
+    const { rows } = await tx.query<ChatRecordRef>('SELECT entity_type AS type, entity_id AS id FROM chat_message_records WHERE message_id = $1 ORDER BY position', [messageId]);
+    const found = await resolveRecords(tx, viewer(req), rows, ws);
+    const cards = rows.filter((r) => {
+      const { view } = found.get(recordKey(r))!;
+      return view.access === 'full' && !view.session?.deleted;
+    });
+    if (!body && !cards.length) throw cantShare();
+    return { text: body, cards };
   }
 
   app.post('/api/chats/:id/messages', use, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const me = viewer(req);
     const body = chatSendSchema.parse(req.body);
-    const records = [...new Map(body.records.map((r) => [recordKey(r), r])).values()];
+    const own = [...new Map(body.records.map((r) => [recordKey(r), r])).values()];
     const { messageId, fresh } = await withTransaction(db, async (tx) => {
       // Locked: one at a time per chat, so the same message sent twice is seen as the same one.
       const access = await chatAccess(tx, me, id, 'member', true);
@@ -446,12 +466,14 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
         const { rowCount } = await tx.query('SELECT 1 FROM chat_messages WHERE id = $1 AND chat_id = $2 AND seq > $3 AND deleted_at IS NULL AND event IS NULL', [body.replyToId, id, access.visibleFrom]);
         if (!rowCount) throw messageNotFound();
       }
-      if (records.length) await checkShareable(tx, req, records);
-      const messageId = await insertMessage(tx, id, me.id, body.body, { replyToId: body.replyToId, clientKey: body.clientKey });
+      if (own.length) await checkShareable(tx, req, own);
+      const passedOn = body.forwardOfId ? await forwardContent(tx, req, body.forwardOfId) : null;
+      const records = passedOn?.cards ?? own;
+      const messageId = await insertMessage(tx, id, me.id, passedOn?.text ?? body.body, { replyToId: body.replyToId, clientKey: body.clientKey, forwarded: !!passedOn });
       for (const [i, r] of records.entries()) await tx.query('INSERT INTO chat_message_records (message_id, position, entity_type, entity_id) VALUES ($1, $2, $3, $4)', [messageId, i, r.type, r.id]);
       await setMentions(tx, id, messageId, body.mentions);
       await notifyChat(tx, { type: 'message', chatId: id, messageId, authorId: me.id, isNew: true });
-      await audit(tx, req, 'chat.message_sent', id, { messageId, records, mentions: body.mentions.length, ...(body.replyToId ? { replyTo: body.replyToId } : {}) });
+      await audit(tx, req, 'chat.message_sent', id, { messageId, records, mentions: body.mentions.length, ...(body.replyToId ? { replyTo: body.replyToId } : {}), ...(body.forwardOfId ? { forwardOf: body.forwardOfId } : {}) });
       return { messageId, fresh: true };
     });
     if (fresh) alertLater(messageId);
@@ -464,6 +486,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     chat_id: string;
     author_user_id: string;
     body: string;
+    forwarded: boolean;
     age_minutes: number;
     deleted: boolean;
     event: boolean;
@@ -471,7 +494,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   /** A message in a chat the person is in and can see; locked for a change. */
   async function messageFor(tx: DbClient, req: FastifyRequest, messageId: string): Promise<OwnMessage> {
     const { rows } = await tx.query<OwnMessage>(
-      `SELECT m.chat_id, m.author_user_id, m.body, (extract(epoch FROM now() - m.created_at) / 60)::float8 AS age_minutes, m.deleted_at IS NOT NULL AS deleted, m.event IS NOT NULL AS event
+      `SELECT m.chat_id, m.author_user_id, m.body, m.forwarded, (extract(epoch FROM now() - m.created_at) / 60)::float8 AS age_minutes, m.deleted_at IS NOT NULL AS deleted, m.event IS NOT NULL AS event
          FROM chat_messages m JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = $2 AND cm.left_at IS NULL AND m.seq > cm.visible_from_seq
         WHERE m.id = $1 FOR UPDATE OF m`,
       [messageId, viewer(req).id],
@@ -481,6 +504,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   }
   function mustBeMine(m: OwnMessage, req: FastifyRequest, minutes: number, what: string) {
     if (m.author_user_id !== viewer(req).id) throw new HttpError(403, 'not_yours', `You can only ${what} your own messages.`);
+    if (what === 'edit' && m.forwarded) throw new HttpError(400, 'forwarded', 'A forwarded message can’t be edited.');
     if (m.age_minutes >= minutes) throw new HttpError(409, 'too_late', `A message can’t be ${what === 'edit' ? 'edited' : 'deleted'} after ${minutes} minutes.`);
   }
   const changed = (tx: DbClient, req: FastifyRequest, chatId: string, messageId: string) => notifyChat(tx, { type: 'message', chatId, messageId, authorId: viewer(req).id, isNew: false });
@@ -518,6 +542,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   app.put('/api/chats/messages/:id/reaction', use, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const { emoji } = chatReactionSchema.parse(req.body);
+    if (emoji && !ONE_EMOJI.test(emoji)) throw new HttpError(400, 'not_an_emoji', 'Pick one emoji.');
     await withTransaction(db, async (tx) => {
       const m = await messageFor(tx, req, id);
       if (emoji) {

@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
-import type { AiChatStatus } from '@vitalhis/shared';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AI_CHAT_MAX_MESSAGES, type AiChatAnswer, type AiChatAsk, type AiChatStatus } from '@vitalhis/shared';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
+import { randomId } from '@/lib/utils';
 
 export const aiChatKey = ['ai-chat'] as const;
 
@@ -9,4 +10,80 @@ export const aiChatKey = ['ai-chat'] as const;
 export function useAiChatStatus() {
   const allowed = useCan('ai_chat.use');
   return useQuery({ queryKey: aiChatKey, queryFn: () => api<AiChatStatus>('/ai-chat'), enabled: allowed, staleTime: 5 * 60_000 });
+}
+
+/** The person can ask: their role may, the clinic switched it on, and a provider is set up. */
+export function useCanAsk(): boolean {
+  const s = useAiChatStatus().data;
+  return !!s?.enabled && s.configured;
+}
+
+/** A Team chat message being asked about: who wrote it, and what it says (its cards written out). */
+export interface AskAbout {
+  from: string;
+  text: string;
+}
+export type AskMessage = { role: 'user'; text: string; about?: AskAbout } | ({ role: 'assistant'; text: string } & Pick<AiChatAnswer, 'sources' | 'syncedAt'>);
+
+interface AskState {
+  messages: AskMessage[];
+  /** For the next question. */
+  about: AskAbout | null;
+  pending: boolean;
+  error: string | null;
+  /** Which question is being answered. */
+  run: string | null;
+}
+const EMPTY: AskState = { messages: [], about: null, pending: false, error: null, run: null };
+const conversationKey = ['ai-conversation'] as const;
+
+/**
+ * The conversation with the AI, one for the sidebar panel and Team chat. It lives in the query cache: in
+ * memory only, and gone on reload and sign-out.
+ */
+export function useAsk() {
+  const queryClient = useQueryClient();
+  const status = useAiChatStatus();
+  const state = useQuery<AskState>({ queryKey: conversationKey, queryFn: skipToken, gcTime: Infinity }).data ?? EMPTY;
+  const remaining = status.data?.remaining ?? 0;
+  const blocked = state.pending || remaining === 0;
+
+  const run = async (messages: AskMessage[]) => {
+    const id = randomId();
+    queryClient.setQueryData<AskState>(conversationKey, { messages, about: null, pending: true, error: null, run: id });
+    // Not after signing out, or after starting over while it was thinking.
+    const finish = (fn: (s: AskState) => AskState) => queryClient.setQueryData<AskState>(conversationKey, (s) => (s?.run === id ? fn(s) : s));
+    try {
+      const a = await api<AiChatAnswer>('/ai-chat', {
+        method: 'POST',
+        // Questions and answers alternate, so an odd count from the end starts on a question.
+        body: {
+          messages: messages.slice(-AI_CHAT_MAX_MESSAGES).map((m) => (m.role === 'user' ? { role: m.role, text: m.text, ...(m.about ? { about: `${m.about.from} wrote:\n${m.about.text}` } : {}) } : { role: m.role, text: m.text })),
+        } satisfies AiChatAsk,
+      });
+      finish((s) => ({ ...s, pending: false, messages: [...messages, { role: 'assistant', text: a.answer, sources: a.sources, syncedAt: a.syncedAt }] }));
+      queryClient.setQueryData<AiChatStatus>(aiChatKey, (s) => s && { ...s, remaining: a.remaining });
+    } catch (e) {
+      finish((s) => ({ ...s, pending: false, error: (e as Error).message }));
+      void queryClient.invalidateQueries({ queryKey: aiChatKey });
+    }
+  };
+
+  return {
+    ...state,
+    remaining,
+    known: !!status.data,
+    blocked,
+    send: (question: string): boolean => {
+      const text = question.trim();
+      if (!text || blocked) return false;
+      // A question that failed is replaced, so two never go out in a row.
+      const before = state.messages.at(-1)?.role === 'user' ? state.messages.slice(0, -1) : state.messages;
+      void run([...before, { role: 'user', text, ...(state.about ? { about: state.about } : {}) }]);
+      return true;
+    },
+    retry: () => void run(state.messages),
+    setAbout: (about: AskAbout | null) => queryClient.setQueryData<AskState>(conversationKey, (s) => ({ ...(s ?? EMPTY), about })),
+    clear: () => queryClient.setQueryData<AskState>(conversationKey, EMPTY),
+  };
 }

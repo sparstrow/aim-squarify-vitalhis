@@ -1,9 +1,10 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, AtSign, BellOff, MessagesSquare, Search, SquarePen, X } from 'lucide-react';
-import type { ChatRecord, ChatSearchResults } from '@vitalhis/shared';
+import { ArrowLeft, AtSign, BellOff, MessagesSquare, Pin, Search, SquarePen, X } from 'lucide-react';
+import type { ChatMessage, ChatRecord, ChatSearchResults } from '@vitalhis/shared';
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
+import { AiAvatar, AiChatView } from '@/components/chat/ai-chat-view';
 import { AlertsButton } from '@/components/chat/alerts-button';
 import { ChatAvatar } from '@/components/chat/chat-avatar';
 import { Conversation } from '@/components/chat/conversation';
@@ -14,11 +15,13 @@ import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAsk, useCanAsk } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
-import { chatAllQuery, chatListQuery, lastLine, shortWhen } from '@/lib/chat';
+import { chatAllQuery, chatListQuery, lastLine, messageInWords, shortWhen } from '@/lib/chat';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import { useCan, useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
+import { useFlip } from '@/lib/use-flip';
 import { cn } from '@/lib/utils';
 
 const route = getRouteApi('/app/chat');
@@ -31,7 +34,11 @@ export function ChatPage() {
 }
 
 function Chat() {
-  const { chat, at } = route.useSearch();
+  const { chat, at, ai } = route.useSearch();
+  const canAsk = useCanAsk();
+  const { setAbout } = useAsk();
+  const asking = !!ai && canAsk && !chat;
+  const showing = !!chat || asking;
   const navigate = useNavigate();
   const openClient = useOpenClientProfile();
   const [starting, setStarting] = useState(false);
@@ -47,6 +54,11 @@ function Chat() {
   const open = (id: string | undefined, seq?: number | null) => {
     void navigate({ to: '/chat', search: { ...(id ? { chat: id } : {}), ...(seq ? { at: seq } : {}) } });
   };
+  const openAi = () => void navigate({ to: '/chat', search: { ai: true } });
+  const askAbout = (m: ChatMessage) => {
+    setAbout({ from: m.author.name, text: messageInWords(m) });
+    openAi();
+  };
   const openRecord = (r: ChatRecord) => {
     if (r.type === 'appointment') setSession(r.id);
     else if (r.type === 'client') openClient(r.id);
@@ -56,16 +68,18 @@ function Chat() {
   return (
     // contain:size: the page takes the space on screen, and only the list and the messages scroll.
     <div className="-m-3 flex min-h-0 flex-1 overflow-hidden [contain:size] md:-mx-5 md:-my-5">
-      <aside className={cn('flex min-h-0 w-full flex-col border-r md:w-80 md:shrink-0', chat && within === null && 'max-md:hidden', session && 'lg:max-xl:hidden')} aria-label="Chats">
+      <aside className={cn('flex min-h-0 w-full flex-col border-r max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-left-6 max-md:duration-(--dur-slow) max-md:ease-(--ease-standard) md:w-80 md:shrink-0', showing && within === null && 'max-md:hidden', session && 'lg:max-xl:hidden')} aria-label="Chats">
         {within !== null && chat ? (
           <SearchInChat key={within} chatId={within} onClose={() => setWithin(null)} onOpen={(seq) => { setWithin(null); open(within, seq); }} />
         ) : (
-          <ChatList selected={chat} onOpen={open} onNew={() => setStarting(true)} />
+          <ChatList selected={chat} aiOpen={asking} onOpen={open} onOpenAi={canAsk ? openAi : undefined} onNew={() => setStarting(true)} />
         )}
       </aside>
-      <section className={cn('flex min-h-0 min-w-0 flex-1 flex-col', (!chat || within !== null) && 'max-md:hidden')} aria-label="Conversation">
+      <section className={cn('flex min-h-0 min-w-0 flex-1 flex-col max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-right-10 max-md:duration-(--dur-slow) max-md:ease-(--ease-standard)', (!showing || within !== null) && 'max-md:hidden')} aria-label="Conversation">
         {chat ? (
-          <Conversation chatId={chat} at={at ?? null} onJump={(seq) => open(chat, seq)} onBack={() => open(undefined)} onSearch={() => setWithin(chat)} onLeft={() => open(undefined)} onOpenRecord={openRecord} />
+          <Conversation chatId={chat} at={at ?? null} onJump={(seq) => open(chat, seq)} onBack={() => open(undefined)} onSearch={() => setWithin(chat)} onLeft={() => open(undefined)} onOpenRecord={openRecord} onAsk={canAsk ? askAbout : undefined} />
+        ) : asking ? (
+          <AiChatView onBack={() => open(undefined)} />
         ) : (
           <NothingOpen onNew={() => setStarting(true)} />
         )}
@@ -102,8 +116,9 @@ function NothingOpen({ onNew }: { onNew: () => void }) {
   );
 }
 
-function ChatList({ selected, onOpen, onNew }: { selected: string | undefined; onOpen: (id: string, seq?: number) => void; onNew: () => void }) {
-  useTabTitle(selected ? undefined : 'Team chat');
+function ChatList({ selected, aiOpen, onOpen, onOpenAi, onNew }: { selected: string | undefined; aiOpen: boolean; /** Left out when the person can't use the AI. */ onOpenAi?: () => void; onOpen: (id: string, seq?: number) => void; onNew: () => void }) {
+  useTabTitle(selected || aiOpen ? undefined : 'Team chat');
+  const rows = useRef<HTMLUListElement>(null);
   const me = useSession().data?.user.id;
   const readsAll = useCan('chat.read_all');
   const [tab, setTab] = useState<'mine' | 'all'>('mine');
@@ -112,6 +127,7 @@ function ChatList({ selected, onOpen, onNew }: { selected: string | undefined; o
   const list = useQuery(chatListQuery);
   const q = search.trim().toLowerCase();
   const chats = (list.data?.chats ?? []).filter((c) => c.name.toLowerCase().includes(q));
+  useFlip(rows, q ? '' : chats.map((c) => c.id).join());
 
   return (
     <>
@@ -154,42 +170,58 @@ function ChatList({ selected, onOpen, onNew }: { selected: string | undefined; o
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {tab === 'all' && readsAll ? (
           <EveryChat search={q} selected={selected} onOpen={onOpen} />
-        ) : list.isError && !list.data ? (
-          <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
-        ) : list.isPending ? (
-          <ListSkeleton />
-        ) : !list.data.chats.length && !q ? (
-          <EmptyState icon={<MessagesSquare />} title="No chats yet" action={<Button size="sm" onClick={onNew}>New chat</Button>}>
-            Message someone or start a group.
-          </EmptyState>
         ) : (
           <>
-            <ul className="space-y-0.5">
-              {chats.map((c) => (
-                <li key={c.id}>
-                  <Row selected={c.id === selected} onClick={() => onOpen(c.id)}>
-                    <ChatAvatar name={c.name} group={c.kind === 'group'} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className={cn('truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
-                        {c.lastMessageAt && <span className={cn('shrink-0 text-xs', c.unread && !c.muted ? 'font-medium text-primary' : 'text-muted-foreground')}>{shortWhen(c.lastMessageAt)}</span>}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className={cn('min-w-0 flex-1 truncate text-sm', c.unread ? 'text-foreground' : 'text-muted-foreground')}>{lastLine(c, me)}</span>
-                        {c.muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" role="img" aria-label="Muted" />}
-                        {c.mentioned && <AtSign className="size-4 shrink-0 text-primary" role="img" aria-label="Mentions you" />}
-                        {c.unread > 0 && (
-                          <span className={cn('min-w-5 shrink-0 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold tabular-nums', c.muted ? 'bg-muted-foreground/20' : 'bg-primary text-primary-foreground')} aria-label={`${c.unread} unread`}>
-                            {c.unread > 99 ? '99+' : c.unread}
+            {onOpenAi && 'vitalhis ai'.includes(q) && (
+              <div className="mb-1 border-b pb-1">
+                <Row selected={aiOpen} onClick={onOpenAi}>
+                  <AiAvatar />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">VitalHIS AI</span>
+                    <span className="block truncate text-sm text-muted-foreground">Ask about sessions, hours or cover</span>
+                  </span>
+                  <Pin className="size-3.5 shrink-0 text-muted-foreground" role="img" aria-label="Pinned" />
+                </Row>
+              </div>
+            )}
+            {list.isError && !list.data ? (
+              <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
+            ) : list.isPending ? (
+              <ListSkeleton />
+            ) : !list.data.chats.length && !q ? (
+              <EmptyState icon={<MessagesSquare />} title="No chats yet" action={<Button size="sm" onClick={onNew}>New chat</Button>}>
+                Message someone or start a group.
+              </EmptyState>
+            ) : (
+              <>
+                <ul ref={rows} className="space-y-0.5">
+                  {chats.map((c) => (
+                    <li key={c.id} data-flip={c.id}>
+                      <Row selected={c.id === selected} onClick={() => onOpen(c.id)}>
+                        <ChatAvatar name={c.name} group={c.kind === 'group'} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className={cn('truncate text-sm', c.unread ? 'font-semibold' : 'font-medium')}>{c.name}</span>
+                            {c.lastMessageAt && <span className={cn('shrink-0 text-xs', c.unread && !c.muted ? 'font-medium text-primary' : 'text-muted-foreground')}>{shortWhen(c.lastMessageAt)}</span>}
                           </span>
-                        )}
-                      </span>
-                    </span>
-                  </Row>
-                </li>
-              ))}
-            </ul>
-            {words.length >= 2 ? <FoundMessages search={words} onOpen={onOpen} /> : q && !chats.length && <p className="py-8 text-center text-sm text-muted-foreground">No chat with that name.</p>}
+                          <span className="flex items-center gap-1.5">
+                            <span className={cn('min-w-0 flex-1 truncate text-sm', c.unread ? 'text-foreground' : 'text-muted-foreground')}>{lastLine(c, me)}</span>
+                            {c.muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" role="img" aria-label="Muted" />}
+                            {c.mentioned && <AtSign className="size-4 shrink-0 text-primary" role="img" aria-label="Mentions you" />}
+                            {c.unread > 0 && (
+                              <span className={cn('min-w-5 shrink-0 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold tabular-nums', 'animate-in zoom-in-50 fade-in-0 duration-(--dur-base)', c.muted ? 'bg-muted-foreground/20' : 'bg-primary text-primary-foreground')} aria-label={`${c.unread} unread`}>
+                                {c.unread > 99 ? '99+' : c.unread}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      </Row>
+                    </li>
+                  ))}
+                </ul>
+                {words.length >= 2 ? <FoundMessages search={words} onOpen={onOpen} /> : q && !chats.length && <p className="py-8 text-center text-sm text-muted-foreground">No chat with that name.</p>}
+              </>
+            )}
           </>
         )}
       </div>

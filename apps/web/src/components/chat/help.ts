@@ -21,6 +21,11 @@ export const CHAT_HELP = {
     title: 'Send to',
     body: 'Pick one of your chats, or anyone in the clinic to message them directly.',
   },
+  forward: {
+    title: 'Forward',
+    body: 'Sends a copy of the message to other chats, marked Forwarded. It doesn’t say who wrote it or where it came from.',
+    note: 'A card is sent along only if you can open it, and each person sees only what their own role allows.',
+  },
   recordType: {
     title: 'What to share',
     body: 'An appointment, a client or a staff member. It’s sent as a card that always shows how it is now, even if it’s moved later.',
