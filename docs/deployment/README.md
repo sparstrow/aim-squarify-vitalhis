@@ -44,6 +44,7 @@ Pushes to the deployed branch now redeploy automatically.
 | `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID`, `CLOCKIFY_TYPE_FIELD_ID` | same as the dev `.env` |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | optional, for [Ask VitalHIS](../ai-chat/README.md) (the key is secret). Needs a health-privacy agreement with the provider first |
 | `SMTP_URL`, `MAIL_FROM` | optional: without them, invite links are shown to copy by hand |
+| `PUSH_PUBLIC_KEY`, `PUSH_PRIVATE_KEY`, `PUSH_CONTACT` | optional, for [Team chat](../chat/README.md) phone alerts (`PUSH_PRIVATE_KEY` is secret; `PUSH_CONTACT` is `mailto:` or `https://`). Set all three together or leave all three empty |
 
 `NODE_ENV=production`, `PORT=3000` and `WEB_DIST` are set by the Dockerfile. In production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.
 

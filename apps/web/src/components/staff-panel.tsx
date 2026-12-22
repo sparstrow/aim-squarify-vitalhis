@@ -19,6 +19,7 @@ import { DetailRow } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
 import { AccessSection } from '@/components/staff-access';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
@@ -220,6 +221,8 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
           </Label>
           <ServicesEditorBody editor={editor} id="staff-pane-services" />
         </section>
+
+        <RecordChats type="staff" id={member.id} label={member.fullName ?? member.name} />
 
         <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />
 

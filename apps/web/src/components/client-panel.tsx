@@ -23,6 +23,7 @@ import { CLIENTS_HELP } from '@/components/clients-help';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { ClientContactsSection } from '@/components/client-contacts';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
@@ -753,6 +754,8 @@ export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; 
           <ClientFlagsSection key={c.id} c={c} />
 
           <ClientContactsSection clientId={c.id} clientName={c.name} />
+
+          <RecordChats type="client" id={c.id} label={c.name} />
 
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
 

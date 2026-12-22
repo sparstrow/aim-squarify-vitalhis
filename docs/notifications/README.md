@@ -50,4 +50,4 @@ Every service now carries `source`, `sessions`, `lastSessionAt`, `needsReview` a
 ## Notes
 - The sync only looks at the sessions it fetched (the lookback window) to **add** services (clients only), but usage is recounted over all stored sessions, so an old correction still flags.
 - Remove soft-deletes the service; sessions using it later don't bring it back. Add it by hand to restore it.
-- No email or push: the bell refreshes every minute and after any change in the app.
+- No email or push for these notifications: the bell refreshes every minute and after any change in the app. [Team chat](../chat/README.md) has its own phone alerts.

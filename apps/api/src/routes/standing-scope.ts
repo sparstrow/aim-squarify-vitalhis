@@ -313,6 +313,9 @@ export function createStandingScope(kit: EditKit) {
       await followReplacement(tx, row.id, res.id);
       const { rowCount } = await tx.query(`UPDATE notes SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
       if (rowCount) await writeAudit(tx, { ...auditContext(req), action: 'notes.moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: rowCount, from: row.id } });
+      // Cards of it in Team chat keep opening the right session.
+      const cards = await tx.query(`UPDATE chat_message_records SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
+      if (cards.rowCount) await writeAudit(tx, { ...auditContext(req), action: 'chat.records_moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: cards.rowCount, from: row.id } });
     });
     const fresh = await kit.loadRow(res.id);
     let oldKept = false;

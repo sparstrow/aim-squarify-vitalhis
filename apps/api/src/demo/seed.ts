@@ -12,6 +12,7 @@ import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { migrate } from '../db/migrate.ts';
 import { createUser } from '../users/create.ts';
+import { seedChat } from './chat.ts';
 import { DEMO_WORKSPACE, demoEnv } from './env.ts';
 
 const env = demoEnv();
@@ -572,6 +573,9 @@ await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id
 
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
+
+// ---------------------------------------------------------------- team chat
+await seedChat(db);
 
 await db.end();
 console.log(`Demo database ${dbName} is ready: ${Object.keys(staff).length} staff, ${CLIENTS.length} clients, ${entryNo} sessions. Week of ${thisMonday}.`);

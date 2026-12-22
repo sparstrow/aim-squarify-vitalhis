@@ -57,6 +57,7 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
@@ -1013,6 +1014,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
                 <span className="text-muted-foreground">None</span>
               )}
             </DetailRow>
+          </div>
+          <div className="mt-4 border-t pt-4 empty:hidden">
+            <RecordChats type="appointment" id={a.id} label={`${a.clientName ?? 'Appointment'} · ${longDate.format(new Date(a.startAt))}`} />
           </div>
           {canSeeNotes && (
             <div className="mt-4 border-t pt-4">

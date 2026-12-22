@@ -83,6 +83,12 @@ export const PERMISSIONS = [
   'data.export',
   /** Ask VitalHIS: the read-only AI chat. It answers from what the person can already see. */
   'ai_chat.use',
+  /** Team chat: message people and take part in groups. */
+  'chat.use',
+  /** Start a new group. */
+  'chat.create_groups',
+  /** Read any chat in the clinic without being in it. The owner's only. */
+  'chat.read_all',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -95,6 +101,7 @@ export const PERMISSION_GROUPS = [
   { key: 'time_off', label: 'Time off' },
   { key: 'scheduling', label: 'Scheduling' },
   { key: 'billing', label: 'Billing' },
+  { key: 'chat', label: 'Team chat' },
   { key: 'ai', label: 'Ask VitalHIS' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -161,6 +168,9 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Ask questions',
     hint: 'The AI chat. It only reads, and only what this role can already see: no dollar values without “See dollar values”.',
   },
+  'chat.use': { group: 'chat', label: 'Use Team chat', hint: 'Message anyone in the clinic and take part in groups.' },
+  'chat.create_groups': { group: 'chat', label: 'Create groups', hint: 'Start a new group. Its admins choose who is in it.' },
+  'chat.read_all': { group: 'chat', label: 'Read every chat', hint: 'Reads chats they aren’t in, without posting. Only Owners, and each time is in the audit log.' },
 };
 
 /** A permission is only useful together with these; granting it grants them too. */
@@ -181,6 +191,8 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'time_off.edit': ['staff.read'],
   'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
   'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
+  'chat.create_groups': ['chat.use'],
+  'chat.read_all': ['chat.use'],
   // The Access section and invites live on staff profiles.
   'users.manage': ['staff.read'],
 };
@@ -196,6 +208,9 @@ export function normalizePermissions(granted: readonly Permission[]): Permission
 export function permissionDependents(permission: Permission): Permission[] {
   return PERMISSIONS.filter((p) => PERMISSION_REQUIRES[p]?.includes(permission));
 }
+
+/** Everyone who works here can chat and start groups. */
+const CHAT: readonly Permission[] = ['chat.use', 'chat.create_groups'];
 
 const SCHEDULER: readonly Permission[] = [
   'appointments.read',
@@ -224,13 +239,16 @@ export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => 
 /** Billing: whether sessions are billable, and dollar values. */
 export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
 
+/** Reading other people's chats is for the clinic's owners alone. */
+const OWNER_ONLY: readonly Permission[] = ['chat.read_all'];
+
 /** What a role can never be given, whatever is ticked. */
 export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
-  admin: ASSISTANT_ONLY,
-  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access', ...ASSISTANT_ONLY],
-  accountant: ASSISTANT_ONLY,
-  scheduler: ASSISTANT_ONLY,
-  staff: ASSISTANT_ONLY,
+  admin: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access', ...ASSISTANT_ONLY, ...OWNER_ONLY],
+  accountant: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  scheduler: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  staff: [...ASSISTANT_ONLY, ...OWNER_ONLY],
   // Never more than an API key can carry, so this role can look at Settings but never change them.
   assistant: ALL_PERMISSIONS.filter((p) => !(API_KEY_PERMISSIONS as readonly Permission[]).includes(p)),
 };
@@ -238,12 +256,12 @@ export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
 /** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
 export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
-  admin: ALL_PERMISSIONS,
+  admin: ALL_PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
   admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
-  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use'],
-  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
+  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use', ...CHAT],
+  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
+  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', ...CHAT],
   // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
   assistant: normalizePermissions([
     'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'staff.scheduling', 'locations.read',
