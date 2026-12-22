@@ -13,3 +13,21 @@ export function randomId(): string {
   const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/** Copy to the clipboard. The browser's own function is missing on a page opened over plain http, so there's an older way too. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.style.cssText = 'position:fixed;opacity:0;font-size:16px';
+    // Inside an open pop-up when there is one: it would take the focus back from anywhere else.
+    (document.activeElement?.closest('[role=dialog], [role=menu]') ?? document.body).appendChild(box);
+    box.select();
+    const ok = document.execCommand('copy');
+    box.remove();
+    return ok;
+  }
+}

@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useAsk, type AskAbout, type AskMessage } from '@/lib/ai-chat';
 import { formatRelative } from '@/lib/format';
 import { useSession } from '@/lib/session';
+import { cn } from '@/lib/utils';
 
 /** Starting points, for what this person can look up. */
 function examples(granted: readonly Permission[]): string[] {
@@ -24,6 +25,7 @@ function aboutExamples(granted: readonly Permission[]): string[] {
   return [...(sees ? ['Does this fit the schedule?', 'Which sessions does this affect?'] : []), ...(can(granted, 'schedule.plan') ? ['Who could take this?'] : []), 'How do I do this in VitalHIS?'];
 }
 
+const ARRIVE = 'animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)';
 const wrote = 'max-w-[85%] rounded-2xl rounded-br-md px-3 py-2 text-sm chat-bubble-mine';
 
 /** The conversation with the AI and its question box, for the sidebar panel and Team chat. */
@@ -34,6 +36,14 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const { messages, about, pending, error, blocked, remaining } = ask;
+  // What was already said doesn't slide in again when this is opened.
+  const [before] = useState(messages.length);
+  const started = useRef(false);
+  useEffect(() => {
+    // Start over: the button that was pressed is gone.
+    if (started.current && !messages.length) box.current?.focus();
+    started.current = messages.length > 0;
+  }, [messages.length]);
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
@@ -52,18 +62,18 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-4" role="log" aria-label="Conversation with VitalHIS AI">
-        <div className="mt-auto space-y-4">
+        <div className="mt-auto w-full min-w-0 space-y-4">
           {messages.map((m, i) =>
             m.role === 'user' ? (
               <div key={i} className="flex flex-col items-end gap-1">
                 {m.about && <About about={m.about} />}
-                <p className={`${wrote} break-words whitespace-pre-wrap animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)`}>
+                <p className={cn(wrote, '[overflow-wrap:anywhere] whitespace-pre-wrap', i >= before && ARRIVE)}>
                   <span className="sr-only">You asked: </span>
                   {m.text}
                 </p>
               </div>
             ) : (
-              <Answer key={i} message={m} onNavigate={onNavigate} />
+              <Answer key={i} message={m} onNavigate={onNavigate} arrives={i >= before} />
             ),
           )}
           {pending && (
@@ -145,17 +155,17 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
 function About({ about, className = 'max-w-[85%]' }: { about: AskAbout; className?: string }) {
   return (
     <div className={`min-w-0 rounded-lg bg-muted px-3 py-2 text-xs ${className}`}>
-      <p className="font-medium">{about.from} wrote</p>
-      <p className="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground">{about.text}</p>
+      <p className="truncate font-medium">{about.from} wrote</p>
+      <p className="line-clamp-3 [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground">{about.text}</p>
     </div>
   );
 }
 
-function Answer({ message, onNavigate }: { message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
+function Answer({ message, arrives, onNavigate }: { arrives: boolean; message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
   return (
-    <div className="max-w-[92%] space-y-1.5 animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)">
+    <div className={cn('max-w-[92%] space-y-1.5', arrives && ARRIVE)}>
       {/* Plain text on purpose: nothing in an answer can become a link, image or markup. */}
-      <p className="chat-bubble-other w-fit max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-sm break-words whitespace-pre-wrap">{message.text}</p>
+      <p className="chat-bubble-other w-fit max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">{message.text}</p>
       {message.sources.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
           {message.sources.map((s) => (

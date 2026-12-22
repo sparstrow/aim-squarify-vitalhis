@@ -9,10 +9,15 @@ const DURATION_MS = 300;
 export function useFlip(list: RefObject<HTMLElement | null>, order: string) {
   const tops = useRef(new Map<string, number>());
   useLayoutEffect(() => {
+    // Hidden (a phone showing the conversation) or searching: where rows are now says nothing.
+    if (!order || !list.current?.offsetParent) {
+      tops.current = new Map();
+      return;
+    }
     const before = tops.current;
     const now = new Map<string, number>();
-    const still = !order || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (const row of list.current?.querySelectorAll<HTMLElement>('[data-flip]') ?? []) {
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const row of list.current.querySelectorAll<HTMLElement>('[data-flip]')) {
       const id = row.dataset.flip!;
       now.set(id, row.offsetTop);
       const from = before.get(id);

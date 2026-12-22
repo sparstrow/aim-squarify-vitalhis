@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Car, Clock, Dog, Flag, Hand, Hash, Lightbulb, Pizza, Search, Smile, Trophy, type LucideIcon } from 'lucide-react';
 import { ErrorState } from '@/components/states';
@@ -6,11 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
+/** The emoji, its name, and other words that find it. */
+type Emoji = [string, string, string];
 interface EmojiGroup {
   name: string;
-  /** The emoji, and the words that find it. */
-  emojis: [string, string][];
+  emojis: Emoji[];
 }
+const NO_GROUPS: EmojiGroup[] = [];
 
 const GROUP_ICONS: Record<string, LucideIcon> = {
   Recent: Clock,
@@ -44,36 +46,46 @@ export function EmojiPicker({ onPick, autoFocus, className }: { onPick: (emoji: 
   const [search, setSearch] = useState('');
   const [recent] = useState(loadRecent);
   const scroller = useRef<HTMLDivElement>(null);
-  const words = useDeferredValue(search.trim().toLowerCase());
+  const data = query.data;
+  const words = search.trim().toLowerCase();
 
   const groups = useMemo((): EmojiGroup[] => {
-    const all = query.data ?? [];
-    if (!words) return [...(recent.length ? [{ name: 'Recent', emojis: recent.map((e): [string, string] => [e, all.flatMap((g) => g.emojis).find(([x]) => x === e)?.[1] ?? '']) }] : []), ...all];
-    // Every word typed starts one of the emoji's words; its own name counts first.
-    const typed = words.split(/\s+/);
-    const hits = all.flatMap((g) => g.emojis).filter(([, t]) => typed.every((w) => ` ${t}`.includes(` ${w}`)));
-    hits.sort((a, b) => Number(b[1].startsWith(words)) - Number(a[1].startsWith(words)));
-    return [{ name: 'Found', emojis: hits.slice(0, FOUND_MAX) }];
-  }, [query.data, recent, words]);
+    const all = data ?? NO_GROUPS;
+    if (words) return [{ name: 'Found', emojis: find(all, words) }];
+    if (!recent.length || !data) return all;
+    const byEmoji = new Map(all.flatMap((g) => g.emojis).map((e) => [e[0], e]));
+    return [{ name: 'Recent', emojis: recent.flatMap((e) => (byEmoji.has(e) ? [byEmoji.get(e)!] : [])) }, ...all];
+  }, [data, recent, words]);
+  // The grid follows when there's time, so typing and opening stay quick.
+  const drawn = useDeferredValue(groups, NO_GROUPS);
 
   const pick = (emoji: string) => {
     localStorage.setItem(RECENT_KEY, JSON.stringify([emoji, ...loadRecent().filter((e) => e !== emoji)].slice(0, RECENT_MAX)));
     onPick(emoji);
   };
-  const buttons = () => [...(scroller.current?.querySelectorAll<HTMLButtonElement>('button[data-emoji]') ?? [])];
+  const onPickNow = useRef(pick);
+  onPickNow.current = pick;
+  const [pickLater] = useState(() => (emoji: string) => onPickNow.current(emoji));
   // Arrow keys move between the emoji, so Tab doesn't have to go through all of them.
   const onKeyDown = (e: KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS }[e.key];
-    if (!step) return;
-    const list = buttons();
-    const at = list.indexOf(document.activeElement as HTMLButtonElement);
-    if (at < 0) return;
+    const here = document.activeElement as HTMLElement;
+    const section = here.closest('section');
+    if (!section || !(e.key in STEPS)) return;
     e.preventDefault();
-    if (at + step < 0) scroller.current?.parentElement?.querySelector('input')?.focus();
-    else list[Math.min(at + step, list.length - 1)]?.focus();
+    const list = emojiIn(section);
+    const at = list.indexOf(here as HTMLButtonElement);
+    const to = at + STEPS[e.key]!;
+    if (list[to]) return list[to].focus();
+    // Past the end of a group: the same column in the next one.
+    const next = emojiIn(to < 0 ? section.previousElementSibling : section.nextElementSibling);
+    if (next.length) {
+      const column = at % COLUMNS;
+      const lastRow = Math.floor((next.length - 1) / COLUMNS) * COLUMNS;
+      const target = e.key === 'ArrowDown' ? column : e.key === 'ArrowUp' ? lastRow + column : e.key === 'ArrowLeft' ? next.length - 1 : 0;
+      next[Math.min(target, next.length - 1)]!.focus();
+    } else if (to < 0) scroller.current?.parentElement?.querySelector('input')?.focus();
   };
 
-  let first = true;
   return (
     <div className={cn('flex h-80 min-h-0 flex-col gap-2', className)}>
       <div className="relative shrink-0">
@@ -85,7 +97,7 @@ export function EmojiPicker({ onPick, autoFocus, className }: { onPick: (emoji: 
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
-              buttons()[0]?.focus();
+              emojiIn(scroller.current?.querySelector('section') ?? null)[0]?.focus();
             } else if (e.key === 'Enter') {
               e.preventDefault();
               const hit = words && groups[0]?.emojis[0];
@@ -127,35 +139,46 @@ export function EmojiPicker({ onPick, autoFocus, className }: { onPick: (emoji: 
               <Skeleton key={i} className="aspect-square rounded-md" />
             ))}
           </div>
-        ) : groups.every((g) => !g.emojis.length) ? (
+        ) : words && !groups[0]?.emojis.length ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No emoji matches.</p>
         ) : (
-          groups.map((g) => (
-            <section key={g.name} data-group={g.name} aria-label={g.name} className="[contain-intrinsic-size:auto_600px] [content-visibility:auto]">
-              <h3 className="py-1.5 text-xs font-medium text-muted-foreground">{g.name}</h3>
-              <div className="grid grid-cols-8">
-                {g.emojis.map(([emoji, text]) => {
-                  const tab = first ? 0 : -1;
-                  first = false;
-                  return (
-                    <button
-                      key={emoji}
-                      type="button"
-                      data-emoji
-                      tabIndex={tab}
-                      aria-label={text.split(' ').slice(0, 4).join(' ') || emoji}
-                      onClick={() => pick(emoji)}
-                      className="flex aspect-square items-center justify-center rounded-md text-2xl leading-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    >
-                      {emoji}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))
+          <Grid groups={drawn} onPick={pickLater} />
         )}
       </div>
     </div>
   );
 }
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS };
+const emojiIn = (section: Element | null) => [...(section?.querySelectorAll<HTMLButtonElement>('button[data-emoji]') ?? [])];
+
+/** Every word typed starts one of the emoji's words. Those named so come first. */
+function find(all: EmojiGroup[], words: string): Emoji[] {
+  const typed = words.split(/\s+/);
+  const hits = all.flatMap((g) => g.emojis).filter(([, name, more]) => typed.every((w) => ` ${name} ${more}`.includes(` ${w}`)));
+  return hits.sort((a, b) => Number(b[1].startsWith(words)) - Number(a[1].startsWith(words))).slice(0, FOUND_MAX);
+}
+
+const Grid = memo(function Grid({ groups, onPick }: { groups: EmojiGroup[]; onPick: (emoji: string) => void }) {
+  return groups.map((g, gi) => (
+    <section key={g.name} data-group={g.name} aria-label={g.name} className="[contain-intrinsic-size:auto_600px] [content-visibility:auto]">
+      <h3 className="py-1.5 text-xs font-medium text-muted-foreground">{g.name}</h3>
+      <div className="grid grid-cols-8">
+        {g.emojis.map(([emoji, name], i) => (
+          <button
+            key={emoji}
+            type="button"
+            data-emoji
+            tabIndex={gi === 0 && i === 0 ? 0 : -1}
+            aria-label={name}
+            title={name}
+            onClick={() => onPick(emoji)}
+            className="flex aspect-square items-center justify-center rounded-md text-2xl leading-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+    </section>
+  ));
+});

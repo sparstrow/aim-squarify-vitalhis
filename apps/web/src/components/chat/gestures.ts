@@ -1,10 +1,11 @@
-import { useRef, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 
 const HOLD_MS = 420;
 /** Further than this isn't holding still any more. */
 const SLOP_PX = 10;
 const SWIPE_AT_PX = 56;
 const SWIPE_MAX_PX = 76;
+const CLICK_AFTER_MS = 60;
 
 /**
  * Fingers only: press and hold (`onHold`), and drag right and let go (`onSwipe`). The element follows the
@@ -23,10 +24,22 @@ export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onS
     el.toggleAttribute('data-settle', settle);
     el.toggleAttribute('data-ready', px >= SWIPE_AT_PX);
   };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  /** The click that follows lifting the finger is swallowed, and nothing after it. */
+  const release = () => {
+    if (held.current) window.setTimeout(() => (held.current = false), CLICK_AFTER_MS);
+  };
   const end = () => {
     window.clearTimeout(timer.current);
     ref.current?.removeAttribute('data-pressed');
     at.current = null;
+  };
+
+  const cancel = (e: PointerEvent) => {
+    if (at.current && at.current.id !== e.pointerId) return;
+    if (at.current?.mode === 'swipe') move(0, true);
+    end();
+    release();
   };
 
   return {
@@ -55,13 +68,20 @@ export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onS
           window.clearTimeout(timer.current);
           ref.current?.removeAttribute('data-pressed');
           s.mode = onSwipe && dx > 0 && dx > Math.abs(dy) * 1.5 ? 'swipe' : 'done';
-          if (s.mode === 'swipe') ref.current?.setPointerCapture(e.pointerId);
+          if (s.mode === 'swipe') {
+            try {
+              ref.current?.setPointerCapture(e.pointerId);
+            } catch {
+              // The finger is already up.
+            }
+          }
         }
         // Gets heavier towards the end, so it's felt when it's far enough.
         if (s.mode === 'swipe') move(Math.max(0, dx <= SWIPE_AT_PX ? dx : Math.min(SWIPE_MAX_PX, SWIPE_AT_PX + (dx - SWIPE_AT_PX) / 4)), false);
       },
       onPointerUp: (e: PointerEvent) => {
         const s = at.current;
+        if (s && s.id !== e.pointerId) return;
         if (s?.mode === 'swipe') {
           held.current = true;
           const far = e.clientX - s.x >= SWIPE_AT_PX;
@@ -69,11 +89,10 @@ export function useTouchGestures({ onHold, onSwipe }: { onHold?: () => void; onS
           if (far) onSwipe?.();
         }
         end();
+        release();
       },
-      onPointerCancel: () => {
-        if (at.current?.mode === 'swipe') move(0, true);
-        end();
-      },
+      onPointerCancel: cancel,
+      onLostPointerCapture: cancel,
       // A hold or swipe that started on a card or a quote doesn't also press it.
       onClickCapture: (e: MouseEvent) => {
         if (!held.current) return;

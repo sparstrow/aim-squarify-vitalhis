@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
-import { sessionQuery } from '@/lib/session';
+import { forgetEverything, sessionQuery } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
 
 /**
@@ -64,6 +64,7 @@ export function AcceptInvitePage() {
     onSuccess: async (session) => {
       setPassword('');
       setConfirm('');
+      forgetEverything(queryClient);
       queryClient.setQueryData(sessionQuery.queryKey, session);
       await navigate({ to: '/' });
     },

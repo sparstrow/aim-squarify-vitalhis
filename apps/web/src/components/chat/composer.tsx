@@ -134,11 +134,13 @@ export function Composer({
   };
 
   const [emojis, setEmojis] = useState(false);
+  const emojiPicked = useRef(false);
   const addEmoji = (emoji: string) => {
     if (text.length + emoji.length > CHAT_BODY_MAX) return;
     const next = caret + emoji.length;
     setText(text.slice(0, caret) + emoji + text.slice(caret));
     setCaret(next);
+    emojiPicked.current = true;
     setEmojis(false);
     requestAnimationFrame(() => {
       box.current?.focus();
@@ -269,7 +271,11 @@ export function Composer({
               <Smile />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" side="top" collisionPadding={8} className="w-80 p-2" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <PopoverContent align="start" side="top" collisionPadding={8} className="w-80 p-2" onCloseAutoFocus={(e) => {
+              // Back to the text after picking one; to the button when it was only closed.
+              if (emojiPicked.current) e.preventDefault();
+              emojiPicked.current = false;
+            }}>
             <EmojiPicker onPick={addEmoji} autoFocus />
           </PopoverContent>
         </Popover>

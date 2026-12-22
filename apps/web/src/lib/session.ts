@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { allowedTo, can, canAll, type Permission, type SessionResponse } from '@vitalhis/shared';
 import { api, ApiRequestError } from './api';
 
@@ -15,6 +15,14 @@ export const sessionQuery = queryOptions({
   staleTime: 5 * 60_000,
   retry: false,
 });
+
+/**
+ * At the sign-in page, however one got there, and when someone signs in: nothing the last person loaded
+ * stays in memory for the next one.
+ */
+export function forgetEverything(queryClient: QueryClient) {
+  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== sessionQuery.queryKey[0] });
+}
 
 export function useSession() {
   return useQuery(sessionQuery);

@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
-import { safeRedirect, sessionQuery } from '@/lib/session';
+import { forgetEverything, safeRedirect, sessionQuery } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
 
 const REASONS = {
@@ -30,6 +30,7 @@ export function LoginPage() {
   const login = useMutation({
     mutationFn: () => api<SessionResponse>('/auth/login', { method: 'POST', body: { email, password } }),
     onSuccess: async (session) => {
+      forgetEverything(queryClient);
       queryClient.setQueryData(sessionQuery.queryKey, session);
       setPassword('');
       await navigate({ to: safeRedirect(search.redirect) });

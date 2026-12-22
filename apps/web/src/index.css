@@ -40,6 +40,8 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: #0287c5;
 
+  --chat-mine: color-mix(in oklab, var(--primary) 16%, var(--background));
+
   --success: #16a34a;
   --warning: #d97706;
 
@@ -82,6 +84,8 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: #03a9f4;
+
+  --chat-mine: color-mix(in oklab, var(--primary) 30%, var(--background));
 
   --success: #4ade80;
   --warning: #fbbf24;
@@ -201,10 +205,14 @@
     background-color: oklch(0.165 0.006 236);
   }
 }
+/* In light, times, quotes and names inside it are darker than usual, to stay readable on the tint. */
 @utility chat-bubble-mine {
-  background-color: color-mix(in oklab, var(--primary) 16%, var(--background));
+  background-color: var(--chat-mine);
+  --muted-foreground: oklch(0.44 0.02 236);
+  --primary: oklch(0.44 0.11 236);
   .dark & {
-    background-color: color-mix(in oklab, var(--primary) 30%, var(--background));
+    --muted-foreground: oklch(0.78 0.02 236);
+    --primary: oklch(0.8 0.12 230);
   }
 }
 @utility chat-bubble-other {
@@ -258,7 +266,7 @@
 }
 /* A message under a finger: follows a swipe (--swipe, set by gestures.ts), and gives a little when held. */
 @utility chat-swipe {
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   transform: translateX(calc(var(--swipe, 0) * 1px));
   &[data-settle] {
     transition: transform var(--dur-slow) var(--ease-standard);
@@ -269,6 +277,7 @@
   }
   @media (hover: none) {
     -webkit-touch-callout: none;
+    -webkit-user-select: none;
     user-select: none;
   }
 }

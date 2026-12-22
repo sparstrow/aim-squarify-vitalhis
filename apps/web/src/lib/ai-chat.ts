@@ -51,6 +51,7 @@ export function useAsk() {
   const run = async (messages: AskMessage[]) => {
     const id = randomId();
     queryClient.setQueryData<AskState>(conversationKey, { messages, about: null, pending: true, error: null, run: id });
+    const mine = () => queryClient.getQueryData<AskState>(conversationKey)?.run === id;
     // Not after signing out, or after starting over while it was thinking.
     const finish = (fn: (s: AskState) => AskState) => queryClient.setQueryData<AskState>(conversationKey, (s) => (s?.run === id ? fn(s) : s));
     try {
@@ -62,12 +63,15 @@ export function useAsk() {
         } satisfies AiChatAsk,
       });
       finish((s) => ({ ...s, pending: false, messages: [...messages, { role: 'assistant', text: a.answer, sources: a.sources, syncedAt: a.syncedAt }] }));
-      queryClient.setQueryData<AiChatStatus>(aiChatKey, (s) => s && { ...s, remaining: a.remaining });
+      if (mine()) queryClient.setQueryData<AiChatStatus>(aiChatKey, (s) => s && { ...s, remaining: a.remaining });
     } catch (e) {
       finish((s) => ({ ...s, pending: false, error: (e as Error).message }));
       void queryClient.invalidateQueries({ queryKey: aiChatKey });
     }
   };
+
+  // Read now, not when this was drawn: a second press before the screen catches up doesn't ask twice.
+  const busy = () => remaining === 0 || !!queryClient.getQueryData<AskState>(conversationKey)?.pending;
 
   return {
     ...state,
@@ -76,13 +80,15 @@ export function useAsk() {
     blocked,
     send: (question: string): boolean => {
       const text = question.trim();
-      if (!text || blocked) return false;
+      if (!text || busy()) return false;
       // A question that failed is replaced, so two never go out in a row.
       const before = state.messages.at(-1)?.role === 'user' ? state.messages.slice(0, -1) : state.messages;
       void run([...before, { role: 'user', text, ...(state.about ? { about: state.about } : {}) }]);
       return true;
     },
-    retry: () => void run(state.messages),
+    retry: () => {
+      if (!busy()) void run(state.messages);
+    },
     setAbout: (about: AskAbout | null) => queryClient.setQueryData<AskState>(conversationKey, (s) => ({ ...(s ?? EMPTY), about })),
     clear: () => queryClient.setQueryData<AskState>(conversationKey, EMPTY),
   };

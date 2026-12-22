@@ -34,7 +34,7 @@ function MessageText({ body, mentions, me, children }: { body: string; mentions:
   }
   parts.push(rest);
   return (
-    <p className="text-sm break-words whitespace-pre-wrap">
+    <p className="text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
       {parts}
       {children}
     </p>
@@ -88,6 +88,8 @@ interface MenuItem {
   icon: LucideIcon;
   run: () => void;
   destructive?: boolean;
+  /** Opens nothing, so the focus goes back to the menu's button. */
+  stays?: boolean;
 }
 
 export function MessageItem({
@@ -140,6 +142,9 @@ export function MessageItem({
 
   // Run once the menu has closed and let go of the focus, or it would take it back from what the action opens.
   const after = useRef<(() => void) | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Played once: not again when the chat is hidden and shown, or loaded again.
+  const [arriving, setArriving] = useState(arrived);
 
   const react = (emoji: string) => {
     setMenu(false);
@@ -151,7 +156,7 @@ export function MessageItem({
     : [
         { label: 'Reply', icon: CornerUpLeft, run: () => actions.onReply(m) },
         { label: 'Forward', icon: Forward, run: () => actions.onForward(m) },
-        ...(m.body ? [{ label: 'Copy text', icon: Copy, run: () => actions.onCopy(m) }] : []),
+        ...(m.body ? [{ label: 'Copy text', icon: Copy, run: () => actions.onCopy(m), stays: true }] : []),
         ...(actions.onAsk ? [{ label: 'Ask VitalHIS AI', icon: Sparkles, run: () => actions.onAsk!(m) }] : []),
         ...(others > 0 ? [{ label: 'Seen by', icon: Eye, run: () => setSeen(true) }] : []),
         ...(canEdit ? [{ label: 'Edit', icon: Pencil, run: () => actions.onEdit(m) }] : []),
@@ -175,7 +180,8 @@ export function MessageItem({
   return (
     <div
       id={`chat-message-${m.seq}`}
-      className={cn('group/message flex scroll-my-24 gap-2 rounded-lg px-1 py-0.5 transition-colors duration-(--dur-slow)', mine && 'flex-row-reverse', showAuthor && 'mt-2', highlighted && 'bg-primary/15', arrived && ARRIVE)}
+      className={cn('group/message flex scroll-my-24 gap-2 rounded-lg px-1 py-0.5 transition-colors duration-(--dur-slow)', mine && 'flex-row-reverse', showAuthor && 'mt-2', highlighted && 'bg-primary/15', arriving && ARRIVE)}
+      onAnimationEnd={(e) => e.target === e.currentTarget && setArriving(false)}
     >
       {group && !mine && (showAuthor ? <ChatAvatar name={m.author.name} className="mt-1 size-8 text-xs" /> : <span className="w-8 shrink-0" />)}
       <div
@@ -237,7 +243,7 @@ export function MessageItem({
         <div
           className={cn(
             'flex shrink-0 items-center self-center transition-opacity duration-(--dur-fast) focus-within:opacity-100 group-hover/message:opacity-100',
-            menu || picking || seen ? 'opacity-100' : 'opacity-0 max-md:opacity-50 [@media(hover:none)]:opacity-50',
+            menu || picking || seen ? 'opacity-100' : 'opacity-0 max-md:opacity-80 [@media(hover:none)]:opacity-80',
           )}
         >
           <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground max-md:hidden" onClick={() => actions.onReply(m)} aria-label="Reply" title="Reply">
@@ -252,7 +258,7 @@ export function MessageItem({
               <DropdownMenu open={menu} onOpenChange={setMenu}>
                 <PopoverAnchor asChild>
                   <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="React, reply and more" title="React, reply and more">
+                    <Button ref={trigger} type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="React, reply and more" title="React, reply and more">
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>
@@ -280,13 +286,21 @@ export function MessageItem({
                   </div>
                   <DropdownMenuSeparator />
                   {items.map((i) => (
-                    <DropdownMenuItem key={i.label} variant={i.destructive ? 'destructive' : 'default'} onSelect={() => (after.current = i.run)}>
+                    <DropdownMenuItem key={i.label} variant={i.destructive ? 'destructive' : 'default'} onSelect={() => (i.stays ? i.run() : (after.current = i.run))}>
                       <i.icon aria-hidden="true" /> {i.label}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
-              <PopoverContent align={mine ? 'end' : 'start'} collisionPadding={8} className="w-80 p-2">
+              <PopoverContent
+                align={mine ? 'end' : 'start'}
+                collisionPadding={8}
+                className="w-80 p-2"
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  trigger.current?.focus();
+                }}
+              >
                 <EmojiPicker onPick={react} autoFocus />
               </PopoverContent>
             </Popover>
@@ -310,7 +324,7 @@ export function MessageItem({
 
 function AuthorName({ name }: { name: string }) {
   return (
-    <p style={personTone(name)} className="chat-tone text-xs font-semibold">
+    <p style={personTone(name)} className="chat-tone truncate text-xs font-semibold">
       {name}
     </p>
   );
@@ -343,12 +357,21 @@ function Reaction({ emoji, people, me, pop, onToggle }: { emoji: string; people:
 /** A message's menu on a phone: from the bottom, with room for a finger. */
 function MessageSheet({ m, open, onOpenChange, mark, items, onReact }: { m: ChatMessage; open: boolean; onOpenChange: (o: boolean) => void; mark: string | undefined; items: MenuItem[]; onReact: (emoji: string) => void }) {
   const [more, setMore] = useState(false);
+  const after = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (open) setMore(false);
   }, [open]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" showCloseButton={false} className="gap-3 rounded-t-2xl p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] data-[state=closed]:duration-(--dur-base) data-[state=open]:duration-(--dur-slow)" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <SheetContent side="bottom" showCloseButton={false} className="gap-3 rounded-t-2xl p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] data-[state=closed]:duration-(--dur-base) data-[state=open]:duration-(--dur-slow)"
+        onCloseAutoFocus={(e) => {
+          const run = after.current;
+          after.current = null;
+          if (!run) return;
+          e.preventDefault();
+          run();
+        }}
+      >
         <span className="mx-auto h-1 w-9 rounded-full bg-muted-foreground/40" aria-hidden="true" />
         <SheetTitle className="sr-only">Message options</SheetTitle>
         <SheetDescription className="sr-only">React, reply and more</SheetDescription>
@@ -384,9 +407,10 @@ function MessageSheet({ m, open, onOpenChange, mark, items, onReact }: { m: Chat
                   <button
                     type="button"
                     onClick={() => {
+                      if (i.stays) i.run();
+                      // Once the sheet has let go of the focus, so what opens next keeps it.
+                      else after.current = i.run;
                       onOpenChange(false);
-                      // After the sheet has let go of the focus, so what opens next keeps it.
-                      window.setTimeout(i.run);
                     }}
                     className={cn('flex h-12 w-full items-center gap-3 px-4 text-left active:bg-accent focus-visible:bg-accent focus-visible:outline-none', i.destructive && 'text-destructive')}
                   >

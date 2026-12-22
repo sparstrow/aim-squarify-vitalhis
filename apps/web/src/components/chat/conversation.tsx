@@ -11,7 +11,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { chatDetailQuery, chatKeys, dayLabel, eventText, firstName, loadMore, markRead, messagesQuery, onTyping, putMessages, refreshMessage, usePending, useSendMessage } from '@/lib/chat';
 import { useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
-import { cn } from '@/lib/utils';
+import { cn, copyText } from '@/lib/utils';
 import { ChatAvatar } from './chat-avatar';
 import { ChatInfoSheet } from './chat-info';
 import { Composer } from './composer';
@@ -23,6 +23,8 @@ const NEAR_TOP_PX = 240;
 const TYPING_SHOWN_MS = 5_000;
 /** A run of messages by one person shows their name once. */
 const RUN_MS = 5 * 60_000;
+/** Newer than this, a message slides in; catching up on older ones doesn't. */
+const JUST_NOW_MS = 15_000;
 
 /** One chat. `at` = a message to go to (from search, a reply or a record); null = the newest. */
 export function Conversation({ chatId, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAsk }: { chatId: string; at: number | null; onJump: (seq: number | null) => void; onBack: () => void; onSearch: () => void; onLeft: () => void; onOpenRecord: (r: ChatRecord) => void; /** Ask the AI about a message; left out when they can't. */ onAsk?: (m: ChatMessage) => void }) {
@@ -245,7 +247,7 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord, onAs
         onReact: (m, emoji) => react.mutate({ m, emoji }),
         onForward: setForwarding,
         ...(onAsk ? { onAsk } : {}),
-        onCopy: (m) => void (navigator.clipboard?.writeText(m.body) ?? Promise.reject()).then(() => toast.success('Copied'), () => toast.error('Couldn’t copy. Select the text instead.')),
+        onCopy: (m) => void copyText(m.body).then((ok) => (ok ? toast.success('Copied') : toast.error('This browser didn’t allow copying.'))),
         onEdit: (m) => {
           setReplyTo(null);
           setEditing(m);
@@ -412,7 +414,7 @@ function MessageRows({
             readBy={others.filter((p) => p.lastReadSeq >= m.seq)}
             others={others.length}
             highlighted={highlight === m.seq}
-            arrived={m.seq > openedAt && m.author.id !== me}
+            arrived={m.seq > openedAt && m.author.id !== me && Math.abs(Date.now() - Date.parse(m.createdAt)) < JUST_NOW_MS}
             actions={actions}
             onOpenRecord={onOpenRecord}
             onJump={onJump}

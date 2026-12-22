@@ -15,7 +15,7 @@ import { CantOpenNote } from './composer';
 import { focusSearch } from './focus-search';
 import { CHAT_HELP } from './help';
 import { Quote } from './message-item';
-import { sameTarget, TargetPicker, targetChatId, type Target } from './targets';
+import { sameTarget, TargetPicker, targetChatId, targetKey, type Target } from './targets';
 
 /** Pass a message on to other chats or people. */
 export function ForwardDialog({ message, onClose }: { message: ChatMessage | null; onClose: () => void }) {
@@ -49,7 +49,7 @@ function Body({ message, onClose }: { message: ChatMessage; onClose: () => void 
       const failed: { target: Target; error: Error }[] = [];
       let chatId = '';
       for (const target of targets) {
-        const key = `${target.kind}:${target.id}`;
+        const key = targetKey(target);
         if (!keys.current.has(key)) keys.current.set(key, randomId());
         try {
           chatId = await targetChatId(target);
@@ -92,8 +92,8 @@ function Body({ message, onClose }: { message: ChatMessage; onClose: () => void 
       <TargetPicker id="chat-forward-to" multiple selected={to} onToggle={(t) => setTo((l) => (l.some((x) => sameTarget(x, t)) ? l.filter((x) => !sameTarget(x, t)) : [...l, t]))} />
       {to.length > 0 && (
         <div className="max-h-28 shrink-0 space-y-1 overflow-x-hidden overflow-y-auto">
-          <p className="text-xs text-muted-foreground">To: {to.map((t) => t.name).join(', ')}</p>
-          {cards.length > 0 && to.map((t) => <CantOpenNote key={`${t.kind}:${t.id}`} records={cards} {...(t.kind === 'chat' ? { chatId: t.id } : { userId: t.id })} />)}
+          <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">To: {to.map((t) => t.name).join(', ')}</p>
+          {cards.length > 0 && to.map((t) => <CantOpenNote key={targetKey(t)} records={cards} {...(t.kind === 'chat' ? { chatId: t.id } : { userId: t.id })} />)}
         </div>
       )}
       <DialogFooter>

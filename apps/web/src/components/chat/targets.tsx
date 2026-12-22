@@ -16,8 +16,12 @@ export interface Target {
   id: string;
   name: string;
   group: boolean;
+  /** A one-to-one chat's other person. */
+  personId: string | null;
 }
-export const sameTarget = (a: Target, b: Target) => a.kind === b.kind && a.id === b.id;
+/** The same for a person whether or not there's a chat with them yet: one can start while this is open. */
+export const targetKey = (t: Target) => t.personId ?? t.id;
+export const sameTarget = (a: Target, b: Target) => targetKey(a) === targetKey(b);
 
 /** The chat to send to, starting one with a person the first time. */
 export const targetChatId = async (t: Target) => (t.kind === 'chat' ? t.id : (await api<ChatDetail>('/chats/direct', { method: 'POST', body: { userId: t.id } })).id);
@@ -34,8 +38,8 @@ export function TargetPicker({ id, selected, onToggle, onSearch, multiple = fals
   const withChat = new Set(list.map((c) => c.personId));
   const q = search.trim().toLowerCase();
   const all: Target[] = [
-    ...list.map((c): Target => ({ kind: 'chat', id: c.id, name: c.name, group: c.kind === 'group' })),
-    ...(people.data?.people ?? []).filter((p) => !withChat.has(p.id)).map((p): Target => ({ kind: 'person', id: p.id, name: p.name, group: false })),
+    ...list.map((c): Target => ({ kind: 'chat', id: c.id, name: c.name, group: c.kind === 'group', personId: c.personId })),
+    ...(people.data?.people ?? []).filter((p) => !withChat.has(p.id)).map((p): Target => ({ kind: 'person', id: p.id, name: p.name, group: false, personId: p.id })),
   ];
   const targets = all.filter((t) => t.name.toLowerCase().includes(q));
   const failed = chats.error ?? people.error;
@@ -68,7 +72,7 @@ export function TargetPicker({ id, selected, onToggle, onSearch, multiple = fals
             const on = selected.some((s) => sameTarget(s, t));
             return (
               <button
-                key={`${t.kind}:${t.id}`}
+                key={targetKey(t)}
                 type="button"
                 aria-pressed={on}
                 onClick={() => onToggle(t)}

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
 import { NotFound } from '@/components/states';
-import { sessionQuery } from '@/lib/session';
+import { forgetEverything, sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
@@ -56,6 +56,7 @@ const loginRoute = createRoute({
   }),
   beforeLoad: async ({ context }) => {
     if (await context.queryClient.ensureQueryData(sessionQuery)) throw redirect({ to: '/' });
+    forgetEverything(context.queryClient);
   },
   component: LoginPage,
 });
