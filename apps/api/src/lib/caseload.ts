@@ -127,7 +127,8 @@ async function withSessions(q: DbClient, staff: CaseloadStaff, today: string, ti
     return {
       ...r,
       listed: isListed,
-      group: st.length || s?.typed_standing || often ? 'regular' : s?.own ? 'no_standing' : s && (s.covers || s.next_on) ? 'coverage' : 'idle',
+      // Only them, and so far only covered: still their client, so it can be switched.
+      group: st.length || s?.typed_standing || often ? 'regular' : s?.own || (r.keep && s?.covers) ? 'no_standing' : s && (s.covers || s.next_on) ? 'coverage' : 'idle',
       standing: st,
       weeksSeen: weeks.length,
       lastOn: s?.last_on ?? null,

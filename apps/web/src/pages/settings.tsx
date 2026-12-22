@@ -252,15 +252,17 @@ export function SchedulingSettingsPage() {
                 disabled={save.isPending}
                 onSave={(resumeReminderDays) => save.mutate({ resumeReminderDays })}
               />
-              <div className="flex items-center justify-between gap-4">
-                <div className="min-w-0">
+              <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 max-md:flex-col">
+                <div className="min-w-0 space-y-0.5">
                   <HelpTarget help={SETTINGS_HELP.regularWeeks}>
-                    <Label htmlFor="setting-regular-weeks">Regular client without a standing session</Label>
+                    <Label htmlFor="setting-regular-weeks">Regular without a standing session</Label>
                   </HelpTarget>
-                  <p className="text-xs text-muted-foreground">Counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.</p>
+                  <p className="text-sm text-muted-foreground">
+                    Also counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.
+                  </p>
                 </div>
                 <Select value={String(settings.data.regularWeeks)} onValueChange={(v) => save.mutate({ regularWeeks: Number(v) })} disabled={save.isPending}>
-                  <SelectTrigger id="setting-regular-weeks" className="w-36 shrink-0">
+                  <SelectTrigger id="setting-regular-weeks" className="w-36 shrink-0 max-md:w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

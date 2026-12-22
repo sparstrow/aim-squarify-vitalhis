@@ -16,6 +16,7 @@
 - Therapists' own requests are asked on the day they send them.
 - **Part of a day:** when the first and last day are the same, **Part of the day** offers one or more time blocks (typed From / To on 15-minute steps, or **Until end of day** for the last To), up to 8. **Add another time** adds a block at the first free hour from 9 AM; blocks can't overlap. E.g. "off 9–10 AM and after 2 PM" is one entry with two blocks. Lists read "Wed, Dec 9, 2026 · 9:00 AM – 10:00 AM, 2:00 PM – end of day" instead of "1 day".
 - **Sessions booked then:** an amber **"3 sessions booked then"** badge on a request (Requests list, the therapist's own list) and on the profile's Time off row counts the staff member's sessions during it — inside its time blocks for part of a day — so they can be moved before it's approved. A count only, no session details; none on declined entries, and 0 once the time off is over.
+- **Covered:** when somebody else already has some of those sessions ([coverage](../session-type/README.md)), the badge reads **"2 sessions still booked, 3 covered"**, and a green **"All 5 sessions covered"** once none are left. Cancelled sessions don't count. **Find cover** (Plan schedules) opens [Sick-day cover](../sick-day-cover/README.md) for that person on the next day they still have a session.
 - **Away now** shows on approved time off covering today, and for part of a day only while the current time is inside one of its blocks.
 - **Calendars show when someone can't work**, from their weekly hours (Availability tab: the schedule whose dates cover that day) and time off:
   - Hours outside their weekly hours: red diagonal hatching. A day with no hours: hatched and labelled **Not working**.
@@ -43,7 +44,7 @@ Shared: `packages/shared/src/staff-profile.ts` (schemas, `availabilityConflict`,
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. Every time-off entry returned anywhere carries `bookedSessions` (count). |
+| GET | `/api/time-off/mine` | `time_off.request` | `{ staff, timeOff }`: the linked staff and their entries, newest start first. Every time-off entry returned anywhere carries `bookedSessions` and `coveredSessions` (counts) and `nextBookedOn`. |
 | POST | `/api/time-off/mine` | `time_off.request` | Body `{ staffId?, kind, startsOn, endsOn, hours?: [{ start, end }], note? }` (times `HH:MM`, single day only, no overlaps; 400 otherwise). 201, status `pending`. 409 `not_linked` without a linked staff member; 400 `staff_required` when linked to several and none is chosen. |
 | DELETE | `/api/time-off/mine/:id` | `time_off.request` | Withdraw. 204. 409 `already_decided` once decided. 404 for someone else's. |
 | GET | `/api/time-off/requests/summary` | `time_off.approve` | `{ pending }`, for the nav badge. |

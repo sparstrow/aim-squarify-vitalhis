@@ -9,13 +9,13 @@ export const CASELOAD_HELP = {
   },
   regular: {
     title: 'Regular clients',
-    body: 'They have a standing session with this therapist. When the setting Regular client is on (Settings, Scheduling rules), clients seen in enough of the last 4 weeks count too, even without a standing session.',
+    body: 'They have a standing session with this therapist. When the setting Regular without a standing session is on (Settings, Scheduling rules), clients seen in enough of the last 4 weeks count too, even without a standing session.',
     note: 'Coverage never makes a client regular.',
   },
   noStanding: {
     title: 'No standing session',
     body: 'They had sessions together in the last 4 weeks, or have some ahead, that weren’t coverage, but there’s no standing session. If it’s a weekly session, add it to the client’s standing sessions and they move to Regular clients.',
-    note: 'A cancelled session counts: the time is still theirs.',
+    note: 'A cancelled session counts: the time is still theirs. Clients marked Only them are here too, even if they were only covered.',
   },
   coverage: {
     title: 'Coverage only',

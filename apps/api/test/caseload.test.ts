@@ -298,6 +298,11 @@ describe('which clients are really theirs', () => {
     expect((await caseload('Vi')).rows).toMatchObject([{ clientName: 'Client a', group: 'coverage', coverage: { count: 1, for: ['Shay'] } }]);
   });
 
+  it('a client marked Only them can be switched even when only covered', async () => {
+    await seenOn('Shay', 'a', -5, 'Coverage');
+    expect(await groups('Shay')).toEqual([['Client a', 'no_standing', true], ['Client b', 'idle', true]]);
+  });
+
   it('the setting is off by default; on, enough weeks make a client regular, and coverage never does', async () => {
     for (const d of [-3, -10, -24]) await seenOn('Vi', 'a', d);
     for (const d of [-3, -10, -17, -24]) await seenOn('Vi', 'b', d, 'Coverage');

@@ -117,6 +117,7 @@ export interface TimeOffRow {
   created_by: string | null;
   booked_sessions: number;
   covered_sessions: number;
+  next_booked_on: string | null;
   requested_on: string;
   notice_days: number;
   approved_on: string | null;
@@ -152,12 +153,15 @@ const sqlLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const timeOffBookedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, rules, 'e.clockify_user_id = st.clockify_user_id');
 /** Their sessions during time off `t` that somebody else already has. */
 const timeOffCoveredSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, rules, `e.clockify_user_id IS DISTINCT FROM st.clockify_user_id AND ${coveredStaffSql('e')} = st.id`);
-const duringTimeOffSql = (timeZone: string, rules: NameRules, whose: string) => {
+/** The first day from today on that they still have a session booked during time off `t`, or null. */
+const timeOffNextBookedSql = (timeZone: string, rules: NameRules) =>
+  duringTimeOffSql(timeZone, rules, 'e.clockify_user_id = st.clockify_user_id AND e.start_at >= now()', `to_char(min(e.start_at AT TIME ZONE ${sqlLiteral(timeZone)}), 'YYYY-MM-DD')`, 'NULL');
+const duringTimeOffSql = (timeZone: string, rules: NameRules, whose: string, pick = 'count(*)::int', none = '0') => {
   const tz = sqlLiteral(timeZone);
   const localStart = `(e.start_at AT TIME ZONE ${tz})`;
   const localEnd = `(coalesce(e.end_at, e.start_at + interval '1 minute') AT TIME ZONE ${tz})`;
-  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN 0 ELSE (
-      SELECT count(*)::int
+  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN ${none} ELSE (
+      SELECT ${pick}
         FROM staff st
         JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id
              AND e.start_at >= t.starts_on::timestamp AT TIME ZONE ${tz} AND e.start_at < (t.ends_on + 1)::timestamp AT TIME ZONE ${tz}
@@ -182,6 +186,7 @@ export const timeOffColumns = (timeZone: string, rules: NameRules) => `t.id, t.k
        ${timeOffHoursSql('t')} AS hours,
        ${timeOffBookedSql(timeZone, rules)} AS booked_sessions,
        ${timeOffCoveredSql(timeZone, rules)} AS covered_sessions,
+       ${timeOffNextBookedSql(timeZone, rules)} AS next_booked_on,
        to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
        (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
        CASE WHEN t.status = 'approved' THEN to_char(coalesce(t.approved_on, (t.decided_at AT TIME ZONE ${sqlLiteral(timeZone)})::date), 'YYYY-MM-DD') END AS approved_on,
@@ -203,6 +208,7 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   hours: r.hours,
   bookedSessions: r.booked_sessions,
   coveredSessions: r.covered_sessions,
+  nextBookedOn: r.next_booked_on,
   requestedOn: r.requested_on,
   noticeDays: r.notice_days,
   note: r.note,

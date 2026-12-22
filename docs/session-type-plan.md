@@ -1,6 +1,10 @@
 # Plan: session type, coverage and the therapist's Clients tab
 
-Agreed in discussion on 2026-12-22. Nothing here is built yet. Each step ships on its own, is tried in the demo clinic and committed before the next one starts.
+Agreed in discussion on 2026-12-22. **Built**: see [session-type](session-type/README.md) and [caseload](caseload/README.md) for how it works now. What changed while building:
+- A session that belongs to a standing session takes its type from that first, before the saved field.
+- "Occasional" became **No standing session**. Only a standing session makes a client regular; counting "n of the last 4 weeks" is a setting, off by default, because so many therapists were away over the holidays.
+- A draft published without a standing session behind it stays Not set.
+- Clients marked Only them can always be switched, even when they were only covered.
 
 ## Why
 - The Clients tab lists only the clients a therapist was put on by hand. In the live app, one therapist had five clients who came nearly every week and weren't on it, so a handover would miss them.

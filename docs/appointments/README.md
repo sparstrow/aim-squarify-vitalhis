@@ -37,6 +37,7 @@ Users with `appointments.edit` get a checkbox column. Tick rows (Shift-click tic
 - **Billable:** billable or non-billable. Everything about billable (here, in the list, when booking or editing, and in tag names) needs `billing.status`; see [access](../access/README.md#billable-or-non-billable).
 - **Client & service:** moves every selected session to that client (and service, or none).
 - **Location / Room:** sets a value, or clears it when left empty.
+- **Session type:** One-time, Coverage (with who was covered) or Not set ([session type](../session-type/README.md)).
 - **Status:** sets the Session Status (hidden when `CLOCKIFY_STATUS_FIELD_ID` is not configured). Changes only the status unless the [cancellation policy](../cancellation-policy/README.md) is on.
 - **Tags:** add these tags, remove these tags, or replace all tags with these (none = remove all).
 

@@ -99,7 +99,7 @@ export function describeNotification(n: Notification): { title: string; problem:
     const many = (n.notOffered?.sessions ?? 1) !== 1;
     return {
       title: `${n.subject.name} was booked for ${n.service!.name}`,
-      problem: `${many ? 'Sessions were' : 'A session was'} booked for ${n.service!.name}, which isn’t on their services for ${many ? 'those days' : 'that day'}. Add it if they offer it now, or Ignore it if this was a one-off, such as coverage. If the session is under the wrong service, correct it and this closes by itself.`,
+      problem: `${many ? 'Sessions were' : 'A session was'} booked for ${n.service!.name}, which isn’t on their services for ${many ? 'those days' : 'that day'}. Add it if they offer it now, or Ignore it if this was a one-off. If it was coverage, set its Session type to Coverage and this closes by itself. If the session is under the wrong service, correct it and this closes too.`,
     };
   }
   if (n.kind === 'client_left') {

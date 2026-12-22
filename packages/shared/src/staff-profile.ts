@@ -362,6 +362,8 @@ export const timeOffSchema = z.object({
   bookedSessions: z.number().int(),
   /** Their sessions during it that somebody else already has (coverage). Count only; 0 once it's over. */
   coveredSessions: z.number().int(),
+  /** The next day during it they still have a session on, where cover is needed first. */
+  nextBookedOn: z.string().nullable(),
   /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */
   requestedOn: z.string(),
   /** Days between asking (requestedOn) and its first day: under the clinic's notice days is short notice. */

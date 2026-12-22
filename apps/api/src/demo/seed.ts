@@ -426,6 +426,11 @@ await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday,
 await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
 await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
 await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+// Grace is off the week after next: Omar already has Ella's Tuesday, and Thursday still needs someone.
+const graceWeek = addDays(nextMonday, 7);
+await timeOff('Grace Kim', 'vacation', dayOf(graceWeek, 2), dayOf(graceWeek, 4), 'approved', null);
+await entry('EF', 'ABA Direct - In home', 'Omar Haddad', dayOf(graceWeek, 2), '15:00', 120, null, null, { status: 'Scheduled', type: 'Coverage', covers: 'Grace Kim' });
+await entry('EF', 'ABA Direct - In home', 'Grace Kim', dayOf(graceWeek, 4), '15:00', 120, null, null, { status: 'Scheduled', type: 'Standing' });
 // A sick call today, for "Also off" on sick-day cover.
 await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,

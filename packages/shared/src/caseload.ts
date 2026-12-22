@@ -13,7 +13,7 @@ const isoDate = z.iso.date();
 /**
  * What a client is to the therapist, for one service:
  * - regular: a standing session with them, or (when the clinic's setting is on) seen most weeks;
- * - no_standing: sessions that weren't coverage, but no standing session;
+ * - no_standing: sessions that weren't coverage (or any, when only they may see the client), but no standing session;
  * - coverage: only ever stood in for someone else;
  * - idle: listed for them, with no session lately or ahead.
  */

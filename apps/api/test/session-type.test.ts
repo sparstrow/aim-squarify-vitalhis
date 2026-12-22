@@ -355,8 +355,8 @@ describe('who covers whom', () => {
   });
 
   it('time off says how many are still booked and how many are covered', async () => {
-    const list = (await send('GET', `/api/staff/${staff.Cat}/time-off`)).json().timeOff as { id: string; bookedSessions: number; coveredSessions: number }[];
-    expect(list.find((x) => x.id === off)).toMatchObject({ bookedSessions: 1, coveredSessions: 1 });
+    const list = (await send('GET', `/api/staff/${staff.Cat}/time-off`)).json().timeOff as { id: string; bookedSessions: number; coveredSessions: number; nextBookedOn: string | null }[];
+    expect(list.find((x) => x.id === off)).toMatchObject({ bookedSessions: 1, coveredSessions: 1, nextBookedOn: D() });
   });
 
   it('sick-day cover lists what’s covered, and who covered the client before', async () => {

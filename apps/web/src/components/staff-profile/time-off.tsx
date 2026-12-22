@@ -124,12 +124,12 @@ export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' |
   );
 }
 
-/** To the sick-day cover page, on the first day still ahead. Only while sessions are still booked. */
-export function FindCoverLink({ staffId, t }: { staffId: string; t: Pick<TimeOff, 'bookedSessions' | 'status' | 'startsOn'> }) {
+/** To the sick-day cover page, on the next day they still have a session. */
+export function FindCoverLink({ staffId, t }: { staffId: string; t: Pick<TimeOff, 'nextBookedOn' | 'status'> }) {
   const canPlan = useCan('schedule.plan');
-  if (!canPlan || !t.bookedSessions || t.status === 'declined') return null;
+  if (!canPlan || !t.nextBookedOn || t.status === 'declined') return null;
   return (
-    <Link to="/cover" search={{ staff: staffId, date: t.startsOn > todayIso() ? t.startsOn : todayIso() }} className="text-xs font-normal text-primary underline-offset-4 hover:underline">
+    <Link to="/cover" search={{ staff: staffId, date: t.nextBookedOn }} className="text-xs font-normal text-primary underline-offset-4 hover:underline">
       Find cover
     </Link>
   );

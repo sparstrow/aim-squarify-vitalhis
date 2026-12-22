@@ -7,6 +7,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - How many sessions need cover, and how many have nobody free.
 - The therapist's own time off recorded for the day, or a note that none is, with a link to their Time off tab (recording it keeps them off other people's lists).
 - **Also off:** the others with time off that day, approved or asked for.
+- **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
 - How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
 
 **The sessions listed:**
@@ -16,6 +17,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 
 **Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
+- Someone who covered this client in the last year shows **Covered them 3 times, last Dec 8**.
 - **Almost fits** (closed until opened): one kind of thing in the way, said in words.
 - Everyone else is only counted.
 
@@ -51,8 +53,8 @@ Shared: `packages/shared/src/cover.ts`.
 | `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its candidates. Read-only. `404` for an unknown therapist. |
 
 ## Access & audit
-- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.
-- The therapist and day travel in the request body, never the URL.
+- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients, covered? }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.
+- The therapist and day go to the server in the request body. The page can be opened with them (`/cover?staff=<id>&date=`), from **Find cover** on time off: a staff id and a day, no client data.
 - Time off is shown as who, which hours and whether it's approved: no kind or note.
 
 ## Notes

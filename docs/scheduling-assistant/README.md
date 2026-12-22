@@ -49,6 +49,7 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
   - **standing sessions** (the default): each standing session in effect on its day that week;
     A client only gets a session on a day they are receiving service: not before their **start date**, not after their **last day**, and not while their care status is **On hold** or **Discharged**. The same rules apply when the "Make sessions ahead" job builds weeks ([auto-sessions](../auto-sessions/README.md)); the other sources are not filtered this way.
   - **a copy of last week in Clockify**: last week's client sessions a week later, start rounded to 5 minutes and length to whole 5 minutes; non-client work (no client service) and sessions past midnight are left out;
+    One-time sessions are left out of either copy, and coverage goes back to the therapist who was covered ([session type](../session-type/README.md));
   - **a copy of an earlier draft**, same days and times;
   - **empty**.
   A candidate that's already in Clockify that week (same client project, therapist, service and start, e.g. from a weekly series) isn't drafted; the toast says how many were "already in Clockify". Sessions that fall in a [clinic holiday](../holidays/README.md) are also left out (`closed` count), existing drafts show a `clinic_closed` warning, and publishing refuses closed sessions.
