@@ -109,6 +109,7 @@ export function Composer({
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight + 2, 160)}px`;
+    el.style.overflowY = el.scrollHeight + 2 > 160 ? 'auto' : 'hidden';
   }, [text]);
 
   // "@pri" before the cursor: offer the people in the chat.

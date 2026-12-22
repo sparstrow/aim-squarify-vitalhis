@@ -2151,7 +2151,7 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Open Team chat in the sidebar. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
-        shot: { src: 'chat-list.png', caption: 'The list of chats. The number is how many messages you haven’t read.' },
+        shot: { src: 'chat-list.png', caption: 'The list of chats, with VitalHIS AI pinned at the top.' },
       },
       {
         text: 'To ask about the schedule, click VitalHIS AI at the top of the list. It looks things up in VitalHIS and answers from what you can already see. Only you see that chat, and it’s cleared when you sign out. If it isn’t there, it’s turned off or your role can’t use it.',
