@@ -1,0 +1,445 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_GRANTS } from '@vitalhis/shared';
+import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
+import { runClockifySync } from '../src/clockify/sync.ts';
+import { createApiKey } from '../src/auth/api-keys.ts';
+import { createUser } from '../src/users/create.ts';
+import { CSRF, setup, signIn, type TestCtx } from './helpers.ts';
+
+const WS = 'ws-conn';
+const LOC = 'cf-loc';
+const ROOM = 'cf-room';
+const STATUS = 'cf-status';
+
+const PROJECTS = [
+  { id: 'p1', name: 'Client Alpha (CA)' },
+  { id: 'p2', name: 'Client Beta (CB)' },
+];
+/** A client archived in Clockify: not in the active list, but old sessions still point at it. */
+const ARCHIVED = { id: 'p0', name: 'Old Client (OC)' };
+const TASKS: Record<string, { id: string; name: string }[]> = {
+  p1: [{ id: 't1', name: 'Speech Therapy - Clinic' }],
+  p2: [
+    { id: 't2', name: 'OT - Clinic' },
+    { id: 't3', name: 'OT - In home' },
+  ],
+};
+const TAGS = [
+  { id: 'g1', name: 'in-person' },
+  { id: 'g2', name: 'Cancellation' },
+];
+
+/** One Clockify entry, kept in both shapes Clockify uses: the report's and the core API's. */
+interface Stored {
+  id: string;
+  description: string;
+  projectId: string;
+  taskId: string | null;
+  billable: boolean;
+  tagIds: string[];
+  start: string;
+  end: string;
+  custom: { customFieldId: string; value: unknown }[];
+  isLocked?: boolean;
+}
+
+class FakeClockify implements ClockifyClient {
+  entries = new Map<string, Stored>();
+  updates: { id: string; body: EntryUpdate }[] = [];
+  failWrite: ClockifyError | null = null;
+  deleted: string[] = [];
+  creates: { userId: string; body: EntryUpdate }[] = [];
+  /** Fails the nth create (1-based) of the next request with this error. */
+  failCreate: { nth: number; err: ClockifyError } | null = null;
+  seq = 0;
+
+  async listWorkspaces() {
+    return [{ id: WS, name: 'Clinic' }];
+  }
+  async listCustomFields() {
+    return [{ id: STATUS, name: 'Session Status', type: 'DROPDOWN_SINGLE', status: 'VISIBLE', allowedValues: ['Scheduled', 'Cancellation'], defaultValue: 'Scheduled' }];
+  }
+  async detailedReport() {
+    return [...this.entries.values()].map((e) => ({
+      _id: e.id,
+      description: e.description,
+      userId: 'u1',
+      userName: 'Therapist One',
+      projectId: e.projectId,
+      projectName: [...PROJECTS, ARCHIVED].find((p) => p.id === e.projectId)!.name,
+      taskId: e.taskId,
+      taskName: e.taskId ? Object.values(TASKS).flat().find((t) => t.id === e.taskId)!.name : null,
+      billable: e.billable,
+      // The report gives local times; the core API gives UTC.
+      timeInterval: { start: e.start.replace('Z', '+00:00'), end: e.end.replace('Z', '+00:00'), duration: (Date.parse(e.end) - Date.parse(e.start)) / 1000 },
+      rate: 16000,
+      amount: e.billable ? Math.round((16000 * (Date.parse(e.end) - Date.parse(e.start))) / 3_600_000) : 0,
+      tags: e.tagIds.map((id) => ({ _id: id, name: TAGS.find((t) => t.id === id)!.name })),
+      customFields: [...e.custom].reverse(),
+      isLocked: !!e.isLocked,
+    }));
+  }
+  async getEntry(_ws: string, id: string): Promise<ApiEntry> {
+    const e = this.entries.get(id);
+    if (!e) throw new ClockifyError('This session no longer exists in Clockify.', 404);
+    return {
+      id: e.id,
+      description: e.description,
+      projectId: e.projectId,
+      taskId: e.taskId,
+      billable: e.billable,
+      tagIds: [...e.tagIds].reverse(),
+      isLocked: !!e.isLocked,
+      timeInterval: { start: e.start, end: e.end },
+      customFieldValues: e.custom.map((c) => ({ ...c, name: 'x', type: 'TXT' })),
+    };
+  }
+  async updateEntry(_ws: string, id: string, body: EntryUpdate) {
+    if (this.failWrite) throw this.failWrite;
+    this.updates.push({ id, body });
+    const e = this.entries.get(id)!;
+    Object.assign(e, { description: body.description, projectId: body.projectId, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+  }
+  async createEntry(_ws: string, userId: string, body: EntryUpdate): Promise<ApiEntry> {
+    this.creates.push({ userId, body });
+    if (this.failCreate && this.creates.length === this.failCreate.nth) throw this.failCreate.err;
+    const id = `new${++this.seq}`;
+    this.entries.set(id, { id, description: body.description, projectId: body.projectId!, taskId: body.taskId, billable: body.billable, tagIds: body.tagIds, start: body.start, end: body.end, custom: body.customFields });
+    return this.getEntry(_ws, id);
+  }
+  async listProjects() {
+    return PROJECTS;
+  }
+  async listTasks(_ws: string, projectId: string) {
+    return TASKS[projectId] ?? [];
+  }
+  async deleteEntry(_ws: string, id: string) {
+    if (this.failWrite) throw this.failWrite;
+    if (!this.entries.delete(id)) throw new ClockifyError('This session no longer exists in Clockify.', 404);
+    this.deleted.push(id);
+  }
+  async listTags() {
+    return TAGS;
+  }
+  async listProjectsForSync() {
+    return [];
+  }
+}
+
+const pw = 'password-1234';
+const DUET = { email: 'duet@example.test', name: 'Duet', role: 'assistant' as const, password: pw };
+const OWNER = { email: 'owner@example.test', name: 'Owner', role: 'owner' as const, password: pw };
+
+let t: TestCtx;
+let key: string;
+let staffId: string;
+let clientId: string;
+const fake = new FakeClockify();
+
+/** A day this many days from now (clinic time is close enough: sessions are at midday). */
+const dayAt = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const SOON = dayAt(10);
+
+const rpc = (method: string, params?: object, headers: Record<string, string> = { authorization: `Bearer ${key}` }) =>
+  t.app.inject({ method: 'POST', url: '/api/mcp', headers, payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) } });
+async function use(name: string, args: object = {}) {
+  const res = await rpc('tools/call', { name, arguments: args });
+  expect(res.statusCode).toBe(200);
+  const { result, error } = res.json();
+  if (error) return { error: error.message as string };
+  const text = result.content[0].text as string;
+  return result.isError ? { error: text } : JSON.parse(text);
+}
+const toolNames = async () => (await rpc('tools/list')).json().result.tools.map((x: { name: string }) => x.name) as string[];
+const sessionId = async (clockifyId: string) => (await t.db.query(`SELECT id FROM clockify_time_entries WHERE clockify_id = $1`, [clockifyId])).rows[0].id as string;
+
+beforeAll(async () => {
+  t = await setup(
+    { CLOCKIFY_API_KEY: 'k', CLOCKIFY_WORKSPACE_IDS: WS, CLOCKIFY_LOCATION_FIELD_ID: LOC, CLOCKIFY_ROOM_FIELD_ID: ROOM, CLOCKIFY_STATUS_FIELD_ID: STATUS },
+    { requestClockifySync: async () => undefined },
+    fake,
+  );
+  for (const u of [DUET, OWNER]) await createUser(t.db, u, { userId: null, via: 'cli' });
+  key = (await createApiKey(t.db, { email: DUET.email, name: 'Duet' })).key;
+});
+afterAll(async () => t?.close());
+
+beforeEach(async () => {
+  fake.entries.clear();
+  fake.creates = [];
+  fake.updates = [];
+  fake.deleted = [];
+  fake.entries.set('e1', { id: 'e1', description: 'Private session notes', projectId: 'p1', taskId: 't1', billable: true, tagIds: [], start: `${SOON}T16:00:00Z`, end: `${SOON}T17:00:00Z`, custom: [{ customFieldId: STATUS, value: 'Scheduled' }] });
+  // Sessions booked by an earlier test are gone.
+  await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id <> 'e1'`);
+  await runClockifySync({ db: t.db, config: t.config, client: fake }, { trigger: 'manual' });
+  await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p1', 'Client Alpha (CA)') ON CONFLICT DO NOTHING`, [WS]);
+  staffId = (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id;
+  clientId = (await t.db.query(`SELECT id FROM clients WHERE clockify_project_id = 'p1'`)).rows[0].id;
+});
+
+describe('connecting', () => {
+  it('takes an API key only, without the browser header', async () => {
+    expect((await rpc('ping', undefined, {})).statusCode).toBe(401);
+    expect((await rpc('ping', undefined, { authorization: 'Bearer nope' })).statusCode).toBe(401);
+    expect((await rpc('ping', undefined, await signIn(t, OWNER.email, pw))).statusCode).toBe(401);
+    expect((await rpc('ping')).json()).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
+    // Every other route still needs the header.
+    expect((await t.app.inject({ method: 'POST', url: '/api/clients/query', headers: { authorization: `Bearer ${key}` }, payload: {} })).statusCode).toBe(403);
+  });
+
+  it('answers the handshake', async () => {
+    const r = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } })).json().result;
+    expect(r.protocolVersion).toBe('2025-06-18');
+    expect(r.capabilities).toEqual({ tools: {} });
+    const note = await t.app.inject({ method: 'POST', url: '/api/mcp', headers: { authorization: `Bearer ${key}` }, payload: { jsonrpc: '2.0', method: 'notifications/initialized' } });
+    expect(note.statusCode).toBe(202);
+    expect((await t.app.inject({ method: 'GET', url: '/api/mcp', headers: { authorization: `Bearer ${key}` } })).statusCode).toBe(405);
+  });
+
+  it('offers what the role allows, and never a delete', async () => {
+    const all = await toolNames();
+    expect(all).toEqual(expect.arrayContaining(['add_sessions', 'change_session', 'update_client', 'save_client_contact']));
+    expect(all.some((n) => /delete|remove/.test(n))).toBe(false);
+
+    const owner = await signIn(t, OWNER.email, pw);
+    const setRole = (assistant: readonly string[]) => t.app.inject({ method: 'PUT', url: '/api/roles', headers: { ...owner, ...CSRF }, payload: { grants: { assistant } } });
+    expect((await setRole(DEFAULT_GRANTS.assistant.filter((p) => p !== 'clients.edit'))).statusCode).toBe(200);
+    expect(await toolNames()).not.toContain('update_client');
+    expect((await use('update_client', { clientId, noticeBeforeChange: true })).error).toMatch(/isn’t available/);
+    await setRole(DEFAULT_GRANTS.assistant);
+  });
+});
+
+describe('sessions', () => {
+  it('finds sessions in clinic time, with billable and without the session’s notes', async () => {
+    const r = await use('find_sessions', { from: SOON, to: SOON });
+    expect(r.total).toBe(1);
+    expect(r.sessions[0]).toMatchObject({ date: SOON, client: 'Client Alpha (CA)', billable: true });
+    expect(JSON.stringify(r)).not.toMatch(/Private/);
+  });
+
+  it('books a session as the assistant, set as not billable', async () => {
+    const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', billable: false, sessions: [{ date: dayAt(11), start: '10:00', end: '11:00' }] });
+    expect(r).toMatchObject({ saved: true, created: 1 });
+    expect(fake.creates[0]!.body.billable).toBe(false);
+    const { rows } = await t.db.query(`SELECT u.email FROM audit_log a JOIN users u ON u.id = a.actor_user_id WHERE a.action = 'appointment.created' ORDER BY a.id DESC LIMIT 1`);
+    expect(rows[0].email).toBe(DUET.email);
+  });
+
+  it('holds back every session of a booking when one has a warning', async () => {
+    const [s] = (await use('find_sessions', { from: SOON, to: SOON })).sessions;
+    const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date: dayAt(12), start: '10:00', end: '11:00' }, { date: s.date, start: s.start, end: s.end }] });
+    expect(r).toMatchObject({ saved: false, heldBack: true });
+    expect(r.warnings).toEqual([`${s.date} ${s.start}: The therapist already has a session then`]);
+    expect(fake.creates).toHaveLength(0);
+  });
+
+  it('cancels by status and sets billable, keeping the rest', async () => {
+    const id = await sessionId('e1');
+    const r = await use('change_session', { sessionId: id, status: 'Cancellation', billable: false });
+    expect(r).toMatchObject({ saved: true, session: { status: 'Cancellation', billable: false, date: SOON } });
+    expect(fake.updates[0]!.body).toMatchObject({ projectId: 'p1', taskId: 't1', description: 'Private session notes' });
+    expect(new Date(fake.updates[0]!.body.start).toISOString()).toBe(`${SOON}T16:00:00.000Z`);
+    expect(fake.deleted).toEqual([]);
+  });
+
+  it('holds back a move the family wants to hear about first, but not one without warnings', async () => {
+    const id = await sessionId('e1');
+    await t.db.query(`UPDATE clients SET notice_before_change = true WHERE id = $1`, [clientId]);
+    expect(await use('change_session', { sessionId: id, date: dayAt(13) })).toMatchObject({ saved: false, heldBack: true });
+    expect(fake.updates).toHaveLength(0);
+    await t.db.query(`UPDATE clients SET notice_before_change = false WHERE id = $1`, [clientId]);
+    expect(await use('change_session', { sessionId: id, date: dayAt(13) })).toMatchObject({ saved: true, session: { date: dayAt(13) } });
+  });
+
+  it('names fields, not values, when the input is wrong', async () => {
+    const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', sessions: [{ date: 'Secret Name', start: '10:00', end: '11:00' }] });
+    expect(r.error).toBe('Check these fields: sessions.0.date.');
+  });
+});
+
+describe('clients', () => {
+  it('finds, reads and edits a client and their contacts', async () => {
+    expect((await use('find_clients', { search: 'alpha' })).clients[0]).toMatchObject({ clientId, name: 'Client Alpha (CA)' });
+    expect(await use('update_client', { clientId, noticeBeforeChange: true })).toEqual({ saved: true, changed: ['noticeBeforeChange'] });
+    await use('update_client', { clientId, noticeBeforeChange: false });
+
+    expect(await use('save_client_contact', { clientId, name: 'Pat Example', phone: '905-555-0100' })).toEqual({ saved: true });
+    const [c] = (await use('get_client', { clientId })).contacts;
+    await use('save_client_contact', { clientId, contactId: c.contactId, email: 'pat@example.test' });
+    expect((await use('get_client', { clientId })).contacts).toEqual([{ ...c, email: 'pat@example.test' }]);
+  });
+
+  it('holds back a last day or a discharge while sessions are still booked', async () => {
+    expect(await use('update_client', { clientId, lastDay: dayAt(5) })).toMatchObject({ saved: false, warnings: [`Booked sessions after ${dayAt(5)}: 1`] });
+    expect(await use('update_client', { clientId, careStatus: 'discharged' })).toMatchObject({ saved: false, warnings: ['Booked sessions ahead: 1'] });
+    expect(await use('update_client', { clientId, startDate: dayAt(12) })).toMatchObject({ saved: false });
+    expect(await use('update_client', { clientId, lastDay: dayAt(20) })).toMatchObject({ saved: true });
+    await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
+    expect(await use('update_client', { clientId, lastDay: dayAt(5) })).toMatchObject({ saved: true });
+  });
+});
+
+describe('planning', () => {
+  let service: string;
+  const base = () => ({ clientId, serviceId: service, staffId, weekday: 2, start: '10:00', minutes: 60, startsOn: dayAt(1) });
+  const standing = async () => (await use('view', { what: 'client_schedule', id: clientId })).standing as { id: string; endsOn: string | null; start: string }[];
+
+  beforeEach(async () => {
+    await t.db.query(`INSERT INTO services (workspace_id, name, kind) SELECT $1, 'Speech Therapy - Clinic', 'client' WHERE NOT EXISTS (SELECT 1 FROM services WHERE name = 'Speech Therapy - Clinic')`, [WS]);
+    service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) SELECT $1, $2, 'user' WHERE NOT EXISTS (SELECT 1 FROM client_services WHERE client_id = $1 AND service_id = $2)`, [clientId, service]);
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE clients SET start_date = NULL, last_day = NULL, care_status = 'active' WHERE id = $1`, [clientId]);
+  });
+
+  it('adds a standing session, but not one with a warning', async () => {
+    expect(await use('add_standing_session', base())).toEqual({ saved: true });
+    expect((await use('add_standing_session', { ...base(), start: '10:30' })).error).toMatch(/^Not saved\. .*double-booked/);
+    expect(await standing()).toHaveLength(1);
+    expect((await use('find_standing_sessions', { search: 'alpha' })).total).toBe(1);
+  });
+
+  it('changes and stops one, unless sessions were already made from it', async () => {
+    await use('add_standing_session', base());
+    const [s] = await standing();
+    const ref = { clientId, standingSessionId: s!.id };
+    expect(await use('change_standing_session', { ...ref, start: '11:00' })).toEqual({ saved: true });
+
+    const { rows } = await t.db.query(`INSERT INTO schedule_weeks (week_start, source) VALUES (date_trunc('week', $1::date)::date, 'empty') RETURNING id`, [SOON]);
+    await t.db.query(
+      `INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, clockify_entry_id) VALUES ($1, $2, $3, $4, $5, $6, '11:00', 60, 'e1')`,
+      [rows[0].id, s!.id, clientId, service, staffId, SOON],
+    );
+    const made = { saved: false, heldBack: true, warnings: ['Booked sessions already made from it: 1'] };
+    expect(await use('change_standing_session', { ...ref, start: '12:00' })).toMatchObject(made);
+    expect(await use('change_standing_session', { ...ref, endsOn: dayAt(5) })).toMatchObject(made);
+    expect(await use('change_standing_session', { ...ref, endsOn: dayAt(12) })).toEqual({ saved: true });
+    expect(await standing()).toMatchObject([{ start: '11:00', endsOn: dayAt(12) }]);
+  });
+
+  it('adds a client’s time off only when nothing is booked then', async () => {
+    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, reason: 'vacation' })).toMatchObject({ saved: false, warnings: ['Booked sessions while they’re away: 1'] });
+    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, start: '00:00', end: '01:00', reason: 'other' })).toEqual({ saved: true });
+    expect(await use('add_client_time_off', { clientId, startsOn: dayAt(40), endsOn: dayAt(44), reason: 'vacation' })).toEqual({ saved: true });
+  });
+});
+
+describe('weekly goals and when a client can come', () => {
+  let service: string;
+  const schedule = () => use('view', { what: 'client_schedule', id: clientId });
+  beforeEach(async () => {
+    service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    for (const table of ['standing_sessions', 'client_goals', 'client_availability']) await t.db.query(`UPDATE ${table} SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE draft_sessions SET deleted_at = now()`);
+  });
+
+  it('adds a goal, renews it from a date, changes it and says what the standing sessions give', async () => {
+    const first = await use('save_weekly_goal', { clientId, serviceId: service, unit: 'sessions', amount: 2, startsOn: dayAt(-30) });
+    expect(first).toMatchObject({ saved: true, goal: { goal: '2 sessions a week' }, standingSessionsGive: { booked: 0, of: 2, result: 'short' } });
+    const renewed = await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1.5, sessionMinutes: 45, startsOn: dayAt(5) });
+    expect(renewed.endedInstead).toEqual([{ goalId: first.goal.goalId, goal: '2 sessions a week', endsOn: dayAt(4) }]);
+    const changed = await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 3, endsOn: dayAt(60) });
+    expect(changed.goal).toMatchObject({ goalId: renewed.goal.goalId, startsOn: dayAt(5), endsOn: dayAt(60) });
+    expect((await schedule()).goals).toHaveLength(2);
+
+    expect((await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 1.1 })).error).toBe('Check these fields: amount.');
+    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already has a goal/);
+  });
+
+  it('changes when a client can come, unless a session would no longer fit', async () => {
+    const [s] = (await use('find_sessions', { from: SOON, to: SOON })).sessions;
+    const weekday = new Date(`${SOON}T00:00:00Z`).getUTCDay() || 7;
+    const other = (weekday % 7) + 1;
+    const held = { saved: false, heldBack: true, warnings: ['Booked sessions that would be outside when the client can come: 1'] };
+    // Listing only another day leaves the booked session out; listing both at once is fine.
+    expect(await use('change_client_availability', { clientId, add: [{ weekday: other, start: '09:00', end: '12:00' }] })).toMatchObject(held);
+    expect((await schedule()).availability).toEqual([]);
+    expect(await use('change_client_availability', { clientId, add: [{ weekday: other, start: '09:00', end: '12:00' }, { weekday, start: '08:00', end: '18:00' }] })).toEqual({ saved: true, changed: 0, added: 2 });
+
+    const windows = (await schedule()).availability as { id: string; weekday: number }[];
+    const mine = windows.find((w) => w.weekday === weekday)!.id;
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '09:00' }] })).toMatchObject(held);
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, endsOn: dayAt(3) }] })).toMatchObject(held);
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '19:00' }] })).toEqual({ saved: true, changed: 1, added: 0 });
+    expect((await use('change_client_availability', { clientId, add: [{ weekday, start: '08:00', end: '19:00' }] })).error).toMatch(/already on the list/);
+
+    // A cancelled session doesn't stand in the way.
+    await use('change_session', { sessionId: s.sessionId, status: 'Cancellation' });
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '09:00' }] })).toMatchObject({ saved: true });
+  });
+
+  it('counts a standing session that stops fitting later', async () => {
+    await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
+    await use('change_client_availability', { clientId, add: [{ weekday: 2, start: '09:00', end: '12:00' }] });
+    expect(await use('add_standing_session', { clientId, serviceId: service, staffId, weekday: 2, start: '10:00', minutes: 60, startsOn: dayAt(1) })).toEqual({ saved: true });
+    const [w] = (await schedule()).availability;
+    await use('change_client_availability', { clientId, add: [{ weekday: 4, start: '09:00', end: '12:00' }] });
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: w.id, endsOn: dayAt(90) }] })).toMatchObject({
+      saved: false,
+      warnings: ['Standing sessions that would be outside when the client can come: 1'],
+    });
+  });
+});
+
+describe('looking at the rest', () => {
+  it('shows every view the role covers', async () => {
+    const session = await sessionId('e1');
+    const ids: Record<string, string> = { client: clientId, therapist: staffId, session };
+    const tools = (await rpc('tools/list')).json().result.tools as { name: string; inputSchema: { properties: { what: { enum: string[] } } } }[];
+    const views = tools.find((x) => x.name === 'view')!.inputSchema.properties.what.enum;
+    for (const what of views.filter((v) => v !== 'program')) {
+      const id = ids[what.split('_')[0]!];
+      const r = await use('view', { what, ...(id ? { id } : {}), week: '2027-01-04', from: dayAt(0), to: dayAt(7) });
+      expect(r?.error, what).toBeUndefined();
+    }
+    expect((await use('view', { what: 'client_profile' })).error).toBe('Send the client’s id.');
+    expect((await use('view_notes')).notes).toEqual([]);
+    const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });
+    expect(log.events[0]).toMatchObject({ who: DUET.email, result: 'success' });
+  });
+
+  it('can’t change what it only looks at, or delete anything, even with the key directly', async () => {
+    const x = '00000000-0000-0000-0000-000000000000';
+    const refused: ['POST' | 'PUT' | 'PATCH' | 'DELETE', string][] = [
+      ['PUT', '/api/settings'],
+      ['PUT', '/api/roles'],
+      ['POST', '/api/users'],
+      ['PATCH', `/api/users/${x}`],
+      ['PUT', '/api/notification-settings'],
+      ['PUT', '/api/jobs/auto_sessions'],
+      ['POST', '/api/jobs/auto_sessions/run'],
+      ['POST', '/api/holidays'],
+      ['POST', `/api/time-off/${x}/decision`],
+      ['POST', `/api/hours/${x}/decision`],
+      ['PUT', `/api/clients/${clientId}/price-group`],
+      ['PATCH', `/api/services/${x}`],
+      ['PATCH', `/api/staff/${staffId}`],
+      ['PUT', `/api/locations/${x}`],
+      ['POST', `/api/notes/client/${clientId}`],
+      ['POST', `/api/notes/${x}/invalidate`],
+      ['POST', '/api/schedule/weeks/2027-01-04/publish'],
+      ['POST', '/api/audit-events/export'],
+      ['DELETE', `/api/appointments/${x}`],
+      ['POST', '/api/appointments/bulk-delete'],
+      ['POST', '/api/standing-sessions/bulk-delete'],
+      ['DELETE', `/api/clients/${clientId}/standing-sessions/${x}`],
+      ['DELETE', `/api/clients/${clientId}/contacts/${x}`],
+      ['DELETE', `/api/clients/${clientId}/goals/${x}`],
+      ['DELETE', `/api/clients/${clientId}/availability/${x}`],
+      ['DELETE', `/api/programs/${x}`],
+      ['DELETE', '/api/schedule/weeks/2027-01-04'],
+    ];
+    for (const [method, url] of refused) {
+      const res = await t.app.inject({ method, url, headers: { authorization: `Bearer ${key}`, ...CSRF }, payload: {} });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
+  });
+
+  it('gives View Settings to no other role', async () => {
+    const owner = await signIn(t, OWNER.email, pw);
+    const res = await t.app.inject({ method: 'PUT', url: '/api/roles', headers: { ...owner, ...CSRF }, payload: { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'settings.read'] } } });
+    expect(res.statusCode).toBe(403);
+  });
+});

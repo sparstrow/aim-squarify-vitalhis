@@ -17,6 +17,22 @@ declare module 'fastify' {
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export const CSRF_HEADER = 'x-vitalhis-csrf';
+/** The assistant's connector (docs/assistant-connector). */
+export const CONNECTOR_PATH = '/api/mcp';
+
+/** Changes any signed-in reader can make in the app, which a program only gets to look at. */
+const KEY_VIEW_ONLY = [/^\/api\/notes\/(?!query$|export$)/, /^\/api\/notifications\/:id\/dismiss$/, /^\/api\/table-views/];
+
+/**
+ * What a key can never do, whatever its permissions: delete (planning and editing clients would
+ * otherwise include it), except sessions, which have their own Delete permission; and the changes above.
+ */
+function refusedForKeys(method: string, url: string | undefined): boolean {
+  if (!url || !UNSAFE_METHODS.has(method) || url === CONNECTOR_PATH) return false;
+  if (method === 'DELETE') return url !== '/api/appointments/:id';
+  return url === '/api/standing-sessions/bulk-delete' || KEY_VIEW_ONLY.some((r) => r.test(url));
+}
+
 /** A well-formed key: the prefix and 32 random bytes in base64url. Only these are audited when refused. */
 const API_KEY_SHAPE = /^vhk_[A-Za-z0-9_-]{43}$/;
 
@@ -27,7 +43,8 @@ export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInst
     // CSRF: browsers can't add a custom header to a cross-site request without a
     // CORS preflight, which only our own web origin passes. Together with the
     // SameSite=Strict cookie this blocks forged state-changing requests.
-    if (UNSAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== '1') {
+    // The connector takes API keys only (never the cookie), so there is nothing to forge there.
+    if (UNSAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== '1' && req.routeOptions.url !== CONNECTOR_PATH) {
       throw new HttpError(403, 'csrf_failed', 'Request blocked. Reload the page and try again.');
     }
 
@@ -39,6 +56,10 @@ export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInst
       const found = await lookupApiKey(db, key);
       if (found.status === 'valid') {
         req.auth = { user: found.user, tokenHash: '', apiKeyId: found.keyId };
+        if (refusedForKeys(req.method, req.routeOptions.url)) {
+          await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { reason: 'not_for_keys', route: req.routeOptions.url } });
+          throw forbidden();
+        }
         return;
       }
       // A key that looks real but isn't valid (revoked, expired, account off) is worth a record.
@@ -101,6 +122,15 @@ export function requireAllPermissions(db: Db, permissions: readonly Permission[]
       });
       throw forbidden();
     }
+  };
+}
+
+/** Route guard for looking at a Settings page: whoever manages it, or an account that may only view Settings. */
+export function requireSettingsView(db: Db, manage: readonly Permission[]) {
+  const managing = requireAllPermissions(db, manage);
+  return async (req: FastifyRequest) => {
+    if (req.auth?.user.permissions.includes('settings.read')) return;
+    await managing(req);
   };
 }
 

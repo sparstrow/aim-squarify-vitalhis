@@ -159,7 +159,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
 
   // ─── The scheduling team ───
 
-  app.get('/api/hours/requests', { preHandler: requirePermission(db, 'time_off.approve') }, async () => {
+  app.get('/api/hours/requests', { preHandler: requirePermission(db, ['time_off.approve', 'time_off.read']) }, async () => {
     const [pending, decided] = await Promise.all([
       loadHoursRequests(db, tz, `h.status = 'pending'`, [ws]),
       loadHoursRequests(db, tz, `h.status <> 'pending' AND h.decided_at > now() - make_interval(days => $2)`, [ws, TIME_OFF_DECIDED_DAYS], 'h.decided_at DESC, h.id LIMIT 200'),

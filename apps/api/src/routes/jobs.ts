@@ -66,7 +66,7 @@ export async function jobRoutes(
     return { jobs: out, clockifyConnected: connected };
   }
 
-  app.get('/api/jobs', { preHandler: access }, async () => status());
+  app.get('/api/jobs', { preHandler: requirePermission(db, ['settings.access', 'settings.read']) }, async () => status());
 
   app.put('/api/jobs/:job', { preHandler: access }, async (req) => {
     const { job } = jobParams.parse(req.params);

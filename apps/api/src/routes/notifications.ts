@@ -15,7 +15,7 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission, requireSettingsView } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 
 /**
@@ -144,7 +144,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
   // ─── Notification settings (Settings page): clinic-wide, owners and admins ───
 
   const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
-  app.get('/api/notification-settings', { preHandler: manage }, async () => loadSettings(db));
+  app.get('/api/notification-settings', { preHandler: requireSettingsView(db, ['users.manage', 'settings.access']) }, async () => loadSettings(db));
 
   app.put('/api/notification-settings', { preHandler: manage }, async (req) => {
     const { settings } = notificationSettingsUpdateSchema.parse(req.body);

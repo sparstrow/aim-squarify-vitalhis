@@ -4,13 +4,16 @@
 An API key lets a trusted program, such as the clinic's AI assistant, use the API as one named account, without a password or a browser session. It's meant for entering standing sessions, bookings and cancellations that arrive by email, so the scheduling team doesn't have to type them in.
 
 - A key belongs to an **account**. Use a dedicated one (for example "Claude assistant"), so everything the program does is in the audit log under that name.
-- A key carries a **list of permissions** and can only use those, and never more than the account's role allows right now. The list can only hold what scheduling needs: see sessions, book, edit and delete sessions (which covers cancelling, through Session Status), plan schedules (standing sessions and drafts), and see clients, staff, services and locations. Never Settings, users, the audit log, billing or exports.
+- A key carries a **list of permissions** and can only use those, and never more than the account's role allows right now. The list can only hold what the assistant needs (see sessions, book, edit and delete sessions (this covers cancelling, through Session Status), plan schedules (standing sessions and drafts), see and edit clients, see staff, services and locations, see and set whether a session is billable) and, to look at only, dollar values, time off requests, Settings and the audit log. Never changing Settings, users or prices, and never exports.
+- Whatever its permissions, a key **can't delete** (`refusedForKeys` in `apps/api/src/auth/plugin.ts`): every `DELETE` and the bulk delete of standing sessions get `403`. Only booked sessions can be deleted, and only with the separate Delete sessions permission. A key also can't write notes, dismiss notifications or save table views.
 - Only the SHA-256 of a key is stored. The key itself is shown **once**, when it's made.
 - A key **expires** (90 days unless another number of days is given, at most 365) and can be **revoked** at any time. Turning the account off also stops its keys.
 - There's no screen for keys yet. They're made, listed and revoked on the server's command line, so only someone with access to the server (the owner) can do it.
 
 ## The Assistant role
-`--create-account` puts the account in the **Assistant** role. To change what the program can do, tick or untick that role on **Settings → Roles & access**; it applies from the next request. It starts with: see, book and edit sessions (cancel through Session Status), and see clients, staff, services and locations. Delete and standing sessions are off. The role can never be given Settings, users, billing, the audit log or exports.
+`--create-account` puts the account in the **Assistant** role. To change what the program can do, tick or untick that role on **Settings → Roles & access**; it applies from the next request. It starts with: see, book and edit sessions (cancel through Session Status), see and set billable, see and edit clients, plan schedules, and see staff, services, locations, dollar values, time off requests, Settings and the audit log. Delete is off. The role can never be given anything that changes Settings, users, prices, staff, services or locations, or exports.
+
+A key's own list is fixed when it's made. One made before a permission was added to the list (migrations 0082 and 0083) doesn't carry it: make a new key and revoke the old one.
 
 ## Making, listing and revoking keys
 Locally: `pnpm apikey …`. In production, in Coolify's **Terminal** for the container: `node dist/cli/api-key.js …`.
@@ -42,7 +45,7 @@ The API answers exactly as it would for that account signed in, limited to the k
 `api_keys`: `user_id` (the account), `name`, `key_prefix` (the first characters, to recognise a key in the list), `key_hash` (SHA-256), `permissions` (text[]), `expires_at`, `last_used_at` (refreshed at most once a minute), `revoked_at`, timestamps.
 
 ## API
-No new routes. Every existing route accepts a key in place of the session cookie (`apps/api/src/auth/plugin.ts`, `apps/api/src/auth/api-keys.ts`).
+Claude connects through the [assistant connector](../assistant-connector/README.md). Besides that, every existing route accepts a key in place of the session cookie (`apps/api/src/auth/plugin.ts`, `apps/api/src/auth/api-keys.ts`).
 
 ## Access & audit
 - Made and revoked only from the command line on the server.

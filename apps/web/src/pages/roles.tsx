@@ -6,6 +6,7 @@ import {
   ACCESS_AREAS,
   ACCESS_OPS,
   accessLevel,
+  covers,
   grantBlocked,
   normalizePermissions,
   PERMISSION_GROUPS,
@@ -257,7 +258,7 @@ export function RolesPage() {
                           const reason = r.locked
                             ? `${r.label} always has full access.`
                             : blocked === 'never'
-                              ? `${r.label} never sees billing.`
+                              ? `${r.label} can’t be given this.`
                               : blocked === 'not_held'
                                 ? 'You can’t change this because you don’t have it yourself.'
                             : selfLock
@@ -268,7 +269,7 @@ export function RolesPage() {
                           return (
                             <TableCell key={r.role} className={cn('text-center max-md:px-1', on !== was && 'bg-primary/10')} title={reason}>
                               <Checkbox
-                                checked={on}
+                                checked={on || ((!!blocked || r.locked) && covers(cur, p))}
                                 disabled={r.locked || !!blocked || selfLock || save.isPending}
                                 onCheckedChange={(v) => toggle(r, p, v === true)}
                                 aria-label={`${r.label}: ${nameOf(p)}`}

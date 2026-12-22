@@ -1,0 +1,947 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  AUDIT_ACTION_LABELS,
+  CARE_STATUSES,
+  CLIENT_AWAY_REASONS,
+  CLIENT_EXCLUDED_TEXT,
+  GENDER_RULE_TEXT,
+  GOAL_UNITS,
+  NOTE_ENTITY_TYPES,
+  NOTICE_TEXT,
+  WORK_SETTINGS,
+  WORK_SETTING_LABELS,
+  clientAvailabilityInputSchema,
+  clientAvailableAt,
+  clientContactInputSchema,
+  clientGoalInputSchema,
+  goalProgress,
+  goalText,
+  keepTherapistText,
+  sessionSetting,
+  standingMinutesInWeek,
+  startsWithAny,
+  travelGapText,
+  type AgreedSchedule,
+  type Appointment,
+  type AppointmentCreateResult,
+  type AppointmentDetail,
+  type AppointmentsResponse,
+  type AuditFilterTree,
+  type AuditQueryResponse,
+  type AvailabilityCheck,
+  type AvailabilityCheckMany,
+  type ClientAvailability,
+  type ClientContactsResponse,
+  type ClientDetail,
+  type ClientsResponse,
+  type EditOptions,
+  type LocationsResponse,
+  type Permission,
+  type ServiceOptions,
+  type StaffListResponse,
+  type StandingListResponse,
+} from '@vitalhis/shared';
+import type { Config } from '../config.ts';
+import type { Db } from '../db/pool.ts';
+import { CSRF_HEADER } from '../auth/plugin.ts';
+import { addDaysIso, nextWeekday } from './agreed-schedule.ts';
+import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
+import { clinicToday, localSpan } from './clinic-time.ts';
+import { localInstant } from './standing-scope.ts';
+
+/**
+ * What Claude can do through the connector (docs/assistant-connector). Every tool calls the app's own
+ * routes with the caller's key, so permissions, rules and the audit log are the same as for a person.
+ * Two things are stricter: a save with warnings is held back, and nothing here deletes.
+ */
+
+/** An answer Claude should read as "that didn't work", with a safe message. */
+export class ToolError extends Error {}
+
+export interface ToolContext {
+  app: FastifyInstance;
+  req: FastifyRequest;
+  db: Db;
+  config: Config;
+}
+
+export interface ConnectorTool {
+  name: string;
+  title: string;
+  description: string;
+  /** Listed only when the caller has all of these; the routes check again. */
+  needs: readonly Permission[];
+  readOnly: boolean;
+  input: z.ZodObject;
+  run: (ctx: ToolContext, args: unknown) => Promise<unknown>;
+}
+
+const MAX_SESSIONS_PER_BOOKING = 20;
+const MAX_CLIENTS_SHOWN = 25;
+const MAX_DAYS_SEARCHED = 92;
+/** A longer answer would crowd out the conversation. */
+const MAX_VIEW_CHARS = 100_000;
+
+function tool<S extends z.ZodObject>(t: Omit<ConnectorTool, 'run' | 'input'> & { input: S; run: (ctx: ToolContext, args: z.infer<S>) => Promise<unknown> }): ConnectorTool {
+  return { ...t, run: (ctx, args) => t.run(ctx, t.input.parse(args ?? {})) };
+}
+
+/** Calls one of the app's own routes as the same caller. */
+async function call<T>({ app, req }: ToolContext, method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object): Promise<T> {
+  const res = await app.inject({
+    method,
+    url,
+    remoteAddress: req.ip,
+    headers: { authorization: req.headers.authorization!, [CSRF_HEADER]: '1', 'user-agent': req.headers['user-agent'] ?? 'connector' },
+    ...(payload ? { payload } : {}),
+  });
+  if (res.statusCode >= 400) {
+    let message = 'Something went wrong. Please try again.';
+    try {
+      message = (res.json() as { error: { message: string } }).error.message;
+    } catch {
+      // Not our error shape: keep the general message.
+    }
+    throw new ToolError(message);
+  }
+  return res.json() as T;
+}
+
+// ─── Inputs ───
+
+const id = z.uuid();
+const day = z.iso.date().describe('YYYY-MM-DD, clinic time');
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).describe('HH:MM, 24-hour clinic time');
+const optionId = z.string().regex(/^[a-zA-Z0-9]{1,64}$/);
+const place = z.string().trim().min(1).max(100);
+
+// ─── Shaping what Claude reads (only what scheduling needs) ───
+
+const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+function when(config: Config, startAt: string, endAt: string | null) {
+  const span = localSpan(new Date(startAt), new Date(endAt ?? startAt), config.timeZone);
+  return { date: span.date, start: hhmm(span.startMin), end: endAt ? hhmm(span.endMin) : null };
+}
+
+const shownSession = (config: Config, a: Appointment) => ({
+  sessionId: a.id,
+  ...when(config, a.startAt, a.endAt),
+  client: a.clientName,
+  service: a.serviceName,
+  therapist: a.staffName,
+  location: a.location,
+  room: a.room,
+  status: a.status?.label ?? null,
+  tags: a.tags,
+  ...(a.billable === null ? {} : { billable: a.billable }),
+  ...(a.amountCents === null ? {} : { amount: a.amountCents / 100 }),
+  ...(a.recurring ? { recurring: true } : {}),
+});
+
+// ─── Warnings that hold a save back ───
+
+type Conflict = AvailabilityCheck['conflict'];
+
+function conflictReason(c: NonNullable<Conflict>): string {
+  switch (c.kind) {
+    case 'not_employed':
+      return c.when === 'after_last_day' ? 'It’s after the therapist’s last day' : 'It’s before the therapist starts';
+    case 'time_off':
+      return c.status === 'approved' ? 'The therapist is on time off' : 'The therapist asked for this time off (not approved yet)';
+    case 'wrong_location':
+      return `The therapist works at ${c.locations.join(' or ')} then`;
+    case 'outside_hours':
+      return 'It’s outside the therapist’s hours';
+  }
+}
+
+/** The warnings about one time; both checks (a new session and a changed one) share these. */
+function timeReasons(r: Pick<AvailabilityCheck, 'conflict' | 'booked' | 'dyad' | 'clientAway' | 'serviceHold' | 'closed' | 'outsideAvailability' | 'travel'> & { onHold?: boolean }): string[] {
+  return [
+    r.closed && `The clinic is closed (${r.closed})`,
+    r.conflict && conflictReason(r.conflict),
+    r.booked > 0 && r.dyad !== 'ok' && 'The therapist already has a session then',
+    r.clientAway && 'The client is away then',
+    r.outsideAvailability && 'The client can’t come at that time',
+    r.serviceHold?.kind === 'service_held' && 'This service is on hold for the client',
+    r.serviceHold?.kind === 'service_ended' && 'This service has ended for the client',
+    r.onHold && 'The therapist’s time is held for another client’s proposed schedule',
+    r.travel && travelGapText(r.travel),
+  ].filter((x): x is string => !!x);
+}
+
+function pairReasons(r: Pick<AvailabilityCheck, 'excluded' | 'genderRule' | 'keep' | 'wrongSetting'>): string[] {
+  return [
+    r.excluded && CLIENT_EXCLUDED_TEXT,
+    r.genderRule && GENDER_RULE_TEXT,
+    r.keep && keepTherapistText(r.keep),
+    r.wrongSetting && `The therapist doesn’t work in this setting (${WORK_SETTING_LABELS[r.wrongSetting]})`,
+  ].filter((x): x is string => !!x);
+}
+
+const heldBack = (warnings: string[]) => ({
+  saved: false,
+  heldBack: true,
+  warnings,
+  next: 'Nothing was changed. Tell the person about these warnings. Someone on the team has to make this change in VitalHIS.',
+});
+
+// ─── Lookups ───
+
+/** The client's Clockify project, which the booking routes use. Called after the caller's access was checked. */
+async function projectOf({ db, config }: ToolContext, clientId: string) {
+  const { rows } = await db.query<{ workspace_id: string; project_id: string }>(
+    `SELECT workspace_id, clockify_project_id AS project_id FROM clients
+      WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
+    [clientId, config.clockify.workspaceIds],
+  );
+  if (!rows[0]) throw new ToolError('This client no longer exists. Search for them again.');
+  return { workspaceId: rows[0].workspace_id, projectId: rows[0].project_id };
+}
+
+const optionsOf = (ctx: ToolContext, workspaceId: string) => call<EditOptions>(ctx, 'GET', `/api/appointments/edit-options?workspaceId=${encodeURIComponent(workspaceId)}`);
+const servicesOf = (ctx: ToolContext, workspaceId: string, projectId: string, staffId?: string) =>
+  call<ServiceOptions>(
+    ctx,
+    'GET',
+    `/api/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId)}&clientId=${encodeURIComponent(projectId)}${staffId ? `&staffId=${staffId}` : ''}`,
+  );
+
+async function settingOf(ctx: ToolContext, workspaceId: string, service: string | null, tagIds: string[]) {
+  const [rules, options] = await Promise.all([loadNameRules(ctx.db), tagIds.length ? optionsOf(ctx, workspaceId) : null]);
+  return sessionSetting(service, options?.tags.filter((t) => tagIds.includes(t.id)).map((t) => t.name) ?? [], rules);
+}
+
+async function times({ db, config }: ToolContext, date: string, start: string, end: string) {
+  if (start >= end) throw new ToolError('The end time must be after the start time.');
+  const [from, to] = await Promise.all([localInstant(db, config.timeZone, date, start), localInstant(db, config.timeZone, date, end)]);
+  return { start: from.toISOString(), end: to.toISOString() };
+}
+
+/** What is still planned for a client from (or before) a day: booked, draft and standing sessions. */
+async function plannedReasons({ db, config }: ToolContext, clientId: string, side: 'after' | 'before' | 'any', on: string): Promise<string[]> {
+  const today = clinicToday(config.timeZone);
+  const cmp = side === 'after' ? '> $2::date' : side === 'before' ? '< $2::date' : '>= $2::date';
+  const [rules, booked, drafts, standing] = await Promise.all([
+    loadNameRules(db),
+    db.query<{ session_status: string | null }>(
+      `SELECT e.session_status FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+        WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at > now() AND (e.start_at AT TIME ZONE $3)::date ${cmp}`,
+      [clientId, on, config.timeZone],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM draft_sessions
+        WHERE client_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL AND on_date >= $3::date AND on_date ${cmp}`,
+      [clientId, on, today],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM standing_sessions
+        WHERE client_id = $1 AND deleted_at IS NULL AND (ends_on IS NULL OR ends_on >= $3::date)
+          AND ${side === 'before' ? 'starts_on < $2::date' : `(ends_on IS NULL OR ends_on ${cmp})`}`,
+      [clientId, on, today],
+    ),
+  ]);
+  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  const where = side === 'after' ? `after ${on}` : side === 'before' ? `before ${on}` : 'ahead';
+  return [
+    live > 0 && `Booked sessions ${where}: ${live}`,
+    drafts.rows[0]!.n > 0 && `Draft sessions ${where}: ${drafts.rows[0]!.n}`,
+    standing.rows[0]!.n > 0 && `Standing sessions still running ${where}: ${standing.rows[0]!.n}`,
+  ].filter((x): x is string => !!x);
+}
+
+/** Booked (not cancelled) and draft sessions made from a standing session, after a day. */
+async function madeReasons({ db, config }: ToolContext, standingId: string, after: string): Promise<string[]> {
+  const [rules, { rows }] = await Promise.all([
+    loadNameRules(db),
+    db.query<{ booked: boolean; session_status: string | null }>(
+      `SELECT d.clockify_entry_id IS NOT NULL AS booked, e.session_status
+         FROM draft_sessions d
+         LEFT JOIN clockify_time_entries e ON e.clockify_id = d.clockify_entry_id AND e.workspace_id = ANY($3::text[])
+        WHERE d.standing_session_id = $1 AND d.deleted_at IS NULL
+          AND CASE WHEN d.clockify_entry_id IS NULL THEN d.on_date > $2::date
+                   ELSE e.deleted_in_source_at IS NULL AND e.start_at > now() AND (e.start_at AT TIME ZONE $4)::date > $2::date END`,
+      [standingId, after, config.clockify.workspaceIds, config.timeZone],
+    ),
+  ]);
+  const booked = rows.filter((r) => r.booked && !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  const drafts = rows.filter((r) => !r.booked).length;
+  return [booked > 0 && `Booked sessions already made from it: ${booked}`, drafts > 0 && `Draft sessions already made from it: ${drafts}`].filter((x): x is string => !!x);
+}
+
+/** Booked (not cancelled) and draft sessions while a client is away. */
+async function awayReasons({ db, config }: ToolContext, clientId: string, t: { startsOn: string; endsOn: string; start?: string | undefined; end?: string | undefined }): Promise<string[]> {
+  const from = `${t.startsOn} ${t.start ?? '00:00'}`;
+  const to = t.end ? `${t.endsOn} ${t.end}` : `${t.endsOn} 24:00`;
+  const [rules, booked, drafts] = await Promise.all([
+    loadNameRules(db),
+    db.query<{ session_status: string | null }>(
+      `SELECT e.session_status FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+        WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.end_at > now()
+          AND e.start_at < $3::timestamp AT TIME ZONE $4 AND e.end_at > $2::timestamp AT TIME ZONE $4`,
+      [clientId, from, to, config.timeZone],
+    ),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM draft_sessions
+        WHERE client_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL AND on_date >= $4::date
+          AND on_date + start_time < $3::timestamp AND on_date + start_time + make_interval(mins => minutes) > $2::timestamp`,
+      [clientId, from, to, clinicToday(config.timeZone)],
+    ),
+  ]);
+  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  return [live > 0 && `Booked sessions while they’re away: ${live}`, drafts.rows[0]!.n > 0 && `Draft sessions while they’re away: ${drafts.rows[0]!.n}`].filter((x): x is string => !!x);
+}
+
+type Windows = readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[];
+const minuteOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Sessions ahead that fit when the client can come now, and wouldn't after a change to it. */
+async function outsideReasons({ db, config }: ToolContext, schedule: AgreedSchedule, after: Windows): Promise<string[]> {
+  const settings = await loadClinicSettings(db);
+  if (!settings.checkClientAvailability) return [];
+  const today = clinicToday(config.timeZone);
+  const breaks = (date: string, startMin: number, endMin: number) => {
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
+    const fits = (w: Windows) => clientAvailableAt(w, date, weekday, startMin, endMin) !== false;
+    return fits(schedule.availability) && !fits(after);
+  };
+  const [booked, drafts] = await Promise.all([
+    db.query<{ session_status: string | null; start_at: Date; end_at: Date }>(
+      `SELECT e.session_status, e.start_at, e.end_at FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+        WHERE c.id = $1 AND e.deleted_in_source_at IS NULL AND e.start_at > now() AND e.end_at IS NOT NULL`,
+      [schedule.clientId],
+    ),
+    db.query<{ on_date: string; start: string; minutes: number }>(
+      `SELECT to_char(on_date, 'YYYY-MM-DD') AS on_date, left(start_time::text, 5) AS start, minutes FROM draft_sessions
+        WHERE client_id = $1 AND deleted_at IS NULL AND clockify_entry_id IS NULL AND on_date >= $2::date`,
+      [schedule.clientId, today],
+    ),
+  ]);
+  const live = booked.rows.filter((r) => {
+    if (startsWithAny(r.session_status, settings.nameRules.cancelledStatuses)) return false;
+    const s = localSpan(r.start_at, r.end_at, config.timeZone);
+    return breaks(s.date, s.startMin, s.endMin);
+  }).length;
+  const draft = drafts.rows.filter((r) => breaks(r.on_date, minuteOf(r.start), minuteOf(r.start) + r.minutes)).length;
+  // A standing session has no last date to walk to: look at its first one after each day the times change.
+  const turns = [today, ...[...schedule.availability, ...after].flatMap((w) => [w.startsOn, w.endsOn && addDaysIso(w.endsOn, 1)])].filter((d): d is string => !!d && d >= today);
+  const standing = schedule.standing.filter((s) =>
+    turns.some((d) => {
+      const date = nextWeekday(d > s.startsOn ? d : s.startsOn, s.weekday);
+      return (!s.endsOn || date <= s.endsOn) && breaks(date, minuteOf(s.start), minuteOf(s.start) + s.minutes);
+    }),
+  ).length;
+  return [
+    live > 0 && `Booked sessions that would be outside when the client can come: ${live}`,
+    draft > 0 && `Draft sessions that would be outside when the client can come: ${draft}`,
+    standing > 0 && `Standing sessions that would be outside when the client can come: ${standing}`,
+  ].filter((x): x is string => !!x);
+}
+
+// ─── Everything that can only be looked at ───
+
+interface View {
+  about: string;
+  /** What `id` is, when the view needs one. */
+  of?: 'client' | 'therapist' | 'program' | 'session';
+  week?: true;
+  range?: true;
+  get: (ctx: ToolContext, a: { id: string; week: string; from: string; to: string }) => Promise<unknown>;
+}
+const page = (url: string) => (ctx: ToolContext) => call(ctx, 'GET', url);
+const pageOf = (make: (id: string) => string) => (ctx: ToolContext, a: { id: string }) => call(ctx, 'GET', make(a.id));
+
+const VIEWS = {
+  client_profile: { about: 'everything on a client’s profile, with their rates', of: 'client', get: pageOf((x) => `/api/clients/${x}`) },
+  client_schedule: { about: 'a client’s weekly goals, standing sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
+  client_proposal: { about: 'a client’s proposed schedule', of: 'client', get: pageOf((x) => `/api/clients/${x}/proposal`) },
+  client_warnings: { about: 'a client’s upcoming sessions with something to check', of: 'client', get: (ctx, a) => call(ctx, 'POST', '/api/appointments/warnings/upcoming', { clientId: a.id }) },
+  therapist_profile: { about: 'a therapist’s profile', of: 'therapist', get: pageOf((x) => `/api/staff/${x}`) },
+  therapist_hours: { about: 'a therapist’s working hours', of: 'therapist', get: pageOf((x) => `/api/staff/${x}/availability`) },
+  therapist_time_off: { about: 'a therapist’s time off', of: 'therapist', get: pageOf((x) => `/api/staff/${x}/time-off`) },
+  therapist_caseload: { about: 'a therapist’s clients', of: 'therapist', get: pageOf((x) => `/api/staff/${x}/caseload`) },
+  therapist_warnings: { about: 'a therapist’s upcoming sessions with something to check', of: 'therapist', get: (ctx, a) => call(ctx, 'POST', '/api/appointments/warnings/upcoming', { staffId: a.id }) },
+  time_off_requests: { about: 'time off requests, waiting and decided', get: page('/api/time-off/requests') },
+  hours_requests: { about: 'requests for new working hours', get: page('/api/hours/requests') },
+  services: { about: 'every service, with rates', get: page('/api/services/catalog') },
+  price_groups: { about: 'price groups', get: page('/api/price-groups') },
+  locations: { about: 'locations, units, rooms and opening hours', get: page('/api/locations') },
+  holidays: { about: 'clinic holidays', get: page('/api/holidays') },
+  programs: { about: 'programs and events', get: page('/api/programs') },
+  program: { about: 'one program', of: 'program', get: pageOf((x) => `/api/programs/${x}`) },
+  proposals: { about: 'every client with a proposed schedule, or waiting for one', get: page('/api/schedule-proposals') },
+  draft_weeks: { about: 'the draft weeks there are', get: page('/api/schedule/weeks') },
+  draft_week: { about: 'one week’s draft sessions', week: true, get: (ctx, a) => call(ctx, 'GET', `/api/schedule/weeks/${a.week}`) },
+  session_warnings: { about: 'one session’s warnings', of: 'session', get: pageOf((x) => `/api/appointments/${x}/warnings`) },
+  location_usage: { about: 'how full the rooms get between two dates', range: true, get: (ctx, a) => call(ctx, 'GET', `/api/locations/usage?from=${a.from}&to=${a.to}`) },
+  settings: { about: 'the clinic’s settings', get: page('/api/settings') },
+  users: { about: 'the accounts and their roles', get: page('/api/users') },
+  roles: { about: 'what each role can do', get: page('/api/roles') },
+  notification_settings: { about: 'notification settings', get: page('/api/notification-settings') },
+  scheduled_jobs: { about: 'the automatic jobs and their last runs', get: page('/api/jobs') },
+} satisfies Record<string, View>;
+const VIEW_NAMES = Object.keys(VIEWS) as [keyof typeof VIEWS, ...(keyof typeof VIEWS)[]];
+
+// ─── The tools ───
+
+const EDIT = ['appointments.read', 'appointments.edit'] as const;
+const PLAN = ['schedule.plan', 'appointments.read', 'clients.read', 'staff.read'] as const;
+
+const standingInput = {
+  serviceId: id.describe('The service’s id in client_schedule (not the one from get_booking_options)'),
+  staffId: id,
+  weekday: z.number().int().min(1).max(7).describe('1 = Monday, 7 = Sunday'),
+  start: clock,
+  minutes: z.number().int().min(5).max(720).multipleOf(5),
+  location: place.nullable(),
+  room: place.nullable(),
+  startsOn: day,
+  endsOn: day.nullable().describe('The last date it can happen; null keeps it going'),
+};
+
+const quarterHour = z.string().regex(/^(([01]\d|2[0-3]):(00|15|30|45)|24:00)$/).describe('HH:MM on a 15-minute step, clinic time');
+const windowInput = {
+  weekday: z.number().int().min(1).max(7).describe('1 = Monday, 7 = Sunday'),
+  start: quarterHour,
+  end: quarterHour,
+  setting: z.enum(WORK_SETTINGS).nullable().optional().describe('Where the family wants sessions then; null = anywhere'),
+  location: place.nullable().optional().describe('For the clinic: which location, from list_locations'),
+  startsOn: day.nullable().optional(),
+  endsOn: day.nullable().optional().describe('The last date it counts; null = no limit'),
+};
+const MAX_WINDOWS_PER_CHANGE = 20;
+
+export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
+  tool({
+    name: 'find_clients',
+    title: 'Find clients',
+    description: 'Search clients by their name, or by a parent’s name or email. Use the clientId it returns in the other tools. If several match, ask which one.',
+    needs: ['clients.read'],
+    readOnly: true,
+    input: z.object({ search: z.string().trim().min(2).max(100) }),
+    run: async (ctx, { search }) => {
+      const r = await call<ClientsResponse>(ctx, 'POST', '/api/clients/query', { search, tab: 'all' });
+      return {
+        total: r.total,
+        clients: r.clients.slice(0, MAX_CLIENTS_SHOWN).map((c) => ({ clientId: c.id, name: c.name, careStatus: c.careStatus, archived: c.archived, parent: c.contact?.name ?? null })),
+      };
+    },
+  }),
+  tool({
+    name: 'get_client',
+    title: 'Look at a client',
+    description: 'One client’s care status, dates, services and parents or contacts.',
+    needs: ['clients.read'],
+    readOnly: true,
+    input: z.object({ clientId: id }),
+    run: async (ctx, { clientId }) => {
+      const [c, { contacts }] = await Promise.all([
+        call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`),
+        call<ClientContactsResponse>(ctx, 'GET', `/api/clients/${clientId}/contacts`),
+      ]);
+      return {
+        clientId: c.id,
+        name: c.name,
+        careStatus: c.careStatus,
+        startDate: c.startDate,
+        lastDay: c.lastDay,
+        noticeBeforeChange: c.flags.noticeBeforeChange,
+        services: c.services.map((s) => ({ name: s.name, onHold: !!s.hold, endedOn: s.endedOn })),
+        contacts: contacts.map(({ id: contactId, ...rest }) => ({ contactId, ...rest })),
+      };
+    },
+  }),
+  tool({
+    name: 'list_therapists',
+    title: 'List therapists',
+    description: 'The active therapists and the services they offer. Use the staffId it returns to book.',
+    needs: ['staff.read'],
+    readOnly: true,
+    input: z.object({}),
+    run: async (ctx) => {
+      const { staff } = await call<StaffListResponse>(ctx, 'GET', '/api/staff');
+      return {
+        therapists: staff.filter((s) => s.active).map((s) => ({ staffId: s.id, name: s.fullName ?? s.name, bookingStatus: s.bookingStatus, services: s.services.map((x) => x.name) })),
+      };
+    },
+  }),
+  tool({
+    name: 'list_locations',
+    title: 'List locations and rooms',
+    description: 'The clinic’s locations and rooms. Use these exact values for location and room.',
+    needs: ['locations.read'],
+    readOnly: true,
+    input: z.object({}),
+    run: async (ctx) => {
+      const { locations } = await call<LocationsResponse>(ctx, 'GET', '/api/locations');
+      return { locations: locations.map((l) => ({ location: l.clockifyValue, name: l.name, rooms: l.rooms.map((r) => ({ room: r.clockifyValue, name: r.name })) })) };
+    },
+  }),
+  tool({
+    name: 'get_booking_options',
+    title: 'Services, tags and statuses',
+    description: 'The services (serviceId), tags (tagId) and session statuses that can be picked for a client. Call it before booking a session or changing a service, tag or status.',
+    needs: ['clients.read', 'appointments.read'],
+    readOnly: true,
+    input: z.object({ clientId: id }),
+    run: async (ctx, { clientId }) => {
+      const { workspaceId, projectId } = await projectOf(ctx, clientId);
+      const [o, s] = await Promise.all([optionsOf(ctx, workspaceId), servicesOf(ctx, workspaceId, projectId)]);
+      return {
+        services: s.services.map((x) => ({ serviceId: x.id, name: x.name, clientTakesIt: s.clientTakes ? s.clientTakes.includes(x.id) : null })),
+        tags: o.tags.map((t) => ({ tagId: t.id, name: t.name })),
+        statuses: o.statuses,
+        defaultStatus: o.defaultStatus,
+      };
+    },
+  }),
+  tool({
+    name: 'find_sessions',
+    title: 'Find sessions',
+    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name.`,
+    needs: ['appointments.read'],
+    readOnly: true,
+    input: z.object({ from: day, to: day, search: z.string().trim().min(1).max(100).optional() }),
+    run: async (ctx, { from, to, search }) => {
+      if (to < from) throw new ToolError('The last date must not be before the first.');
+      if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > MAX_DAYS_SEARCHED) throw new ToolError(`Search at most ${MAX_DAYS_SEARCHED} days at a time.`);
+      const next = new Date(Date.parse(to) + 86_400_000).toISOString().slice(0, 10);
+      const [start, end] = await Promise.all([localInstant(ctx.db, ctx.config.timeZone, from, '00:00'), localInstant(ctx.db, ctx.config.timeZone, next, '00:00')]);
+      const r = await call<AppointmentsResponse>(ctx, 'POST', '/api/appointments/query', {
+        from: start.toISOString(),
+        to: end.toISOString(),
+        ...(search ? { search } : {}),
+        sort: { key: 'start', dir: 'asc' },
+      });
+      return { total: r.summary.count, shown: r.appointments.length, sessions: r.appointments.map((a) => shownSession(ctx.config, a)) };
+    },
+  }),
+  tool({
+    name: 'add_sessions',
+    title: 'Add sessions',
+    description:
+      'Books one or more sessions for a client with a therapist, saved to Clockify. Show the person exactly what will be booked and get their yes first. If there is any warning, nothing is saved and the warnings are returned.',
+    needs: ['appointments.read', 'appointments.create', 'clients.read'],
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      staffId: id,
+      serviceId: optionId.describe('From get_booking_options'),
+      sessions: z.array(z.object({ date: day, start: clock, end: clock })).min(1).max(MAX_SESSIONS_PER_BOOKING),
+      location: place.optional(),
+      room: place.optional(),
+      tagIds: z.array(optionId).max(20).optional(),
+      billable: z.boolean().optional().describe('Leave out for billable. Needs access to billable.'),
+    }),
+    run: async (ctx, a) => {
+      const { workspaceId, projectId } = await projectOf(ctx, a.clientId);
+      const tagIds = a.tagIds ?? [];
+      const { services } = await servicesOf(ctx, workspaceId, projectId, a.staffId);
+      const service = services.find((s) => s.id === a.serviceId)?.name;
+      if (!service) throw new ToolError('Pick a service for this client from get_booking_options.');
+      const setting = await settingOf(ctx, workspaceId, service, tagIds);
+      const sessions = await Promise.all(a.sessions.map((s) => times(ctx, s.date, s.start, s.end)));
+      const check = await call<AvailabilityCheckMany>(ctx, 'POST', '/api/staff-availability/check-many', {
+        staffId: a.staffId,
+        location: a.location ?? null,
+        projectId,
+        setting,
+        service,
+        sessions,
+      });
+      const warnings = [
+        ...pairReasons(check),
+        ...(check.bookingNote === 'not_bookable' ? ['The therapist doesn’t take sessions'] : []),
+        ...(check.bookingNote === 'new_client' ? ['The therapist takes no new clients'] : []),
+        ...check.results.flatMap((r, i) => timeReasons(r).map((w) => `${a.sessions[i]!.date} ${a.sessions[i]!.start}: ${w}`)),
+      ];
+      if (warnings.length) return heldBack(warnings);
+      const r = await call<AppointmentCreateResult>(ctx, 'POST', '/api/appointments', {
+        staffId: a.staffId,
+        projectId,
+        taskId: a.serviceId,
+        tagIds,
+        location: a.location ?? null,
+        room: a.room ?? null,
+        ...(a.billable === undefined ? {} : { billable: a.billable }),
+        sessions,
+      });
+      return {
+        saved: r.created > 0,
+        created: r.created,
+        skipped: r.skipped,
+        failed: r.failed,
+        sessions: r.results.map((x, i) => ({ ...a.sessions[i]!, result: x.status, ...(x.id ? { sessionId: x.id } : {}), ...(x.message ? { why: x.message } : {}) })),
+      };
+    },
+  }),
+  tool({
+    name: 'change_session',
+    title: 'Change or cancel a session',
+    description:
+      'Changes one session: its date, time, service, place, tags, status or billable. To cancel, set status to the right cancellation status from get_booking_options; the clinic’s cancellation rules may then change the billing, so tell the person if the billable you get back doesn’t match the status. Send only what changes. Show the person the change and get their yes first. A new time, service or place with any warning isn’t saved. It can’t change the therapist or client, or a whole series.',
+    needs: EDIT,
+    readOnly: false,
+    input: z.object({
+      sessionId: id,
+      date: day.optional(),
+      start: clock.optional(),
+      end: clock.optional(),
+      serviceId: optionId.optional(),
+      location: place.nullable().optional(),
+      room: place.nullable().optional(),
+      tagIds: z.array(optionId).max(50).optional().describe('The full list of tags it should have'),
+      status: z.string().trim().min(1).max(100).optional(),
+      billable: z.boolean().optional(),
+    }),
+    run: async (ctx, a) => {
+      const { sessionId, ...changes } = a;
+      if (!Object.values(changes).some((v) => v !== undefined)) throw new ToolError('Say what to change.');
+      const now = await call<AppointmentDetail>(ctx, 'GET', `/api/appointments/${sessionId}`);
+      if (!now.endAt) throw new ToolError('This session is still running in Clockify.');
+      if (!now.projectId) throw new ToolError('This session has no client, so it can’t be changed here.');
+      const old = when(ctx.config, now.startAt, now.endAt);
+      // Only a new time is worked out again: the saved one can have seconds a timer recorded.
+      const span =
+        a.date !== undefined || a.start !== undefined || a.end !== undefined
+          ? await times(ctx, a.date ?? old.date, a.start ?? old.start, a.end ?? old.end!)
+          : { start: now.startAt, end: now.endAt };
+      const taskId = a.serviceId ?? now.taskId;
+      const location = a.location === undefined ? now.location : a.location;
+      const tagIds = a.tagIds ?? now.tagIds;
+
+      const moves = ['date', 'start', 'end', 'serviceId', 'location'].some((k) => changes[k as keyof typeof changes] !== undefined);
+      if (moves) {
+        let service = now.serviceName;
+        if (a.serviceId) {
+          const { services } = await servicesOf(ctx, now.workspaceId, now.projectId);
+          service = services.find((s) => s.id === a.serviceId)?.name ?? null;
+          if (!service) throw new ToolError('Pick a service for this client from get_booking_options.');
+        }
+        const check = await call<AvailabilityCheck>(ctx, 'POST', '/api/staff-availability/check', {
+          appointmentId: sessionId,
+          ...span,
+          location,
+          setting: await settingOf(ctx, now.workspaceId, service, tagIds),
+          projectId: now.projectId,
+          service,
+        });
+        const warnings = [...pairReasons(check), ...timeReasons(check), ...(check.notice ? [NOTICE_TEXT] : [])];
+        if (warnings.length) return heldBack(warnings);
+      }
+      const saved = await call<AppointmentDetail>(ctx, 'PATCH', `/api/appointments/${sessionId}`, {
+        projectId: now.projectId,
+        taskId,
+        ...span,
+        tagIds,
+        location,
+        room: a.room === undefined ? now.room : a.room,
+        ...(a.status === undefined ? {} : { status: a.status }),
+        ...(a.billable === undefined ? {} : { billable: a.billable }),
+      });
+      return { saved: true, session: shownSession(ctx.config, saved) };
+    },
+  }),
+  tool({
+    name: 'update_client',
+    title: 'Edit a client',
+    description:
+      'Changes a client’s care status, start date, last day, or whether the family wants notice before a change. Send only what changes; null clears a date. Show the person the change and get their yes first. If sessions are still planned that the change affects, nothing is saved and they are counted.',
+    needs: ['clients.read', 'clients.edit'],
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      careStatus: z.enum(CARE_STATUSES).optional(),
+      startDate: day.nullable().optional(),
+      lastDay: day.nullable().optional(),
+      noticeBeforeChange: z.boolean().optional(),
+    }),
+    run: async (ctx, { clientId, careStatus, startDate, lastDay, noticeBeforeChange }) => {
+      const now = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
+      const first = startDate === undefined ? now.startDate : startDate;
+      const last = lastDay === undefined ? now.lastDay : lastDay;
+      if (first && last && last < first) throw new ToolError('The last day can’t be before the start date.');
+      const warnings = [
+        ...(lastDay && lastDay !== now.lastDay ? await plannedReasons(ctx, clientId, 'after', lastDay) : []),
+        ...(startDate && startDate !== now.startDate ? await plannedReasons(ctx, clientId, 'before', startDate) : []),
+        ...((careStatus === 'on_hold' || careStatus === 'discharged') && careStatus !== now.careStatus
+          ? await plannedReasons(ctx, clientId, 'any', clinicToday(ctx.config.timeZone))
+          : []),
+      ];
+      if (warnings.length) return heldBack(warnings);
+
+      const steps: [string, string, object][] = [];
+      if (careStatus !== undefined) steps.push(['careStatus', 'care-status', { careStatus }]);
+      // Each date is checked against the other saved one, so clear the way before moving both.
+      const start: (typeof steps)[number] | null = startDate !== undefined ? ['startDate', 'start-date', { startDate }] : null;
+      const end: (typeof steps)[number] | null = lastDay !== undefined ? ['lastDay', 'last-day', { lastDay }] : null;
+      const endFirst = !!(startDate && now.lastDay && startDate > now.lastDay);
+      for (const s of endFirst ? [end, start] : [start, end]) if (s) steps.push(s);
+      if (noticeBeforeChange !== undefined) steps.push(['noticeBeforeChange', 'flags', { noticeBeforeChange }]);
+      if (!steps.length) throw new ToolError('Say what to change.');
+
+      const done: string[] = [];
+      for (const [field, path, body] of steps) {
+        try {
+          await call(ctx, 'PUT', `/api/clients/${clientId}/${path}`, body);
+        } catch (err) {
+          if (!(err instanceof ToolError) || !done.length) throw err;
+          throw new ToolError(`Saved: ${done.join(', ')}. Not saved: ${field}. ${err.message}`);
+        }
+        done.push(field);
+      }
+      return { saved: true, changed: done };
+    },
+  }),
+  tool({
+    name: 'save_client_contact',
+    title: 'Add or edit a parent or contact',
+    description:
+      'Adds a parent or contact to a client, or changes one (send its contactId and only what changes; null clears a field). Show the person the change and get their yes first.',
+    needs: ['clients.read', 'clients.edit'],
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      contactId: id.optional(),
+      name: z.string().trim().min(1).max(120).optional(),
+      relationship: z.string().trim().max(40).nullable().optional(),
+      email: z.string().trim().max(254).nullable().optional(),
+      phone: z.string().trim().max(40).nullable().optional(),
+    }),
+    run: async (ctx, { clientId, contactId, ...c }) => {
+      const url = `/api/clients/${clientId}/contacts`;
+      let was: { name?: string; relationship: string | null; email: string | null; phone: string | null } = { relationship: null, email: null, phone: null };
+      if (contactId) {
+        const found = (await call<ClientContactsResponse>(ctx, 'GET', url)).contacts.find((x) => x.id === contactId);
+        if (!found) throw new ToolError('This contact no longer exists. Look at the client again.');
+        was = found;
+      }
+      const pick = <K extends keyof typeof c>(k: K) => (c[k] === undefined ? was[k] : c[k]);
+      const body = clientContactInputSchema.parse({ name: pick('name'), relationship: pick('relationship'), email: pick('email'), phone: pick('phone') });
+      await call(ctx, contactId ? 'PUT' : 'POST', contactId ? `${url}/${contactId}` : url, body);
+      return { saved: true };
+    },
+  }),
+  tool({
+    name: 'view',
+    title: 'Look at anything else',
+    description: `Read-only. Pick what to look at (some may not be allowed for this account): ${VIEW_NAMES.map((n) => {
+      const v: View = VIEWS[n];
+      const needs = v.of ? `needs id: the ${v.of}’s` : v.week ? 'needs week' : v.range ? 'needs from and to' : '';
+      return `${n} = ${v.about}${needs ? ` (${needs})` : ''}`;
+    }).join('; ')}.`,
+    needs: [],
+    readOnly: true,
+    input: z.object({ what: z.enum(VIEW_NAMES), id: id.optional(), week: day.optional().describe('The week’s first day, from draft_weeks'), from: day.optional(), to: day.optional() }),
+    run: async (ctx, a) => {
+      const v: View = VIEWS[a.what];
+      if (v.of && !a.id) throw new ToolError(`Send the ${v.of}’s id.`);
+      if (v.week && !a.week) throw new ToolError('Send the week’s first day.');
+      if (v.range && !(a.from && a.to)) throw new ToolError('Send the first and last date.');
+      const result = await v.get(ctx, { id: a.id ?? '', week: a.week ?? '', from: a.from ?? '', to: a.to ?? '' });
+      if (JSON.stringify(result).length > MAX_VIEW_CHARS) throw new ToolError('That’s too much to show here. Look at something narrower, or open it in VitalHIS.');
+      return result;
+    },
+  }),
+  tool({
+    name: 'view_notes',
+    title: 'Read notes',
+    description: 'Notes on clients, staff, locations, services or sessions, newest first. Read-only. Search narrows by the record’s name or the note’s text.',
+    needs: ['clients.read'],
+    readOnly: true,
+    input: z.object({ types: z.array(z.enum(NOTE_ENTITY_TYPES)).optional(), search: z.string().trim().max(200).optional() }),
+    run: (ctx, a) => call(ctx, 'POST', '/api/notes/query', { ...a, status: 'all', limit: 50 }),
+  }),
+  tool({
+    name: 'view_audit_log',
+    title: 'See the audit log',
+    description: 'Who did what and when, newest first, 50 at a time. Narrow by clinic dates or a person’s email.',
+    needs: ['audit.read', 'settings.read'],
+    readOnly: true,
+    input: z.object({ from: day.optional(), to: day.optional(), person: z.string().trim().min(1).max(200).optional(), page: z.number().int().min(1).max(200).optional() }),
+    run: async (ctx, a) => {
+      const items: AuditFilterTree['items'] = [];
+      if (a.from || a.to) items.push({ field: 'when', op: 'between', values: [a.from ?? '2000-01-01', a.to ?? '2999-12-31'] });
+      if (a.person) items.push({ field: 'user', op: 'contains', values: [a.person] });
+      const r = await call<AuditQueryResponse>(ctx, 'POST', '/api/audit-events/query', { ...(items.length ? { filter: { match: 'all', items } } : {}), page: a.page ?? 1 });
+      return {
+        hasMore: r.hasMore,
+        events: r.events.map((e) => {
+          const { date, start } = when(ctx.config, e.occurredAt, null);
+          return { date, time: start, who: e.actorEmail, did: AUDIT_ACTION_LABELS[e.action], result: e.outcome, record: e.entityType && `${e.entityType}${e.entityId ? `:${e.entityId}` : ''}` };
+        }),
+      };
+    },
+  }),
+  tool({
+    name: 'find_standing_sessions',
+    title: 'Find standing sessions',
+    description: 'Weekly standing sessions, with their warnings. Search narrows by client, therapist or service name.',
+    needs: PLAN,
+    readOnly: true,
+    input: z.object({ search: z.string().trim().min(1).max(100).optional(), which: z.enum(['current', 'to_check', 'ended', 'all']).optional(), page: z.number().int().min(1).optional() }),
+    run: async (ctx, a) => {
+      const r = await call<StandingListResponse>(ctx, 'POST', '/api/standing-sessions/query', { ...(a.search ? { search: a.search } : {}), tab: a.which ?? 'current', page: a.page ?? 1 });
+      return { total: r.summary.count, page: r.page, standingSessions: r.rows };
+    },
+  }),
+  tool({
+    name: 'add_standing_session',
+    title: 'Add a standing session',
+    description:
+      'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved.',
+    needs: PLAN,
+    readOnly: false,
+    input: z.object({ clientId: id, ...standingInput, location: standingInput.location.optional(), room: standingInput.room.optional(), endsOn: standingInput.endsOn.optional() }),
+    run: async (ctx, { clientId, ...s }) => {
+      await call(ctx, 'POST', `/api/clients/${clientId}/standing-sessions?onlyIfClear=true`, { ...s, location: s.location ?? null, room: s.room ?? null, endsOn: s.endsOn ?? null });
+      return { saved: true };
+    },
+  }),
+  tool({
+    name: 'change_standing_session',
+    title: 'Change or stop a standing session',
+    description:
+      'Changes a weekly standing session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved.',
+    needs: PLAN,
+    readOnly: false,
+    input: z.object({ clientId: id, standingSessionId: id, ...z.object(standingInput).partial().shape }),
+    run: async (ctx, { clientId, standingSessionId, ...changes }) => {
+      const given = Object.entries(changes).filter(([, v]) => v !== undefined);
+      if (!given.length) throw new ToolError('Say what to change.');
+      const schedule = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+      const now = schedule.standing.find((s) => s.id === standingSessionId);
+      if (!now) throw new ToolError('This standing session no longer exists. Look at the client’s schedule again.');
+      // Ending it sooner can't cause a new warning, so an old one doesn't stand in the way.
+      const endsSooner = given.length === 1 && !!changes.endsOn && (!now.endsOn || changes.endsOn <= now.endsOn);
+      const today = clinicToday(ctx.config.timeZone);
+      const dayBefore = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
+      const warnings = [
+        ...(await madeReasons(ctx, standingSessionId, endsSooner ? changes.endsOn! : dayBefore)),
+        ...(schedule.noticeBeforeChange ? [NOTICE_TEXT] : []),
+      ];
+      if (warnings.length) return heldBack(warnings);
+      const { serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn } = now;
+      await call(ctx, 'PUT', `/api/clients/${clientId}/standing-sessions/${standingSessionId}${endsSooner ? '' : '?onlyIfClear=true'}`, {
+        ...{ serviceId, staffId, weekday, start, minutes, location, room, startsOn, endsOn },
+        ...Object.fromEntries(given),
+      });
+      return { saved: true };
+    },
+  }),
+  tool({
+    name: 'add_client_time_off',
+    title: 'Add a client’s time off',
+    description:
+      'Records days a client is away, so no sessions are planned then. For part of one day send start and end too. Show the person the dates and get their yes first. If sessions are still booked or drafted then, nothing is saved: cancel the booked ones first if the person agrees.',
+    needs: PLAN,
+    readOnly: false,
+    input: z.object({ clientId: id, startsOn: day, endsOn: day, start: clock.optional(), end: clock.optional(), reason: z.enum(CLIENT_AWAY_REASONS) }),
+    run: async (ctx, { clientId, ...t }) => {
+      if (t.endsOn < t.startsOn) throw new ToolError('The last day can’t be before the first.');
+      if (!t.start !== !t.end || (t.start && (t.startsOn !== t.endsOn || t.start >= t.end!))) throw new ToolError('Times need a start and a later end, on a single day.');
+      await projectOf(ctx, clientId);
+      const warnings = await awayReasons(ctx, clientId, t);
+      if (warnings.length) return heldBack(warnings);
+      await call(ctx, 'POST', `/api/clients/${clientId}/time-off`, t);
+      return { saved: true };
+    },
+  }),
+  tool({
+    name: 'save_weekly_goal',
+    title: 'Add or change a weekly goal',
+    description:
+      'Sets how much of a service a client should get each week, in hours or sessions. To change one, send its goalId and only what changes; to stop one, set endsOn. When the agreement changes from a date, add a new goal from that date instead: the current one then ends the day before. Look at client_schedule first. Show the person the goal and get their yes first. It doesn’t change any session.',
+    needs: PLAN,
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      goalId: id.optional(),
+      serviceId: id.optional().describe('The service’s id in client_schedule (not the one from get_booking_options)'),
+      unit: z.enum(GOAL_UNITS).optional(),
+      amount: z.number().positive().optional().describe('A week: hours in quarter hours up to 80, or whole sessions up to 40'),
+      sessionMinutes: z.number().int().min(5).max(720).nullable().optional().describe('The agreed length of each session; null = flexible'),
+      startsOn: day.optional(),
+      endsOn: day.nullable().optional().describe('null = ongoing'),
+      note: z.string().trim().max(200).nullable().optional(),
+    }),
+    run: async (ctx, { clientId, goalId, ...changes }) => {
+      const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+      if (goalId && !Object.keys(given).length) throw new ToolError('Say what to change.');
+      const before = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+      const now = goalId ? before.goals.find((g) => g.id === goalId) : undefined;
+      if (goalId && !now) throw new ToolError('This goal no longer exists. Look at the client’s schedule again.');
+      const { serviceId, unit, amount, sessionMinutes, startsOn, endsOn, note } = now ?? { sessionMinutes: null, endsOn: null, note: null };
+      const body = clientGoalInputSchema.parse({ serviceId, unit, amount, sessionMinutes, startsOn, endsOn, note, ...given });
+      const url = `/api/clients/${clientId}/goals`;
+      const after = await call<AgreedSchedule>(ctx, goalId ? 'PUT' : 'POST', goalId ? `${url}/${goalId}` : url, body);
+      const saved = after.goals.find((g) => (goalId ? g.id === goalId : !before.goals.some((b) => b.id === g.id)))!;
+      const ended = after.goals.filter((g) => g.id !== saved.id && g.endsOn !== before.goals.find((b) => b.id === g.id)?.endsOn);
+
+      // What the standing sessions give in the first week it counts, as the app shows beside the goal.
+      const today = clinicToday(ctx.config.timeZone);
+      const from = saved.startsOn > today ? saved.startsOn : today;
+      const sunday = nextWeekday(from, 7);
+      const progress = goalProgress(saved, standingMinutesInWeek(after.standing, saved.serviceId, addDaysIso(sunday, -6), sunday), (await loadClinicSettings(ctx.db)).goalToleranceMinutes);
+      return {
+        saved: true,
+        goal: { goalId: saved.id, service: saved.serviceName, goal: goalText(saved), startsOn: saved.startsOn, endsOn: saved.endsOn },
+        ...(ended.length ? { endedInstead: ended.map((g) => ({ goalId: g.id, goal: goalText(g), endsOn: g.endsOn })) } : {}),
+        standingSessionsGive: { booked: progress.booked, of: progress.target, unit: saved.unit, result: progress.status },
+      };
+    },
+  }),
+  tool({
+    name: 'change_client_availability',
+    title: 'Change when a client can come',
+    description:
+      'Adds or changes the weekly times a client can come. Send everything that changes together: once a client has any time listed, sessions outside the listed times get a warning. To stop a time, change it with an endsOn. Look at client_schedule first. Show the person the change and get their yes first. If a session ahead that fits now would no longer fit, nothing is saved.',
+    needs: PLAN,
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      add: z.array(z.object(windowInput)).max(MAX_WINDOWS_PER_CHANGE).optional(),
+      change: z.array(z.object({ availabilityId: id.describe('From client_schedule'), ...z.object(windowInput).partial().shape })).max(MAX_WINDOWS_PER_CHANGE).optional(),
+    }),
+    run: async (ctx, { clientId, add = [], change = [] }) => {
+      if (!add.length && !change.length) throw new ToolError('Say what to change.');
+      const schedule = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+      if (new Set(change.map((c) => c.availabilityId)).size !== change.length) throw new ToolError('Send each time once.');
+      const changed = new Map(
+        change.map(({ availabilityId, ...c }) => {
+          const now = schedule.availability.find((w) => w.id === availabilityId);
+          if (!now) throw new ToolError('One of these times no longer exists. Look at the client’s schedule again.');
+          return [availabilityId, clientAvailabilityInputSchema.parse({ ...now, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) })] as const;
+        }),
+      );
+      const added = add.map((w) => clientAvailabilityInputSchema.parse(w));
+      const after = [...schedule.availability.map((w) => changed.get(w.id) ?? w), ...added];
+      const same = after.map((w) => [w.weekday, w.start, w.end, w.setting, w.location?.toLowerCase(), w.startsOn, w.endsOn].join('|'));
+      if (new Set(same).size !== same.length) throw new ToolError('One of these times is already on the list.');
+      const warnings = await outsideReasons(ctx, schedule, after);
+      if (warnings.length) return heldBack(warnings);
+
+      const url = `/api/clients/${clientId}/availability`;
+      let done = 0;
+      try {
+        for (const [windowId, w] of changed) {
+          await call(ctx, 'PUT', `${url}/${windowId}`, w);
+          done++;
+        }
+        for (const w of added) {
+          await call(ctx, 'POST', url, w);
+          done++;
+        }
+      } catch (err) {
+        if (!(err instanceof ToolError) || !done) throw err;
+        throw new ToolError(`Only ${done} of ${changed.size + added.length} were saved. Look at the client’s schedule before trying again. ${err.message}`);
+      }
+      return { saved: true, changed: changed.size, added: added.length };
+    },
+  }),
+];

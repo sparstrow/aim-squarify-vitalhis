@@ -87,13 +87,13 @@ describe('API keys', () => {
 });
 
 describe('the Assistant role', () => {
-  it('starts without delete or standing sessions, even with a full key', async () => {
+  it('starts without delete, publishing or anything that changes Settings, even with a full key', async () => {
     const email = 'duet@example.test';
     await createUser(t.db, { email, name: 'Duet', role: 'assistant', password: pw }, { userId: null, via: 'cli' });
     const k = await createApiKey(t.db, { email, name: 'Duet' });
     const perms: string[] = (await get('/api/auth/session', bearer(k.key))).json().user.permissions;
     expect([...perms].sort()).toEqual([...DEFAULT_GRANTS.assistant].sort());
     expect(perms).not.toContain('appointments.delete');
-    expect(perms).not.toContain('schedule.plan');
+    for (const p of ['schedule.publish', 'settings.access', 'users.manage', 'billing.edit', 'time_off.approve', 'data.export']) expect(perms).not.toContain(p);
   });
 });
