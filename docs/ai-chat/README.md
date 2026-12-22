@@ -41,7 +41,21 @@ Server env vars; any provider works, one at a time:
 - `AI_MODEL`: that provider's model id. It must support tool calling.
 - `AI_API_KEY`: secret. `AI_DAILY_LIMIT`: questions per person per day (default 50).
 
-Only Gemini has been tried against a live service. Ask the questions in Notes again after changing model: small models differ in how well they use the lookups.
+Only Gemini has been tried against a live service (results below). Ask the questions in Notes again after changing model: small models differ in how well they use the lookups.
+
+### Gemini models, tried 2026-12-22
+Ten questions each through this route, on the demo clinic, with a **free-plan** key (so busy times and limits are the free plan's):
+
+| Model | Answered | Average | Notes |
+|---|---|---|---|
+| `gemini-3.5-flash-lite` | 10/10 | 6.5 s | All right in substance. About US$0.004 a question on the paid plan. **Use this one.** |
+| `gemini-3.1-flash-lite` | 10/10 | 1.8 s | Told a therapist a colleague had no sessions, instead of that they can't see them. Retires 2027-05-07. |
+| `gemini-4-hydrogen` | 8/10 | 12 s | Good answers, then the free plan's limit. |
+| `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium` | stopped early | 25 to 49 s | Right when they answered, but often busy or past the 55 s limit. |
+| `gemini-4-neon`, `gemini-4-carbon` | none | | Paid plan only. |
+| `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-4-argon` | none | | Closed to this key. |
+
+A question takes about two requests. The free plan allows 15 a minute for `gemini-3.5-flash-lite`, counted per Google project and not per key, and Google may use and have people read what's sent on it: never use it for real clients. Don't spread the load over several projects or keys: Google's API terms don't allow getting around its limits. Turn on billing instead.
 
 ## Access & audit
 - **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data. When someone asks about a Team chat message, the chosen message's text, its cards' details as that person sees them, and the message it replies to go to the provider; nothing else from Team chat does.
