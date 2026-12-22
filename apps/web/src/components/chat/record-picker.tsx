@@ -58,7 +58,7 @@ function PickerBody({ onPick }: { onPick: (r: ChatRecord) => void }) {
         {types.map((t) => {
           const Icon = RECORD_ICONS[t];
           return (
-            <Button key={t} type="button" variant={t === type ? 'default' : 'outline'} aria-pressed={t === type} onClick={() => setType(t)} className="min-w-0 px-2">
+            <Button key={t} type="button" variant={t === type ? 'default' : 'outline'} aria-pressed={t === type} onClick={() => setType(t)} className="min-w-0 px-2 has-[>svg]:px-2 max-sm:text-xs">
               <Icon className="max-sm:hidden" aria-hidden="true" />
               {t === 'staff' ? 'Staff' : CHAT_RECORD_LABELS[t]}
             </Button>

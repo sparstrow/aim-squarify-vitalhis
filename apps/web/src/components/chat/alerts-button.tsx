@@ -86,7 +86,7 @@ export function AlertsButton({ className }: { className?: string }) {
 
         {state === 'on' && (
           <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">Alerts are on for this device.</p>
+            <p className="text-xs text-muted-foreground">Alerts are on for this device. Pressing Sign out turns them off.</p>
             <Button variant="outline" size="sm" className="w-full" disabled={busy} onClick={() => void turnOff()}>
               {busy ? 'Turning off…' : 'Turn off on this device'}
             </Button>

@@ -2,8 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Check, CheckCheck, Clock, Copy, CornerUpLeft, Eye, MoreHorizontal, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { CHAT_REACTIONS, type ChatMessage, type ChatPerson, type ChatRecord } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { PendingMessage } from '@/lib/chat';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -155,17 +155,24 @@ export function MessageItem({
             open || seen ? 'opacity-100' : 'opacity-0 max-md:opacity-60 [@media(hover:none)]:opacity-60',
           )}
         >
-          <Popover open={seen} onOpenChange={setSeen}>
-            <PopoverTrigger asChild>
-              <span aria-hidden="true" className="pointer-events-none h-6 w-0" />
-            </PopoverTrigger>
-            <PopoverContent className="w-60 space-y-2 p-3 text-sm" align="center">
-              <p className="font-medium">Seen by {readBy.length === others ? 'everyone' : `${readBy.length} of ${others}`}</p>
-              <ul className="max-h-52 space-y-1 overflow-y-auto text-muted-foreground">
-                {readBy.length ? readBy.map((p) => <li key={p.id}>{p.id === me ? 'You' : p.name}</li>) : <li>No one yet.</li>}
-              </ul>
-            </PopoverContent>
-          </Popover>
+          <Dialog open={seen} onOpenChange={setSeen}>
+            <DialogContent className="sm:max-w-xs">
+              <DialogHeader>
+                <DialogTitle>Seen by</DialogTitle>
+                <DialogDescription>{readBy.length === others ? 'Everyone has seen this message.' : `${readBy.length} of ${others} ${others === 1 ? 'person has' : 'people have'} seen this message.`}</DialogDescription>
+              </DialogHeader>
+              {readBy.length > 0 && (
+                <ul className="max-h-64 space-y-2 overflow-y-auto text-sm">
+                  {readBy.map((p) => (
+                    <li key={p.id} className="flex items-center gap-2">
+                      <ChatAvatar name={p.name} className="size-7 text-xs" />
+                      <span className="truncate">{p.id === me ? 'You' : p.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </DialogContent>
+          </Dialog>
           <Button type="button" variant="ghost" size="icon" className="size-8 text-muted-foreground max-md:hidden" onClick={() => actions.onReply(m)} aria-label="Reply" title="Reply">
             <CornerUpLeft />
           </Button>
@@ -198,7 +205,7 @@ export function MessageItem({
                 </DropdownMenuItem>
               )}
               {others > 0 && (
-                <DropdownMenuItem onSelect={() => window.setTimeout(() => setSeen(true))}>
+                <DropdownMenuItem onSelect={() => setSeen(true)}>
                   <Eye aria-hidden="true" /> Seen by
                 </DropdownMenuItem>
               )}

@@ -2186,6 +2186,7 @@ export const GUIDES: Guide[] = [
       { when: 'A message can’t be edited any more', shows: 'Edit is no longer in the message menu after 15 minutes. Delete for everyone stays available for 60 minutes.' },
       { when: 'You muted a group', shows: 'No phone alerts and no unread badge for new messages unless someone @mentions you.' },
       { when: 'No alerts on an iPhone', shows: 'Nothing arrives until you add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen), open it from there, and tap the bell in Team chat.' },
+      { when: 'You press Sign out', shows: 'Alerts stop on that device. After an automatic sign-out they keep coming, so you still hear about new messages.' },
       { when: 'The appointment was moved or cancelled after sharing', shows: 'The card shows it as it is now, including its new time, therapist, or cancelled status.' },
     ],
   },

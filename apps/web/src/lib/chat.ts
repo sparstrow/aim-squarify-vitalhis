@@ -19,6 +19,7 @@ import {
   type ChatUnread,
 } from '@vitalhis/shared';
 import { api } from './api';
+import { dropOthersAlerts } from './chat-alerts';
 import { useCan, useSession } from './session';
 
 /** Team chat data. Everything lives in the query cache, so signing out clears it with the rest. */
@@ -67,12 +68,13 @@ export const messagesQuery = (queryClient: QueryClient, chatId: string, at: numb
   });
 
 /** Add the page before the first message, or after the last one. */
-export async function loadMore(queryClient: QueryClient, chatId: string, at: number | null, direction: 'older' | 'newer') {
+export async function loadMore(queryClient: QueryClient, chatId: string, at: number | null, direction: 'older' | 'newer', beforeShown: () => void) {
   const key = messagesQuery(queryClient, chatId, at).queryKey;
   const now = queryClient.getQueryData<ChatMessages>(key);
   const edge = direction === 'older' ? now?.messages[0] : now?.messages.at(-1);
   if (!now || !edge) return;
   const page = await fetchMessages(chatId, direction === 'older' ? { before: edge.seq } : { after: edge.seq });
+  if (page.messages.length) beforeShown();
   queryClient.setQueryData<ChatMessages>(key, (cur) =>
     !cur
       ? cur
@@ -88,12 +90,16 @@ function merge(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
   return [...byId.values()].sort((x, y) => x.seq - y.seq);
 }
 
-/** Put a new or changed message everywhere this chat is loaded. A new one only where the newest are shown. */
+/**
+ * Put new or changed messages everywhere this chat is loaded, wherever they fall in what's shown: two sent at
+ * once can arrive in either order. Not those outside it, which would leave a gap.
+ */
 export function putMessages(queryClient: QueryClient, chatId: string, messages: ChatMessage[]) {
   queryClient.setQueriesData<ChatMessages>({ queryKey: chatKeys.messages(chatId) }, (cur) => {
     if (!cur) return cur;
-    const known = new Set(cur.messages.map((m) => m.id));
-    const fits = messages.filter((m) => known.has(m.id) || (!cur.hasNewer && m.seq > (cur.messages.at(-1)?.seq ?? 0)));
+    const from = cur.hasOlder ? (cur.messages[0]?.seq ?? 0) : 0;
+    const to = cur.hasNewer ? (cur.messages.at(-1)?.seq ?? 0) : Infinity;
+    const fits = messages.filter((m) => m.seq >= from && m.seq <= to);
     return fits.length ? { ...cur, messages: merge(cur.messages, fits) } : cur;
   });
 }
@@ -193,6 +199,7 @@ export function useChatLive() {
       void refreshUnread(true).catch(() => {});
     };
     void refreshUnread(false).catch(() => {});
+    void dropOthersAlerts().catch(() => {});
 
     let source: EventSource;
     let retry: number | undefined;

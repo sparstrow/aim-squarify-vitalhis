@@ -50,8 +50,13 @@ export interface ChatAccess {
   lastRead: string;
 }
 
-/** What this person may do in a chat. 404 (never "forbidden") when they aren't in it, so ids can't be probed. */
-export async function chatAccess(q: DbClient, viewer: Viewer, chatId: string, need: 'read' | 'member' | 'admin' = 'member'): Promise<ChatAccess> {
+/**
+ * What this person may do in a chat. 404 (never "forbidden") when they aren't in it, so ids can't be probed.
+ * `lock` (in a transaction that changes the chat) waits for other changes first, so someone taken out at the
+ * same moment is seen as out.
+ */
+export async function chatAccess(q: DbClient, viewer: Viewer, chatId: string, need: 'read' | 'member' | 'admin' = 'member', lock = false): Promise<ChatAccess> {
+  if (lock) await q.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [chatId]);
   const { rows } = await q.query<{ kind: 'direct' | 'group'; name: string | null; member: boolean; is_admin: boolean; muted: boolean; visible_from_seq: string; last_read_seq: string }>(
     `SELECT c.kind, c.name, cm.user_id IS NOT NULL AS member, coalesce(cm.is_admin, false) AS is_admin, coalesce(cm.muted, false) AS muted,
             coalesce(cm.visible_from_seq, 0) AS visible_from_seq, coalesce(cm.last_read_seq, 0) AS last_read_seq

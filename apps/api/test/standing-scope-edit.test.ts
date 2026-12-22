@@ -567,6 +567,13 @@ describe('changing the therapist', () => {
     fake.creates = [];
     fake.deleted = [];
     await t.app.inject({ method: 'POST', url: `/api/notes/appointment/${a!.id}`, headers: owner, payload: { body: 'Bring the swing' } });
+    const { rows: shared } = await t.db.query<{ message_id: string }>(
+      `WITH u AS (SELECT id FROM users LIMIT 1),
+            c AS (INSERT INTO chats (kind, name, created_by) SELECT 'group', 'Team', id FROM u RETURNING id),
+            m AS (INSERT INTO chat_messages (chat_id, author_user_id) SELECT c.id, u.id FROM c, u RETURNING id)
+       INSERT INTO chat_message_records (message_id, position, entity_type, entity_id) SELECT id, 0, 'appointment', $1 FROM m RETURNING message_id`,
+      [a!.id],
+    );
     const res = await edit('THER1', a!, { date: a!.date, start: a!.start }, { staffId: ben }, owner);
     expect(res.statusCode).toBe(200);
     // Its notes follow it to the new session.
@@ -575,6 +582,9 @@ describe('changing the therapist', () => {
     expect(notes.map((n) => n.body)).toEqual(['Bring the swing']);
     const { rows: moved } = await t.db.query(`SELECT entity_id, metadata FROM audit_log WHERE action = 'notes.moved'`);
     expect(moved).toEqual([{ entity_id: newId, metadata: { count: 1, from: a!.id } }]);
+    // So does its card in Team chat.
+    const { rows: card } = await t.db.query(`SELECT entity_id FROM chat_message_records WHERE message_id = $1`, [shared[0]!.message_id]);
+    expect(card).toEqual([{ entity_id: newId }]);
     expect((res.json() as { id: string }).id).not.toBe(a!.id);
     expect(fake.creates.map((c) => c.userId)).toEqual(['u-ben']);
     expect(fake.deleted).toEqual([a!.clockify_id]);

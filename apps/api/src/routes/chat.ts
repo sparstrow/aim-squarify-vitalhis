@@ -132,8 +132,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     const me = viewer(req);
     const access = await chatAccess(q, me, chatId, 'read');
     const [{ rows }, { rows: named }] = await Promise.all([
-      q.query<{ id: string; name: string; is_admin: boolean; last_read_seq: string; active: boolean }>(
-        `SELECT u.id, u.name, cm.is_admin, cm.last_read_seq, (u.is_active AND u.deleted_at IS NULL) AS active
+      q.query<{ id: string; name: string; is_admin: boolean; last_read_seq: string; visible_from_seq: string; active: boolean }>(
+        `SELECT u.id, u.name, cm.is_admin, cm.last_read_seq, cm.visible_from_seq, (u.is_active AND u.deleted_at IS NULL) AS active
            FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.chat_id = $1 AND cm.left_at IS NULL ORDER BY lower(u.name), u.id`,
         [chatId],
       ),
@@ -147,7 +147,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
       isAdmin: access.isAdmin,
       muted: access.muted,
       lastReadSeq: Number(access.lastRead),
-      members: rows.map((m) => ({ id: m.id, name: m.name, isAdmin: m.is_admin, lastReadSeq: Number(m.last_read_seq), active: m.active })),
+      members: rows.map((m) => ({ id: m.id, name: m.name, isAdmin: m.is_admin, lastReadSeq: Number(m.last_read_seq), visibleFromSeq: Number(m.visible_from_seq), active: m.active })),
     };
   }
 
@@ -260,7 +260,10 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     return withTransaction(db, async (tx) => {
       const key = [me.id, userId].sort().join(':');
       const found = await tx.query<{ id: string }>('SELECT id FROM chats WHERE direct_key = $1', [key]);
-      if (found.rows[0]) return detail(tx, req, found.rows[0].id);
+      if (found.rows[0]) {
+        await audit(tx, req, 'chat.viewed', found.rows[0].id, { members: 2 });
+        return detail(tx, req, found.rows[0].id);
+      }
       await chatUsers(tx, [userId]);
       const { rows } = await tx.query<{ id: string; fresh: boolean }>(
         `INSERT INTO chats (kind, direct_key, created_by) VALUES ('direct', $1, $2)
@@ -302,13 +305,16 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
   const groupOnly = (kind: 'direct' | 'group') => {
     if (kind !== 'group') throw new HttpError(400, 'not_a_group', 'Only groups can be changed.');
   };
+  async function groupAdmin(tx: DbClient, req: FastifyRequest, chatId: string) {
+    groupOnly((await chatAccess(tx, viewer(req), chatId, 'member', true)).kind);
+    await chatAccess(tx, viewer(req), chatId, 'admin');
+  }
 
   app.patch('/api/chats/:id', use, async (req) => {
     const { id } = idParams.parse(req.params);
     const { name } = chatRenameSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      groupOnly((await chatAccess(tx, viewer(req), id)).kind);
-      await chatAccess(tx, viewer(req), id, 'admin');
+      await groupAdmin(tx, req, id);
       await tx.query('UPDATE chats SET name = $2 WHERE id = $1', [id, name]);
       await addEvent(tx, id, viewer(req).id, { type: 'renamed' });
       await notifyChat(tx, { type: 'chat', chatId: id });
@@ -321,10 +327,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     const { id } = idParams.parse(req.params);
     const { userIds } = chatMembersAddSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      groupOnly((await chatAccess(tx, viewer(req), id)).kind);
-      await chatAccess(tx, viewer(req), id, 'admin');
+      await groupAdmin(tx, req, id);
       const wanted = await chatUsers(tx, userIds);
-      await tx.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [id]);
       const { rows: now } = await tx.query<{ user_id: string }>('SELECT user_id FROM chat_members WHERE chat_id = $1 AND left_at IS NULL', [id]);
       const added = wanted.filter((u) => !now.some((m) => m.user_id === u));
       if (now.length + added.length > CHAT_MEMBERS_MAX) throw new HttpError(400, 'too_many', `A group can have up to ${CHAT_MEMBERS_MAX} people.`);
@@ -351,9 +355,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     const me = viewer(req);
     const leaving = userId === me.id;
     await withTransaction(db, async (tx) => {
-      groupOnly((await chatAccess(tx, me, id)).kind);
-      if (!leaving) await chatAccess(tx, me, id, 'admin');
-      await tx.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [id]);
+      if (leaving) groupOnly((await chatAccess(tx, me, id, 'member', true)).kind);
+      else await groupAdmin(tx, req, id);
       await addEvent(tx, id, me.id, leaving ? { type: 'left' } : { type: 'removed', userIds: [userId] });
       const { rowCount } = await tx.query('UPDATE chat_members SET left_at = now(), is_admin = false WHERE chat_id = $1 AND user_id = $2 AND left_at IS NULL', [id, userId]);
       if (!rowCount) throw new HttpError(404, 'not_found', 'This person isn’t in the group any more.');
@@ -361,7 +364,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
       await tx.query(
         `UPDATE chat_members SET is_admin = true
           WHERE chat_id = $1 AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND left_at IS NULL AND is_admin)
-            AND user_id = (SELECT user_id FROM chat_members WHERE chat_id = $1 AND left_at IS NULL ORDER BY joined_at, user_id LIMIT 1)`,
+            AND user_id = (SELECT cm.user_id FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.chat_id = $1 AND cm.left_at IS NULL
+                            ORDER BY u.is_active AND u.deleted_at IS NULL DESC, cm.joined_at, cm.user_id LIMIT 1)`,
         [id],
       );
       await tx.query('UPDATE chats SET deleted_at = now() WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND left_at IS NULL)', [id]);
@@ -375,9 +379,7 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     const { id, userId } = memberParams.parse(req.params);
     const { isAdmin } = chatMemberUpdateSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
-      groupOnly((await chatAccess(tx, viewer(req), id)).kind);
-      await chatAccess(tx, viewer(req), id, 'admin');
-      await tx.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [id]);
+      await groupAdmin(tx, req, id);
       const { rowCount } = await tx.query('UPDATE chat_members SET is_admin = $3 WHERE chat_id = $1 AND user_id = $2 AND left_at IS NULL', [id, userId, isAdmin]);
       if (!rowCount) throw new HttpError(404, 'not_found', 'This person isn’t in the group any more.');
       const { rowCount: admins } = await tx.query('SELECT 1 FROM chat_members WHERE chat_id = $1 AND left_at IS NULL AND is_admin', [id]);
@@ -433,9 +435,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
     const body = chatSendSchema.parse(req.body);
     const records = [...new Map(body.records.map((r) => [recordKey(r), r])).values()];
     const { messageId, fresh } = await withTransaction(db, async (tx) => {
-      const access = await chatAccess(tx, me, id);
-      // One at a time per chat, so the same message sent twice is seen as the same one.
-      await tx.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [id]);
+      // Locked: one at a time per chat, so the same message sent twice is seen as the same one.
+      const access = await chatAccess(tx, me, id, 'member', true);
       const sent = await tx.query<{ id: string; chat_id: string }>('SELECT id, chat_id FROM chat_messages WHERE author_user_id = $1 AND client_key = $2', [me.id, body.clientKey]);
       if (sent.rows[0]) {
         if (sent.rows[0].chat_id !== id) throw new HttpError(409, 'duplicate', 'This message was already sent.');

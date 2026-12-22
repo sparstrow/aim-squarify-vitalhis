@@ -133,6 +133,28 @@ async function checkDeviceSubscription(publicKey: string): Promise<boolean> {
   return true;
 }
 
+async function deviceSubscription(): Promise<PushSubscription | null> {
+  if (!isPushSupported()) return null;
+  const reg = await getExistingRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+/** On signing in: alerts someone else left on in this browser stop. */
+export async function dropOthersAlerts(): Promise<void> {
+  const sub = await deviceSubscription();
+  if (!sub) return;
+  const { mine } = await api<{ mine: boolean }>('/chats/alerts/check', { method: 'POST', body: { endpoint: sub.endpoint } });
+  if (!mine) await sub.unsubscribe();
+}
+
+/** On pressing Sign out, while still signed in. The automatic sign-out leaves alerts on: that's when they're needed. */
+export async function stopAlertsHere(): Promise<void> {
+  const sub = await deviceSubscription();
+  if (!sub) return;
+  await api('/chats/alerts/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {});
+  await sub.unsubscribe();
+}
+
 function subscriptionKeys(sub: PushSubscription): { p256dh: string; auth: string } {
   const json = sub.toJSON();
   const p256dh = json.keys?.p256dh ?? arrayBufferToBase64Url(sub.getKey('p256dh'));

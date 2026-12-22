@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api } from '@/lib/api';
+import { api, ApiRequestError } from '@/lib/api';
 import { chatDetailQuery, chatKeys, dayLabel, eventText, firstName, loadMore, markRead, messagesQuery, onTyping, putMessages, refreshMessage, usePending, useSendMessage } from '@/lib/chat';
 import { useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
@@ -28,10 +28,16 @@ export function Conversation({ chatId, at, onJump, onBack, onSearch, onLeft, onO
   const detail = useQuery(chatDetailQuery(chatId));
   // A group's name can hold anything someone typed, so it stays out of the browser's history.
   useTabTitle(detail.data?.kind === 'direct' ? detail.data.name : detail.data ? 'Group chat' : 'Team chat');
-  if (detail.isError && !detail.data) {
+  // Taken out of the group while it's open: what was on screen goes too.
+  const gone = detail.error instanceof ApiRequestError && detail.error.status === 404;
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (gone) queryClient.removeQueries({ queryKey: chatKeys.messages(chatId) });
+  }, [gone, queryClient, chatId]);
+  if (gone || (detail.isError && !detail.data)) {
     return (
       <div className="flex flex-1 flex-col justify-center p-4">
-        <ErrorState message={detail.error.message} onRetry={() => void detail.refetch()} />
+        <ErrorState message={detail.error!.message} onRetry={gone ? undefined : () => void detail.refetch()} />
         <Button variant="link" className="mt-2 self-center" onClick={onBack}>
           Back to chats
         </Button>
@@ -98,11 +104,13 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
-  // On opening: the message jumped to, else the first unread one, else the end.
+  // On opening: the message jumped to, else the first unread one, else the end. Back from a jump: the end.
+  const jumped = useRef(false);
   useLayoutEffect(() => {
     if (!loaded) return;
     const el = scroller.current;
-    const target = at !== null ? el?.querySelector(`#chat-message-${at}`) : el?.querySelector('[data-new-line]');
+    const target = at !== null ? el?.querySelector(`#chat-message-${at}`) : jumped.current ? null : el?.querySelector('[data-new-line]');
+    if (at !== null) jumped.current = true;
     if (target) {
       target.scrollIntoView({ block: 'center' });
       atBottom.current = !!el && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
@@ -145,8 +153,9 @@ function Loaded({ chat, at, onJump, onBack, onSearch, onLeft, onOpenRecord }: Om
       if (loading.current || !el) return;
       loading.current = true;
       try {
-        if (direction === 'older') keep.current = el.scrollHeight - el.scrollTop;
-        await loadMore(queryClient, chat.id, at, direction);
+        await loadMore(queryClient, chat.id, at, direction, () => {
+          if (direction === 'older') keep.current = el.scrollHeight - el.scrollTop;
+        });
       } catch (e) {
         keep.current = null;
         toast.error((e as Error).message);
@@ -365,7 +374,7 @@ function MessageRows({
     const prev = messages[i - 1];
     const day = dayLabel(m.createdAt);
     const newDay = !prev || dayLabel(prev.createdAt) !== day;
-    const others = chat.members.filter((p) => p.id !== m.author.id);
+    const others = chat.members.filter((p) => p.id !== m.author.id && p.visibleFromSeq < m.seq);
     return (
       <Fragment key={m.id}>
         {newDay && (
@@ -389,7 +398,8 @@ function MessageRows({
             m={m}
             me={me}
             showAuthor={newDay || m.seq === firstNew || !!prev?.event || prev?.author.id !== m.author.id || Date.parse(m.createdAt) - Date.parse(prev.createdAt) > RUN_MS}
-            group={chat.kind === 'group'}
+            // Someone reading a chat they aren't in needs to see who wrote what.
+            group={chat.kind === 'group' || !chat.isMember}
             readBy={others.filter((p) => p.lastReadSeq >= m.seq)}
             others={others.length}
             highlighted={highlight === m.seq}

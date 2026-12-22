@@ -42,6 +42,7 @@ function Chat() {
 
   // Going to another chat or message (from the open appointment's Conversations, say) shows it, not the details over it.
   useEffect(() => setSession(null), [chat, at]);
+  useEffect(() => setWithin(null), [chat]);
 
   const open = (id: string | undefined, seq?: number | null) => {
     void navigate({ to: '/chat', search: { ...(id ? { chat: id } : {}), ...(seq ? { at: seq } : {}) } });

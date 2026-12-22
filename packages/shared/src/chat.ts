@@ -115,7 +115,7 @@ export const chatDetailSchema = z.object({
   muted: z.boolean(),
   /** Where the person had read up to, for the "New messages" line. */
   lastReadSeq: z.number().int(),
-  members: z.array(chatPersonSchema.extend({ isAdmin: z.boolean(), lastReadSeq: z.number().int(), active: z.boolean() })),
+  members: z.array(chatPersonSchema.extend({ isAdmin: z.boolean(), lastReadSeq: z.number().int(), /** They can't see messages up to here: said before they joined. */ visibleFromSeq: z.number().int(), active: z.boolean() })),
 });
 export type ChatDetail = z.infer<typeof chatDetailSchema>;
 

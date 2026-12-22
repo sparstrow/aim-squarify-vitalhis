@@ -142,7 +142,7 @@ function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; on
       </Label>
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input id="chat-share-to" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search chats and people" className="pl-8" autoComplete="off" />
+        <Input id="chat-share-to" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setTo(null); }} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} placeholder="Search chats and people" className="pl-8" autoComplete="off" />
       </div>
       <div className="min-h-40 flex-1 overflow-y-auto">
         {failed ? (
@@ -175,9 +175,9 @@ function ShareBody({ type, id, onClose }: { type: ChatRecordType; id: string; on
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!to || send.isPending}>
+        <Button type="submit" disabled={!to || send.isPending} className="min-w-0">
           <Send aria-hidden="true" />
-          Send
+          <span className="max-w-52 truncate">{to ? `Send to ${to.name}` : 'Send'}</span>
         </Button>
       </DialogFooter>
     </form>

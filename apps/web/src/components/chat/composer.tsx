@@ -185,19 +185,20 @@ export function Composer({
   return (
     <div className="relative shrink-0 space-y-2 border-t bg-background p-2 md:p-3">
       {suggestions.length > 0 && (
-        <ul role="listbox" aria-label="People to mention" className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-lg border bg-popover p-1 shadow-md">
+        <ul id="chat-mentions" role="listbox" aria-label="People to mention" className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-lg border bg-popover p-1 shadow-md">
           {suggestions.map((p, i) => (
-            <li key={p.id} role="option" aria-selected={i === choice}>
-              <button
-                type="button"
-                // Keeps the cursor in the text.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => mention(p)}
-                className={cn('flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm', i === choice && 'bg-accent')}
-              >
-                <ChatAvatar name={p.name} className="size-6 text-[10px]" />
-                <span className="truncate">{p.name}</span>
-              </button>
+            <li
+              key={p.id}
+              id={`chat-mention-${i}`}
+              role="option"
+              aria-selected={i === choice}
+              // Keeps the cursor in the text.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => mention(p)}
+              className={cn('flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent', i === choice && 'bg-accent')}
+            >
+              <ChatAvatar name={p.name} className="size-6 text-[10px]" />
+              <span className="truncate">{p.name}</span>
             </li>
           ))}
         </ul>
@@ -260,6 +261,9 @@ export function Composer({
           onKeyDown={onKeyDown}
           placeholder="Write a message"
           aria-label="Write a message"
+          aria-autocomplete="list"
+          aria-controls={suggestions.length ? 'chat-mentions' : undefined}
+          aria-activedescendant={suggestions.length ? `chat-mention-${choice}` : undefined}
           className="max-h-40 min-h-10 flex-1 resize-none py-2"
           autoFocus={!touch}
         />

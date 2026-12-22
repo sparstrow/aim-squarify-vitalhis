@@ -226,6 +226,30 @@ describe('direct chats and people', () => {
 });
 
 describe('groups and membership rules', () => {
+  it('never makes someone whose account is off the only admin', async () => {
+    const group = (await req('POST', '/api/chats', sched, { name: 'Leavers', userIds: [therapistAId] })).json() as { id: string };
+    await tick();
+    await req('POST', `/api/chats/${group.id}/members`, sched, { userIds: [therapistBId] });
+    await t.db.query('UPDATE users SET is_active = false WHERE id = $1', [therapistAId]);
+    expect((await req('DELETE', `/api/chats/${group.id}/members/${schedId}`, sched)).statusCode).toBe(204);
+    await t.db.query('UPDATE users SET is_active = true WHERE id = $1', [therapistAId]);
+    const { rows } = await t.db.query(`SELECT user_id FROM chat_members WHERE chat_id = $1 AND is_admin`, [group.id]);
+    expect(rows).toEqual([{ user_id: therapistBId }]);
+  });
+
+  it('lets nobody post who is being removed at the same moment', async () => {
+    const group = (await req('POST', '/api/chats', sched, { name: 'Race', userIds: [therapistAId] })).json() as { id: string };
+    const hold = await t.db.connect();
+    await hold.query('BEGIN');
+    await hold.query('SELECT 1 FROM chats WHERE id = $1 FOR UPDATE', [group.id]);
+    const sending = req('POST', `/api/chats/${group.id}/messages`, therapistA, { body: 'Too late', clientKey: randomUUID() });
+    await tick(150);
+    await hold.query('UPDATE chat_members SET left_at = now() WHERE chat_id = $1 AND user_id = $2', [group.id, therapistAId]);
+    await hold.query('COMMIT');
+    hold.release();
+    expect((await sending).statusCode).toBe(404);
+  });
+
   it('enforces create, rename, add, remove, leave, admin rules, last admin 400, and oldest-member promotion', async () => {
     const createdRes = await req('POST', '/api/chats', sched, { name: 'Morning Huddle', userIds: [therapistAId] });
     expect(createdRes.statusCode).toBe(201);

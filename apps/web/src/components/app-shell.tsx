@@ -20,6 +20,7 @@ import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { useAiChatStatus } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
 import { useChatLive, useUnreadChats } from '@/lib/chat';
+import { stopAlertsHere } from '@/lib/chat-alerts';
 import { useIdleLogout } from '@/lib/idle';
 import { useCan, useSession } from '@/lib/session';
 import { timeOffSummaryQuery } from '@/pages/time-off';
@@ -172,6 +173,7 @@ function useSignOut() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return async (reason: 'idle' | 'signed-out') => {
+    if (reason === 'signed-out') await stopAlertsHere().catch(() => {});
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     queryClient.clear();
     await navigate({ to: '/login', search: { reason } });

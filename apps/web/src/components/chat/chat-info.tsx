@@ -136,7 +136,7 @@ export function ChatInfoSheet({ chat, open, onClose, onLeft }: { chat: ChatDetai
                       {!m.active && <span className="block text-xs text-muted-foreground">Account turned off</span>}
                     </span>
                     {m.isAdmin && <Badge variant="secondary">Admin</Badge>}
-                    {group && chat.isMember && m.id !== me && (
+                    {group && chat.isMember && m.id !== me && (m.active || manages) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" className="size-8" aria-label={`Options for ${m.name}`}>
