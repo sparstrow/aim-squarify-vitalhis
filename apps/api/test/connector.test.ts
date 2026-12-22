@@ -446,7 +446,8 @@ describe('therapists’ hours', () => {
     await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') });
     // Ending before the session leaves it alone.
     expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), endsOn: dayAt(4), hours: week('17:00', '20:00') })).toMatchObject({ saved: true, warnings: [] });
-    const session = async () => (await t.db.query(`SELECT * FROM clockify_time_entries WHERE id = 'e1'`)).rows[0];
+    const e1 = await sessionId('e1');
+    const session = async () => (await t.db.query(`SELECT * FROM clockify_time_entries WHERE id = $1`, [e1])).rows[0];
     const booked = await session();
     expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), hours: week('17:00', '20:00') })).toMatchObject({
       saved: true,
