@@ -50,6 +50,7 @@ import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
 import { notesRoutes } from './routes/notes.ts';
 import { aiChatRoutes } from './routes/ai-chat.ts';
+import { connectorRoutes } from './routes/connector.ts';
 import { createAi, type Ai } from './lib/ai.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
@@ -187,6 +188,7 @@ export async function buildApp({
   await app.register(scheduleProposalRoutes, { config, db });
   await app.register(notesRoutes, { config, db });
   await app.register(aiChatRoutes, { config, db, ai: ai !== undefined ? ai : createAi(config) });
+  await app.register(connectorRoutes, { config, db });
   const inviteMailer = mailer !== undefined ? mailer : createMailer(config);
   await app.register(accessRoutes, { config, db, mailer: inviteMailer });
   await app.register(userRoutes, { config, db, mailer: inviteMailer });

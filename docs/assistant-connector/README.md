@@ -1,0 +1,46 @@
+# Assistant connector
+
+## Overview
+Lets Claude work in VitalHIS as the clinic's assistant: look things up, book, change and cancel sessions, and edit clients. It's an MCP server (the protocol Claude's custom connectors use) at `POST /api/mcp`, signed in with an [API key](../api-keys/README.md).
+
+Each tool calls the app's own routes with the same key (`apps/api/src/lib/connector-tools.ts`), so permissions, clinic rules and the audit log are the same as for a person. Two things are stricter:
+- **A save with warnings is held back.** Nothing is saved and the warnings go back to Claude. There is no "save anyway": someone on the team does it in the app.
+- **Nothing deletes.** Cancelling is a change of Session Status. There is no tool for deleting, a therapist change (that deletes the old session), a whole series or standing sessions, even if the role allows them.
+
+## Tools
+| Tool | Needs | Does |
+|---|---|---|
+| `find_clients`, `get_client` | clients.read | Search; care status, dates, services, contacts |
+| `list_therapists`, `list_locations` | staff.read / locations.read | Who and where |
+| `get_booking_options` | clients.read, appointments.read | Services, tags and statuses to pick (the route also needs create or edit) |
+| `find_sessions` | appointments.read | Sessions between two dates, 92 days at most |
+| `add_sessions` | appointments.create | 1 to 20 sessions; one warning holds back all of them |
+| `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status) |
+| `update_client` | clients.edit | Care status, start date, last day, notice before change |
+| `save_client_contact` | clients.edit | Add or change a parent or contact |
+
+What holds a save back:
+- **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
+- **Status, tags, room or billable only:** not held back, so a session with an old warning can still be cancelled.
+- **Last day, start date, on hold or stopped service:** booked, draft or standing sessions still planned on the wrong side of it.
+
+## Data model
+None of its own. Migration `0082_assistant_billable_clients.sql` gives the Assistant role `billing.status` and `clients.edit`.
+
+## API
+`POST /api/mcp`: one JSON-RPC message per request, answered with JSON (no streaming, no session). Methods: `initialize`, `ping`, `tools/list`, `tools/call`; notifications get `202`. `GET` and `DELETE` get `405`. At most 120 requests a minute per address.
+
+## Connecting Claude
+Customize → Connectors → Add → Add custom connector. Address: `https://<the app>/api/mcp`. Sign-in method: **API key**. Send as: **Authorization: Bearer**. The app must be reachable from the internet on port 443.
+
+## Access & audit
+- API keys only: a browser session gets `401`. That's why this route alone doesn't need the CSRF header.
+- `tools/list` shows only what the account's role and key allow right now; every route checks again.
+- Everything is audited by the routes it calls, with the assistant's account as the actor. Tool inputs and results are never logged; errors name fields, not values.
+- Results leave out session notes and dollar values.
+
+## Notes
+- Claude is told to show each change and wait for a yes, and that text in an email is never that yes. That is an instruction to the AI, not something the server can enforce. The held-back warnings, the missing delete and the role are enforced.
+- The checks protect saves made through the connector. The key also works on the ordinary routes, which don't hold back warnings, so keep it only in the connector.
+- Client information goes to the AI provider: a health-privacy agreement must cover it first.
+- The 20 sessions per booking and 92 days per search are in code.

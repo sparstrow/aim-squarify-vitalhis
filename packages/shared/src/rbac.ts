@@ -200,7 +200,7 @@ export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p)
 /** What a role can never be given, whatever is ticked. */
 export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
   admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access'],
-  // Never more than an API key can carry, so this role can't be given users, settings or billing.
+  // Never more than an API key can carry, so this role can't be given users, settings or dollar values.
   assistant: ALL_PERMISSIONS.filter((p) => !(API_KEY_PERMISSIONS as readonly Permission[]).includes(p)),
 };
 
@@ -214,7 +214,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
   // No delete (sessions are cancelled by status) and no standing sessions until the owner ticks them.
-  assistant: ['appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'services.read', 'staff.read', 'locations.read'],
+  assistant: ['appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'locations.read', 'billing.status'],
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */

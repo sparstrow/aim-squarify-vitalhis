@@ -645,6 +645,36 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'assistant-connector',
+    area: 'Admin',
+    title: 'Connect Claude as the clinic’s assistant',
+    summary:
+      'Claude can look up sessions and clients, book, change and cancel sessions, and edit clients. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
+    who: 'Owners (with access to the app’s server)',
+    prereqs: [
+      { text: 'Check that your agreement with the AI provider covers client health information. Claude reads client names, sessions and parents’ contact details.' },
+      { text: 'Make the assistant’s account and key on the server. The key is shown once. Never paste it into a chat or an email.' },
+    ],
+    steps: [
+      {
+        text: 'Open Settings, Organization, Users and click the assistant. Its role should be Assistant, and the box below lists what it can do. To change that, click Change what each role can do and tick or untick the Assistant column. It applies from its next request.',
+        shot: { src: 'assistant-role.png', caption: 'The assistant’s account, with what its role can do.' },
+      },
+      { text: 'In Claude, open Customize, then Connectors. Click Add, then Add custom connector. Enter your VitalHIS address followed by /api/mcp.' },
+      { text: 'Under Sign-in method choose API key and paste the key. Under Send as choose Authorization: Bearer, then click Add.' },
+      { text: 'Ask Claude to list tomorrow’s sessions. When that works, ask it to book one for a test client. Check what it is about to save before you allow it.' },
+    ],
+    situations: [
+      { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing and tells you the warnings. Someone on the team makes the change in the app.' },
+      { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
+      { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
+      { when: 'You ask it to change the therapist, a whole series or a standing session', shows: 'It can’t. Do it in the app.' },
+      { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },
+      { when: 'You want it to stop', shows: 'On Users, turn off the assistant’s account. It stops at once.' },
+      { when: 'Claude suddenly can’t connect', shows: 'The key may have expired (90 days unless you chose otherwise). Make a new one and add the connector again.' },
+    ],
+  },
+  {
     id: 'staff-email-invite',
     area: 'Staff',
     title: 'Save a staff email and invite later',
