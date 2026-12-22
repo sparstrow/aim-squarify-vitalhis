@@ -32,6 +32,7 @@ type NavPath =
   | '/time-off'
   | '/locations'
   | '/notes'
+  | '/chat'
   | '/knowledge';
 
 interface PageEntry {

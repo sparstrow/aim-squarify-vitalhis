@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
 import { NotFound } from '@/components/states';
-import { sessionQuery } from '@/lib/session';
+import { forgetEverything, sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
@@ -31,6 +31,7 @@ import { ClientProfilePage } from '@/pages/client-profile';
 import { CLIENT_PROFILE_TABS } from '@/lib/client-profile';
 import { NotificationsPage } from '@/pages/notifications';
 import { NotesPage } from '@/pages/notes';
+import { ChatPage } from '@/pages/chat';
 import { LocationsPage, LOCATION_TABS } from '@/pages/locations';
 import { SchedulePage } from '@/pages/calendar';
 import { StaffViewPage } from '@/pages/calendar-staff';
@@ -55,6 +56,7 @@ const loginRoute = createRoute({
   }),
   beforeLoad: async ({ context }) => {
     if (await context.queryClient.ensureQueryData(sessionQuery)) throw redirect({ to: '/' });
+    forgetEverything(context.queryClient);
   },
   component: LoginPage,
 });
@@ -185,10 +187,17 @@ const timeOffRoute = createRoute({
   component: TimeOffPage,
 });
 const notificationsRoute = createRoute({ getParentRoute: () => appRoute, path: '/notifications', component: NotificationsPage });
+/** `chat` and `at` are ids of a chat and a message: nothing about who or what. */
+const chatRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/chat',
+  component: ChatPage,
+  validateSearch: z.object({ chat: z.uuid().optional().catch(undefined), at: z.number().int().positive().optional().catch(undefined), /** VitalHIS AI instead of a chat. */ ai: z.literal(true).optional().catch(undefined) }),
+});
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

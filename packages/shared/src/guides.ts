@@ -2121,7 +2121,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'ask-setting.png', caption: 'The Ask VitalHIS switch in Settings.' },
       },
       {
-        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). Pick an example or type your own question and press Enter.',
+        text: 'Click Ask VitalHIS near the bottom of the sidebar (on a phone, the question mark at the top). You can also open VitalHIS AI at the top of Team chat; both share the same conversation. Pick an example or type your own question and press Enter.',
         shot: { src: 'ask-open.png', caption: 'The panel, with example questions.' },
       },
       {
@@ -2139,6 +2139,70 @@ export const GUIDES: Guide[] = [
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
       { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
       { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
+    ],
+  },
+  {
+    id: 'team-chat',
+    area: 'Getting started',
+    title: 'Use Team chat',
+    summary:
+      'Message anyone in the clinic one to one or in a group, reply, react, mention people, and share an appointment, client or staff member right in the conversation.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Open Team chat in the sidebar. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
+        shot: { src: 'chat-list.png', caption: 'The list of chats, with VitalHIS AI pinned at the top.' },
+      },
+      {
+        text: 'To ask about the schedule, click VitalHIS AI at the top of the list. It looks things up in VitalHIS and answers from what you can already see. Only you see that chat, and it’s cleared when you sign out. If it isn’t there, it’s turned off or your role can’t use it.',
+        shot: { src: 'chat-ai.png', caption: 'VitalHIS AI, with questions to start from.' },
+      },
+      {
+        text: 'Click New chat to start a one-to-one chat with someone, or choose New group, enter a group name and pick the people to add.',
+      },
+      {
+        text: 'Type your message at the bottom and press Enter to send, or Shift+Enter for a new line. Type @ followed by a name to mention someone in the chat.',
+        shot: { src: 'chat-conversation.png', caption: 'A group talking about a shared appointment.' },
+      },
+      {
+        text: 'Click Share next to the message box (a paperclip on a phone) to add an appointment (pick a date first), a client or a staff member.',
+        shot: { src: 'chat-share.png', caption: 'Picking the exact appointment to share.' },
+      },
+      {
+        text: 'It’s added to your message as a card. If someone in the chat can’t open it, a note says who before you send. Click a card in a conversation to open what was shared.',
+        shot: { src: 'chat-cant-open.png', caption: 'A card ready to send, and who can’t open it.' },
+      },
+      {
+        text: 'Open the menu beside a message to react, reply, forward it, copy it, ask VitalHIS AI about it or see who has read it. On a phone, press and hold the message, or swipe it right to reply. You can edit your own message for 15 minutes and delete it for everyone for 60 minutes.',
+        shot: { src: 'chat-menu.png', caption: 'The menu on a message.' },
+      },
+      {
+        text: 'For any other reaction, click + beside the emoji in the menu and search by name, for example “party”. On a computer, the smiley beside the message box adds one to your message.',
+        shot: { src: 'chat-emoji.png', caption: 'Every emoji, with search.' },
+      },
+      {
+        text: 'To pass a message on, choose Forward and pick one or more chats or people. It’s marked Forwarded and doesn’t say who wrote it. A card goes along only if you can open it.',
+        shot: { src: 'chat-forward.png', caption: 'Forwarding a message to two chats.' },
+      },
+      {
+        text: 'To ask about a message, choose Ask VitalHIS AI in its menu, then pick a question or type your own. The message goes to the AI service with your question.',
+      },
+      {
+        text: 'Use the buttons at the top of a conversation to search inside that chat or open info to see who is in it, mute it, leave a group, or (for group admins) rename the group, add or remove people, and make someone else an admin.',
+      },
+      {
+        text: 'On any appointment, client or staff pane, and on the Overview tab of a client or staff profile, look at Conversations to share that record in a chat or jump to the chats you are in where it was shared.',
+        shot: { src: 'chat-conversations.png', caption: 'Conversations in the appointment details.' },
+      },
+    ],
+    situations: [
+      { when: 'A shared record shows no access', shows: 'The card says "You don’t have access to this" with no name, because your role cannot open that record.' },
+      { when: 'You were added to a group late', shows: 'You see messages from when you were added, not earlier ones.' },
+      { when: 'A message can’t be edited any more', shows: 'Edit is no longer in the message menu after 15 minutes. Delete for everyone stays available for 60 minutes.' },
+      { when: 'You muted a group', shows: 'No phone alerts and no unread badge for new messages unless someone @mentions you.' },
+      { when: 'No alerts on an iPhone', shows: 'Nothing arrives until you add VitalHIS to the home screen (in Safari, tap Share and Add to Home Screen), open it from there, and tap the bell in Team chat.' },
+      { when: 'You press Sign out', shows: 'Alerts stop on that device. After an automatic sign-out they keep coming, so you still hear about new messages.' },
+      { when: 'The appointment was moved or cancelled after sharing', shows: 'The card shows it as it is now, including its new time, therapist, or cancelled status.' },
     ],
   },
   {

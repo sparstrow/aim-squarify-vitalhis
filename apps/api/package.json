@@ -40,12 +40,14 @@
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1",
     "pg-boss": "^12.40.1",
+    "web-push": "^4.0.0",
     "write-excel-file": "^4.1.13",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
+    "@types/web-push": "^3.6.4",
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "vitest": "^5.1.2"

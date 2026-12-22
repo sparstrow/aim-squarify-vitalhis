@@ -12,6 +12,7 @@ import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { migrate } from '../db/migrate.ts';
 import { createUser } from '../users/create.ts';
+import { seedChat } from './chat.ts';
 import { DEMO_WORKSPACE, demoEnv } from './env.ts';
 
 const env = demoEnv();
@@ -68,8 +69,8 @@ await createUser(db, { email: 'demo@example.test', name: 'Demo Manager', role: '
 
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
-await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
-         ON CONFLICT (id) DO UPDATE SET where_they_work = true`, [ownerId]);
+await q(`INSERT INTO clinic_settings (id, where_they_work, ai_chat, updated_by) VALUES (true, true, true, $1)
+         ON CONFLICT (id) DO UPDATE SET where_they_work = true, ai_chat = true`, [ownerId]);
 
 const disc: Record<string, string> = {};
 for (const name of ['ABA', 'Speech', 'OT'])
@@ -572,6 +573,9 @@ await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id
 
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
+
+// ---------------------------------------------------------------- team chat
+await seedChat(db);
 
 await db.end();
 console.log(`Demo database ${dbName} is ready: ${Object.keys(staff).length} staff, ${CLIENTS.length} clients, ${entryNo} sessions. Week of ${thisMonday}.`);

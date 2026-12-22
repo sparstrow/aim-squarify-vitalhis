@@ -1,5 +1,6 @@
 import { useRouterState } from '@tanstack/react-router';
 import type { ClientsOrderQuery } from '@vitalhis/shared';
+import { randomId } from './utils';
 
 /**
  * The list a profile was opened from, so Previous / Next go through it in the same order. Filters can
@@ -19,7 +20,7 @@ export type ProfileList = { kind: 'clients'; query: ClientsOrderQuery } | { kind
 let latest: { key: string; list: ProfileList } | null = null;
 
 export function rememberProfileList(list: ProfileList): string {
-  const key = crypto.randomUUID();
+  const key = randomId();
   latest = { key, list };
   return key;
 }

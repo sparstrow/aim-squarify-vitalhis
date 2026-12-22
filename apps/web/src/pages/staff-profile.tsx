@@ -39,6 +39,7 @@ import { StaffMissingCard, openFill } from '@/components/missing-info';
 import { GenderCard } from '@/components/gender/gender-value';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
@@ -473,6 +474,11 @@ function OverviewTab({
       {canPlan && <UpcomingWarningsCard person={{ kind: 'staff', id: member.id }} openId={openId} onOpen={setOpenId} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="min-w-0 space-y-4">
+          <Card className="has-[[data-slot=card-content]:empty]:hidden">
+            <CardContent>
+              <RecordChats type="staff" id={member.id} label={member.fullName ?? member.name} />
+            </CardContent>
+          </Card>
           <Card>
             <CardContent>
               <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />

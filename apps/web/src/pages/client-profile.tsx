@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
@@ -464,6 +465,11 @@ function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; 
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
       {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
       {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} />}
+      <Card className="has-[[data-slot=card-content]:empty]:hidden">
+        <CardContent className="max-md:px-4">
+          <RecordChats type="client" id={c.id} label={c.name} />
+        </CardContent>
+      </Card>
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />

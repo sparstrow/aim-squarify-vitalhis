@@ -34,7 +34,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `view_notes` | clients.read | Notes, 50 at a time |
 | `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
 
-Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither does the rest of a staff profile (names, job title, career start, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key.
+Proposals, programs and draft weeks can be looked at but have no tool to change them. Neither does the rest of a staff profile (names, job title, career start, last day, gender, status note, active, account), nor clients to avoid. Publishing a week is never possible with a key. Team chat has no tool because it holds staff conversations and needs `chat.use`, a permission API keys cannot carry; the clinic decides if that ever changes.
 
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.

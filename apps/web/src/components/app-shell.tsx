@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,8 +17,10 @@ import { CommandPalette } from '@/components/command-palette';
 import { TopBar, UserMenu } from '@/components/top-bar';
 import { Logo, LogoMark } from '@/components/logo';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
-import { useAiChatStatus } from '@/lib/ai-chat';
+import { useCanAsk } from '@/lib/ai-chat';
 import { api } from '@/lib/api';
+import { useChatLive, useUnreadChats } from '@/lib/chat';
+import { stopAlertsHere } from '@/lib/chat-alerts';
 import { useIdleLogout } from '@/lib/idle';
 import { useCan, useSession } from '@/lib/session';
 import { timeOffSummaryQuery } from '@/pages/time-off';
@@ -30,7 +32,7 @@ import { firstPage, visibleAreas } from '@/components/settings/nav';
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/programs' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/programs' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/chat' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -40,6 +42,7 @@ interface NavItem {
 // Add a module here when it's built; keep the list short.
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: House },
+  { to: '/chat', label: 'Team chat', icon: MessagesSquare, permission: 'chat.use' },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/standing-sessions', label: 'Standing sessions', icon: Repeat, permission: 'schedule.plan' },
@@ -75,6 +78,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
       <Icon className="size-4 shrink-0" aria-hidden="true" />
       <span className={fade(collapsed)}>{item.label}</span>
       {item.to === '/time-off' && <PendingTimeOff collapsed={collapsed} />}
+      {item.to === '/chat' && <UnreadChats collapsed={collapsed} />}
     </Link>
   );
 }
@@ -84,16 +88,41 @@ function PendingTimeOff({ collapsed }: { collapsed: boolean }) {
   const canApprove = useCan('time_off.approve');
   const { data } = useQuery({ ...timeOffSummaryQuery, enabled: canApprove });
   if (!data?.pending) return null;
+  return <NavCount n={data.pending} label={`${data.pending} waiting for approval`} collapsed={collapsed} />;
+}
+
+/** Chats with something new, on the Team chat link. */
+function UnreadChats({ collapsed }: { collapsed: boolean }) {
+  const n = useUnreadChats();
+  return n ? <NavCount n={n} label={n === 1 ? '1 chat with new messages' : `${n} chats with new messages`} collapsed={collapsed} /> : null;
+}
+
+function NavCount({ n, label, collapsed }: { n: number; label: string; collapsed: boolean }) {
   return (
     <span
       className={cn(
         'ml-auto rounded-full bg-primary px-1.5 text-[10.5px] leading-4 font-semibold text-primary-foreground tabular-nums',
         collapsed && 'absolute top-1 left-6 ml-0 px-1',
       )}
-      aria-label={`${data.pending} waiting for approval`}
+      aria-label={label}
     >
-      {data.pending}
+      {n}
     </span>
+  );
+}
+
+/** Phones: Team chat in the top bar, one tap away from any page. */
+function PhoneChatLink() {
+  const allowed = useCan('chat.use');
+  const n = useUnreadChats();
+  if (!allowed) return null;
+  return (
+    <Button asChild variant="ghost" size="icon" className="relative">
+      <Link to="/chat" aria-label={n ? `Team chat, ${n} with new messages` : 'Team chat'}>
+        <MessagesSquare />
+        {n > 0 && <span className="absolute top-0.5 right-0 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{n}</span>}
+      </Link>
+    </Button>
   );
 }
 
@@ -144,6 +173,7 @@ function useSignOut() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   return async (reason: 'idle' | 'signed-out') => {
+    if (reason === 'signed-out') await stopAlertsHere().catch(() => {});
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     queryClient.clear();
     await navigate({ to: '/login', search: { reason } });
@@ -177,11 +207,11 @@ export function AppShell() {
   const [pinned, setPinned] = useState(() => localStorage.getItem(PINNED_KEY) !== '0');
   const [peek, setPeek] = useState(false);
   const [asking, setAsking] = useState(false);
-  const ai = useAiChatStatus().data;
-  const canAsk = !!ai?.enabled && ai.configured;
+  const canAsk = useCanAsk();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
+  useChatLive();
   useIdleLogout(data?.idleTimeoutSeconds ?? 900, () => void signOut('idle'));
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => localStorage.setItem(PINNED_KEY, pinned ? '1' : '0'), [pinned]);
@@ -278,6 +308,7 @@ export function AppShell() {
                 <AskIcon />
               </Button>
             )}
+            <PhoneChatLink />
             <NotificationBell variant="icon" />
           </span>
         </header>
