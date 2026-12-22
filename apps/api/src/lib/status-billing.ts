@@ -130,6 +130,8 @@ export interface StatusPolicyDeps {
   statusOptions: (ws: string, fresh?: boolean) => Promise<{ values: string[]; defaultValue: string | null }>;
   /** Already-simulated sessions in the same preview request (overrides DB state for those ids). */
   simulated?: ReadonlyMap<string, SimulatedSession>;
+  /** Preview for someone who may not see billable: answer as if every session were, so the answer can't tell them. */
+  assumeBillable?: boolean;
 }
 
 export interface ResolvedStatusDecision extends StatusDecision {
@@ -156,8 +158,10 @@ export async function decideSessionStatusBilling(
 ): Promise<ResolvedStatusDecision> {
   const ws = row.workspace_id;
   const projectId = row.clockify_project_id;
-  const now: BillingState = { taskId: row.clockify_task_id, billable: row.billable };
-  const before = undoBefore(row);
+  const seen = (s: BillingState): BillingState => (deps.assumeBillable ? { ...s, billable: true } : s);
+  const now = seen({ taskId: row.clockify_task_id, billable: row.billable });
+  const undo = undoBefore(row);
+  const before = undo && seen(undo);
   const base = before ?? now;
   const { day, monthKey, from, to } = clinicMonthOf(deps.timeZone, startAt);
 

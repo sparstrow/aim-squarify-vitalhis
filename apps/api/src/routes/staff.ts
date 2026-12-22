@@ -34,10 +34,11 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
+import { needAccount } from '../users/invites.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
@@ -377,8 +378,11 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
     return toMember(rows[0]!);
   });
 
+  // Linking decides whose sessions an account sees, and which account a last day turns off.
+  const linkAccounts = requireAllPermissions(db, ['staff.edit', 'users.manage']);
+
   /** App accounts that can be linked to staff (Staff page picker). */
-  app.get('/api/staff/linkable-users', { preHandler: requirePermission(db, 'staff.edit') }, async () => {
+  app.get('/api/staff/linkable-users', { preHandler: linkAccounts }, async () => {
     const { rows } = await db.query<{ id: string; name: string; email: string; role: Role }>(
       `SELECT id, name, email, role FROM users WHERE deleted_at IS NULL AND is_active ORDER BY lower(name), id`,
     );
@@ -388,22 +392,26 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
 
   /**
    * Link a staff member to an app account (or unlink with null). A Staff-role account then sees
-   * that staff member's sessions. Takes effect on the account's next request.
+   * that staff member's sessions. Takes effect on the account's next request. Both the account
+   * linked now and the new one must be ones this person may change.
    */
-  app.put('/api/staff/:id/user', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+  app.put('/api/staff/:id/user', { preHandler: linkAccounts }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { userId } = staffUserLinkSchema.parse(req.body);
     await withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{ user_id: string | null }>(
-        `SELECT user_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+      const { rows } = await tx.query<{ user_id: string | null; role: Role | null }>(
+        `SELECT s.user_id, u.role FROM staff s LEFT JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
+          WHERE s.id = $1 AND s.deleted_at IS NULL AND s.workspace_id = ANY($2::text[]) FOR UPDATE OF s`,
         [id, ws],
       );
       if (!rows[0]) throw notFound();
       if (rows[0].user_id === userId) return;
       if (userId) {
-        const { rowCount } = await tx.query(`SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL AND is_active`, [userId]);
-        if (!rowCount) throw new HttpError(404, 'not_found', 'That account no longer exists or is turned off. Reload the list.');
+        const { rows: users } = await tx.query<{ role: Role }>(`SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL AND is_active`, [userId]);
+        if (!users[0]) throw new HttpError(404, 'not_found', 'That account no longer exists or is turned off. Reload the list.');
+        await needAccount(db, req, users[0].role);
       }
+      if (rows[0].role) await needAccount(db, req, rows[0].role);
       await tx.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [id, userId]);
       await writeAudit(tx, {
         ...auditContext(req),

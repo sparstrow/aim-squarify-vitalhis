@@ -704,6 +704,7 @@ export async function appointmentEditRoutes(
               tasks,
               statusOptions,
               simulated,
+              assumeBillable: !canSeeBillable,
             },
           );
           simulated.set(row.id, {

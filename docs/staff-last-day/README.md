@@ -8,6 +8,7 @@ When a therapist is leaving, entering their **Last day** (staff profile → Edit
 3. **Once per last day.** If someone turns them back on by hand, they stay on. Saving a different last day starts it again.
 4. **Inactive is always Not bookable.** A database trigger (migration 0045) sets `booking_status = 'not_bookable'` whenever a staff member is inactive, whatever made them inactive (this job, the Staff page, an import). In Edit details the Booking field is locked while they are inactive. Set back to active, they stay Not bookable until someone changes it.
 5. **Owner accounts are never turned off** by a date, so the clinic can't lose its last owner. The staff record still goes inactive.
+6. **Entering a last day takes the right to turn that account off.** When the staff member has a (non-owner) account, a new last day needs `users.manage` and an account the person may change; otherwise nothing is saved. Clearing it, or saving other details, doesn't.
 
 **Notification settings** (Settings page → **Notifications**): switches for which notifications owners and admins get, grouped by module. Today one module, **Therapists**, with one switch, **A therapist's last day has passed** (on by default). Off stops the notification only: the change itself still happens and is audited.
 
@@ -24,7 +25,7 @@ Example: a therapist whose last day was Oct 30 goes inactive at the next nightly
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| PUT | `/api/staff/:id/details` | `staff.edit` | Now also returns `lastDayEffects: { bookingFrom, setInactive, accountTurnedOff } \| null` for the pop-up (`bookingFrom`: the booking status before an automatic change, or null). For an inactive staff member, booking is saved as `not_bookable` whatever is sent. |
+| PUT | `/api/staff/:id/details` | `staff.edit` | Now also returns `lastDayEffects: { bookingFrom, setInactive, accountTurnedOff } \| null` for the pop-up (`bookingFrom`: the booking status before an automatic change, or null). For an inactive staff member, booking is saved as `not_bookable` whatever is sent. 403 `account_only` / `billing_only` for a new last day when the person may not change the linked account. |
 | GET | `/api/notification-settings` | `users.manage` | `{ settings: { staff_left: boolean } }`. |
 | PUT | `/api/notification-settings` | `users.manage` | Body `{ settings: { staff_left?: boolean } }`; unknown keys are 400. Returns the settings. |
 | POST | `/api/notifications/query` | `clients.read` or `staff.read` | Each notification now has `kind` (`service_review` \| `staff_left`), `service` (null for staff_left) and `left: { lastDay, accountTurnedOff } \| null`. |

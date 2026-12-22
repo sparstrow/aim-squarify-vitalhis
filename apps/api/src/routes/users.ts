@@ -15,7 +15,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { changeAccount, issueInvite, needRole } from '../users/invites.ts';
+import { changeAccount, issueInvite, needAccount, needRole } from '../users/invites.ts';
 
 /**
  * Users page: every app account, with its role. Creating one makes the account right away, so it can be
@@ -83,7 +83,7 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
       [id],
     );
     if (!rows[0]) throw notFound();
-    await needRole(db, req, rows[0].role);
+    await needAccount(db, req, rows[0].role);
     return rows[0];
   }
 
@@ -139,6 +139,8 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
       const user = await lockUser(tx, req, id);
       if (user.has_password) throw new HttpError(409, 'already_set_up', 'This person has already set up their account.');
       if (!user.is_active) throw new HttpError(409, 'turned_off', 'This account is turned off. Turn it back on first.');
+      // The link opens the account, so it takes the same as giving the role.
+      await needRole(db, req, user.role);
       const { inviteId, link, emailSent, replaced } = await issueInvite(tx, { config, mailer, req }, { userId: id }, user);
       await writeAudit(tx, {
         ...auditContext(req),
@@ -158,7 +160,7 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
     const change = userUpdateSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const user = await lockUser(tx, req, id);
-      if (change.role) await needRole(db, req, change.role);
+      if (change.role && change.role !== user.role) await needRole(db, req, change.role);
       if (change.name && change.name !== user.name) {
         await tx.query(`UPDATE users SET name = $2 WHERE id = $1`, [id, change.name]);
         await writeAudit(tx, { ...auditContext(req), action: 'user.updated', outcome: 'success', entityType: 'user', entityId: id, metadata: { changed: ['name'] } });

@@ -39,7 +39,9 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import type { Role } from '@vitalhis/shared';
 import { processDepartures, type Departure } from '../lib/staff-departures.ts';
+import { needAccount } from '../users/invites.ts';
 import { loadHoursRequests } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
@@ -348,9 +350,11 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         booking_status: BookingStatus;
         status_note: string | null;
         active: boolean;
+        account_role: Role | null;
       }>(
         `SELECT full_name, job_title, to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, career_start_year, career_start_month,
-                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note, active
+                to_char(last_day, 'YYYY-MM-DD') AS last_day, booking_status, status_note, active,
+                (SELECT u.role FROM users u WHERE u.id = staff.user_id AND u.deleted_at IS NULL) AS account_role
            FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
@@ -363,6 +367,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       // A new last day closes them to new clients, unless booking was changed in the same save. One
       // already past makes them inactive (below), and an inactive therapist is never bookable.
       const lastDayNew = !!lastDay && lastDay !== cur.last_day;
+      // Their account is turned off after it (now, or by the nightly job), so it takes the right to do that. Owner accounts never are.
+      if (lastDayNew && cur.account_role && cur.account_role !== 'owner') await needAccount(db, req, cur.account_role);
       const lastDayPast = lastDayNew && lastDay! < clinicToday(config.timeZone);
       const bookingLeft = d.bookingStatus === undefined || d.bookingStatus === cur.booking_status;
       if (lastDayPast) autoBooking = cur.booking_status !== 'not_bookable' ? 'not_bookable' : null;

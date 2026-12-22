@@ -203,13 +203,36 @@ describe('giving itself access', () => {
     expect((await req('GET', '/api/users', h.office)).statusCode).toBe(403);
   });
 
-  it('can’t invite a role that sees dollar values from a staff profile, only the rest', async () => {
+  it('can’t invite any role that sees something it doesn’t, billable included', async () => {
     const staffId = (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id;
-    for (const role of ['admin', 'accountant']) {
-      const res = await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'x@example.test', role });
-      expect(res.statusCode).toBe(403);
+    const invite = (role: string, as = h.office) => req('POST', `/api/staff/${staffId}/invite`, as, { email: 'x@example.test', role });
+    for (const role of ['admin', 'accountant', 'scheduler', 'staff']) {
+      const res = await invite(role);
+      expect(res.statusCode, role).toBe(403);
+      expect(res.json().error.code).toBe('more_access');
     }
-    expect((await req('POST', `/api/staff/${staffId}/invite`, h.office, { email: 'x@example.test', role: 'staff' })).statusCode).toBe(201);
+    expect((await invite('admin_no_billing')).statusCode).toBe(201);
+    // An Admin sees everything these roles do.
+    for (const role of ['accountant', 'scheduler', 'staff']) expect((await invite(role, h.admin)).statusCode, role).toBe(201);
+
+    // Once therapists no longer see billable, it can invite them (own sessions only is covered by seeing all).
+    const without = DEFAULT_GRANTS.staff.filter((p) => p !== 'billing.status');
+    expect((await req('PUT', '/api/roles', h.owner, { grants: { staff: without } })).statusCode).toBe(200);
+    expect((await invite('staff')).statusCode).toBe(201);
+    await req('PUT', '/api/roles', h.owner, { grants: { staff: [...DEFAULT_GRANTS.staff] } });
+  });
+
+  it('can’t move an account to a role that sees more, but can still turn it off', async () => {
+    const staffId = (await t.db.query(`SELECT id FROM staff WHERE clockify_user_id = 'u1'`)).rows[0].id;
+    const mate = await createUser(t.db, { email: 'mate@example.test', name: 'Mate', role: 'admin_no_billing', password: pw }, { userId: null, via: 'cli' });
+    await t.db.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [staffId, mate]);
+    const account = (body: object) => req('PATCH', `/api/staff/${staffId}/account`, h.office, body);
+    expect((await account({ role: 'scheduler' })).json().error.code).toBe('more_access');
+    await t.db.query(`UPDATE users SET role = 'scheduler' WHERE id = $1`, [mate]);
+    expect((await account({ isActive: false })).statusCode).toBe(200);
+    await t.db.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [mate]);
+    expect((await account({ isActive: true })).json().error.code).toBe('billing_only');
+    await t.db.query(`UPDATE staff SET user_id = NULL WHERE id = $1`, [staffId]);
   });
 
   it('follows what the role holds now, not its name', async () => {

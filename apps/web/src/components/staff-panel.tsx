@@ -25,9 +25,11 @@ import { SidePane } from '@/components/side-pane';
 import { ServiceBadge, ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { AccessSection } from '@/components/staff-access';
+import { useManageableRoles } from '@/components/users/account-bits';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
+import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
@@ -184,8 +186,11 @@ const linkableUsersQuery = {
   staleTime: 60_000,
 };
 
-/** The app account that sees this staff member's sessions. Owners and admins pick it here. */
-export function AccountCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+/** The app account that sees this staff member's sessions. Linking needs Edit staff and Manage accounts, and an account this person may change. */
+export function AccountCell({ member, canEdit: canEditStaff }: { member: StaffMember; canEdit: boolean }) {
+  const canManage = useCan('users.manage');
+  const canEdit = canEditStaff && canManage;
+  const manageable = useManageableRoles(canEdit);
   const queryClient = useQueryClient();
   const replaceMember = useReplaceMember();
   const users = useQuery({ ...linkableUsersQuery, enabled: canEdit });
@@ -204,13 +209,15 @@ export function AccountCell({ member, canEdit }: { member: StaffMember; canEdit:
     return member.user ? <span className="block truncate">{member.user.name}</span> : <span className="text-muted-foreground">Not linked</span>;
   }
   const options = users.data?.users ?? [];
+  const currentRole = options.find((u) => u.id === member.user?.id)?.role;
+  const locked = !!currentRole && !manageable.includes(currentRole);
   // Keep the current account listed even if it was turned off since.
   const current = member.user && !options.some((u) => u.id === member.user!.id) ? [{ id: member.user.id, name: member.user.name, email: '', role: 'staff' as const }] : [];
   return (
     <Select
       value={member.user?.id ?? NOT_LINKED}
       onValueChange={(v) => save.mutate(v === NOT_LINKED ? null : v)}
-      disabled={save.isPending || users.isPending}
+      disabled={save.isPending || users.isPending || locked}
     >
       <SelectTrigger size="sm" className="h-7 w-full max-w-48 text-xs" aria-label={`App account for ${member.name}`}>
         <SelectValue placeholder={users.isError ? 'Couldn’t load accounts' : 'Loading…'} />
@@ -221,7 +228,7 @@ export function AccountCell({ member, canEdit }: { member: StaffMember; canEdit:
         </SelectItem>
         <SelectSeparator />
         {[...current, ...options].map((u) => (
-          <SelectItem key={u.id} value={u.id}>
+          <SelectItem key={u.id} value={u.id} disabled={!manageable.includes(u.role)}>
             {u.name}
             {u.email && <span className="text-muted-foreground"> · {ROLE_LABELS[u.role]}</span>}
           </SelectItem>

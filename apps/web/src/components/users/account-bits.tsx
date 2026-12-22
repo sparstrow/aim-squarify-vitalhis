@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
-import { canAssignRole, INVITE_TTL_DAYS, ROLE_LABELS, type Role, type RolesResponse } from '@vitalhis/shared';
+import { canAssignRole, canManageAccount, INVITE_TTL_DAYS, ROLE_LABELS, type Role, type RolesResponse } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -23,7 +23,16 @@ export function useAssignableRoles(enabled = true): Role[] {
   return me && roles ? roles.filter((r) => canAssignRole(me, r.role, r.permissions)).map((r) => r.role) : [];
 }
 
-/** Why someone else's account can't be changed, given its role isn't one this person may give. */
+/** Roles whose accounts the signed-in person may change (turn off, link), even if they can't give them. Empty while loading. */
+export function useManageableRoles(enabled = true): Role[] {
+  const me = useSession().data?.user;
+  const roles = useRoles(enabled).data?.roles;
+  return me && roles ? roles.filter((r) => canManageAccount(me, r.role, r.permissions)).map((r) => r.role) : [];
+}
+
+export const ROLE_NOT_YOURS = 'This role can see or do things you can’t, so someone who has that access has to give it.';
+
+/** Why someone else's account can't be changed, given its role isn't one this person may change. */
 export const lockedRoleReason = (role: Role) =>
   role === 'owner' ? 'Only an owner can change an Owner account.' : 'This role sees dollar values, so only someone who sees them too can change this account.';
 
