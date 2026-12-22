@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, THERAPIES, THERAPY_LABELS, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
+import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, SESSION_TYPES, SESSION_TYPE_LABELS, THERAPIES, THERAPY_LABELS, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -11,7 +11,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { SETTINGS_HELP } from './help';
 
-type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses';
+type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses' | 'therapistCancelStatuses';
 
 /**
  * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
@@ -96,10 +96,25 @@ export function NameRulesCard({
                     onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
                   />
                 </Row>
+                <Row
+                  id="rule-therapist-off-status"
+                  label="Therapist time off status"
+                  help={SETTINGS_HELP.therapistOffStatus}
+                  description="The exact name of the status for sessions during their therapist’s time off."
+                >
+                  <TextField
+                    id="rule-therapist-off-status"
+                    value={rules.therapistOffStatus}
+                    disabled={disabled}
+                    maxLength={NAME_RULE_WORD_MAX}
+                    onSave={(therapistOffStatus) => onSave({ ...rules, therapistOffStatus })}
+                  />
+                </Row>
                 {(
                   [
                     ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],
                     ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
+                    ['therapistCancelStatuses', 'Therapist cancelled: statuses starting with', 'The therapist, not the family, cancelled a session with one of these.'],
                   ] as const
                 ).map(([key, label, description]) => (
                   <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>
@@ -107,6 +122,30 @@ export function NameRulesCard({
                   </Row>
                 ))}
               </div>
+            </section>
+            <section className="space-y-3 border-t pt-5">
+              <HelpTarget help={SETTINGS_HELP.sessionTypeRules}>
+                <h3 className="text-sm font-medium">Session type</h3>
+              </HelpTarget>
+              <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
+                <span className="max-sm:hidden" />
+                <span className="text-xs text-muted-foreground max-sm:hidden">Options in Clockify’s Session Type field</span>
+                {SESSION_TYPES.map((t) => (
+                  <Fragment key={t}>
+                    <span className="font-medium">{SESSION_TYPE_LABELS[t]}</span>
+                    <ListField
+                      id={`rule-type-${t}`}
+                      ariaLabel={`${SESSION_TYPE_LABELS[t]}: options in Clockify`}
+                      value={rules.sessionTypes[t]}
+                      disabled={disabled}
+                      onSave={(v) => onSave({ ...rules, sessionTypes: { ...rules.sessionTypes, [t]: v } })}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+              <Row id="rule-coverageTags" label="Coverage: tags" help={SETTINGS_HELP.coverageTags} description="Tags that said coverage before the field, for older sessions.">
+                <ListField id="rule-coverageTags" value={rules.coverageTags} disabled={disabled} onSave={(coverageTags) => onSave({ ...rules, coverageTags })} />
+              </Row>
             </section>
             <section className="space-y-3 border-t pt-5">
               <HelpTarget help={SETTINGS_HELP.therapyRules}>

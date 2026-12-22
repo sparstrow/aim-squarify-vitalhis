@@ -320,8 +320,8 @@ beforeAll(async () => {
   const otId = await sid('OT - Clinic');
   await t.app.inject({ method: 'PUT', url: `/api/clients/${alphaId}/services`, headers: owner, payload: { serviceIds: [speechId, otId] } });
   await t.app.inject({ method: 'PUT', url: `/api/clients/${betaId}/services`, headers: owner, payload: { serviceIds: [] } });
-  await t.app.inject({ method: 'PUT', url: `/api/staff/${anaId}/services`, headers: owner, payload: { serviceIds: [speechId, otId] } });
-  await t.app.inject({ method: 'PUT', url: `/api/staff/${benId}/services`, headers: owner, payload: { serviceIds: [] } });
+  await t.app.inject({ method: 'PUT', url: `/api/staff/${anaId}/services`, headers: owner, payload: { services: [{ id: speechId }, { id: otId }] } });
+  await t.app.inject({ method: 'PUT', url: `/api/staff/${benId}/services`, headers: owner, payload: { services: [] } });
 
   // Give Ana a full_name and linked app account; mark Ben inactive.
   const therUserId = (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [THERAPIST.email])).rows[0]!.id;

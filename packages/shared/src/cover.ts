@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DYAD_SETTINGS } from './dyad.ts';
 import { slotCandidateSchema } from './slot-finder.ts';
+import { timeOffSessionSchema } from './time-off-sessions.ts';
 
 /**
  * Sick-day cover: every session a therapist has on one day, each with who else could take it.
@@ -64,6 +65,8 @@ export const coverSessionSchema = z.object({
   closed: z.string().nullable(),
   /** The therapist's recorded time off that day is for other hours. */
   outsideTimeOff: z.boolean(),
+  /** Marked as their time off and waiting for a decision (it can be decided from here). */
+  undecided: z.boolean(),
   /** Everyone who fits, or has one kind of problem, best first. */
   candidates: z.array(slotCandidateSchema),
   /** Others, ruled out. */
@@ -90,6 +93,10 @@ export const coverResultSchema = z.object({
   /** Everyone else with time off that day. */
   alsoOff: z.array(coverTimeOffSchema.extend({ staffId: z.uuid(), name: z.string() })),
   sessions: z.array(coverSessionSchema),
+  /** Their sessions that day somebody else already has, by start. */
+  covered: z.array(z.object({ id: z.uuid(), start: z.string(), end: z.string(), clientName: z.string(), serviceName: z.string().nullable(), staffName: z.string() })),
+  /** Their sessions that day marked as time off with a decision made, by start. */
+  decided: z.array(z.object({ id: z.uuid(), start: z.string(), end: z.string(), clientName: z.string(), serviceName: z.string().nullable(), timeOff: timeOffSessionSchema })),
   /** Sessions already cancelled that day (not listed). */
   cancelled: z.number().int(),
   /** Standing sessions of theirs that day that are neither booked nor in a draft. */

@@ -23,6 +23,8 @@ import { genderBlockedSql } from '../lib/gender-rule.ts';
 import { seriesKinds } from '../lib/booked-series.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { rowStatus } from '../lib/session-status.ts';
+import { loadTimeOffInfo } from '../lib/time-off-sessions.ts';
+import { loadSessionTypes } from '../lib/session-type.ts';
 
 interface SessionRow {
   id: string;
@@ -86,6 +88,8 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
 
     // Part of a standing session or a booked series: the repeat symbol.
     const inSeries = await seriesKinds(db, sessions.map((s) => s.id));
+    const types = await loadSessionTypes(db, sessions.map((s) => s.id), rules, config.timeZone);
+    const offInfo = await loadTimeOffInfo(db, sessions.map((s) => s.id), rules);
 
     const seenStaff = [...new Set(sessions.map((s) => s.staff_id).filter((id): id is string => !!id))];
     const seenClients = [...new Set(sessions.map((s) => s.client_id).filter((id): id is string => !!id))];
@@ -214,6 +218,9 @@ export async function calendarRoutes(app: FastifyInstance, { config, db }: { con
         excluded: seesExclusions && s.excluded,
         genderRule: seesExclusions && s.gender_rule,
         ...(inSeries.has(s.id) ? { recurring: inSeries.get(s.id) } : {}),
+        type: types.get(s.id)?.type,
+        coveringFor: types.get(s.id)?.coveringFor,
+        ...offInfo.get(s.id),
       })),
       staff,
       clients: clients.map<CalendarClient>((c) => ({ id: c.id, name: c.name, careStatus: c.care_status, projectId: c.clockify_project_id, lastDay: c.last_day })),

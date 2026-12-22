@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SessionType } from './session-type.ts';
 import { WORK_SETTINGS, type WorkSetting } from './staff.ts';
 
 /**
@@ -46,6 +47,9 @@ const DEFAULT_THERAPY_WORDS: Record<Therapy, string[]> = {
 };
 const perTherapy = z.object({ aba: wordList, ot: wordList, speech: wordList }).strict();
 
+const DEFAULT_SESSION_TYPES: Record<SessionType, string[]> = { standing: ['Standing'], one_time: ['One-time'], coverage: ['Coverage'] };
+const perType = z.object({ standing: wordList, one_time: wordList, coverage: wordList }).strict();
+
 export const nameRulesSchema = z
   .object({
     /** The service a therapist assistant's session is booked as (exact name). */
@@ -68,6 +72,14 @@ export const nameRulesSchema = z
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
     /** The Session Status sessions get when the clinic is closed that day (exact name). */
     holidayStatus: word.default('Holiday'),
+    /** The Session Status of a session its therapist is away for (exact name). It doesn't happen and isn't billed; what was decided is kept here. */
+    therapistOffStatus: word.default('Therapist time off'),
+    /** Statuses starting with one of these mean the therapist cancelled, not the family: a cover that ends so needs a new decision. */
+    therapistCancelStatuses: wordList.default(['Therapist Cancellation']),
+    /** The Session Type options in Clockify that mean each type (exact names). */
+    sessionTypes: perType.default(DEFAULT_SESSION_TYPES),
+    /** Tags that said coverage before the Session Type field (exact names). */
+    coverageTags: wordList.default(['Coverage']),
     /** Words in a discipline's or service's name that say which therapy it is (grouping.ts). */
     therapyWords: perTherapy.default(DEFAULT_THERAPY_WORDS),
   })
@@ -86,8 +98,17 @@ export const DEFAULT_NAME_RULES: NameRules = {
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
   holidayStatus: 'Holiday',
+  therapistOffStatus: 'Therapist time off',
+  therapistCancelStatuses: ['Therapist Cancellation'],
+  sessionTypes: DEFAULT_SESSION_TYPES,
+  coverageTags: ['Coverage'],
   therapyWords: DEFAULT_THERAPY_WORDS,
 };
+
+/** Statuses of sessions that don't happen: the cancelled ones, and a therapist's time off. */
+export const cancelledStatusNames = (rules: Pick<NameRules, 'cancelledStatuses' | 'therapistOffStatus'>): readonly string[] => [...rules.cancelledStatuses, rules.therapistOffStatus];
+/** Is this the status of a session its therapist is away for? */
+export const isTherapistOff = (status: string | null | undefined, rules: Pick<NameRules, 'therapistOffStatus'>) => normName(status) !== '' && normName(status) === normName(rules.therapistOffStatus);
 
 /** Does a name start with any of these, as the rules compare them? */
 export const startsWithAny = (name: string | null | undefined, prefixes: readonly string[]) => {
@@ -123,7 +144,7 @@ export const isAssistantService = (name: string | null | undefined, rules: NameR
  * cancellation tag? `status` is the saved one. Keep in step with the server's `cancelledSql`.
  */
 export const isCancelledSession = (serviceName: string | null | undefined, tags: readonly string[], rules: NameRules, status: string | null = null) =>
-  startsWithAny(status, rules.cancelledStatuses) ||
+  startsWithAny(status, cancelledStatusNames(rules)) ||
   startsWithAny(serviceName, rules.cancellationServices) ||
   tags.some((t) => startsWithAny(t, rules.cancellationTags));
 
@@ -146,7 +167,7 @@ export function shownStatus(
 ): { label: string; kind: SessionStatusKind } | null {
   const isCompleted = (v: string) => normName(v) === normName(rules.completedStatus);
   if (s.status && !isCompleted(s.status)) {
-    const kind = startsWithAny(s.status, rules.cancelledStatuses) ? 'cancelled' : startsWithAny(s.status, rules.unconfirmedStatuses) ? 'unconfirmed' : 'other';
+    const kind = startsWithAny(s.status, cancelledStatusNames(rules)) ? 'cancelled' : startsWithAny(s.status, rules.unconfirmedStatuses) ? 'unconfirmed' : 'other';
     return { label: s.status, kind };
   }
   if (!s.status && isCancelledSession(s.serviceName, s.tags, rules)) return { label: CANCELLED_LABEL, kind: 'cancelled' };

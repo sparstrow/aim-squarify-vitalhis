@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { AlertTriangle } from 'lucide-react';
-import type { HoursOutside, HoursPreview } from '@vitalhis/shared';
+import type { HoursOutside, HoursPreview, ServicesPreview } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HelpTarget } from '@/components/help/help-target';
@@ -9,9 +9,16 @@ import { clockLabel } from '@/lib/format';
 import { STAFF_HELP } from './help';
 
 /**
- * Before new hours are saved: the standing, booked and draft sessions they'd leave outside. A
+ * Before new hours or services are saved: the standing, booked and draft sessions they'd leave out. A
  * warning only, never a refusal: the sessions stay as they are and are flagged where they show.
  */
+
+const ABOUT = {
+  hours: { title: 'outside these hours', change: 'hours', help: STAFF_HELP.hoursOutside },
+  services: { title: 'for a service they won’t offer then', change: 'services', help: STAFF_HELP.servicesOutside },
+};
+type About = keyof typeof ABOUT;
+type Preview = HoursPreview | ServicesPreview;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const outsideTotal = (o: HoursOutside) => o.booked + o.drafts + o.standing;
@@ -27,17 +34,17 @@ const GROUPS = [
 ] as const;
 
 /** `ask` opens the pop-up and answers true to save anyway, false to go back. */
-export function useHoursOutside(name: string, today: string) {
-  const [open, setOpen] = useState<{ preview: HoursPreview; answer: (save: boolean) => void } | null>(null);
-  const ask = (preview: HoursPreview) => new Promise<boolean>((answer) => setOpen({ preview, answer }));
+export function useSessionsOutside(name: string, today: string, about: About) {
+  const [open, setOpen] = useState<{ preview: Preview; answer: (save: boolean) => void } | null>(null);
+  const ask = (preview: Preview) => new Promise<boolean>((answer) => setOpen({ preview, answer }));
   const close = (save: boolean) => {
     open?.answer(save);
     setOpen(null);
   };
-  return { ask, dialog: open && <HoursOutsideDialog name={name} today={today} preview={open.preview} onClose={close} /> };
+  return { ask, dialog: open && <SessionsOutsideDialog about={ABOUT[about]} name={name} today={today} preview={open.preview} onClose={close} /> };
 }
 
-function HoursOutsideDialog({ name, today, preview, onClose }: { name: string; today: string; preview: HoursPreview; onClose: (save: boolean) => void }) {
+function SessionsOutsideDialog({ about, name, today, preview, onClose }: { about: (typeof ABOUT)[About]; name: string; today: string; preview: Preview; onClose: (save: boolean) => void }) {
   const total = outsideTotal(preview);
   const soon = preview.sessions.filter((s) => s.kind === 'booked' && at(s.date).getTime() - at(today).getTime() < 36 * 3_600_000).length;
   return (
@@ -46,18 +53,18 @@ function HoursOutsideDialog({ name, today, preview, onClose }: { name: string; t
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
-            <HelpTarget help={STAFF_HELP.hoursOutside} label="sessions outside these hours">
-              {plural(total, 'session')} outside these hours
+            <HelpTarget help={about.help} label={`sessions ${about.title}`}>
+              {plural(total, 'session')} {about.title}
             </HelpTarget>
           </DialogTitle>
           <DialogDescription>
-            You can still save. Nothing is moved or cancelled: {total === 1 ? 'it stays as it is and shows a warning' : 'they stay as they are and show a warning'} until you change {total === 1 ? 'it' : 'them'} or {name}’s hours.
+            You can still save. Nothing is moved or cancelled: {total === 1 ? 'it stays as it is and shows a warning' : 'they stay as they are and show a warning'} until you change {total === 1 ? 'it' : 'them'} or {name}’s {about.change}.
           </DialogDescription>
         </DialogHeader>
         {soon > 0 && <p className="text-sm font-medium text-amber-800 dark:text-warning">{plural(soon, 'booked session')} {soon === 1 ? 'is' : 'are'} today or tomorrow.</p>}
-        <div className="max-h-[50vh] space-y-3 overflow-y-auto" tabIndex={0} role="region" aria-label="Sessions outside these hours">
+        <div className="max-h-[50vh] space-y-3 overflow-y-auto" tabIndex={0} role="region" aria-label={`Sessions ${about.title}`}>
           {GROUPS.filter(([, count]) => preview[count] > 0).map(([kind, count, title]) => {
-            const listed = preview.sessions.filter((s) => s.kind === kind);
+            const listed = [...preview.sessions].filter((s) => s.kind === kind);
             // Weekly ones read Monday first.
             if (kind === 'standing') listed.sort((a, b) => ((at(a.date).getDay() + 6) % 7) - ((at(b.date).getDay() + 6) % 7) || a.start.localeCompare(b.start));
             const more = preview[count] - listed.length;
@@ -73,7 +80,7 @@ function HoursOutsideDialog({ name, today, preview, onClose }: { name: string; t
                         {kind === 'standing' ? `${format(at(s.date), 'EEEE')}s` : format(at(s.date), 'EEE, MMM d')}, {clockLabel(s.start)} – {clockLabel(s.end)}
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {[s.client, s.service, s.location, s.problem === 'wrong_location' && 'works at another location then', kind === 'standing' && `from ${format(at(s.date), 'MMM d')}`].filter(Boolean).join(' · ')}
+                        {[s.client, s.service, s.location, 'problem' in s && s.problem === 'wrong_location' && 'works at another location then', kind === 'standing' && `from ${format(at(s.date), 'MMM d')}`].filter(Boolean).join(' · ')}
                       </span>
                     </li>
                   ))}

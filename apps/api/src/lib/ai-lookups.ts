@@ -296,7 +296,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
             statusNote: s.statusNote,
             weeklyHoursGoal: { min: s.minWeekHours, max: s.maxWeekHours },
             worksIn: s.workSettings.map((w) => WORK_SETTING_LABELS[w]),
-            services: s.services.map((v) => v.name),
+            services: s.services.map((v) => ({ name: v.name, ...(v.startsOn ? { from: v.startsOn } : {}), ...(v.endedOn ? { until: v.endedOn } : {}) })),
             primaryLocation: a.primaryLocation,
             // Ended schedules are history: left out so they're never read as current.
             availability: a.schedules

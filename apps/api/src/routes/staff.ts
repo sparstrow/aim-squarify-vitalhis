@@ -10,6 +10,10 @@ import {
   staffServicesUpdateSchema,
   staffUserLinkSchema,
   serviceReviewActionSchema,
+  notOfferedActionSchema,
+  can,
+  notEnded,
+  HOURS_OUTSIDE_LISTED,
   BOOKING_STATUS_LABELS,
   GENDER_LABELS,
   hoursNowOrNext,
@@ -19,6 +23,7 @@ import {
   weekHoursLabel,
   WORK_SETTING_LABELS,
   type LinkedService,
+  type ServicesPreview,
   type StaffBulkResult,
   type StaffExportColumn,
   type StaffLinkableUsersResponse,
@@ -39,6 +44,8 @@ import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { HttpError } from '../lib/errors.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { countOutside } from '../lib/planned-sessions.ts';
+import { loadOffers, sessionsNotOffered } from '../lib/staff-offers.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
@@ -49,6 +56,7 @@ import { buildWorkbook, dateCell, numberCell, sendXlsx, textCell, type XlsxColum
 
 interface Row {
   id: string;
+  workspace_id: string;
   clockify_user_id: string;
   name: string;
   active: boolean;
@@ -76,11 +84,12 @@ interface Row {
 }
 
 const idParams = z.object({ id: z.string().uuid() });
+const previewQuery = z.object({ preview: z.stringbool().default(false) });
 const linkParams = z.object({ id: z.string().uuid(), serviceId: z.string().uuid() });
 const notFound = () => new HttpError(404, 'not_found', 'This staff member no longer exists. Reload the list.');
 
 const SELECT = `
-  SELECT s.id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
+  SELECT s.id, s.workspace_id, s.clockify_user_id, s.name, s.active, u.id AS user_id, u.name AS user_name,
          s.full_name, s.job_title, to_char(s.clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, s.career_start_year, s.career_start_month,
          to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.booking_status, s.status_note,
          s.min_week_hours::float8 AS min_week_hours, s.max_week_hours::float8 AS max_week_hours, s.work_settings, s.gender,
@@ -153,7 +162,7 @@ function staffExportColumns(keys: readonly StaffExportColumn[], timeZone: string
         cols.push({ header: 'Status', width: 12, cell: (r) => textCell(r.active ? 'Active' : 'Inactive') });
         break;
       case 'services':
-        cols.push({ header: 'Services offered', width: 36, cell: (r) => textCell(r.services.map((s) => s.name).join(', ')) });
+        cols.push({ header: 'Services offered', width: 36, cell: (r) => textCell(notEnded(r.services, today).map((s) => s.name).join(', ')) });
         break;
       case 'missing':
         cols.push({ header: 'Missing information', width: 40, cell: (r) => textCell(staffMissing(toMember(r), { today, whereTheyWork }).map((k) => STAFF_MISSING_LABELS[k]).join(', ')) });
@@ -311,21 +320,24 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
     return toMember(rows[0]!);
   });
 
-  /** Replace the services a staff member offers. New picks must be active client services; one already there may stay. */
+  /**
+   * Replace the services a staff member offers, with their dates. New picks must be active client
+   * services; one already there may stay. Sessions ahead it leaves out never stop the save: they're
+   * flagged wherever they show. `?preview=true` lists them and saves nothing.
+   */
   app.put('/api/staff/:id/services', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id } = idParams.parse(req.params);
-    const wanted = [...new Set(staffServicesUpdateSchema.parse(req.body).serviceIds)];
-    await withTransaction(db, async (tx) => {
+    const { preview } = previewQuery.parse(req.query);
+    const { services } = staffServicesUpdateSchema.parse(req.body);
+    const wanted = services.map((s) => s.id);
+    const listed = await withTransaction(db, async (tx): Promise<ServicesPreview | null> => {
       const { rows: found } = await tx.query<{ workspace_id: string }>(
         `SELECT workspace_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
       if (!found[0]) throw notFound();
-      const { rows: current } = await tx.query<{ service_id: string }>(
-        `SELECT service_id FROM staff_services WHERE staff_id = $1 AND deleted_at IS NULL`,
-        [id],
-      );
-      const had = new Set(current.map((r) => r.service_id));
+      const current = (await loadOffers(tx, [id])).get(id);
+      const had = new Map((current ?? []).map((o) => [o.serviceId, o]));
       const { rows: valid } = await tx.query<{ id: string; ok: boolean }>(
         `SELECT id, (active AND kind = 'client') AS ok FROM services WHERE id = ANY($1::uuid[]) AND workspace_id = $2`,
         [wanted, found[0].workspace_id],
@@ -333,27 +345,99 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
       const byId = new Map(valid.map((s) => [s.id, s.ok]));
       if (wanted.some((s) => !byId.has(s) || (!byId.get(s) && !had.has(s)))) throw new HttpError(400, 'bad_choice', 'Pick services from the list.');
       const added = wanted.filter((s) => !had.has(s));
-      const removed = [...had].filter((s) => !wanted.includes(s));
-      if (!added.length && !removed.length) return;
+      const removed = [...had.keys()].filter((s) => !wanted.includes(s));
+      const dated = services.filter((s) => had.has(s.id) && (had.get(s.id)!.startsOn !== s.startsOn || had.get(s.id)!.endsOn !== s.endsOn));
+      if (preview) {
+        const after = services.map((s) => ({ serviceId: s.id, startsOn: s.startsOn, endsOn: s.endsOn }));
+        const sessions = await sessionsNotOffered(tx, config, id, clinicToday(config.timeZone), current, after);
+        const counts = countOutside(sessions);
+        const { permissions } = req.auth!.user;
+        const seen = sessions.filter((s) => can(permissions, s.kind === 'booked' ? 'appointments.read' : 'schedule.plan')).slice(0, HOURS_OUTSIDE_LISTED);
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'staff.services_previewed',
+          outcome: 'success',
+          entityType: 'staff',
+          entityId: id,
+          metadata: { ...counts, listed: seen.length },
+        });
+        return { ...counts, sessions: seen };
+      }
+      if (!added.length && !removed.length && !dated.length) return null;
       if (removed.length) {
-        await tx.query(`UPDATE staff_services SET deleted_at = now() WHERE staff_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [id, removed]);
+        await tx.query(`UPDATE staff_services SET deleted_at = now(), reviewed_at = now() WHERE staff_id = $1 AND service_id = ANY($2::uuid[]) AND deleted_at IS NULL`, [id, removed]);
       }
       if (added.length) {
         await tx.query(
-          `INSERT INTO staff_services (staff_id, service_id, created_by, source)
-           SELECT $1, unnest($2::uuid[]), $3, 'user'
-           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user'`,
+          `INSERT INTO staff_services (staff_id, service_id, created_by, source, reviewed_at)
+           SELECT $1, unnest($2::uuid[]), $3, 'user', now()
+           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, created_by = EXCLUDED.created_by, source = 'user', reviewed_at = now()`,
           [id, added, req.auth!.user.id],
         );
       }
-      await refreshServiceState(tx, found[0].workspace_id);
+      const dates = services.filter((s) => added.includes(s.id) || dated.includes(s));
+      if (dates.length) {
+        // Someone who sets dates has confirmed they offer it.
+        await tx.query(
+          `UPDATE staff_services ss SET starts_on = u.starts_on, ends_on = u.ends_on, reviewed_at = now(), source = 'user',
+                  created_by = CASE WHEN ss.source = 'user' THEN ss.created_by ELSE $5 END
+             FROM unnest($2::uuid[], $3::date[], $4::date[]) AS u(service_id, starts_on, ends_on)
+            WHERE ss.staff_id = $1 AND ss.service_id = u.service_id`,
+          [id, dates.map((s) => s.id), dates.map((s) => s.startsOn), dates.map((s) => s.endsOn), req.auth!.user.id],
+        );
+      }
+      await refreshServiceState(tx, found[0].workspace_id, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.updated',
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { changed: ['services'], added: added.length, removed: removed.length },
+        metadata: { changed: ['services'], added: added.length, removed: removed.length, ...(dated.length ? { dates: dated.length } : {}) },
+      });
+      return null;
+    });
+    if (listed) return listed;
+    const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toMember(rows[0]!);
+  });
+
+  /**
+   * From a "not on their services" notification: add the service to their list with no dates (back to
+   * no dates when it had ended), or ignore those sessions as a one-off. A later one notifies again.
+   */
+  app.post('/api/staff/:id/services/:serviceId/not-offered', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+    const { id, serviceId } = linkParams.parse(req.params);
+    const { action } = notOfferedActionSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows: found } = await tx.query<{ workspace_id: string }>(
+        `SELECT workspace_id FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      if (!found[0]) throw notFound();
+      const userId = req.auth!.user.id;
+      const { rows: closed } = await tx.query<{ id: string }>(
+        `UPDATE notifications SET resolved_at = now(), resolution = $3, resolved_by = $4
+          WHERE kind = 'service_not_offered' AND subject_type = 'staff' AND subject_id = $1 AND service_id = $2 AND resolved_at IS NULL
+          RETURNING id`,
+        [id, serviceId, action === 'add' ? 'added' : 'ignored', userId],
+      );
+      if (!closed[0]) throw new HttpError(404, 'not_found', 'Someone already dealt with this. Reload the page.');
+      if (action === 'add') {
+        await tx.query(
+          `INSERT INTO staff_services (staff_id, service_id, created_by, source, reviewed_at) VALUES ($1, $2, $3, 'user', now())
+           ON CONFLICT (staff_id, service_id) DO UPDATE SET deleted_at = NULL, starts_on = NULL, ends_on = NULL, created_by = EXCLUDED.created_by, source = 'user', reviewed_at = now()`,
+          [id, serviceId, userId],
+        );
+        await refreshServiceState(tx, found[0].workspace_id, config.timeZone);
+      }
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: action === 'add' ? ['services'] : [], via: 'not_offered', review: action, serviceId, added: action === 'add' ? 1 : 0, removed: 0, notificationId: closed[0].id },
       });
     });
     const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
@@ -371,7 +455,7 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
       );
       if (!found[0]) throw notFound();
       await reviewServiceLink(tx, req, 'staff', id, serviceId, action);
-      await refreshServiceState(tx, found[0].workspace_id);
+      await refreshServiceState(tx, found[0].workspace_id, config.timeZone);
     });
     const { rows } = await db.query<Row>(`${SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     return toMember(rows[0]!);

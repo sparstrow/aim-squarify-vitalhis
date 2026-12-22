@@ -18,7 +18,7 @@ import { Agenda } from '@/components/calendar/schedule/agenda';
 import { FilterPopover, matchesFilters, NO_FILTERS, activeFilterCount, type ScheduleFilters } from '@/components/calendar/schedule/filters';
 import { MonthGrid } from '@/components/calendar/schedule/month-grid';
 import { PhoneMore } from '@/components/phone-more';
-import { SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { counted, SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
@@ -276,7 +276,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   // A client profile: "Left" after their last day, "Away" on their time off.
   const client = useMemo<ClientDays | undefined>(() => (clientId ? { lastDay, away: (data?.clientAway ?? []).filter((a) => a.clientId === clientId) } : undefined), [data, clientId, lastDay]);
   const disciplines = useMemo(() => data?.disciplines ?? [], [data]);
-  const seconds = sessions.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
+  const counts = counted(sessions);
+  const seconds = counts.reduce((sum, s) => sum + (s.endAt ? (sessionEnd(s).getTime() - new Date(s.startAt).getTime()) / 1000 : 0), 0);
   const narrowed = !!search.trim() || activeFilterCount(filters) > 0;
   const clearNarrowing = () => {
     setSearch('');
@@ -445,7 +446,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 md:gap-y-1">
             <p className="text-xs text-muted-foreground" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.weekSummary}>
-                {scoped.length === 0 ? EMPTY_TITLE[view] : `${sessions.length.toLocaleString()} ${sessions.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
+                {scoped.length === 0 ? EMPTY_TITLE[view] : `${counts.length.toLocaleString()} ${counts.length === 1 ? 'session' : 'sessions'} · ${formatHours(seconds)}`}
                 {sessions.some((s) => s.draft) && ` · ${sessions.filter((s) => s.draft).length} draft`}
                 {sessions.some((s) => s.warnings?.length) && ` · ${sessions.filter((s) => s.warnings?.length).length} to check`}
                 {narrowed && scoped.length > 0 && ' (filtered)'}
@@ -461,7 +462,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
             </PhoneMore>
           </div>
         )}
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
           <AvailabilityProvider data={data}>
             <div aria-busy={query.isPlaceholderData} className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-(--dur-fast) ease-(--ease-standard)', query.isPlaceholderData && 'opacity-60')}>
               {body}

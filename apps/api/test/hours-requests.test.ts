@@ -9,7 +9,7 @@ import { setup, signIn, type TestCtx } from './helpers.ts';
 /** The checks and windows that used to be fixed in code, at their defaults. */
 const CHECKS = {
   checkHours: true, checkWorkLocation: true, checkPendingTimeOff: true, checkClientAvailability: true,
-  warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21,
+  warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21, regularWeeks: 0, markTimeOffSessions: true,
 };
 const WS = 'ws-hours';
 const TZ = 'America/Toronto';

@@ -263,7 +263,7 @@ describe('services offered and the fill from the report', () => {
   const svc = async (name: string, kind = 'client') =>
     (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, $2, $3) RETURNING id`, [WS, name, kind])).rows[0]!.id;
   const put = (staffId: string, serviceIds: string[], headers = owner) =>
-    t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/services`, headers, payload: { serviceIds } });
+    t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/services`, headers, payload: { services: serviceIds.map((id) => ({ id })) } });
 
   beforeAll(async () => {
     slp = await svc('Speech Therapy - Clinic');
@@ -293,34 +293,33 @@ describe('services offered and the fill from the report', () => {
     expect((await put(ben.id, [slp], staff)).statusCode).toBe(403);
   });
 
-  it('fills clients and staff from report entries, skipping fees, internal time and services removed by hand', async () => {
+  it('fills clients from report entries, skipping fees and internal time, and never touches therapists’ services', async () => {
     const { fillServicesFromReport } = await import('../src/clockify/services-fill.ts');
-    // Ben had OT and it was removed on purpose (above): the fill must not bring it back.
     const sightings = [
-      { project_id: 'p1', user_id: 'u-ana', task_name: 'Speech Therapy - Clinic' },
-      { project_id: 'p1', user_id: 'u-ana', task_name: 'speech therapy - clinic ' },
-      { project_id: 'p1', user_id: 'u-ben', task_name: 'Occupational Therapy - Clinic' },
-      { project_id: 'p1', user_id: 'u-ana', task_name: 'Cancellation Fee - SLP' },
-      { project_id: 'p1', user_id: 'u-ana', task_name: 'Admin Hours' },
-      { project_id: 'p-gone', user_id: 'u-nobody', task_name: 'Old Renamed Task' },
+      { project_id: 'p1', task_name: 'Speech Therapy - Clinic' },
+      { project_id: 'p1', task_name: 'speech therapy - clinic ' },
+      { project_id: 'p1', task_name: 'Occupational Therapy - Clinic' },
+      { project_id: 'p1', task_name: 'Cancellation Fee - SLP' },
+      { project_id: 'p1', task_name: 'Admin Hours' },
+      { project_id: 'p-gone', task_name: 'Old Renamed Task' },
     ];
     const r = await fillServicesFromReport(t.db, WS, sightings, 'test');
-    expect(r).toEqual({ entries: 6, matched: 3, fees: 1, unmatchedNames: 2, clients: { updated: 1, added: 2 }, staff: { updated: 1, added: 1 } });
+    expect(r).toEqual({ entries: 6, matched: 3, fees: 1, unmatchedNames: 2, clients: { updated: 1, added: 2 } });
 
     const clientServices = (await t.db.query(`SELECT service_id FROM client_services WHERE client_id = $1 AND deleted_at IS NULL ORDER BY service_id`, [clientId])).rows.map((x) => x.service_id);
     expect(clientServices.sort()).toEqual([slp, ot].sort());
     expect(clientServices).not.toContain(fee);
-    expect((await byUser('u-ana')).services.map((s) => s.id)).toEqual([slp]);
+    expect((await byUser('u-ana')).services).toEqual([]);
     expect((await byUser('u-ben')).services).toEqual([]);
 
     const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'services.filled_from_report' ORDER BY id DESC LIMIT 1`);
-    expect(rows[0].metadata).toMatchObject({ via: 'test', clientsUpdated: 1, clientServicesAdded: 2, staffUpdated: 1, staffServicesAdded: 1 });
+    expect(rows[0].metadata).toMatchObject({ via: 'test', clientsUpdated: 1, clientServicesAdded: 2 });
     const clientAudit = (await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'client.updated' AND entity_id = $1`, [clientId])).rows[0].metadata;
     expect(clientAudit).toEqual({ changed: ['services'], added: 2, removed: 0, via: 'report' });
 
     // Running it again adds nothing.
     const again = await fillServicesFromReport(t.db, WS, sightings, 'test');
-    expect(again.clients.added + again.staff.added).toBe(0);
+    expect(again.clients.added).toBe(0);
   });
 });
 

@@ -318,7 +318,7 @@ await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
-async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null } = {}) {
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string } = {}) {
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
@@ -342,14 +342,16 @@ async function entry(c: string | null, service: string, st: string, date: string
       { customFieldId: 'demo-location-field', value: l },
       { customFieldId: 'demo-room-field', value: room },
       ...(status ? [{ customFieldId: 'demo-status-field', value: status }] : []),
+      ...(opts.type ? [{ customFieldId: 'demo-type-field', value: opts.type }] : []),
     ],
   };
   await q(
     `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo') RETURNING id`,
-    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw],
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash, session_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo', $20) RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw, opts.type ?? null],
   );
+  if (opts.covers) await q(`INSERT INTO session_coverage (entry_id, covered_staff_id, created_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [clockifyId, staff[opts.covers]!.id, ownerId]);
   return clockifyId;
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
@@ -358,21 +360,29 @@ for (const monday of [lastMonday, thisMonday]) {
     for (const wd of days) {
       const date = dayOf(monday, wd);
       if (monday === thisMonday && c === 'KB' && wd === 4) {
-        await entry(c, s, st, date, start, minutes, l, room, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false });
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false, type: 'Standing' });
         continue;
       }
       if (monday === lastMonday && c === 'DB' && wd === 2) {
-        await entry(c, s, st, date, start, minutes, l, room, { status: 'No Show' });
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'No Show', type: 'Standing' });
         continue;
       }
-      await entry(c, s, st, date, start, minutes, l, room);
+      // Alex was off last Thursday: Tess had Ben.
+      if (monday === lastMonday && c === 'BC' && s === 'ABA Direct - Clinic' && wd === 4) {
+        await entry(c, s, 'Tess Nolan', date, start, minutes, l, room, { type: 'Coverage', covers: 'Alex Rivera' });
+        continue;
+      }
+      await entry(c, s, st, date, start, minutes, l, room, { type: 'Standing' });
     }
   for (let wd = 1; wd <= 5; wd++) await entry(null, 'Admin Hours', 'Front Desk', dayOf(monday, wd), '09:00', 480, 'Main Clinic', null);
 }
 // A one-off assessment this week (still to be confirmed), and older sessions for a client who has since stopped.
-await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed' });
+await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed', type: 'One-time' });
 // Tess has covered for Ava before; the family asks for her first.
-await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
+await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1', { type: 'Coverage', covers: 'Alex Rivera' });
+// Lily comes to Tess most weeks, and nobody has made it a standing session.
+await addClientService('LC', 'ABA Direct - Clinic');
+for (const n of [-14, -7, 0]) await entry('LC', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, n + 7), 1), '11:15', 60, 'Main Clinic', 'Room 1');
 // Flags: Ava's family hears before a change, and only Alex or Tess may see her for ABA.
 await q(`UPDATE clients SET notice_before_change = true WHERE id = $1 RETURNING id`, [C('AT').id]);
 for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickly with her']] as const)
@@ -416,6 +426,44 @@ await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday,
 await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
 await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
 await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+// Grace is off the week after next: Omar already has Ella's Tuesday, and Thursday still needs someone.
+const graceWeek = addDays(nextMonday, 7);
+await timeOff('Grace Kim', 'vacation', dayOf(graceWeek, 2), dayOf(graceWeek, 4), 'approved', null);
+await entry('EF', 'ABA Direct - In home', 'Omar Haddad', dayOf(graceWeek, 2), '15:00', 120, null, null, { status: 'Scheduled', type: 'Coverage', covers: 'Grace Kim' });
+await entry('EF', 'ABA Direct - In home', 'Grace Kim', dayOf(graceWeek, 4), '15:00', 120, null, null, { status: 'Scheduled', type: 'Standing' });
+// Alex is off that Monday too, and it's mostly sorted out: one session still needs a decision.
+const alexOff = dayOf(graceWeek, 1);
+await timeOff('Alex Rivera', 'personal', alexOff, alexOff, 'approved', null);
+const offStatus = { status: 'Therapist time off', billable: false, type: 'Standing' } as const;
+const abaClinic = 'ABA Direct - Clinic';
+const mainRoom = ['Main Clinic', 'Room 1'] as const;
+const decided = async (original: string, action: 'cover' | 'move' | 'declined', replacement: string | null) =>
+  q(
+    `INSERT INTO session_time_off_decisions (entry_id, action, replacement_id, decided_by)
+     SELECT o.id, $2, r.id, $4 FROM clockify_time_entries o LEFT JOIN clockify_time_entries r ON r.clockify_id = $3 WHERE o.clockify_id = $1 RETURNING entry_id AS id`,
+    [original, action, replacement, ownerId],
+  );
+await entry('CN', abaClinic, 'Alex Rivera', alexOff, '13:00', 120, ...mainRoom, offStatus);
+await decided(
+  await entry('BC', abaClinic, 'Alex Rivera', alexOff, '11:15', 60, ...mainRoom, offStatus),
+  'cover',
+  await entry('BC', abaClinic, 'Tess Nolan', alexOff, '11:15', 60, ...mainRoom, { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(
+  await entry('KB', abaClinic, 'Alex Rivera', alexOff, '09:00', 120, ...mainRoom, offStatus),
+  'cover',
+  await entry('KB', abaClinic, 'Leo Martin', dayOf(graceWeek, 3), '10:00', 120, 'Main Clinic', 'Room 2', { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(await entry('MR', abaClinic, 'Alex Rivera', alexOff, '15:15', 60, ...mainRoom, offStatus), 'declined', null);
+await decided(
+  await entry('HI', abaClinic, 'Alex Rivera', alexOff, '16:30', 60, ...mainRoom, offStatus),
+  'move',
+  await entry('HI', abaClinic, 'Alex Rivera', dayOf(graceWeek, 5), '15:00', 60, ...mainRoom, { type: 'One-time' }),
+);
+// Jordan asked for that Thursday, and two sessions are booked then: approving asks what to do with them.
+await timeOff('Jordan Lee', 'vacation', dayOf(graceWeek, 4), dayOf(graceWeek, 4), 'pending', null);
+await entry('FW', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '14:00', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
+await entry('BC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '15:15', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
 // A sick call today, for "Also off" on sick-day cover.
 await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
@@ -513,6 +561,14 @@ for (const wd of [1, 2, 3, 4]) {
     }
   }
 }
+
+// ---------------------------------------------------------------- a session for a service not offered
+// Tess takes one in-home session, which isn't on her services.
+const coverDay = dayOf(nextMonday, 2);
+await entry('EF', 'ABA Direct - In home', 'Tess Nolan', coverDay, '10:00', 120, null, null, { status: 'Scheduled', type: 'One-time' });
+await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id, details) VALUES ($1, 'service_not_offered', 'staff', $2, $3, $4) RETURNING id`, [
+  DEMO_WORKSPACE, staff['Tess Nolan']!.id, svc['ABA Direct - In home'], JSON.stringify({ sessions: 1, firstOn: coverDay, lastOn: coverDay }),
+]);
 
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);

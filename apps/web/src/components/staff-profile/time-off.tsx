@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, Undo2, X } from 'lucide-react';
@@ -34,6 +35,7 @@ import { useCan } from '@/lib/session';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
+import { useTimeOffChange } from '@/components/time-off-sessions/plan-dialog';
 import { STAFF_HELP } from './help';
 import type { HelpEntry } from '@/components/help/types';
 
@@ -103,17 +105,35 @@ function nextBlock(blocks: readonly { start: string; end: string }[]) {
 export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hours'>) =>
   `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
 
-/** "3 sessions booked then": sessions to move before (or because of) this time off. Not for declined ones. */
-export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'status'> }) {
-  if (!t.bookedSessions || t.status === 'declined') return null;
+/** "2 sessions to decide, 3 covered, 1 declined": sessions to move before (or because of) this time off. Not for declined ones. */
+export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'coveredSessions' | 'declinedSessions' | 'status'> }) {
+  if (t.status === 'declined') return null;
+  const settled = [t.coveredSessions && `${t.coveredSessions} covered`, t.declinedSessions && `${t.declinedSessions} declined`].filter(Boolean).join(', ');
+  if (!t.bookedSessions)
+    return settled ? (
+      <Badge variant="outline" className="border-transparent bg-success/15 px-1.5 py-0 text-[10px] font-medium text-success" title="Every session of theirs during this time off is decided.">
+        {t.declinedSessions ? `All decided: ${settled}` : t.coveredSessions === 1 ? 'Session covered' : `All ${t.coveredSessions} sessions covered`}
+      </Badge>
+    ) : null;
   return (
     <Badge
       variant="outline"
       className="border-warning/40 bg-warning/10 px-1.5 py-0 text-[10px] font-medium text-warning"
-      title="Sessions in Clockify during this time off. Move or cancel them."
+      title="Sessions in Clockify during this time off with nothing decided yet."
     >
-      {t.bookedSessions} {t.bookedSessions === 1 ? 'session' : 'sessions'} booked then
+      {t.bookedSessions} {t.bookedSessions === 1 ? 'session' : 'sessions'} {settled ? `to decide, ${settled}` : 'booked then'}
     </Badge>
+  );
+}
+
+/** To the sick-day cover page, on the next day they still have a session. */
+export function FindCoverLink({ staffId, t }: { staffId: string; t: Pick<TimeOff, 'nextBookedOn' | 'status'> }) {
+  const canPlan = useCan('schedule.plan');
+  if (!canPlan || !t.nextBookedOn || t.status === 'declined') return null;
+  return (
+    <Link to="/cover" search={{ staff: staffId, date: t.nextBookedOn }} className="text-xs font-normal text-primary underline-offset-4 hover:underline">
+      Find cover
+    </Link>
   );
 }
 
@@ -157,40 +177,61 @@ export function useDecideTimeOff() {
   });
 }
 
-export function DecisionButtons({ entry, label }: { entry: Pick<TimeOff, 'id'>; label: string }) {
+type Dated = Pick<TimeOff, 'id' | 'startsOn' | 'endsOn' | 'hours'>;
+const periodOf = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'hours'>) => ({ startsOn: t.startsOn, endsOn: t.endsOn, hours: t.hours });
+
+/** Approving asks what happens to the sessions booked then. */
+export function DecisionButtons({ entry, staffId, label }: { entry: Dated; staffId: string; label: string }) {
   const decide = useDecideTimeOff();
-  const busy = decide.isPending;
+  const change = useTimeOffChange();
+  const busy = decide.isPending || change.checking;
+  const approve = () =>
+    change.start({ query: { staffId, timeOffId: entry.id, to: periodOf(entry) }, verb: 'Approve', save: () => decide.mutateAsync({ id: entry.id, decision: 'approved' }) });
   return (
     <div className="flex shrink-0 items-center gap-1.5 max-md:flex-1 max-md:*:flex-1">
       <Button size="sm" variant="outline" disabled={busy} onClick={() => decide.mutate({ id: entry.id, decision: 'declined' })} aria-label={`Decline ${label}`}>
         {busy && decide.variables?.decision === 'declined' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <X aria-hidden="true" />}
         Decline
       </Button>
-      <Button size="sm" disabled={busy} onClick={() => decide.mutate({ id: entry.id, decision: 'approved' })} aria-label={`Approve ${label}`}>
-        {busy && decide.variables?.decision === 'approved' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+      <Button size="sm" disabled={busy} onClick={approve} aria-label={`Approve ${label}`}>
+        {change.checking || (busy && decide.variables?.decision === 'approved') ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
         Approve
       </Button>
+      {change.dialog}
     </div>
   );
 }
 
-/** Undo an approval or decline made by mistake: the entry waits for approval again. */
-export function BackToWaitingButton({ entry, label }: { entry: Pick<TimeOff, 'id'>; label: string }) {
+/** Back to waiting: sessions marked for it are offered back as normal sessions. */
+function useBackToWaiting(staffId: string) {
   const decide = useDecideTimeOff();
+  const change = useTimeOffChange();
+  return {
+    back: (entry: Pick<TimeOff, 'id'>) =>
+      change.start({ query: { staffId, timeOffId: entry.id, to: null }, verb: 'Move back to waiting', removing: true, save: () => decide.mutateAsync({ id: entry.id, decision: 'pending' }) }),
+    busy: decide.isPending || change.checking,
+    dialog: change.dialog,
+  };
+}
+
+/** Undo an approval or decline made by mistake: the entry waits for approval again. */
+export function BackToWaitingButton({ entry, staffId, label }: { entry: Dated; staffId: string; label: string }) {
+  const { back, busy, dialog } = useBackToWaiting(staffId);
   return (
     <span className="inline-flex items-center gap-0.5">
       <Button
         size="sm"
         variant="ghost"
         className="h-7 px-2 text-xs"
-        disabled={decide.isPending}
-        onClick={() => decide.mutate({ id: entry.id, decision: 'pending' })}
+        disabled={busy}
+        onClick={() => back(entry)}
         aria-label={`Move ${label} back to waiting`}
       >
-        {decide.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
+        {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Undo2 aria-hidden="true" />}
         Back to waiting
       </Button>
       <HelpTarget help={STAFF_HELP.backToWaiting}>{null}</HelpTarget>
+      {dialog}
     </span>
   );
 }
@@ -225,7 +266,7 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
       Add time off
     </Button>
   );
-  const sectionProps = { today, canEdit, canApprove, onEdit: setEditing, onRemove: setRemoving };
+  const sectionProps = { staffId: member.id, today, canEdit, canApprove, onEdit: setEditing, onRemove: setRemoving };
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -253,6 +294,7 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
           title={editing === 'new' ? `Add time off for ${member.name}` : 'Edit time off'}
           description="Days away from work, first and last day included."
           request={editing === 'new' ? 'new' : 'edit'}
+          about={{ staffId: member.id, ...(editing === 'new' ? {} : { timeOffId: editing.id }) }}
           submitLabel={editing === 'new' ? 'Add time off' : 'Save'}
           save={(body) =>
             editing === 'new'
@@ -269,6 +311,7 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
 }
 
 function Section({
+  staffId,
   title,
   help,
   action,
@@ -280,6 +323,7 @@ function Section({
   onEdit,
   onRemove,
 }: {
+  staffId: string;
   title: string;
   help: HelpEntry;
   action?: ReactNode;
@@ -319,11 +363,12 @@ function Section({
                         </HelpTarget>
                       )}
                       <NoticeBadge t={t} />
-                      {!!t.bookedSessions && t.status !== 'declined' && (
+                      {!!(t.bookedSessions || t.coveredSessions || t.declinedSessions) && t.status !== 'declined' && (
                         <HelpTarget help={STAFF_HELP.bookedSessions} reveal="hover">
                           <BookedSessionsBadge t={t} />
                         </HelpTarget>
                       )}
+                      <FindCoverLink staffId={staffId} t={t} />
                       {now && (
                         <HelpTarget help={STAFF_HELP.awayNow} reveal="hover">
                           <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">
@@ -345,8 +390,8 @@ function Section({
                     {t.status === 'pending' && t.createdBy && <p className="mt-0.5 text-xs text-muted-foreground">Added by {t.createdBy}</p>}
                     {t.status === 'declined' && t.decidedBy && <p className="mt-0.5 text-xs text-muted-foreground">Declined by {t.decidedBy}</p>}
                   </div>
-                  {t.status === 'pending' && canApprove && <DecisionButtons entry={t} label={label} />}
-                  {canEdit && <RowMenu t={t} label={label} canApprove={canApprove} onEdit={onEdit} onRemove={onRemove} />}
+                  {t.status === 'pending' && canApprove && <DecisionButtons entry={t} staffId={staffId} label={label} />}
+                  {canEdit && <RowMenu staffId={staffId} t={t} label={label} canApprove={canApprove} onEdit={onEdit} onRemove={onRemove} />}
                 </li>
               );
             })}
@@ -359,43 +404,48 @@ function Section({
 
 /** Add or change one entry: type, first and last day, short note. `save` does the request. */
 function RowMenu({
+  staffId,
   t,
   label,
   canApprove,
   onEdit,
   onRemove,
 }: {
+  staffId: string;
   t: TimeOff;
   label: string;
   canApprove: boolean;
   onEdit: (t: TimeOff) => void;
   onRemove: (t: TimeOff) => void;
 }) {
-  const decide = useDecideTimeOff();
+  const waiting = useBackToWaiting(staffId);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${label}`}>
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => onEdit(t)}>
-          <Pencil aria-hidden="true" />
-          Edit
-        </DropdownMenuItem>
-        {canApprove && t.status !== 'pending' && (
-          <DropdownMenuItem onSelect={() => decide.mutate({ id: t.id, decision: 'pending' })}>
-            <Undo2 aria-hidden="true" />
-            Move back to waiting
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${label}`}>
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => onEdit(t)}>
+            <Pencil aria-hidden="true" />
+            Edit
           </DropdownMenuItem>
-        )}
-        <DropdownMenuItem variant="destructive" onSelect={() => onRemove(t)}>
-          <Trash2 aria-hidden="true" />
-          Remove
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {canApprove && t.status !== 'pending' && (
+            <DropdownMenuItem onSelect={() => waiting.back(t)}>
+              <Undo2 aria-hidden="true" />
+              Move back to waiting
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem variant="destructive" onSelect={() => onRemove(t)}>
+            <Trash2 aria-hidden="true" />
+            Remove
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {waiting.dialog}
+    </>
   );
 }
 
@@ -408,6 +458,7 @@ export function TimeOffDialog({
   savedMessage,
   onClose,
   request,
+  about,
   children,
 }: {
   entry:
@@ -424,6 +475,8 @@ export function TimeOffDialog({
    * owner already approved it. Left out: a therapist's own request, asked today.
    */
   request?: 'new' | 'edit';
+  /** Whose it is and which entry: approved time off asks what happens to the sessions booked then. Left out: a therapist's own request. */
+  about?: { staffId: string; timeOffId?: string };
   /** Extra fields above the type (e.g. which staff member). */
   children?: ReactNode;
 }) {
@@ -479,9 +532,14 @@ export function TimeOffDialog({
       onClose();
     },
   });
+  const change = useTimeOffChange();
+  const moved = !entry || entry.startsOn !== body.startsOn || entry.endsOn !== body.endsOn || JSON.stringify(entry.hours) !== JSON.stringify(body.hours);
+  const asks = !!about && moved && (request === 'new' ? status : entry?.status) === 'approved';
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!blockTimeError && check.success && !askedLate && !approvedBad && !save.isPending) save.mutate();
+    if (blockTimeError || !check.success || askedLate || approvedBad || save.isPending || change.checking) return;
+    if (asks) change.start({ query: { ...about, to: { startsOn, endsOn, hours: body.hours ?? [] } }, verb: submitLabel, save: () => save.mutateAsync() });
+    else save.mutate();
   };
 
   return (
@@ -694,12 +752,13 @@ export function TimeOffDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!!blockTimeError || !check.success || askedLate || approvedBad || save.isPending}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            <Button type="submit" disabled={!!blockTimeError || !check.success || askedLate || approvedBad || save.isPending || change.checking}>
+              {(save.isPending || change.checking) && <Loader2 className="animate-spin" aria-hidden="true" />}
               {submitLabel}
             </Button>
           </DialogFooter>
         </form>
+        {change.dialog}
       </DialogContent>
     </Dialog>
   );
@@ -716,6 +775,9 @@ function RemoveDialog({ member, entry, onClose }: { member: StaffMember; entry: 
     },
     onError: (err) => toast.error(err.message),
   });
+  const change = useTimeOffChange();
+  const start = () =>
+    entry.status === 'approved' ? change.start({ query: { staffId: member.id, timeOffId: entry.id, to: null }, verb: 'Remove', removing: true, save: () => remove.mutateAsync() }) : remove.mutate();
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
@@ -729,11 +791,12 @@ function RemoveDialog({ member, entry, onClose }: { member: StaffMember; entry: 
           <Button variant="outline" onClick={onClose}>
             Keep it
           </Button>
-          <Button variant="destructive" onClick={() => remove.mutate()} disabled={remove.isPending}>
-            {remove.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+          <Button variant="destructive" onClick={start} disabled={remove.isPending || change.checking}>
+            {(remove.isPending || change.checking) && <Loader2 className="animate-spin" aria-hidden="true" />}
             Remove
           </Button>
         </DialogFooter>
+        {change.dialog}
       </DialogContent>
     </Dialog>
   );

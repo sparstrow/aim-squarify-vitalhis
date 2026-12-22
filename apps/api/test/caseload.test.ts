@@ -47,6 +47,12 @@ const standing = (who: string, c: string) =>
     `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on) VALUES ($1, $2, $3, 3, '10:00', 60, $4) RETURNING id`,
     [client[c], sup, id[who], plus(today, -30)],
   );
+/** A session of `who` with a client some days from today, marked with a type in Clockify. */
+const seenOn = async (who: string, c: string, days: number, type: string | null = null, tags: string[] = []) => {
+  const e = await entry(who, c, plus(today, days));
+  await t.db.query(`UPDATE clockify_time_entries SET session_type = $2, tags = $3 WHERE id = $1`, [e, type, tags]);
+  return e;
+};
 const kinds = async (entryId: string) => ((await sessionWarnings(t.db, [WS], TZ, { ids: [entryId] })).get(entryId) ?? []).map((w) => w.kind);
 
 beforeAll(async () => {
@@ -66,7 +72,7 @@ beforeAll(async () => {
 afterAll(async () => t?.close());
 
 beforeEach(async () => {
-  for (const x of ['draft_sessions', 'schedule_weeks', 'standing_sessions', 'clockify_time_entries', 'client_service_staff', 'client_services', 'staff_client_exclusions', 'clients']) await t.db.query(`DELETE FROM ${x}`);
+  for (const x of ['session_coverage', 'draft_sessions', 'schedule_weeks', 'standing_sessions', 'clockify_time_entries', 'client_service_staff', 'client_services', 'staff_client_exclusions', 'clients']) await t.db.query(`DELETE FROM ${x}`);
   await t.db.query(`UPDATE staff SET active = true, last_day = NULL, last_day_done = NULL, booking_status = 'open'`);
   for (const c of ['a', 'b']) {
     client[c] = await one(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, $2, $3) RETURNING id`, [WS, `p-${c}`, `Client ${c}`]);
@@ -255,5 +261,79 @@ describe('when the therapist has left', () => {
     await doSwitch('Shay', [item('a', 'Nia')], 'move', today);
     await t.db.query(`UPDATE staff SET active = false WHERE id = ANY($1::uuid[])`, [[id.Shay, id.Nia]]);
     expect((await detail('a')).therapistLeft.map((x) => x.staffName)).toEqual(['Nia']);
+  });
+});
+
+describe('which clients are really theirs', () => {
+  const groups = async (who = 'Vi') => (await caseload(who)).rows.map((r) => [r.clientName, r.group, r.listed]);
+  const setWeeks = (n: number) => t.db.query(`INSERT INTO clinic_settings (id, regular_weeks) VALUES (true, $1) ON CONFLICT (id) DO UPDATE SET regular_weeks = $1`, [n]);
+  afterAll(() => setWeeks(0));
+
+  it('a standing session makes a client regular, listed or not; an ended one doesn’t', async () => {
+    await standing('Vi', 'a');
+    const r = (await caseload('Vi')).rows;
+    expect(r).toMatchObject([{ clientName: 'Client a', group: 'regular', listed: false, standing: [{ weekday: 3, start: '10:00', minutes: 60 }], keep: false }]);
+    await t.db.query(`UPDATE standing_sessions SET ends_on = $1`, [plus(today, -1)]);
+    expect(await groups()).toEqual([]);
+  });
+
+  it('sessions without one are to check, coverage is only coverage, and listed ones with nothing are idle', async () => {
+    for (const d of [-3, -10, -17, -24]) await seenOn('Vi', 'a', d);
+    for (const d of [-3, -10]) await seenOn('Vi', 'b', d, 'Coverage');
+    await seenOn('Vi', 'b', -40, null, ['Coverage']);
+    const rows = (await caseload('Vi')).rows;
+    expect(rows).toMatchObject([
+      { clientName: 'Client a', group: 'no_standing', listed: false, weeksSeen: 4, coverage: null, lastOn: plus(today, -3), nextOn: null },
+      { clientName: 'Client b', group: 'coverage', listed: false, weeksSeen: 0, coverage: { count: 3, minutes: 180, lastOn: plus(today, -3), for: [] } },
+    ]);
+    expect(await groups('Shay')).toEqual([['Client a', 'idle', true], ['Client b', 'idle', true]]);
+  });
+
+  it('says who was covered, and leaves cancelled coverage and old sessions out', async () => {
+    const e = await seenOn('Vi', 'a', -5, 'Coverage');
+    await t.db.query(`INSERT INTO session_coverage (entry_id, covered_staff_id) VALUES ($1, $2)`, [e, id.Shay]);
+    const x = await seenOn('Vi', 'a', -6, 'Coverage');
+    await t.db.query(`UPDATE clockify_time_entries SET session_status = 'Therapist Cancellation' WHERE id = $1`, [x]);
+    await seenOn('Vi', 'b', -50);
+    expect((await caseload('Vi')).rows).toMatchObject([{ clientName: 'Client a', group: 'coverage', coverage: { count: 1, for: ['Shay'] } }]);
+  });
+
+  it('a client marked Only them can be switched even when only covered', async () => {
+    await seenOn('Shay', 'a', -5, 'Coverage');
+    expect(await groups('Shay')).toEqual([['Client a', 'no_standing', true], ['Client b', 'idle', true]]);
+  });
+
+  it('the setting is off by default; on, enough weeks make a client regular, and coverage never does', async () => {
+    for (const d of [-3, -10, -24]) await seenOn('Vi', 'a', d);
+    for (const d of [-3, -10, -17, -24]) await seenOn('Vi', 'b', d, 'Coverage');
+    expect((await caseload('Vi')).regularWeeks).toBe(0);
+    expect((await groups()).map((g) => g[1])).toEqual(['no_standing', 'coverage']);
+    await setWeeks(3);
+    expect((await groups()).map((g) => g[1])).toEqual(['regular', 'coverage']);
+    await setWeeks(4);
+    expect((await groups()).map((g) => g[1])).toEqual(['no_standing', 'coverage']);
+    // The week with nothing in it had a day the whole clinic was closed: not held against the client.
+    await t.db.query(`INSERT INTO clinic_holidays (name, on_date) VALUES ('Closed', $1)`, [plus(today, -17)]);
+    expect((await groups()).map((g) => g[1])).toEqual(['regular', 'coverage']);
+    await t.db.query(`DELETE FROM clinic_holidays`);
+    await setWeeks(0);
+  });
+
+  it('a client who isn’t listed can be switched, and the new therapist is listed from that day', async () => {
+    await standing('Vi', 'a');
+    expect((await doSwitch('Vi', [item('a', 'Nia')])).statusCode).toBe(200);
+    expect((await caseload('Nia')).rows).toMatchObject([{ clientName: 'Client a', listed: true, keep: false, startsOn: FROM, group: 'regular' }]);
+    // Someone they have never seen still can't be.
+    expect((await doSwitch('Ola', [item('b', 'Nia')])).statusCode).toBe(409);
+  });
+
+  it('a last day counts the clients to hand over, and the ones to check, without coverage', async () => {
+    await standing('Vi', 'a');
+    await seenOn('Vi', 'b', -3, 'Coverage');
+    const put = (lastDay: string | null) => call('PUT', `/api/staff/${id.Vi}/details`, { jobTitle: null, clinicStartOn: null, careerStart: null, lastDay }, 'owner');
+    expect((await put(plus(today, 20))).json().lastDayEffects).toMatchObject({ clientsToHandOver: 1, clientsToCheck: 0 });
+    await put(null);
+    await seenOn('Vi', 'b', -4);
+    expect((await put(plus(today, 20))).json().lastDayEffects).toMatchObject({ clientsToHandOver: 1, clientsToCheck: 1 });
   });
 });

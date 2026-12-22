@@ -42,7 +42,7 @@ import { HOURS_HELP } from '@/components/hours/help';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
-import { outsideText, outsideTotal, useHoursOutside } from './hours-outside';
+import { outsideText, outsideTotal, useSessionsOutside } from './hours-outside';
 import { todayIso } from './time-off';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatHm } from '@/lib/locations';
@@ -102,7 +102,7 @@ export function AvailabilityTab({ member, canEdit }: { member: StaffMember; canE
   const [datesFor, setDatesFor] = useState<'new' | 'selected' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const today = todayIso();
-  const outside = useHoursOutside(member.name, today);
+  const outside = useSessionsOutside(member.name, today, 'hours');
 
   const saved = query.data;
   const selected: AvailabilitySchedule | undefined = saved

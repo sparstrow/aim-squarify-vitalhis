@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
 import { agreedServiceLocationsSchema } from './service-locations.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
@@ -260,6 +261,8 @@ export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held
 export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
 /** The service's setting (Clinic, In-home, Online) isn't one the therapist works in. */
 export const wrongSettingWarningSchema = z.object({ kind: z.literal('wrong_setting'), setting: z.enum(WORK_SETTINGS) });
+/** The therapist doesn't offer the service that day: not on their list, or outside its dates. */
+export const serviceNotOfferedWarningSchema = notOfferedSchema.extend({ kind: z.literal('service_not_offered') });
 /** On the clients-to-avoid list: the reason is never sent. Publishing refuses it. */
 export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_excluded') });
 /** The clinic's gender rule: a male therapist with a female client. Publishing refuses it. */
@@ -309,6 +312,7 @@ export const standingWarningSchema = z.union([
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
+  serviceNotOfferedWarningSchema,
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
@@ -383,6 +387,7 @@ export const agreedScheduleSchema = z.object({
       workSettings: z.array(z.enum(WORK_SETTINGS)),
       /** Every client service they offer, so a service just added to the client can list them before it's saved. */
       serviceIds: z.array(z.string().uuid()),
+      serviceDates: serviceDatesSchema,
     }),
   ),
   /** Time off that hasn't ended yet (clinic today), by first day. */
@@ -538,6 +543,7 @@ export const draftWarningSchema = z.union([
   serviceHeldWarningSchema,
   serviceEndedWarningSchema,
   wrongSettingWarningSchema,
+  serviceNotOfferedWarningSchema,
   clientExcludedWarningSchema,
   genderRuleWarningSchema,
   outsideAvailabilityWarningSchema,
@@ -550,6 +556,12 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
   z.object({ kind: z.literal('not_stacked') }),
   z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
+  /** Coverage at the same weekly time as last week's: it may have been copied by mistake. */
+  z.object({ kind: z.literal('coverage_again') }),
+  /** Marked as its therapist's time off, and nobody decided yet whether it's covered, moved or cancelled. */
+  z.object({ kind: z.literal('time_off_undecided') }),
+  /** Marked as its therapist's time off, but they have no time off then (a copied week, or time off that was removed). */
+  z.object({ kind: z.literal('not_time_off') }),
   /** The clinic is closed then (a holiday): publishing leaves it out. */
   z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
 ]);
@@ -603,6 +615,9 @@ export const draftWeekSchema = z.object({
   sessions: z.array(draftSessionSchema),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),
+  /** Only when just created by copying: sessions that were only for their day, left out; and coverage given back to who was covered. */
+  oneOff: z.number().int().optional(),
+  givenBack: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
   /** Starting a draft: sessions left out because the clinic is closed then. */

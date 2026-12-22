@@ -32,6 +32,7 @@ import {
   type NamedOption,
   type ScopeResult,
   type ServiceOptions,
+  type SessionType,
   type StatusPreview,
   type StatusPreviewResponse,
 } from '@vitalhis/shared';
@@ -62,6 +63,8 @@ import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { SessionTypeBadge, SessionTypeField } from '@/components/session-type';
+import { TimeOffPanel } from '@/components/time-off-sessions/outcome';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -90,6 +93,9 @@ interface FormState {
   status: string | null;
   /** A new therapist (our staff id); null keeps the session's own. */
   staffId: string | null;
+  type: SessionType | null;
+  /** Coverage: our staff id of who was covered. */
+  coveringFor: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -109,6 +115,8 @@ function toForm(a: AppointmentDetail): FormState {
     room: a.room ?? '',
     status: null,
     staffId: null,
+    type: a.type ?? null,
+    coveringFor: a.coveringFor?.id ?? null,
   };
 }
 
@@ -119,7 +127,8 @@ function startOf(f: FormState): Date | null {
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2]));
 }
 
-function toUpdate(f: FormState): AppointmentUpdate | null {
+/** `typeOf`: the session as it was, when its type can be picked; null leaves the type to the server. */
+function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null {
   const start = startOf(f);
   if (!start || !f.clientId) return null;
   return {
@@ -133,6 +142,8 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     room: f.room.trim() || null,
     ...(f.status !== null ? { status: f.status } : {}),
     ...(f.staffId !== null ? { staffId: f.staffId } : {}),
+    // Standing isn't picked here: it can only be left as it is.
+    ...(was && f.type !== 'standing' && (f.staffId !== null || f.type !== was.type || f.coveringFor !== was.coveringFor) ? { type: f.type, coveringFor: f.type === 'coverage' ? f.coveringFor : null } : {}),
   };
 }
 
@@ -465,7 +476,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Changing the therapist creates the session for them and deletes the old one: needs both rights.
   const canCreate = useCan('appointments.create');
   const canDelete = useCan('appointments.delete');
-  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId;
+  // Marked as its therapist's time off: someone else gets a session of their own (Decide), this one stays.
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId && !a.timeOff;
   const staffOptions = useQuery({
     queryKey: ['appointments', 'create-options'],
     queryFn: () => api<CreateOptions>('/appointments/create-options'),
@@ -476,16 +488,16 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Services follow the client and the therapist: the one picked, else the session's own (found by name).
   const serviceStaffId = form.staffId ?? therapists.find((s) => s.name === a.staffName)?.id ?? null;
   const services = useQuery({
-    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId],
+    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId, form.date],
     queryFn: () =>
       api<ServiceOptions>(
-        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}`,
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}${fromInputDate(form.date) ? `&date=${form.date}` : ''}`,
       ),
     enabled: !!form.clientId,
     staleTime: 5 * 60_000,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
   });
-  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}`);
+  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}|${form.date}`);
   const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
 
   // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).
@@ -497,7 +509,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
       api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
         method: 'PATCH',
-        body: v.scope && v.scope !== 'one' ? { ...v.u, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
+        body: v.scope && v.scope !== 'one' ? { ...v.u, type: undefined, coveringFor: undefined, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
       }),
     onSuccess: ({ series: result, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
@@ -531,7 +543,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           policyEnabled,
         })
       : null;
-  const update = toUpdate(form);
+  const typesOn = !!options.data?.typesOn && !a.typeFixed;
+  const update = toUpdate(form, typesOn ? initial : null);
   const waitingForSeries = series.isLoading;
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
@@ -632,7 +645,12 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
                 ]}
                 placeholder="Pick a therapist"
                 searchPlaceholder="Search therapists…"
-                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+                onChange={(v) => {
+                  if (v === CURRENT_STAFF) return set({ staffId: null, type: initial.type, coveringFor: initial.coveringFor });
+                  // Someone else has it that day: most often cover for the one who had it.
+                  const own = options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null;
+                  set({ staffId: v, ...(initial.type === null || initial.type === 'standing' ? { type: 'coverage' as const, coveringFor: own } : {}) });
+                }}
               />
             )}
             {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
@@ -747,6 +765,27 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           suggestions={filterOptions}
         />
 
+        {typesOn ? (
+          <SessionTypeField
+            type={form.type}
+            coveringFor={form.coveringFor}
+            therapists={options.data!.therapists}
+            therapistId={form.staffId ?? options.data!.therapists.find((s) => s.name === a.staffName)?.id ?? null}
+            onChange={set}
+            keepStanding={initial.type === 'standing' && !form.staffId}
+          />
+        ) : (
+          a.typeFixed && (
+            <div className="space-y-1.5">
+              <HelpTarget help={APPOINTMENTS_HELP.sessionType}>
+                <span className="text-sm font-medium">Session type</span>
+              </HelpTarget>
+              <SessionTypeBadge t={a} />
+              {form.staffId && <p className="text-xs text-muted-foreground">Changing only this event makes it coverage for the therapist who has the standing session.</p>}
+            </div>
+          )
+        )}
+
         {statuses.length > 0 && (
           <div className="space-y-1.5">
             <HelpTarget help={APPOINTMENTS_HELP.statusEdit}>
@@ -828,14 +867,15 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
 // ─── Viewing (inline pane) and editing (slide-over) ───
 
-const detailQuery = (id: string | null) => ({
+export const detailQuery = (id: string | null) => ({
   queryKey: ['appointments', 'detail', id],
   queryFn: () => api<AppointmentDetail>(`/appointments/${id}`),
   enabled: !!id,
 });
 
 /** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
-export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
+export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: string; onClose: () => void; onEdit: () => void; /** Show another session here (the cover of this one, say). */ onOpen?: (id: string) => void }) {
+  const seesAll = useCan('appointments.read');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
@@ -890,6 +930,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       ) : (
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
+          <TimeOffPanel a={a} onOpen={seesAll ? onOpen : undefined} />
           {canPlan && <SessionWarningsSection id={a.id} />}
           {a.recurring && (
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -936,6 +977,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<Repeat />} label="Session type" help={APPOINTMENTS_HELP.sessionType}>
+              <SessionTypeBadge t={a} />
             </DetailRow>
             <DetailRow icon={<CircleDot />} label="Status" help={APPOINTMENTS_HELP.status}>
               <SessionStatusBadge status={a.status} />

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serviceDatesSchema } from './offered-services.ts';
 import { PAGE_SIZES } from './appointments.ts';
 import { standingSessionSchema, type StandingWarning } from './schedule.ts';
 import { BOOKING_STATUSES } from './staff.ts';
@@ -71,7 +72,7 @@ export type StandingListResponse = z.infer<typeof standingListResponseSchema>;
 export const standingOptionsSchema = z.object({
   clients: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   /** serviceIds: the client services each therapist offers, so the bulk edit can list those who offer the selected rows' services. */
-  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), serviceIds: z.array(z.string().uuid()) })),
+  staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), serviceIds: z.array(z.string().uuid()), serviceDates: serviceDatesSchema })),
 });
 export type StandingOptions = z.infer<typeof standingOptionsSchema>;
 
@@ -114,6 +115,7 @@ export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = 
   service_held: 'Service on hold',
   service_ended: 'Service ended',
   wrong_setting: 'Therapist doesn’t work in this setting',
+  service_not_offered: 'Therapist doesn’t offer this service',
   client_excluded: 'Can’t be booked together',
   gender_rule: 'Male therapist with a female client',
   outside_availability: 'Outside when the client can come',

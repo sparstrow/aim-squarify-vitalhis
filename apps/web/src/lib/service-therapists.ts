@@ -1,17 +1,31 @@
+import type { OfferedService } from '@vitalhis/shared';
 import type { ComboNarrow } from '@/components/appointment-panel';
+
+/** A therapist in a picker: the services on their list, and the dates of the ones that have any. */
+interface Offers {
+  id: string;
+  serviceIds: readonly string[];
+  serviceDates: readonly OfferedService[];
+}
+
+/** Do they offer the service on this day (YYYY-MM-DD)? */
+export function offersOn(s: Pick<Offers, 'serviceIds' | 'serviceDates'>, serviceId: string, date: string): boolean {
+  const d = s.serviceDates.find((x) => x.serviceId === serviceId);
+  return s.serviceIds.includes(serviceId) && (!d?.startsOn || d.startsOn <= date) && (!d?.endsOn || d.endsOn >= date);
+}
 
 /**
  * Narrows a therapist picker to the staff who offer the chosen service(s) (their "Services offered",
  * kept on each staff profile). With no service picked yet, nothing is narrowed. "Show all therapists"
  * at the bottom of the list still lets a cover therapist be picked.
  */
-export function narrowToService(staff: readonly { id: string; serviceIds: readonly string[] }[], serviceIds: readonly string[]): ComboNarrow | undefined {
+export function narrowToService(staff: readonly Offers[], serviceIds: readonly string[], date: string): ComboNarrow | undefined {
   const wanted = [...new Set(serviceIds.filter(Boolean))];
   if (!wanted.length) return undefined;
-  const offers = new Set(staff.filter((s) => wanted.every((id) => s.serviceIds.includes(id))).map((s) => s.id));
+  const offers = new Set(staff.filter((s) => wanted.every((id) => offersOn(s, id, date))).map((s) => s.id));
   const one = wanted.length === 1;
   return {
-    key: [...wanted].sort().join(','),
+    key: [...wanted].sort().join(',') + date,
     keep: (id) => offers.has(id),
     allLabel: 'Show all therapists',
     onlyLabel: one ? 'Only therapists who offer this service' : 'Only therapists who offer these services',
@@ -49,12 +63,12 @@ export function narrowServices(
  * Narrows a picker of the client's services (our service ids) to the ones the picked therapist
  * offers. No therapist picked, or one with no services recorded: nothing is narrowed.
  */
-export function narrowToTherapist(staff: readonly { id: string; serviceIds: readonly string[] }[], staffId: string): ComboNarrow | undefined {
-  const offers = staff.find((s) => s.id === staffId)?.serviceIds;
-  if (!offers?.length) return undefined;
+export function narrowToTherapist(staff: readonly Offers[], staffId: string, date: string): ComboNarrow | undefined {
+  const therapist = staff.find((s) => s.id === staffId);
+  if (!therapist?.serviceIds.length) return undefined;
   return {
-    key: staffId,
-    keep: (id) => offers.includes(id),
+    key: staffId + date,
+    keep: (id) => offersOn(therapist, id, date),
     allLabel: 'Show all services',
     onlyLabel: 'Only services this therapist offers',
     emptyText: 'This therapist offers none of this client’s services.',

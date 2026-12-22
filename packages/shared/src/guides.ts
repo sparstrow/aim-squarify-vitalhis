@@ -239,10 +239,10 @@ export const GUIDES: Guide[] = [
         text: 'Open New session (Calendar or Appointments). Pick the therapist, then the client. Type part of a name in any list to find it quickly.',
       },
       {
-        text: 'Open Service. Only the services the client takes that this therapist offers are listed. Type to search them. Change the therapist and the list changes with them.',
+        text: 'Open Service. Only the services the client takes that this therapist offers on the session’s date are listed. Type to search them. Change the therapist or the date and the list changes too.',
       },
       {
-        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden.',
+        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden. Booking one the therapist doesn’t offer shows a warning, and you can still book it.',
       },
     ],
     situations: [
@@ -359,7 +359,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-form.png', caption: 'Edit details: a last day entered, and the booking note saying it will change.' },
       },
       {
-        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK. If clients have only this therapist for a service, it says how many and offers Switch clients.',
+        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK. If clients need someone else (a standing session with this therapist, or only them for a service), it says how many and offers Switch clients.',
         shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
       },
       {
@@ -389,7 +389,7 @@ export const GUIDES: Guide[] = [
       { when: 'The last day you enter has already passed', shows: 'Before you save, the Booking field says it will change to Not bookable. On save they go inactive and Not bookable (account off), and the pop-up says so.' },
       { when: 'A therapist is inactive, however it happened', shows: 'Booking is always Not bookable and can’t be changed in Edit details. Set back to active, they stay Not bookable until you change it.' },
       { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
-      { when: 'Clients have only them for a service', shows: 'How many, before and after you save, with a Switch clients button. After the last day, each client without someone new shows an issue on Overview.' },
+      { when: 'Clients have a standing session with them, or only them for a service', shows: 'How many, before and after you save, with a Switch clients button. After the last day, each client without someone new shows an issue on Overview.' },
       { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
     ],
   },
@@ -398,16 +398,20 @@ export const GUIDES: Guide[] = [
     area: 'Staff',
     title: 'Switch a therapist’s clients to someone else',
     summary:
-      'A client’s ABA Supervision (or any service) can belong to one therapist with Only them switched on. When that therapist is leaving, hand their clients to others from a day you pick. If a therapist has left and nobody took over, the client’s Overview says so until you choose someone.',
+      'The Clients tab on a therapist’s profile shows who would need someone else if they left, and who they only covered. When a therapist is leaving, hand their clients to others from a day you pick. If a therapist has left and nobody took over a client who has only them, the client’s Overview says so until you choose someone.',
     who: 'Scheduling team, admins and owners (schedule planning access)',
-    prereqs: [{ guide: 'client-flags', text: 'The therapist must be listed on the client’s service first, with Only them on, so the app knows whose clients they are.' }],
+    prereqs: [{ guide: 'standing-sessions', text: 'Clients’ standing sessions are entered: they’re what makes a client regular for a therapist.' }],
     steps: [
       {
-        text: 'Give each client their supervisor: open the client, go to Agreed schedule, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
+        text: 'Open the therapist’s profile (Staff, then their name) and click the Clients tab. Regular clients need someone else when the therapist leaves. For No standing session, open the client and add the standing session if there should be one. Coverage only needs nothing.',
+        shot: { src: 'caseload-groups.png', caption: 'One regular client, three to check, and two who were only covered.' },
+      },
+      {
+        text: 'For a service only one person may do, such as ABA Supervision, give each client their supervisor: open the client, go to Agreed schedule, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
         shot: { src: 'flags-profile.png', caption: 'Therapists on a service, with Only them switched on.' },
       },
       {
-        text: 'When a therapist is leaving, enter their Last day (Staff, their name, Edit details). The form says how many clients have only them.',
+        text: 'When a therapist is leaving, enter their Last day (Staff, their name, Edit details). The form says how many clients need someone else.',
         shot: { src: 'caseload-last-day.png', caption: 'Edit details: two clients have only this therapist.' },
       },
       {
@@ -415,7 +419,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'caseload-last-day-saved.png', caption: 'Last day saved, with Switch clients.' },
       },
       {
-        text: 'You can also start from the Clients tab on the therapist’s profile, whether or not they are leaving. Tick the clients, or the box beside the service for all of them, and click Switch.',
+        text: 'You can also start from the Clients tab on the therapist’s profile, whether or not they are leaving. Tick the clients, or Select all in a group, and click Switch. Pick a service at the top to see only its clients.',
         shot: { src: 'caseload-tab.png', caption: 'The Clients tab with two clients ticked.' },
       },
       {
@@ -440,6 +444,8 @@ export const GUIDES: Guide[] = [
       },
     ],
     situations: [
+      { when: 'A client says Not listed', shows: 'The therapist isn’t on the client’s services, but sees them. Switching the client lists the new therapist.' },
+      { when: 'Several clients under No standing session come every week', shows: 'Add their standing sessions. Or switch on Regular without a standing session in Settings, Scheduling rules, so clients seen in enough of the last 4 weeks count as regular. It’s off to start with.' },
       { when: 'You want every client whose therapist has left', shows: 'On Clients, filter by Missing info and tick Replacement therapist.' },
       { when: 'Sessions are already booked with the current therapist after that day', shows: 'They are counted in the pop-up, with how many are close. “Remove them” deletes them; otherwise they stay and are flagged until you change the therapist on each from the calendar.' },
       { when: 'The new therapist is on the client’s avoid list, breaks the gender rule or leaves before that day', shows: 'It says so beside the client. Pick someone else before you can save.' },
@@ -649,7 +655,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Connect Claude as the clinic’s assistant',
     summary:
-      'Claude can book, change and cancel sessions, edit clients and the services they take, and plan standing sessions, weekly goals, when a client can come, therapists’ hours and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
+      'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan standing sessions, weekly goals, when a client can come, therapists’ hours and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
     prereqs: [
       { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, sessions, notes and parents’ contact details.' },
@@ -670,12 +676,14 @@ export const GUIDES: Guide[] = [
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
       { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
       { when: 'It enters a therapist’s time off', shows: 'It waits for approval on the Time off page, like a request the therapist sends. You approve or decline it. If Claude changes the dates of approved time off, it needs approving again.' },
+      { when: 'A therapist is away and you ask what still needs a decision', shows: 'Claude lists those sessions and who is free to cover each. Tell it what the family chose: cover at the same or another time, another day with their own therapist, or no cover. If the new session has a warning, nothing is saved and Claude tells you why.' },
+      { when: 'It books or changes coverage', shows: 'It can set the session type and who is being covered. It can’t make a session Standing: ask it to add a standing session instead.' },
       { when: 'It adds or changes a standing session', shows: 'It’s saved if there are no warnings. If sessions are already booked that it would affect, nothing is saved and Claude tells you how many.' },
       { when: 'It changes when a client can come', shows: 'If a session ahead would no longer fit, nothing is saved and Claude tells you how many. Give it all the new days in one go.' },
       { when: 'It pauses, ends or removes a service a client takes', shows: 'If sessions of that service are still planned then, nothing is saved and Claude tells you how many. Cancel or move them first.' },
       { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. Sessions that fall outside it are kept and flagged, and Claude tells you how many. If the hours are locked, nothing is saved.' },
       { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
-      { when: 'You ask it to change a therapist on a booked session, a whole series, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
+      { when: 'You ask it to change a therapist on a booked session, a whole series, the services a therapist offers, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You want time off removed', shows: 'Claude can change the dates but not remove it. Remove it in the app.' },
       { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },
       { when: 'You want it to stop', shows: 'On Users, turn off the assistant’s account. It stops at once.' },
@@ -820,6 +828,7 @@ export const GUIDES: Guide[] = [
       { when: 'A new standing session is added after the weeks were made', shows: 'The next run adds it to every week that’s already made, and creates it in Clockify.' },
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
+      { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
       { when: 'A day is a clinic holiday or the client is away', shows: 'No session is made that day. If the holiday or time off is removed later, the next run adds it.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
@@ -1274,7 +1283,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Cover a sick day',
     summary:
-      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. It only looks: you make the change yourself.',
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off” you can decide right there; for the others you make the change yourself.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
     prereqs: [
       { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: only people who work then and offer the service are suggested.' },
@@ -1296,9 +1305,14 @@ export const GUIDES: Guide[] = [
         text: 'Make the change where you usually do: ask the person, then book the session for them in Appointments or the Calendar, and have the sick therapist’s one removed (needs Delete sessions). A Draft session is changed in the Staff or Client view before publishing.',
         shot: { src: 'cover-draft.png', caption: 'A day in next week’s draft, with the therapist’s time off.' },
       },
-      { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
+      {
+        text: 'Book the session with Session type Coverage. When you look again, it’s under Already covered, with who has it.',
+        shot: { src: 'cover-covered.png', caption: 'The day’s only session is already covered.' },
+      },
+      { text: 'Better still, record the sick call as time off first (Record it, under the top line). Its sessions are then marked, each gets a Decide button here, and that person isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
+      { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
       { when: 'A brother or sister also comes that day', shows: '“… also comes that day” under the session, so you can think about the family’s pick-up before moving either.' },
       { when: 'The client has a flag', shows: '“Tell the family before changing this”, and for Only them only the kept therapists. If none can, cancel the session and tell the family.' },
       { when: 'Nobody is free', shows: '“Nobody is free.” Almost fits, when there is anyone, says what stands in each person’s way.' },
@@ -1310,6 +1324,52 @@ export const GUIDES: Guide[] = [
       { when: 'Standing sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Standing sessions. Book or draft the day to see them here.' },
       { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
       { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'therapist-time-off',
+    area: 'Scheduling',
+    title: 'Sort out sessions while a therapist is away',
+    summary:
+      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. The tile then shows who has it, and changes by itself if the cover changes.',
+    who: 'Scheduling team, admins and owners (anyone who can edit and book appointments)',
+    prereqs: [
+      { text: 'Clockify’s Session Status field has the option “Therapist time off”. Without it, sessions can’t be marked.' },
+      { guide: 'time-off-requests', text: 'The time off is entered and ready to approve.' },
+    ],
+    steps: [
+      {
+        text: 'Approve the time off. If sessions are booked then, a pop-up lists them. Leave them ticked and click Approve and mark: they stay on the calendar, aren’t billed, and wait for you. Untick one that is going ahead anyway.',
+        shot: { src: 'off-mark.png', caption: 'Approving time off with two sessions booked that day.' },
+      },
+      {
+        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves. You can switch this off: Settings → Scheduling rules → Mark sessions during time off.',
+      },
+      {
+        text: 'Look at the therapist’s day on the calendar. An amber dashed tile still needs a decision; the others say what was decided.',
+        shot: { src: 'off-tiles.png', caption: 'One day off: two sessions covered, one moved, one declined, and one still to decide.' },
+      },
+      {
+        text: 'Ask the family. Then click the tile and Decide. For cover, pick who takes it (people who are free then come first) and change the day or start if it suits them better. Click Book cover.',
+        shot: { src: 'off-decide.png', caption: 'Booking Leo to cover the session at the same time.' },
+      },
+      {
+        text: 'If the family would rather wait, choose Move it to another day and pick the new time with their own therapist. If they don’t want cover at all, choose The family doesn’t want cover: nothing is booked and there’s no fee.',
+      },
+      {
+        text: 'To do a whole day at once, open Find cover on the time off. Sessions still to decide have a Decide button, and Decided lists the rest.',
+        shot: { src: 'off-cover-page.png', caption: 'Sick-day cover: four sessions decided, and one to go.' },
+      },
+    ],
+    situations: [
+      { when: 'The cover is moved, or given to someone else', shows: 'The away therapist’s tile shows the new time or name by itself.' },
+      { when: 'The covering therapist can’t come (status Therapist Cancellation), or their session is deleted', shows: '“Cover fell through, needs a decision”: the tile turns amber again.' },
+      { when: 'The family cancels after agreeing to cover', shows: '“Family cancelled the cover”. Your usual cancellation rules apply to the covering session.' },
+      { when: 'Someone booked the cover as a normal Coverage session at the same time', shows: 'It’s found by itself: the tile says who covers.' },
+      { when: 'The time off is removed, shortened or moved back to waiting', shows: 'A pop-up offers to put the marked sessions back to normal, billing included. Ones somebody else already has start unticked; if you put one back, cancel the other.' },
+      { when: 'You try to change the therapist on a marked session', shows: 'There’s no Therapist field: use Decide, so the away therapist’s session stays where it was.' },
+      { when: 'You start a draft from last week', shows: 'The session is back with its own therapist, and the cover isn’t repeated.' },
+      { when: 'A week was duplicated in Clockify', shows: 'The status is copied too. Those sessions get the warning “Marked as therapist time off, but they aren’t away then”: set their status back.' },
     ],
   },
   {
@@ -1527,11 +1587,15 @@ export const GUIDES: Guide[] = [
         text: 'Open Time off (the Team requests tab opens first if you see tabs). Check each request’s badges (short notice, sessions booked then), then click Approve or Decline.',
         shot: { src: 'time-off-requests.png', caption: 'Requests waiting: two sent at short notice, one with sessions booked on those days.' },
       },
-      { text: 'Move or cancel any sessions booked during approved time off. The calendars show the time off.' },
+      {
+        text: 'Approving asks what to do with the sessions booked then, and marks them “Therapist time off”. Afterwards click Find cover to decide each one. The badge counts what’s left. See Sort out sessions while a therapist is away.',
+        shot: { src: 'time-off-covered.png', caption: 'Three sessions are covered or moved, one was declined, and one still needs a decision.' },
+      },
     ],
     situations: [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
-      { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. Approving doesn’t move them; reassign or cancel them yourself.' },
+      { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
+      { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 declined”, and green once none are left.' },
       { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
@@ -1562,7 +1626,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-calendar.png', caption: 'Staff view: an amber dashed “Time off requested” next to approved time off in red.' },
       },
       {
-        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
+        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). If sessions are booked then, approving lists them and marks the ticked ones “Therapist time off”, ready for you to decide who covers them.',
         shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
       },
       {
@@ -1673,6 +1737,43 @@ export const GUIDES: Guide[] = [
       { when: 'Only one location is closed', shows: 'Only sessions at that location are blocked and shown as closed. Whole-clinic holidays cover in-home and online sessions too.' },
       { when: 'A holiday moves each year, like Good Friday', shows: 'Leave Every year off and add it each year. Every year is for fixed dates only.' },
       { when: 'You remove a holiday', shows: 'The day opens up for booking again. Sessions already marked with the Holiday status stay marked.' },
+    ],
+  },
+  {
+    id: 'session-type',
+    area: 'Calendar and sessions',
+    title: 'Say if a session is standing, one-time or coverage',
+    summary:
+      'Each appointment has a Session type. Standing is the client’s regular weekly session, One-time is just that day, and Coverage is a therapist standing in for someone else. From it the app knows which clients need a new therapist when someone leaves, and doesn’t repeat one-offs the next week.',
+    who: 'Scheduling team, admins and owners (anyone who can book or edit appointments)',
+    steps: [
+      {
+        text: 'Booking a session just for that day? Leave Session type on One-time. If there’s a reason, such as a time change that week, add it as a note on the appointment afterwards.',
+      },
+      {
+        text: 'Someone standing in? Choose Coverage. Covering for fills in with the therapist who has that client’s standing session then. Change it if it’s someone else, or leave Not known.',
+        shot: { src: 'session-type-form.png', caption: 'Booking coverage: the app suggests who is being covered.' },
+      },
+      {
+        text: 'A weekly session? Switch on Repeats weekly, or open the appointment and click Add to standing sessions. Its type is then Standing by itself.',
+      },
+      {
+        text: 'To see a session’s type, click it. For coverage it also says for whom.',
+        shot: { src: 'session-type-details.png', caption: 'Appointment details: coverage for Alex Rivera.' },
+      },
+      {
+        text: 'To find them, open Appointments and filter or group by Session type. To set several at once, tick them, click Edit sessions and switch on Session type.',
+        shot: { src: 'session-type-table.png', caption: 'Last week, grouped by Session type.' },
+      },
+    ],
+    situations: [
+      { when: 'You give one day of a standing session to another therapist', shows: 'Coverage, for the therapist who usually has it. You don’t need to set it.' },
+      { when: 'You move one day of a standing session', shows: 'It stays Standing and says where it moved from.' },
+      { when: 'A session belongs to a standing session', shows: 'Its type can’t be picked by hand.' },
+      { when: 'You start a draft from last week or an earlier draft', shows: 'One-time sessions are left out, and coverage goes back to the therapist who was covered. The message says how many.' },
+      { when: 'The week was duplicated in Clockify and coverage came along', shows: 'The warning “Coverage again” on that session. Give it back to the usual therapist, or leave it if the cover carries on.' },
+      { when: 'An older session has the Coverage tag', shows: 'Coverage. The tag isn’t needed on new sessions.' },
+      { when: 'A session was booked in Clockify without a type', shows: 'Not set. Pick one when you edit it.' },
     ],
   },
   {
@@ -1802,6 +1903,7 @@ export const GUIDES: Guide[] = [
         text: 'Session settings: for each setting, list the words in a service name, or the tags, that mean a session is there. A tag decides first; otherwise a whole word in the service name does.',
         shot: { src: 'name-rules-settings.png', caption: 'Session settings: a Home visit tag added to In-home.' },
       },
+      { text: 'Session type: which option in Clockify’s Session Type field means Standing, One-time and Coverage. Change these only if the options are renamed in Clockify.' },
       { text: 'To undo every change, click Restore defaults.' },
     ],
     situations: [
@@ -1810,6 +1912,49 @@ export const GUIDES: Guide[] = [
       { when: 'A service matches no setting word and has no setting tag', shows: 'It has no setting, so Where they work doesn’t warn about it.' },
       { when: 'You type only punctuation, or more than 20 names in a box', shows: 'The box goes back to the saved value. Nothing is saved.' },
       { when: 'Capitals or dashes differ (“In-home”, “in home”)', shows: 'They match: capitals and punctuation don’t matter.' },
+    ],
+  },
+  {
+    id: 'therapist-services',
+    area: 'Staff',
+    title: 'Keep a therapist’s services up to date',
+    summary:
+      'List the services a therapist offers, and from when until when. In home, in clinic and online are separate services, so this is also where you say how they work. Sessions never change the list: the app asks you instead.',
+    who: 'Admins and owners (anyone who can edit staff)',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and click the Services tab. Under each service you can see how many sessions it has and when the last one was. Click its regular clients to see who they are.',
+        shot: { src: 'service-regular-clients.png', caption: 'A service with three regular clients.' },
+      },
+      {
+        text: 'Click Add a service and pick the ones they offer. Click the X to remove one that’s there by mistake.',
+      },
+      {
+        text: 'Set a First day if they start a service later, and a Last day if they’re stopping. Leave a date empty for no limit. Don’t remove a service they’re stopping: with a last day, it stays on the list as Ended.',
+        shot: { src: 'therapist-services-dates.png', caption: 'One service ending on December 23, and another starting on January 15.' },
+      },
+      {
+        text: 'Click Save services. If sessions still to come would be left without a service they offer, they’re listed. Click Save anyway, or Go back to change the dates.',
+        shot: { src: 'therapist-services-outside.png', caption: 'The sessions after the last day, before saving.' },
+      },
+      {
+        text: 'If the service is ending and regular clients still have this therapist for it, they’re named next. Click Switch to hand them to someone else from the day after, or Later to do it from the Clients tab.',
+        shot: { src: 'service-hand-over.png', caption: 'Three regular clients need someone else from January 9.' },
+      },
+      {
+        text: 'When a session is booked for a service that isn’t on their list, a notification tells you. Click Add to their services if they offer it now, or Ignore, one-off if not. Coverage doesn’t ask: set the session’s type to Coverage if it was one.',
+        shot: { src: 'therapist-services-notification.png', caption: 'A therapist booked for an in-home session who only offers clinic sessions.' },
+      },
+      {
+        text: 'Booking follows the list: Service shows only what the therapist offers on the session’s date. Show all services lists the rest, for coverage. Booking one of those shows a warning, and you can still press Book anyway.',
+        shot: { src: 'therapist-services-booking.png', caption: 'Booking after the last day: “The therapist offers this service until Dec 23, 2026”.' },
+      },
+    ],
+    situations: [
+      { when: 'You save anyway', shows: 'Only the services change. Booked sessions show under Upcoming appointment warnings, and standing sessions show the warning too.' },
+      { when: 'You ignore a notification and it happens again', shows: 'You’re told again, for the new session.' },
+      { when: 'The session was under the wrong service', shows: 'Correct the session. The notification closes by itself after the next sync.' },
+      { when: 'A therapist’s services were never entered', shows: 'Their sessions aren’t checked, and Missing information on their profile says Services offered.' },
     ],
   },
   {

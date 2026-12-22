@@ -21,6 +21,8 @@ import { byClient, loadClientTimeOff } from '../lib/client-time-off.ts';
 import { keptFor, loadClientFlags } from '../lib/client-flags.ts';
 import { loadGrouping } from '../lib/client-grouping.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
+import { coveredStaffSql, sessionTypeSql } from '../lib/session-type.ts';
+import { inPlaceSql, loadTimeOffInfo, timeOffStateSql } from '../lib/time-off-sessions.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotEvaluation } from '../lib/slot-finder.ts';
 import { timeOffHoursSql } from './staff-profile.ts';
 
@@ -43,6 +45,8 @@ interface Found {
   service_name: string | null;
   location: string | null;
   cancelled: boolean;
+  /** Marked as their time off: what was decided (one of TIME_OFF_STATES), or null. */
+  off_state: string | null;
   dyad: DyadSetting | null;
 }
 
@@ -92,7 +96,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
               CASE WHEN (e.end_at AT TIME ZONE $4)::date > $3::date THEN '24:00' ELSE to_char(e.end_at AT TIME ZONE $4, 'HH24:MI') END AS "end",
               c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
               ${serviceByName('e.task_name', 'e.workspace_id')} AS service_id, NULLIF(e.task_name, '') AS service_name,
-              e.location, ${cancelledSql('e', rules)} AS cancelled, c.dyad
+              e.location, ${cancelledSql('e', rules)} AS cancelled, ${timeOffStateSql('e', rules)} AS off_state, c.dyad
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.end_at > e.start_at
@@ -106,7 +110,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       `SELECT d.id, 'draft' AS source, left(d.start_time::text, 5) AS start,
               to_char(($2::date + d.start_time) + make_interval(mins => d.minutes), 'HH24:MI') AS "end",
               c.id AS client_id, c.name AS client_name, c.clockify_project_id AS project_id, c.workspace_id,
-              sv.id AS service_id, sv.name AS service_name, d.location, false AS cancelled, c.dyad
+              sv.id AS service_id, sv.name AS service_name, d.location, false AS cancelled, NULL AS off_state, c.dyad
          FROM draft_sessions d
          JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.status <> 'published'
          JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
@@ -116,11 +120,41 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       [therapist.id, date],
     );
     // A draft of a session that's already in Clockify isn't a second one.
-    const found = [...booked.filter((s) => !s.cancelled), ...drafts.filter((d) => !booked.some((b) => b.client_id === d.client_id && b.start === d.start))].sort(
+    const found = [...booked.filter((s) => !s.cancelled || s.off_state === 'undecided'), ...drafts.filter((d) => !booked.some((b) => b.client_id === d.client_id && b.start === d.start))].sort(
       (a, b) => a.start.localeCompare(b.start) || a.client_name.localeCompare(b.client_name),
     );
     // A draft running to midnight comes out as 00:00.
     for (const s of found) if (s.end === '00:00') s.end = '24:00';
+
+    // Marked as their time off, and decided already.
+    const settled = booked.filter((s) => s.off_state && s.off_state !== 'undecided');
+    const offInfo = await loadTimeOffInfo(db, settled.map((s) => s.id), rules);
+
+    // Theirs, but somebody else has it already (the ones above say so themselves).
+    const { rows: covered } = await db.query<CoverResult['covered'][number] & { clientId: string }>(
+      `SELECT e.id, to_char(e.start_at AT TIME ZONE $4, 'HH24:MI') AS start, to_char(e.end_at AT TIME ZONE $4, 'HH24:MI') AS "end",
+              c.id AS "clientId", c.name AS "clientName", NULLIF(e.task_name, '') AS "serviceName", coalesce(st.name, e.user_name, '') AS "staffName"
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
+         LEFT JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = $1 AND e.end_at IS NOT NULL
+          AND e.start_at >= ($3::date::timestamp AT TIME ZONE $4) AND e.start_at < (($3::date + 1)::timestamp AT TIME ZONE $4)
+          AND NOT ${cancelledSql('e', rules)} AND ${sessionTypeSql('e', rules)} = 'coverage' AND ${coveredStaffSql('e')} = $2 AND NOT ${inPlaceSql('e', rules)}
+        ORDER BY e.start_at, e.id`,
+      [therapist.workspace_id, therapist.id, date, tz],
+    );
+    // Who has covered each of these clients before (a year back), leaving out cancelled ones.
+    const { rows: before } = await db.query<{ clientId: string; staffId: string; count: number; lastOn: string }>(
+      `SELECT c.id AS "clientId", st.id AS "staffId", count(*)::int AS count, to_char(max(e.start_at AT TIME ZONE $4), 'YYYY-MM-DD') AS "lastOn"
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id
+         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+        WHERE c.id = ANY($2::uuid[]) AND e.deleted_in_source_at IS NULL AND e.workspace_id = $1
+          AND e.start_at < now() AND e.start_at >= ($3::date - 365)::timestamp AT TIME ZONE $4
+          AND NOT ${cancelledSql('e', rules)} AND ${sessionTypeSql('e', rules)} = 'coverage'
+        GROUP BY 1, 2`,
+      [therapist.workspace_id, [...new Set(found.map((s) => s.client_id))], date, tz],
+    );
 
     const { rows: off } = await db.query<CoverTimeOff & { staffId: string; name: string }>(
       `SELECT st.id AS "staffId", st.name, t.status, ${timeOffHoursSql('t')} AS hours
@@ -242,7 +276,12 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         });
         const others = result.candidates.filter((c) => c.staffId !== therapist.id);
         // "Keep this therapist": nobody else covers, so others aren't listed.
-        candidates = others.filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'));
+        candidates = others
+          .filter((c) => c.group !== 'cant' && !c.problems.some((p) => p.kind === 'keep_therapist'))
+          .map((c) => {
+            const had = before.find((b) => b.clientId === s.client_id && b.staffId === c.staffId);
+            return had ? { ...c, coveredBefore: { count: had.count, lastOn: had.lastOn } } : c;
+          });
         cantCount = others.length - candidates.length;
         if (!clientAway && !candidates.some((c) => c.group === 'fits')) dyads = await dyadsFor(result, others, s);
       }
@@ -259,6 +298,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
         location: s.location,
         clientAway,
         closed,
+        undecided: s.off_state === 'undecided',
         outsideTimeOff: partDay && !offHours.some((h) => toMin(h.start) < endMin && startMin < toMin(h.end)),
         candidates,
         cantCount,
@@ -287,7 +327,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
             SELECT 1 FROM client_time_off o
              WHERE o.client_id = r.client_id AND o.deleted_at IS NULL AND $3::date BETWEEN o.starts_on AND o.ends_on
                AND (o.start_time IS NULL OR (o.start_time < r.start_time + make_interval(mins => r.minutes) AND o.end_time > r.start_time)))`,
-      [therapist.id, isoWeekday(date), date, [...booked, ...drafts].map((s) => s.client_id)],
+      [therapist.id, isoWeekday(date), date, [...[...booked, ...drafts].map((s) => s.client_id), ...covered.map((s) => s.clientId)]],
     );
 
     await writeAudit(db, {
@@ -296,7 +336,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       outcome: 'success',
       entityType: 'staff',
       entityId: therapist.id,
-      metadata: { date, sessions: sessions.length, clients: new Set([...sessions.map((s) => s.clientId), ...named]).size },
+      metadata: { date, sessions: sessions.length, clients: new Set([...sessions.map((s) => s.clientId), ...covered.map((s) => s.clientId), ...settled.map((s) => s.client_id), ...named]).size, ...(covered.length ? { covered: covered.length } : {}) },
     });
 
     return {
@@ -306,7 +346,9 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
       timeOff,
       alsoOff: off.filter((t) => t.staffId !== therapist.id),
       sessions,
-      cancelled: booked.filter((s) => s.cancelled).length,
+      covered: covered.map(({ clientId: _c, ...s }) => s),
+      decided: settled.map((s) => ({ id: s.id, start: s.start, end: s.end, clientName: s.client_name, serviceName: s.service_name, timeOff: offInfo.get(s.id)!.timeOff! })),
+      cancelled: booked.filter((s) => s.cancelled && !s.off_state).length,
       standingNotBooked: standing!.n,
     };
   });

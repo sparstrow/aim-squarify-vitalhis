@@ -49,6 +49,9 @@ export function sessionsByDay(sessions: CalendarSession[]): Map<string, Calendar
   return out;
 }
 
+/** Sessions that count in totals: not the ones marked as their therapist's time off (whoever has them instead counts). */
+export const counted = <T extends { timeOff?: unknown }>(sessions: readonly T[]): T[] => sessions.filter((s) => !s.timeOff);
+
 /** End of a session; a running timer (no end) counts as 30 minutes for layout. */
 export const sessionEnd = (s: CalendarSession) => (s.endAt ? new Date(s.endAt) : new Date(new Date(s.startAt).getTime() + 30 * 60_000));
 

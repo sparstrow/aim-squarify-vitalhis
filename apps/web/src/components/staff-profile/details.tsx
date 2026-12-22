@@ -16,6 +16,7 @@ import {
   type LastDayEffects,
   type StaffDetailsUpdate,
   type StaffMember,
+  needsSwitch,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -319,7 +320,8 @@ function LastDayDone({ staffId, name, effects, lastDay, bookingTo, onClose }: { 
   const day = format(new Date(`${lastDay}T12:00:00`), 'MMM d, yyyy');
   const [switching, setSwitching] = useState(false);
   const n = effects.clientsToHandOver;
-  if (switching) return <SwitchDialog staffId={staffId} only={(r) => r.keep && !r.endsOn} onClose={onClose} />;
+  const check = effects.clientsToCheck;
+  if (switching) return <SwitchDialog staffId={staffId} only={needsSwitch} onClose={onClose} />;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -351,7 +353,12 @@ function LastDayDone({ staffId, name, effects, lastDay, bookingTo, onClose }: { 
           )}
           {n > 0 && (
             <li>
-              <strong>{n === 1 ? '1 client has' : `${n} clients have`}</strong> only them for a service and nobody to take over. {effects.setInactive ? 'Each shows' : 'Once they’ve left, each shows'} an issue on the client’s Overview until someone is chosen.
+              <strong>{n === 1 ? '1 client needs' : `${n} clients need`}</strong> someone else: they have a standing session with them, or only them for a service. {effects.setInactive ? 'Clients with only them show' : 'Once they’ve left, clients with only them show'} an issue on their Overview until someone is chosen.
+            </li>
+          )}
+          {check > 0 && (
+            <li>
+              <strong>{check === 1 ? '1 more client sees' : `${check} more clients see`}</strong> them without a standing session. Check {check === 1 ? 'it' : 'them'} on the Clients tab. Clients they only covered aren’t counted.
             </li>
           )}
         </ul>

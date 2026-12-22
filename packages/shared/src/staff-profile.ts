@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notOfferedSchema } from './offered-services.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 import { travelGapSchema } from './travel.ts';
@@ -144,6 +145,13 @@ export const hoursPreviewSchema = z.object({
   ),
 });
 export type HoursPreview = z.infer<typeof hoursPreviewSchema>;
+
+/** PUT /api/staff/:id/services?preview=true: the same for a change to the services they offer. */
+export const servicesPreviewSchema = z.object({
+  ...hoursOutsideCounts,
+  sessions: z.array(hoursPreviewSchema.shape.sessions.element.omit({ problem: true })),
+});
+export type ServicesPreview = z.infer<typeof servicesPreviewSchema>;
 
 /** A saved schedule: the availability after it, and what is now outside the hours. */
 export type AvailabilitySaved = Availability & { outside: HoursOutside };
@@ -350,8 +358,14 @@ export const timeOffSchema = z.object({
   days: z.number().int(),
   /** Time blocks on a single day ("HH:MM", end up to "24:00"), earliest first; empty = the whole day(s). */
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
-  /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
+  /** The staff member's sessions during it (inside its time blocks) with nothing decided yet; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
+  /** Their sessions during it that somebody else already has, or that moved to another day. Count only; 0 once it's over. */
+  coveredSessions: z.number().int(),
+  /** Their sessions during it with no cover because the family didn't want it, or cancelled it. Count only; 0 once it's over. */
+  declinedSessions: z.number().int(),
+  /** The next day during it they still have a session on, where cover is needed first. */
+  nextBookedOn: z.string().nullable(),
   /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */
   requestedOn: z.string(),
   /** Days between asking (requestedOn) and its first day: under the clinic's notice days is short notice. */
@@ -534,8 +548,10 @@ export const lastDayEffectsSchema = z.object({
   bookingFrom: z.enum(BOOKING_STATUSES).nullable(),
   setInactive: z.boolean(),
   accountTurnedOff: z.boolean(),
-  /** Clients kept for them with nobody to take over yet (0 for someone who can’t plan schedules). */
+  /** Clients only they have, or with a standing session with them, and nobody to take over yet (0 for someone who can’t plan schedules). */
   clientsToHandOver: z.number().int(),
+  /** Others who see them without a standing session (coverage left out): to check by hand. */
+  clientsToCheck: z.number().int(),
 });
 export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
 
@@ -759,12 +775,16 @@ export const availabilityCheckSchema = z.object({
   outsideAvailability: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist doesn't offer the session's service that day (a warning, never a refusal). */
+  notOffered: notOfferedSchema.nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
   excluded: z.boolean(),
   /** A male therapist with a female client, and the clinic's gender rule is on (a new pair is refused). */
   genderRule: z.boolean(),
   /** The client keeps their therapist and this isn't them: who they keep. */
   keep: z.array(z.string()).nullable(),
+  /** Whose standing session with this client and service it is then (our staff id), or null: suggests who's covered. */
+  standingStaffId: z.string().uuid().nullable(),
   /** The time or client is changing for a family that wants notice. */
   notice: z.boolean(),
 });
@@ -807,6 +827,8 @@ export const availabilityCheckManySchema = z.object({
       clientAway: z.boolean(),
       /** The client's service (projectId and service sent) is on hold, or this time is after it ended. */
       serviceHold: serviceHoldCheckSchema,
+      /** The therapist doesn't offer the service (sent) on this day. */
+      notOffered: notOfferedSchema.nullable(),
       /** The clinic is closed then: the holiday's name (booking is refused). */
       closed: z.string().nullable(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
@@ -815,6 +837,8 @@ export const availabilityCheckManySchema = z.object({
       onHold: z.boolean(),
       /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
       travel: travelGapSchema.nullable(),
+      /** Whose standing session with this client and service it is then (our staff id), or null. */
+      standingStaffId: z.string().uuid().nullable(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

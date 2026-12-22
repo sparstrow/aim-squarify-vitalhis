@@ -9,6 +9,7 @@ import {
   GOAL_SESSION_LENGTHS,
   NEEDS_ASSISTANT_TEXT,
   isAssistantService,
+  notOfferedText,
   isOtherLocation,
   usualLocationText,
   WEEKDAYS,
@@ -125,6 +126,8 @@ export function warningText(w: StandingWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'service_not_offered':
+      return notOfferedText(w);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
@@ -301,6 +304,7 @@ export function StandingForm({
             name: standing.staffName,
             bookingStatus: 'open' as const,
             serviceIds: [] as string[],
+            serviceDates: [],
           },
         ]
       : schedule.staff;
@@ -340,6 +344,8 @@ export function StandingForm({
   // The room picker shows space on the next date this session falls on.
   const today = isoToday();
   const day = startsOn ? nextOn(startsOn > today ? startsOn : today, Number(weekday)) : null;
+  // Pickers list who offers the service on that date.
+  const onDay = day ? format(day, 'yyyy-MM-dd') : today;
   const first =
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
   const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
@@ -401,7 +407,7 @@ export function StandingForm({
             id={`${ids}-service`}
             value={serviceId}
             options={services}
-            narrow={narrowToTherapist(staff, staffId)}
+            narrow={narrowToTherapist(staff, staffId, onDay)}
             placeholder="Pick a service"
             searchPlaceholder="Search services…"
             onChange={(id) => {
@@ -426,7 +432,7 @@ export function StandingForm({
           <Combobox
             id={`${ids}-staff`}
             value={staffId}
-            narrow={narrowToService(staff, [serviceId])}
+            narrow={narrowToService(staff, [serviceId], onDay)}
             options={staff
               .filter((s) => s.bookingStatus !== 'not_bookable')
               .map((s) => ({

@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { MARK_TEXT } from '@/components/series-scope';
+import { typeText } from '@/components/session-type';
+import { insteadText, OUTCOME_SHORT, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
@@ -22,6 +24,9 @@ export function describeSession(s: CalendarSession): string {
     s.staffName ? `with ${s.staffName}` : null,
     [s.location, s.room].filter(Boolean).join(' · ') || null,
     statusLabel,
+    s.timeOff ? outcomeText(s.timeOff, s.startAt) : null,
+    s.insteadOf?.kind === 'move' || (s.insteadOf && !s.insteadOf.sameTime) ? insteadText(s.insteadOf, s.startAt) : null,
+    s.type === 'coverage' ? typeText(s) : null,
     s.recurring ? MARK_TEXT[s.recurring] : null,
   ]
     .filter(Boolean)
@@ -66,7 +71,8 @@ export function SessionChip({
   // Draft sessions carry the server's checks instead (step 6): same red outline, reasons in the label.
   const live = useSessionConflict(s);
   const liveSetting = useSessionWrongSetting(s);
-  const conflict = s.draft ? null : live;
+  // Marked as their time off: being away is the point, not a problem.
+  const conflict = s.draft || s.timeOff ? null : live;
   const issues = s.draft
     ? (s.warnings ?? [])
     : [
@@ -78,28 +84,50 @@ export function SessionChip({
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
   const statusKind = s.status?.kind ?? null;
-  const cancelled = statusKind === 'cancelled';
+  const off = s.timeOff;
+  const cancelled = statusKind === 'cancelled' && !off;
   const unconfirmed = statusKind === 'unconfirmed';
   const other = statusKind === 'other';
-  const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
+  const covers = s.type === 'coverage';
+  const statusMark = off ? s.status!.label : cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : covers ? 'Coverage' : null;
   const primaryField = fields.find((f) => f !== 'time');
   // Always the top right corner, so it lines up from card to card. Its meaning is in the label. Left out of a very narrow card, where the time needs the room.
   const repeats = s.recurring ? <Repeat className="ml-auto hidden size-3 shrink-0 opacity-70 @min-[4.5rem]:block" aria-hidden="true" /> : null;
-  const markBadge = statusMark ? (
+  const markClass = (tone: string) => cn(compact ? 'max-w-[55%] shrink-0' : 'max-w-full', 'truncate rounded px-1 text-[9.5px] leading-tight font-semibold', tone);
+  // A session in its therapist's time off, in a word: for the month and very narrow cards.
+  const offBadge = off ? (
     <span
-      className={cn(
-        compact ? 'max-w-[55%] shrink-0' : 'max-w-full',
-        'truncate rounded px-1 text-[9.5px] leading-tight font-semibold',
-        cancelled
-          ? 'bg-destructive/15 text-destructive'
-          : unconfirmed
-            ? 'bg-warning/20 text-amber-800 dark:text-warning'
-            : 'bg-warning/15 text-amber-800 dark:text-warning',
+      className={markClass(
+        off.state === 'undecided'
+          ? 'bg-warning/20 text-amber-800 dark:text-warning'
+          : off.state === 'covered' || off.state === 'moved'
+            ? 'bg-success/15 text-emerald-700 dark:text-success'
+            : 'bg-muted text-muted-foreground',
       )}
     >
-      {statusMark}
+      {OUTCOME_SHORT[off.state]}
     </span>
   ) : null;
+  const markBadge =
+    off && compact ? (
+      offBadge
+    ) : statusMark ? (
+      <span
+        className={markClass(
+          cancelled || off
+            ? 'bg-destructive/15 text-destructive'
+            : unconfirmed
+              ? 'bg-warning/20 text-amber-800 dark:text-warning'
+              : covers && !other
+                ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                : 'bg-warning/15 text-amber-800 dark:text-warning',
+        )}
+      >
+        {statusMark}
+      </span>
+    ) : null;
+  // What was decided, or whose session this one stands in for.
+  const more = off ? outcomeText(off, s.startAt) : s.insteadOf ? insteadText(s.insteadOf, s.startAt) : covers && s.coveringFor ? `For ${s.coveringFor.name}` : null;
   return (
     <button
       type="button"
@@ -117,6 +145,7 @@ export function SessionChip({
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         tone.chip,
         cancelled && 'opacity-60',
+        off && (off.state === 'undecided' ? 'border-dashed border-warning dark:border-warning' : 'opacity-85'),
         !s.endAt && 'border-dashed',
         s.draft && 'border-2 border-dashed border-primary/70',
         issues.length > 0 && 'border-destructive ring-1 ring-destructive',
@@ -147,16 +176,30 @@ export function SessionChip({
           );
           return (
             <Fragment key={p.f}>
-              {i === 0 && repeats ? (
+              {i === 0 && (repeats || off) ? (
                 <span className="flex items-center gap-1">
-                  <span className={cn('min-w-0 truncate', lineClass)}>{p.v}</span>
+                  <span className={cn(off ? 'shrink-0' : 'min-w-0 truncate', lineClass)}>{p.v}</span>
+                  {/* Beside the time when there's room: a short block then still shows who has it. */}
+                  {off && <span className="hidden min-w-0 @min-[8rem]:flex">{markBadge}</span>}
                   {repeats}
                 </span>
               ) : (
                 <span className={cn('block truncate', lineClass)}>{p.v}</span>
               )}
               {/* On its own line, so it never squeezes out the time in a narrow column. */}
-              {i === Math.min(1, parts.length - 1) && markBadge && <span className="flex">{markBadge}</span>}
+              {i === Math.min(1, parts.length - 1) && markBadge && (
+                <span className={cn('flex', off && '@min-[8rem]:hidden')}>
+                  {off ? (
+                    <>
+                      <span className="flex min-w-0 @min-[5.5rem]:hidden">{offBadge}</span>
+                      <span className="hidden min-w-0 @min-[5.5rem]:flex">{markBadge}</span>
+                    </>
+                  ) : (
+                    markBadge
+                  )}
+                </span>
+              )}
+              {i === Math.min(1, parts.length - 1) && more && <span className={cn('line-clamp-2 text-[10.5px] font-medium', off ? outcomeTone(off) : 'opacity-80')}>{more}</span>}
             </Fragment>
           );
         })

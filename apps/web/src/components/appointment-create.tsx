@@ -9,6 +9,7 @@ import {
   NEEDS_ASSISTANT_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   isAssistantService,
+  notOfferedText,
   isOtherLocation,
   usualLocationText,
   serviceKey,
@@ -25,6 +26,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText,
   travelGapText,
+  type SessionType,
 } from '@vitalhis/shared';
 import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -50,6 +52,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { SessionTypeField } from '@/components/session-type';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
@@ -98,6 +101,8 @@ interface Form {
   room: string;
   /** Non-null only when the person picked a status different from defaultStatus. */
   status: string | null;
+  /** What the person picked; undefined follows the suggestion. */
+  picked?: { type: SessionType | null; coveringFor: string | null };
   tagIds: string[];
   billable: boolean;
 }
@@ -209,10 +214,10 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const services = useQuery({
-    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId],
+    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId, form.date],
     queryFn: () =>
       api<ServiceOptions>(
-        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}`,
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}${fromInputDate(form.date) ? `&date=${form.date}` : ''}`,
       ),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
     enabled: !!workspaceId && !!form.clientId,
@@ -332,8 +337,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       ? sessions.map((s, i) => [s.start, assistantCheck.data!.results[i]!])
       : [],
   );
-  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.outsideAvailability || c.onHold || c.travel)).length;
-  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.onHold).length;
+  const warnings = [...checks.values()].filter((c) => !c.closed && (c.conflict || doubleBooked(c) || c.clientAway || c.serviceHold || c.notOffered || c.outsideAvailability || c.onHold || c.travel)).length;
+  const assistantWarnings = [...assistantChecks.values()].filter((c) => c.conflict || doubleBooked(c) || c.notOffered || c.onHold).length;
   const totalWarnings = warnings + assistantWarnings;
   // About the therapist, not a time: doesn't take sessions, or this would be a new client.
   const bookingNote = form.staffId && check.data && !bookingOutcome ? check.data.bookingNote : null;
@@ -363,6 +368,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
   const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
+  // One session: cover for whoever has the client's standing session then, else one-time, until it's picked by hand.
+  const standsIn = check.data?.results[0]?.standingStaffId ?? null;
+  const suggestedType = standsIn && standsIn !== form.staffId ? { type: 'coverage' as const, coveringFor: standsIn } : { type: 'one_time' as const, coveringFor: null };
+  const sessionType = form.picked ?? suggestedType;
+  const typesOn = !!lists.data?.typesOn && !form.repeat;
+
   const statuses = lists.data?.statuses ?? [];
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
@@ -377,6 +388,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           location: form.location.trim() || null,
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
+          ...(typesOn && sessionType.type !== 'standing' ? { type: sessionType.type, coveringFor: sessionType.coveringFor } : {}),
           sessions,
           ...(form.repeat
             ? {
@@ -606,7 +618,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                 id={`${ids}-service`}
                 value={form.serviceId ?? ''}
                 options={services.data?.services ?? []}
-                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}`)}
+                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}|${form.date}`)}
                 placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
                 searchPlaceholder="Search services…"
                 onChange={(serviceId) => set({ serviceId })}
@@ -937,6 +949,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             </p>
           )}
 
+          {typesOn && (
+            <div className="space-y-1.5">
+              <SessionTypeField type={sessionType.type} coveringFor={sessionType.coveringFor} therapists={lists.data!.therapists} therapistId={form.staffId || null} onChange={(picked) => set({ picked })} disabled={locked} />
+              {!form.picked && sessionType.type === 'coverage' && <p className="text-xs text-muted-foreground">This client has a standing session with them then.</p>}
+            </div>
+          )}
+
           {statuses.length > 0 && (
             <div className="space-y-1.5">
               <HelpTarget help={APPOINTMENTS_HELP.statusCreate}>
@@ -1144,12 +1163,14 @@ function SessionList(p: {
       c?.dyad === 'ok' ||
       !!c?.clientAway ||
       !!c?.serviceHold ||
+      !!c?.notOffered ||
       !!c?.outsideAvailability ||
       !!c?.onHold ||
       !!c?.travel ||
       c?.hoursSet === false ||
       !!ac?.conflict ||
       !!ac?.booked ||
+      !!ac?.notOffered ||
       !!ac?.onHold ||
       ac?.hoursSet === false
     );
@@ -1197,6 +1218,8 @@ function SessionList(p: {
                   ? 'Client away then'
                   : c?.serviceHold
                     ? serviceWarningText(c.serviceHold)
+                    : c?.notOffered
+                    ? notOfferedText(c.notOffered)
                     : c?.outsideAvailability
                     ? OUTSIDE_AVAILABILITY_TEXT
                     : c?.onHold
@@ -1219,6 +1242,8 @@ function SessionList(p: {
                   ? ac.booked === 1
                     ? 'Already has a session then'
                     : `Already has ${ac.booked} sessions then`
+                  : !r && ac?.notOffered
+                    ? notOfferedText(ac.notOffered)
                   : !r && ac?.onHold
                     ? 'On hold for a proposal'
                     : null;
@@ -1238,7 +1263,7 @@ function SessionList(p: {
                   <CircleSlash className="size-4 text-destructive" />
                 ) : c?.conflict || ac?.conflict ? (
                   <CalendarX2 className="size-4 text-destructive" />
-                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.onHold ? (
+                ) : (c && doubleBooked(c)) || c?.clientAway || c?.serviceHold || c?.notOffered || c?.outsideAvailability || c?.onHold || !!c?.travel || (ac && doubleBooked(ac)) || ac?.notOffered || ac?.onHold ? (
                   <AlertTriangle className="size-4 text-warning" />
                 ) : (
                   <CalendarPlus className="size-4 text-muted-foreground" />

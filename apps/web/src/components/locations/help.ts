@@ -123,13 +123,18 @@ export const ADMIN_HELP = {
   // ─── Notifications ───
   notifications: {
     title: 'Notifications',
-    body: 'Things to check. Service reviews: Clockify sessions add services to a client or staff profile, and when none uses a service any more it appears here to be removed or kept. Last days: the day after a client’s or therapist’s last day, the app sets the client to Stopped service or the therapist to inactive, and tells you here.',
+    body: 'Things to check. Booked for a service: a session was booked with a therapist for a service that isn’t on their list. Service reviews: Clockify sessions add services to a client’s profile, and when none uses a service any more it appears here to be removed or kept. Last days: the day after a client’s or therapist’s last day, the app sets the client to Stopped service or the therapist to inactive, and tells you here.',
     note: 'You only see ones about clients if you can see clients, and staff if you can see staff.',
   },
   notificationsHistory: {
     title: 'Open and History',
     body: 'Open shows services still waiting for review. History keeps closed ones: removed, kept, no longer needed, or closed by you.',
     note: 'The X closes a notification only for you; it stays open for others and the service keeps its warning. Remove or Keep closes it for everyone.',
+  },
+  notOfferedActions: {
+    title: 'Add or ignore',
+    body: 'Add puts the service on the therapist’s list with no first or last day; you can set dates on their Services tab. Ignore leaves the list as it is, for coverage or another one-off. If someone books them for it again later, you’re told again.',
+    note: 'Needs permission to edit staff. Sessions aren’t changed either way.',
   },
   serviceReviewActions: {
     title: 'Remove or keep',

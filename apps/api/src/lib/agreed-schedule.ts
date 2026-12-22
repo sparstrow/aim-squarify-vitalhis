@@ -8,6 +8,8 @@ import {
   isOtherLocation,
   sessionSetting,
   settingMismatch,
+  notOffered,
+  type OfferedService,
   travelGapConflict,
   type WorkSetting,
   type AgreedSchedule,
@@ -32,6 +34,7 @@ import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
 import { loadServiceLocations } from './service-locations.ts';
 import { loadServiceHolds } from './service-hold.ts';
+import { loadOffers, serviceDatesSql } from './staff-offers.ts';
 import { loadClinicSettings, loadNameRules, normNameSql, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql, genderBlockedStaff } from './gender-rule.ts';
@@ -199,6 +202,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const staffIds = [...new Set(rows.map((r) => r.staff_id))];
   // One query at a time: q may be a transaction's client.
   const hours = await loadScheduleHours(q, staffIds);
+  const offers = await loadOffers(q, staffIds);
   // "No new clients": staff who have had a session with this client (any time).
   const seen = await q.query<{ client_id: string; staff_id: string }>(
     `SELECT c.id AS client_id, st.id AS staff_id FROM clients c
@@ -294,6 +298,11 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         warnings.push({ kind: 'last_day', date: r.last_day });
       const wrongSetting = settingMismatch(sessionSetting(r.service_name, [], rules), r.work_settings);
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
+      // Not offered on its next date, or it runs past the last day they offer it.
+      const mine = offers.get(r.staff_id);
+      const ends = mine?.find((o) => o.serviceId === r.service_id)?.endsOn;
+      const unoffered = notOffered(mine, r.service_id, checkedOn) ?? (ends && (r.ends_on === null || r.ends_on > ends) ? { reason: 'ended' as const, date: ends } : null);
+      if (unoffered) warnings.push({ kind: 'service_not_offered', ...unoffered });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
       const keep = keptInsteadBetween(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules, checkedOn, r.ends_on);
@@ -394,10 +403,12 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     booking_status: BookingStatus;
     work_settings: WorkSetting[];
     service_ids: string[];
+    service_dates: OfferedService[];
   }>(
     `SELECT st.id, st.name, st.booking_status, ${workSettingsSql('st.work_settings')} AS work_settings,
             coalesce((SELECT array_agg(ss.service_id ORDER BY ss.service_id) FROM staff_services ss JOIN services sv ON sv.id = ss.service_id AND sv.kind = 'client'
-                       WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS service_ids
+                       WHERE ss.staff_id = st.id AND ss.deleted_at IS NULL), '{}') AS service_ids,
+            ${serviceDatesSql('st.id')} AS service_dates
        FROM staff st WHERE st.workspace_id = $1 AND st.deleted_at IS NULL AND st.active ORDER BY lower(st.name)`,
     [client.workspace_id],
   );
@@ -440,6 +451,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       bookingStatus: s.booking_status,
       workSettings: s.work_settings,
       serviceIds: s.service_ids,
+      serviceDates: s.service_dates,
     })),
     timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),

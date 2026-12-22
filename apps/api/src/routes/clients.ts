@@ -1104,7 +1104,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       }
       if (removed.length) await closeReminders(tx, id, removed);
       // Counts for what was added; a review whose service was removed here closes as 'removed'.
-      await refreshServiceState(tx, current.workspaceId);
+      await refreshServiceState(tx, current.workspaceId, config.timeZone);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'client.updated',
@@ -1125,7 +1125,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     await withTransaction(db, async (tx) => {
       await tx.query(`SELECT 1 FROM clients WHERE id = $1 FOR UPDATE`, [id]);
       await reviewServiceLink(tx, req, 'client', id, serviceId, action);
-      await refreshServiceState(tx, current.workspaceId);
+      await refreshServiceState(tx, current.workspaceId, config.timeZone);
     });
     return loadDetail(id, req);
   });
@@ -1519,7 +1519,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         });
       }
 
-      if (changes.services) for (const ws of new Set(rows.map((r) => r.workspace_id))) await refreshServiceState(tx, ws);
+      if (changes.services) for (const ws of new Set(rows.map((r) => r.workspace_id))) await refreshServiceState(tx, ws, config.timeZone);
 
       const fields = [
         ...(changes.careStatus !== undefined ? ['careStatus'] : []),

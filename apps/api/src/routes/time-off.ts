@@ -8,11 +8,13 @@ import {
   type TimeOffRequest,
   type TimeOffRequests,
   type TimeOffSummary,
+  type NameRules,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { timeOffColumns, TIME_OFF_JOINS, loadTimeOff, saveTimeOffHours, toTimeOff, type TimeOffRow } from './staff-profile.ts';
 
@@ -28,7 +30,7 @@ const notFound = () => new HttpError(404, 'not_found', 'This time off request no
 type RequestRow = TimeOffRow & { staff_id: string; staff_name: string };
 const toRequest = (r: RequestRow): TimeOffRequest => ({ ...toTimeOff(r), staff: { id: r.staff_id, name: r.staff_name } });
 
-const requestSelect = (timeZone: string) => `SELECT ${timeOffColumns(timeZone)}, s.id AS staff_id, s.name AS staff_name
+const requestSelect = (timeZone: string, rules: NameRules) => `SELECT ${timeOffColumns(timeZone, rules)}, s.id AS staff_id, s.name AS staff_name
   FROM staff_time_off t
   JOIN staff s ON s.id = t.staff_id AND s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])
   ${TIME_OFF_JOINS}
@@ -36,7 +38,7 @@ const requestSelect = (timeZone: string) => `SELECT ${timeOffColumns(timeZone)},
 
 export async function timeOffRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
-  const REQUEST_SELECT = requestSelect(config.timeZone);
+  const select = async () => requestSelect(config.timeZone, await loadNameRules(db));
 
   const linkedStaff = async (userId: string) =>
     (
@@ -51,7 +53,7 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
   app.get('/api/time-off/mine', { preHandler: requirePermission(db, 'time_off.request') }, async (req) => {
     const staff = await linkedStaff(req.auth!.user.id);
     const { rows } = await db.query<RequestRow>(
-      `${REQUEST_SELECT} AND s.user_id = $2 ORDER BY t.starts_on DESC, t.created_at DESC, t.id`,
+      `${await select()} AND s.user_id = $2 ORDER BY t.starts_on DESC, t.created_at DESC, t.id`,
       [ws, req.auth!.user.id],
     );
     const body: MyTimeOff = { staff, timeOff: rows.map(toRequest) };
@@ -136,10 +138,10 @@ export async function timeOffRoutes(app: FastifyInstance, { config, db }: { conf
 
   app.get('/api/time-off/requests', { preHandler: requirePermission(db, ['time_off.approve', 'time_off.read']) }, async () => {
     const [pending, decided] = await Promise.all([
-      db.query<RequestRow>(`${REQUEST_SELECT} AND t.status = 'pending' ORDER BY t.starts_on, t.created_at, t.id`, [ws]),
+      db.query<RequestRow>(`${await select()} AND t.status = 'pending' ORDER BY t.starts_on, t.created_at, t.id`, [ws]),
       // Requests only, not entries added straight onto a profile (those are decided as they're created).
       db.query<RequestRow>(
-        `${REQUEST_SELECT} AND t.status <> 'pending' AND t.decided_at > now() - make_interval(days => $2)
+        `${await select()} AND t.status <> 'pending' AND t.decided_at > now() - make_interval(days => $2)
            AND t.decided_at > t.created_at
          ORDER BY t.decided_at DESC, t.id LIMIT 200`,
         [ws, TIME_OFF_DECIDED_DAYS],

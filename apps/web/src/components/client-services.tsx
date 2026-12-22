@@ -21,6 +21,7 @@ import { dayText } from '@/components/caseload/switch-dialog';
 import { ServiceHoldLine } from '@/components/service-hold';
 import { ServiceBadge, ServiceLegend, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
+import { todayIso } from '@/components/staff-profile/time-off';
 import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -316,7 +317,7 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   // Someone who left isn't in the staff list any more: their name comes with the row.
   const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? savedTeam.find((r) => r.staffId === id)?.staffName ?? 'Former staff';
   const addable = (schedule?.staff ?? []).filter(
-    (s) => s.serviceIds.includes(serviceId) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && !schedule!.genderBlockedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
+    (s) => s.serviceIds.includes(serviceId) && !s.serviceDates.some((d) => d.serviceId === serviceId && d.endsOn && d.endsOn < todayIso()) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && !schedule!.genderBlockedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
   );
   const ready = !!serviceId && (!asksLocation || location !== undefined);
   const therapistPrompt = addable.length ? (team.length ? 'Add another therapist' : 'Pick a therapist') : team.length ? 'Nobody else offers this service' : 'No therapist offers this service';

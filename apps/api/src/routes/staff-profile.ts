@@ -40,6 +40,7 @@ import {
   type TimeOff,
   type TimeOffKind,
   type TimeOffList,
+  type NameRules,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -47,16 +48,20 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { processDepartures, type Departure } from '../lib/staff-departures.ts';
-import { approvedSchedules, countOutside, dropUnusedPrimary, loadHoursRequests, sessionsOutside } from '../lib/hours-requests.ts';
+import { approvedSchedules, dropUnusedPrimary, loadHoursRequests, sessionsOutside } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
 import { clientsToHandOver } from '../lib/caseload.ts';
 import { serviceHoldAtDates } from '../lib/service-hold.ts';
+import { countOutside } from '../lib/planned-sessions.ts';
+import { notOfferedAtDates } from '../lib/staff-offers.ts';
+import { coveredStaffSql, standingStaffAtSpans } from '../lib/session-type.ts';
+import { inPlaceSql, timeOffStateSql } from '../lib/time-off-sessions.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
-import { loadClinicSettings, loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
 import { isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { travelAtSpans } from '../lib/travel-checks.ts';
@@ -112,6 +117,9 @@ export interface TimeOffRow {
   created_at: Date;
   created_by: string | null;
   booked_sessions: number;
+  covered_sessions: number;
+  declined_sessions: number;
+  next_booked_on: string | null;
   requested_on: string;
   notice_days: number;
   approved_on: string | null;
@@ -142,17 +150,33 @@ const sqlLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /**
  * Sessions the staff member has during time off `t` (inside its time blocks when it has any), in
- * clinic time; 0 once it's over. A count only.
+ * clinic time, cancelled ones left out; 0 once it's over. A count only.
  */
-const timeOffBookedSql = (timeZone: string) => {
+const timeOffBookedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, stillToSort(rules));
+/** Still theirs: not marked as time off yet, or marked with nothing decided. */
+const stillToSort = (rules: NameRules) => `e.clockify_user_id = st.clockify_user_id AND (NOT ${cancelledSql('e', rules)} OR ${timeOffStateSql('e', rules)} = 'undecided')`;
+/** Their sessions during time off `t` that somebody else already has, or that moved to another day. */
+const timeOffCoveredSql = (timeZone: string, rules: NameRules) =>
+  duringTimeOffSql(
+    timeZone,
+    `((e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('covered', 'moved'))
+      OR (e.clockify_user_id IS DISTINCT FROM st.clockify_user_id AND NOT ${cancelledSql('e', rules)} AND ${coveredStaffSql('e')} = st.id AND NOT ${inPlaceSql('e', rules)}))`,
+  );
+/** Their sessions during time off `t` the family doesn't want covered, or cancelled after it was. */
+const timeOffDeclinedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, `e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('declined', 'cancelled')`);
+/** The first day from today on that they still have a session booked during time off `t`, or null. */
+const timeOffNextBookedSql = (timeZone: string, rules: NameRules) =>
+  duringTimeOffSql(timeZone, `${stillToSort(rules)} AND e.start_at >= now()`, `to_char(min(e.start_at AT TIME ZONE ${sqlLiteral(timeZone)}), 'YYYY-MM-DD')`, 'NULL');
+const duringTimeOffSql = (timeZone: string, whose: string, pick = 'count(*)::int', none = '0') => {
   const tz = sqlLiteral(timeZone);
   const localStart = `(e.start_at AT TIME ZONE ${tz})`;
   const localEnd = `(coalesce(e.end_at, e.start_at + interval '1 minute') AT TIME ZONE ${tz})`;
-  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN 0 ELSE (
-      SELECT count(*)::int
+  return `CASE WHEN t.ends_on < (now() AT TIME ZONE ${tz})::date THEN ${none} ELSE (
+      SELECT ${pick}
         FROM staff st
-        JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
-       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL
+        JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id
+             AND e.start_at >= t.starts_on::timestamp AT TIME ZONE ${tz} AND e.start_at < (t.ends_on + 1)::timestamp AT TIME ZONE ${tz}
+       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL AND ${whose}
          AND ${localStart}::date BETWEEN t.starts_on AND t.ends_on
          AND (NOT EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id)
               OR EXISTS (SELECT 1 FROM staff_time_off_hours h
@@ -166,12 +190,15 @@ const timeOffBookedSql = (timeZone: string) => {
 const requestedOnSql = (timeZone: string) => `coalesce(t.requested_on, (t.created_at AT TIME ZONE ${sqlLiteral(timeZone)})::date)`;
 
 /** Columns of staff_time_off t, with who created and decided it (users c and d joined by TIME_OFF_JOINS). */
-export const timeOffColumns = (timeZone: string) => `t.id, t.kind, t.status,
+export const timeOffColumns = (timeZone: string, rules: NameRules) => `t.id, t.kind, t.status,
        to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on,
        to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
        (t.ends_on - t.starts_on + 1)::int AS days,
        ${timeOffHoursSql('t')} AS hours,
-       ${timeOffBookedSql(timeZone)} AS booked_sessions,
+       ${timeOffBookedSql(timeZone, rules)} AS booked_sessions,
+       ${timeOffCoveredSql(timeZone, rules)} AS covered_sessions,
+       ${timeOffDeclinedSql(timeZone, rules)} AS declined_sessions,
+       ${timeOffNextBookedSql(timeZone, rules)} AS next_booked_on,
        to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
        (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
        CASE WHEN t.status = 'approved' THEN to_char(coalesce(t.approved_on, (t.decided_at AT TIME ZONE ${sqlLiteral(timeZone)})::date), 'YYYY-MM-DD') END AS approved_on,
@@ -192,6 +219,9 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   days: r.days,
   hours: r.hours,
   bookedSessions: r.booked_sessions,
+  coveredSessions: r.covered_sessions,
+  declinedSessions: r.declined_sessions,
+  nextBookedOn: r.next_booked_on,
   requestedOn: r.requested_on,
   noticeDays: r.notice_days,
   note: r.note,
@@ -200,7 +230,7 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
 });
 
 export async function loadTimeOff(db: DbClient, id: string, timeZone: string): Promise<TimeOffRow> {
-  const { rows } = await db.query<TimeOffRow>(`SELECT ${timeOffColumns(timeZone)} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
+  const { rows } = await db.query<TimeOffRow>(`SELECT ${timeOffColumns(timeZone, await loadNameRules(db))} FROM staff_time_off t ${TIME_OFF_JOINS} WHERE t.id = $1`, [id]);
   return rows[0]!;
 }
 
@@ -422,9 +452,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     });
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     const { departed } = left;
-    const toHandOver = lastDaySet && can(req.auth!.user.permissions, 'schedule.plan') ? await clientsToHandOver(db, id, clinicToday(config.timeZone)) : 0;
+    const s = rows[0]!;
+    const clients =
+      lastDaySet && can(req.auth!.user.permissions, 'schedule.plan')
+        ? await clientsToHandOver(db, { id, name: s.name, workspace_id: s.workspace_id, clockify_user_id: s.clockify_user_id, active: s.active, last_day: s.last_day }, clinicToday(config.timeZone), config.timeZone)
+        : { handOver: 0, check: 0 };
     const lastDayEffects: LastDayEffects | null =
-      bookingFrom || departed || toHandOver ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false, clientsToHandOver: toHandOver } : null;
+      bookingFrom || departed || clients.handOver || clients.check ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false, clientsToHandOver: clients.handOver, clientsToCheck: clients.check } : null;
     return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 
@@ -559,8 +593,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
     const changing = projectId !== own || moved(q.start, rows[0].start_at) || (!!rows[0].end_at && moved(q.end, rows[0].end_at));
     const notice = changing && !!flags.ofProject(rows[0].workspace_id, own)?.notice;
+    const [standingStaffId = null] = await standingStaffAtSpans(db, rows[0].workspace_id, projectId, service, [span]);
     const [travel] = await travelAtSpans(db, rows[0].workspace_id, rows[0].clockify_user_id, [{ start: new Date(q.start), end: new Date(q.end) }], location, config.timeZone, q.appointmentId);
-    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, excluded, genderRule } satisfies AvailabilityCheck;
+    if (!staffId) return { staffId: null, hoursSet: false, conflict: null, travel: null, booked, dyad: dyad!, keep, notice, clientAway: !!clientAway, serviceHold: serviceHold ?? null, closed, outsideAvailability: !!outsideAvailability, wrongSetting: null, notOffered: null, excluded, genderRule, standingStaffId } satisfies AvailabilityCheck;
     // The form's setting when it sent one (it may have changed the service), else the session's own.
     const setting = q.setting !== undefined ? q.setting : sessionSetting(rows[0].task_name, rows[0].tags ?? [], rules);
 
@@ -581,6 +616,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       closed,
       outsideAvailability: !!outsideAvailability,
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
+      notOffered: (await notOfferedAtDates(db, rows[0].workspace_id, staffId, service, rules, [span.date]))[0] ?? null,
       excluded,
       genderRule,
       hoursSet: !checks.hours || schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
@@ -597,6 +633,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       dyad: dyad!,
       keep,
       notice,
+      standingStaffId,
     };
     return body;
   });
@@ -665,6 +702,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     }
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const holds = await serviceHoldAtDates(db, staff.workspace_id, q.projectId, q.service, spans.map((sp) => sp.date));
+    const unoffered = await notOfferedAtDates(db, staff.workspace_id, q.staffId, q.service, rules, spans.map((sp) => sp.date));
+    const standingStaff = await standingStaffAtSpans(db, staff.workspace_id, q.projectId, q.service, spans);
     const outside = settings.checkClientAvailability ? await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans) : [];
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const travel = await travelAtSpans(
@@ -701,10 +740,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         dyad: dyad[i]!,
         clientAway: away[i] ?? false,
         serviceHold: holds[i] ?? null,
+        notOffered: unoffered[i] ?? null,
         closed: closedAt(closedDays, span, q.location)?.name ?? null,
         outsideAvailability: outside[i] ?? false,
         onHold: held[i] ?? false,
         travel: travel[i] ?? null,
+        standingStaffId: standingStaff[i] ?? null,
         workLocation: workLocationAt(schedules, span) ?? staff.primary_location,
       })),
     };
@@ -890,7 +931,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     if (!rowCount) throw staffNotFound();
 
     const { rows } = await db.query<TimeOffRow>(
-      `SELECT ${timeOffColumns(config.timeZone)}
+      `SELECT ${timeOffColumns(config.timeZone, await loadNameRules(db))}
          FROM staff_time_off t ${TIME_OFF_JOINS}
         WHERE t.staff_id = $1 AND t.deleted_at IS NULL
         ORDER BY t.starts_on DESC, t.ends_on DESC, t.created_at DESC, t.id`,
@@ -965,7 +1006,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!rowCount) throw staffNotFound();
 
       const { rows } = await tx.query<TimeOffRow>(
-        `SELECT ${timeOffColumns(config.timeZone)}
+        `SELECT ${timeOffColumns(config.timeZone, await loadNameRules(db))}
            FROM staff_time_off t ${TIME_OFF_JOINS}
           WHERE t.id = $1 AND t.staff_id = $2 AND t.deleted_at IS NULL
           FOR UPDATE OF t`,

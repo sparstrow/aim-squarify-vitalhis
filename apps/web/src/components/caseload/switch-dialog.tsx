@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { offersOn } from '@/lib/service-therapists';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { CASELOAD_HELP } from './help';
@@ -21,10 +22,10 @@ export const dayText = (d: string) => formatDate(`${d}T12:00:00`);
 const PREVIEW_KEY = 'caseload-switch-preview';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const today = () => new Date().toLocaleDateString('en-CA');
-const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+export const dayAfter = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** Hand clients to other therapists. `only` limits it to one client's service (opened from the client). */
-export function SwitchDialog({ staffId, only, onClose }: { staffId: string; only: (r: CaseloadRow) => boolean; onClose: () => void }) {
+export function SwitchDialog({ staffId, only, from, onClose }: { staffId: string; only: (r: CaseloadRow) => boolean; /** The day to start from; left out, the day after a last day, else today. */ from?: string; onClose: () => void }) {
   // Always read again: a last day saved a moment ago decides the day to start from.
   const caseload = useQuery({ ...caseloadQuery(staffId), refetchOnMount: 'always' });
   return (
@@ -47,23 +48,23 @@ export function SwitchDialog({ staffId, only, onClose }: { staffId: string; only
             <Skeleton className="h-40 w-full" />
           </>
         ) : (
-          <SwitchForm data={caseload.data} rows={caseload.data.rows.filter(only)} onClose={onClose} />
+          <SwitchForm data={caseload.data} rows={caseload.data.rows.filter(only)} startFrom={from} onClose={onClose} />
         )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function SwitchForm({ data, rows, onClose }: { data: Caseload; rows: CaseloadRow[]; onClose: () => void }) {
+function SwitchForm({ data, rows, startFrom, onClose }: { data: Caseload; rows: CaseloadRow[]; startFrom?: string; onClose: () => void }) {
   const id = useId();
   const qc = useQueryClient();
   const { staff, others } = data;
-  const [from, setFrom] = useState(() => (staff.lastDay && staff.lastDay >= today() ? dayAfter(staff.lastDay) : today()));
+  const [from, setFrom] = useState(() => (startFrom && startFrom >= today() ? startFrom : staff.lastDay && staff.lastDay >= today() ? dayAfter(staff.lastDay) : today()));
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [sessions, setSessions] = useState<SwitchSessions>('move');
-  const optionsFor = (serviceId: string) => others.filter((o) => o.serviceIds.includes(serviceId) && (!o.lastDay || o.lastDay >= from));
+  const optionsFor = (serviceId: string) => others.filter((o) => offersOn(o, serviceId, from) && (!o.lastDay || o.lastDay >= from));
   // Someone who offers every service here can take all of them at once.
-  const forAll = others.filter((o) => rows.every((r) => o.serviceIds.includes(r.serviceId)) && (!o.lastDay || o.lastDay >= from));
+  const forAll = others.filter((o) => rows.every((r) => offersOn(o, r.serviceId, from)) && (!o.lastDay || o.lastDay >= from));
   const items = rows.flatMap((r) => (picks[rowKey(r)] ? [{ clientId: r.clientId, serviceId: r.serviceId, toStaffId: picks[rowKey(r)]! }] : []));
   const validDay = !!from && from >= today();
 

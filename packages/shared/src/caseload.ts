@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serviceDatesSchema } from './offered-services.ts';
 import type { CareStatus } from './clients.ts';
 
 /**
@@ -9,8 +10,31 @@ import type { CareStatus } from './clients.ts';
 
 const isoDate = z.iso.date();
 
-/** One client and service the therapist is on, now or from a later day. */
+/**
+ * What a client is to the therapist, for one service:
+ * - regular: a standing session with them, or (when the clinic's setting is on) seen most weeks;
+ * - no_standing: sessions that weren't coverage (or any, when only they may see the client), but no standing session;
+ * - coverage: only ever stood in for someone else;
+ * - idle: listed for them, with no session lately or ahead.
+ */
+export const CASELOAD_GROUPS = ['regular', 'no_standing', 'coverage', 'idle'] as const;
+export type CaseloadGroup = (typeof CASELOAD_GROUPS)[number];
+/** How far back coverage and recent sessions are looked at. */
+export const CASELOAD_WEEKS = 12;
+
+/** One client and service: listed for the therapist (now or from a later day), or seen by them. */
 export const caseloadRowSchema = z.object({
+  group: z.enum(CASELOAD_GROUPS),
+  /** On the client's services as one of its therapists. */
+  listed: z.boolean(),
+  /** Their standing sessions with this client, by day then time (ISO weekday, "HH:MM"). */
+  standing: z.array(z.object({ weekday: z.number().int(), start: z.string(), minutes: z.number().int() })),
+  /** Of the last 4 weeks, how many they had a session in (coverage left out). */
+  weeksSeen: z.number().int(),
+  lastOn: isoDate.nullable(),
+  nextOn: isoDate.nullable(),
+  /** Coverage they gave this client in the last CASELOAD_WEEKS weeks, and for whom when known. */
+  coverage: z.object({ count: z.number().int(), minutes: z.number().int(), lastOn: isoDate, for: z.array(z.string()) }).nullable(),
   clientId: z.uuid(),
   clientName: z.string(),
   careStatus: z.custom<CareStatus>(),
@@ -29,10 +53,15 @@ export type CaseloadRow = z.infer<typeof caseloadRowSchema>;
 export const caseloadSchema = z.object({
   staff: z.object({ id: z.uuid(), name: z.string(), active: z.boolean(), lastDay: isoDate.nullable() }),
   rows: z.array(caseloadRowSchema),
+  /** Weeks of the last 4 that make a client without a standing session regular; 0 = the setting is off. */
+  regularWeeks: z.number().int(),
   /** Who could take over, for the services above: active therapists who offer them and take sessions. */
-  others: z.array(z.object({ id: z.uuid(), name: z.string(), lastDay: isoDate.nullable(), serviceIds: z.array(z.uuid()) })),
+  others: z.array(z.object({ id: z.uuid(), name: z.string(), lastDay: isoDate.nullable(), serviceIds: z.array(z.uuid()), serviceDates: serviceDatesSchema })),
 });
 export type Caseload = z.infer<typeof caseloadSchema>;
+
+/** The clients who need someone else when this therapist goes: theirs alone, or regular, and not handed over yet. */
+export const needsSwitch = (r: Pick<CaseloadRow, 'keep' | 'group' | 'endsOn'>) => !r.endsOn && (r.keep || r.group === 'regular');
 
 export const SWITCH_MAX = 200;
 const switchBase = z.object({

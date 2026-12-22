@@ -29,5 +29,6 @@ export function demoEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     CLOCKIFY_LOCATION_FIELD_ID: 'demo-location-field',
     CLOCKIFY_ROOM_FIELD_ID: 'demo-room-field',
     CLOCKIFY_STATUS_FIELD_ID: 'demo-status-field',
+    CLOCKIFY_TYPE_FIELD_ID: 'demo-type-field',
   };
 }

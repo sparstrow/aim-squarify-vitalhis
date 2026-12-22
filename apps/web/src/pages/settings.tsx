@@ -12,6 +12,7 @@ import {
   type NotificationSettingsUpdate,
   TRAVEL_GAP_MAX,
   WARNINGS_MAX_WEEKS,
+  REGULAR_WEEKS_OF,
 } from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -158,17 +159,28 @@ export function SchedulingSettingsPage() {
             />
           )}
           {settings.data && (
-            <NumberSetting
-              id="setting-auto-session-weeks"
-              label="Weeks of sessions ahead"
-              help={SETTINGS_HELP.autoSessionWeeks}
-              description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
-              min={1}
-              max={12}
-              value={settings.data.autoSessionWeeks}
-              disabled={save.isPending}
-              onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
-            />
+            <>
+              <NumberSetting
+                id="setting-auto-session-weeks"
+                label="Weeks of sessions ahead"
+                help={SETTINGS_HELP.autoSessionWeeks}
+                description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+                min={1}
+                max={12}
+                value={settings.data.autoSessionWeeks}
+                disabled={save.isPending}
+                onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
+              />
+              <SwitchSetting
+                id="setting-mark-time-off"
+                label="Mark sessions during time off"
+                help={SETTINGS_HELP.markTimeOffSessions}
+                description="Sessions made while their therapist is on approved time off get the “Therapist time off” status, so you can decide who covers them."
+                on={settings.data.markTimeOffSessions}
+                disabled={save.isPending}
+                onChange={(markTimeOffSessions) => save.mutate({ markTimeOffSessions })}
+              />
+            </>
           )}
         </CardContent>
       </Card>
@@ -251,6 +263,29 @@ export function SchedulingSettingsPage() {
                 disabled={save.isPending}
                 onSave={(resumeReminderDays) => save.mutate({ resumeReminderDays })}
               />
+              <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 max-md:flex-col">
+                <div className="min-w-0 space-y-0.5">
+                  <HelpTarget help={SETTINGS_HELP.regularWeeks}>
+                    <Label htmlFor="setting-regular-weeks">Regular without a standing session</Label>
+                  </HelpTarget>
+                  <p className="text-sm text-muted-foreground">
+                    Also counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.
+                  </p>
+                </div>
+                <Select value={String(settings.data.regularWeeks)} onValueChange={(v) => save.mutate({ regularWeeks: Number(v) })} disabled={save.isPending}>
+                  <SelectTrigger id="setting-regular-weeks" className="w-36 shrink-0 max-md:w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">Off</SelectItem>
+                    {[1, 2, 3, 4].map((n) => (
+                      <SelectItem key={n} value={String(n)}>
+                        {n} of {REGULAR_WEEKS_OF} weeks
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <NumberSetting
                 id="setting-leaving-soon"
                 label="Leaving soon (days)"

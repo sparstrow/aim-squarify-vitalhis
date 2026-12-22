@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import type { Notification, NotificationsResponse, NotificationsSummary, NotificationStatus, ServiceReviewAction } from '@vitalhis/shared';
+import type { Notification, NotificationsResponse, NotificationsSummary, NotificationStatus, NotOfferedAction, ServiceReviewAction } from '@vitalhis/shared';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useCan } from '@/lib/session';
@@ -70,6 +70,22 @@ export function useReviewFromNotification() {
   });
 }
 
+/** Add the service to the therapist's list, or ignore those sessions as a one-off. */
+export function useNotOfferedAction() {
+  const refresh = useRefresh();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ n, action }: { n: Notification; action: NotOfferedAction['action'] }) =>
+      api(`/staff/${n.subject.id}/services/${n.service!.id}/not-offered`, { method: 'POST', body: { action } }),
+    onSuccess: (_d, { n, action }) => {
+      refresh();
+      if (action === 'add') for (const queryKey of [['appointments'], ['appointment-services'], ['standing-sessions'], ['agreed-schedule'], ['draft-week'], ['staff-availability']]) void queryClient.invalidateQueries({ queryKey });
+      toast.success(action === 'add' ? `Added ${n.service!.name} to ${n.subject.name}` : 'Ignored as a one-off');
+    },
+    onError: (err) => toast.error(err.message),
+  });
+}
+
 /** The headline and the problem, in plain words. */
 export function describeNotification(n: Notification): { title: string; problem: string } {
   if (n.kind === 'service_resume') {
@@ -77,6 +93,13 @@ export function describeNotification(n: Notification): { title: string; problem:
     return {
       title: `${n.service!.name} is due back ${day}`,
       problem: `${n.service!.name} is on hold and the family expects to restart on ${day}. Confirm with them that they’re ready, then Resume it so sessions are made again. If the date changed, change it on the client’s services.`,
+    };
+  }
+  if (n.kind === 'service_not_offered') {
+    const many = (n.notOffered?.sessions ?? 1) !== 1;
+    return {
+      title: `${n.subject.name} was booked for ${n.service!.name}`,
+      problem: `${many ? 'Sessions were' : 'A session was'} booked for ${n.service!.name}, which isn’t on their services for ${many ? 'those days' : 'that day'}. Add it if they offer it now, or Ignore it if this was a one-off. If it was coverage, set its Session type to Coverage and this closes by itself. If the session is under the wrong service, correct it and this closes too.`,
     };
   }
   if (n.kind === 'client_left') {
