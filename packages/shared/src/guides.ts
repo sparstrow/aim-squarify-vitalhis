@@ -828,6 +828,10 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-table.png', caption: 'The repeat symbol after the client’s name.' },
       },
       {
+        text: 'On the Calendar the same symbol is in the top right corner of the session. Very narrow cards in the Schedule leave it out: hover one to see “Repeats every week”.',
+        shot: { src: 'recurring-calendar.png', caption: 'Staff view: weekly sessions with the repeat symbol.' },
+      },
+      {
         text: 'Open a session. The details say “Part of a standing session”.',
         shot: { src: 'recurring-details.png', caption: 'The session details of one occurrence.' },
       },

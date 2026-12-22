@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AddStandingPreview, AddStandingResult, AppointmentCreateResult, AppointmentDetail, AppointmentSeries, ScopeResult } from '@vitalhis/shared';
+import type { AddStandingPreview, AddStandingResult, AppointmentCreateResult, AppointmentDetail, AppointmentSeries, CalendarResponse, ScopeResult } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
 import { createUser } from '../src/users/create.ts';
 import { addDaysIso } from '../src/lib/agreed-schedule.ts';
@@ -139,10 +139,15 @@ describe('add to standing sessions', () => {
     expect(await standingOf('ONE')).toMatchObject([{ weekday: 2, start: '10:00', starts_on: day(1, 2), ends_on: null }]);
     expect(((await send(owner, 'GET', `/api/appointments/${id}`)).json() as AppointmentDetail).recurring).toBe('standing');
     expect((await add(id)).json().error.code).toBe('already_standing');
+    // The calendars show it too, and leave it out for a session that stands alone.
+    const single = await bookOne('ONE', day(1, 6), '10:00');
+    const cal = await send(owner, 'POST', '/api/calendar/query', { from: await at(day(1, 1), '00:00'), to: await at(day(2, 1), '00:00'), view: 'staff' });
+    const kinds = new Map((cal.json() as CalendarResponse).sessions.map((s) => [s.id, s.recurring]));
+    expect([kinds.get(id), kinds.has(single), kinds.get(single)]).toEqual(['standing', true, undefined]);
 
     await runJob();
     await runJob();
-    expect((await sessionsOf('ONE')).map((s) => s.date)).toEqual([day(1, 2), day(2, 2)]);
+    expect((await sessionsOf('ONE')).map((s) => s.date)).toEqual([day(1, 2), day(1, 6), day(2, 2)]);
     const { rows } = await t.db.query<{ metadata: Record<string, unknown> }>(`SELECT metadata FROM audit_log WHERE action = 'client.standing_session_linked'`);
     expect(rows[0]!.metadata).toMatchObject({ joined: 1, existing: false });
     expect(JSON.stringify(rows)).not.toContain('Client ONE');

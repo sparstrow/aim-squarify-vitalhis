@@ -57,7 +57,7 @@ export function showScopeResult(r: ScopeResult, verb: 'changed' | 'deleted') {
   else toast.success(verb === 'deleted' ? text.replace(/\.$/, ' in Clockify.') : `${text} Saved to Clockify.`);
 }
 
-const MARK_TEXT: Record<SeriesKind, string> = {
+export const MARK_TEXT: Record<SeriesKind, string> = {
   booked: 'Part of a recurring series',
   standing: 'Repeats every week (standing session)',
 };

@@ -20,7 +20,8 @@ weekday, start and length, to 5 minutes), warnings for the standing session and 
 make, and an optional Until date. If the client already has that standing session, they join it instead. Nothing
 is written to Clockify; the job makes the missing weeks.
 
-Such a session shows a small muted **repeat symbol** after the client's name: in the Appointments table,
+Such a session shows a small muted **repeat symbol**: in the top right corner of its card on the calendars
+(`recurring` on `POST /api/calendar/query`), and after the client's name in the Appointments table,
 on the phone cards and in the session details pane ("Part of a standing session" or "Part of a recurring series", with ⓘ help). Hover or
 focus the symbol for "Part of a recurring series".
 

@@ -46,6 +46,11 @@ export const CALENDAR_HELP = {
     title: 'Timer running',
     body: 'A dashed outline means the session has no end time yet: the timer is still running in Clockify. It shows its real length once it is stopped.',
   },
+  repeats: {
+    title: 'Repeats weekly',
+    body: 'The repeat symbol in the corner of a session means it is part of a standing session, so it happens every week.',
+    note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to standing sessions.',
+  },
   unavailable: {
     title: 'Unavailable',
     body: 'Hatched time is when the therapist isn’t working: outside their weekly hours, before their first day or after their last. Staff with no weekly hours set are never marked.',
