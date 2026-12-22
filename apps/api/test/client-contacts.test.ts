@@ -35,13 +35,13 @@ afterAll(async () => t?.close());
 
 describe('parents and contacts', () => {
   it('adds, lists, changes and removes contacts, audited with ids only', async () => {
-    const added = await req('POST', `/api/clients/${ana}/contacts`, sched, { name: '  Maria Lopez ', relationship: 'Mother', email: 'Maria.Lopez@Example.com' });
+    const added = await req('POST', `/api/clients/${ana}/contacts`, sched, { name: '  Maria Lopez ', relationship: 'Mother', email: 'Maria.Lopez@Example.com', phone: ' (555) 123-4567 ' });
     expect(added.statusCode).toBe(201);
-    expect(added.json().contacts).toEqual([{ id: expect.any(String), name: 'Maria Lopez', relationship: 'Mother', email: 'Maria.Lopez@Example.com' }]);
+    expect(added.json().contacts).toEqual([{ id: expect.any(String), name: 'Maria Lopez', relationship: 'Mother', email: 'Maria.Lopez@Example.com', phone: '(555) 123-4567' }]);
     const id = added.json().contacts[0].id;
-    expect(await lastAudit('client.contact_created')).toEqual({ entity_id: ana, metadata: { contactId: id, hasEmail: true } });
+    expect(await lastAudit('client.contact_created')).toEqual({ entity_id: ana, metadata: { contactId: id, hasEmail: true, hasPhone: true } });
 
-    await req('POST', `/api/clients/${ana}/contacts`, sched, { name: 'Jon Lopez', relationship: null, email: '' });
+    await req('POST', `/api/clients/${ana}/contacts`, sched, { name: 'Jon Lopez', relationship: null, email: '', phone: null });
     const list = await req('GET', `/api/clients/${ana}/contacts`, sched);
     expect(list.json().contacts.map((c: { name: string; email: string | null }) => [c.name, c.email])).toEqual([
       ['Maria Lopez', 'Maria.Lopez@Example.com'],
@@ -49,9 +49,9 @@ describe('parents and contacts', () => {
     ]);
     expect(await lastAudit('client.contacts_viewed')).toEqual({ entity_id: ana, metadata: { count: 2 } });
 
-    const changed = await req('PUT', `/api/clients/${ana}/contacts/${id}`, sched, { name: 'Maria Lopez', relationship: 'Guardian', email: 'maria@example.com' });
-    expect(changed.json().contacts[0]).toMatchObject({ relationship: 'Guardian', email: 'maria@example.com' });
-    expect((await lastAudit('client.contact_updated')).metadata).toEqual({ contactId: id, changed: ['relationship', 'email'] });
+    const changed = await req('PUT', `/api/clients/${ana}/contacts/${id}`, sched, { name: 'Maria Lopez', relationship: 'Guardian', email: 'maria@example.com', phone: '+1 555 987 6543 ext. 12' });
+    expect(changed.json().contacts[0]).toMatchObject({ relationship: 'Guardian', email: 'maria@example.com', phone: '+1 555 987 6543 ext. 12' });
+    expect((await lastAudit('client.contact_updated')).metadata).toEqual({ contactId: id, changed: ['relationship', 'email', 'phone'] });
 
     expect((await req('DELETE', `/api/clients/${ana}/contacts/${id}`, sched)).json().contacts).toHaveLength(1);
     expect((await req('DELETE', `/api/clients/${ana}/contacts/${id}`, sched)).statusCode).toBe(404);
@@ -59,21 +59,26 @@ describe('parents and contacts', () => {
     expect((await t.db.query(`SELECT deleted_at FROM client_contacts WHERE id = $1`, [id])).rows[0].deleted_at).not.toBeNull();
     // Another client's contact can't be changed through this one.
     const jon = (await req('GET', `/api/clients/${ana}/contacts`, sched)).json().contacts[0].id;
-    expect((await req('PUT', `/api/clients/${ben}/contacts/${jon}`, sched, { name: 'X', relationship: null, email: null })).statusCode).toBe(404);
+    expect((await req('PUT', `/api/clients/${ben}/contacts/${jon}`, sched, { name: 'X', relationship: null, email: null, phone: null })).statusCode).toBe(404);
   });
 
   it('validates without echoing input, and needs client permissions', async () => {
-    const bad = await req('POST', `/api/clients/${ben}/contacts`, sched, { name: 'Sam', relationship: null, email: 'not-an-email' });
+    const bad = await req('POST', `/api/clients/${ben}/contacts`, sched, { name: 'Sam', relationship: null, email: 'not-an-email', phone: null });
     expect(bad.statusCode).toBe(400);
     expect(bad.body).not.toContain('not-an-email');
-    expect((await req('POST', `/api/clients/${ben}/contacts`, sched, { name: '  ', relationship: null, email: null })).statusCode).toBe(400);
+    expect((await req('POST', `/api/clients/${ben}/contacts`, sched, { name: '  ', relationship: null, email: null, phone: null })).statusCode).toBe(400);
+    for (const phone of ['call me', '12345']) {
+      const res = await req('POST', `/api/clients/${ben}/contacts`, sched, { name: 'Sam', relationship: null, email: null, phone });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).not.toContain(phone);
+    }
     expect((await req('GET', `/api/clients/00000000-0000-0000-0000-000000000000/contacts`, sched)).statusCode).toBe(404);
     expect((await req('GET', `/api/clients/${ben}/contacts`, staff)).statusCode).toBe(403);
-    expect((await req('POST', `/api/clients/${ben}/contacts`, staff, { name: 'Sam', relationship: null, email: null })).statusCode).toBe(403);
+    expect((await req('POST', `/api/clients/${ben}/contacts`, staff, { name: 'Sam', relationship: null, email: null, phone: null })).statusCode).toBe(403);
   });
 
   it('the Clients search finds a client by a parent’s name or email, in any case', async () => {
-    await req('POST', `/api/clients/${ben}/contacts`, sched, { name: 'Priya Natarajan', relationship: 'Mother', email: 'priya.n@familymail.test' });
+    await req('POST', `/api/clients/${ben}/contacts`, sched, { name: 'Priya Natarajan', relationship: 'Mother', email: 'priya.n@familymail.test', phone: null });
     expect(await search('PRIYA.N@familymail')).toEqual([ben]);
     expect(await search('natarajan')).toEqual([ben]);
     expect(await search('Ben Child')).toEqual([ben]);
@@ -91,8 +96,8 @@ describe('parents and contacts', () => {
     };
     expect(await row()).toMatchObject({ contact: null, contactCount: 0 });
 
-    const first = (await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'First Parent', relationship: null, email: '' })).json().contacts[0].id;
-    await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'Second Parent', relationship: null, email: 'second@familymail.test' });
+    const first = (await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'First Parent', relationship: null, email: '', phone: null })).json().contacts[0].id;
+    await req('POST', `/api/clients/${cam}/contacts`, sched, { name: 'Second Parent', relationship: null, email: 'second@familymail.test', phone: null });
     expect(await row()).toMatchObject({ contact: { name: 'First Parent', email: null }, contactCount: 2 });
 
     // A removed contact no longer counts.

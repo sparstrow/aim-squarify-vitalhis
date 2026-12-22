@@ -4,7 +4,7 @@ import type { HelpMap } from '@/components/help/types';
 export const CLIENTS_HELP = {
   contacts: {
     title: 'Parents and contacts',
-    body: 'The parents or guardians the clinic writes to, with their email. When an email comes in from a parent, search their name or email on the Clients page to find the child.',
+    body: 'The parents or guardians the clinic writes to, with their email and phone number. When an email comes in from a parent, search their name or email on the Clients page to find the child.',
     note: 'Kept in VitalHIS only, not in Clockify. Add as many as the family needs.',
   },
   parentName: {

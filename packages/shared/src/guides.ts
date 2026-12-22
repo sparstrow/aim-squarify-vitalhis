@@ -95,7 +95,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'See and add parents’ emails, and find a client from one',
     summary:
-      'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email; the Clients table shows the first one beside the child. When an email comes in, paste the address into the Clients search to find the child.',
+      'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email and phone number; the Clients table shows the first one beside the child. When an email comes in, paste the address into the Clients search to find the child.',
     who: 'Owners, admins, schedulers and accountants (anyone who can edit clients)',
     steps: [
       {
@@ -106,12 +106,12 @@ export const GUIDES: Guide[] = [
         shot: { src: 'contacts-empty.png', caption: 'The client pane: Parents and contacts, with Add.' },
       },
       {
-        text: 'Enter the parent’s name, their relationship (pick Mother, Father, Guardian… or type your own) and the email they write from. Click Add contact. Add the other parent the same way.',
-        shot: { src: 'contacts-form.png', caption: 'Add a parent or contact: name, relationship and email.' },
+        text: 'Enter the parent’s name, their relationship (pick Mother, Father, Guardian… or type your own), the email they write from and their phone number. Only the name is required. Click Add contact. Add the other parent the same way.',
+        shot: { src: 'contacts-form.png', caption: 'Add a parent or contact: name, relationship, email and phone number.' },
       },
       {
-        text: 'They’re listed under Parents and contacts. Click an email to write to them, or the copy button to copy it.',
-        shot: { src: 'contacts-list.png', caption: 'Two parents, each with an email.' },
+        text: 'They’re listed under Parents and contacts. Click an email to write to them or a phone number to call it, or use the copy button beside it.',
+        shot: { src: 'contacts-list.png', caption: 'Two parents, each with an email and a phone number.' },
       },
       {
         text: 'When an email comes in from a parent, paste their address (or type their name) into the Clients search. The child they belong to is listed.',
@@ -120,6 +120,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'The email isn’t a valid address', shows: '“Enter a valid email address.” under the field, and the button stays off.' },
+      { when: 'The phone number has letters or fewer than 7 digits', shows: '“Enter a valid phone number.” under the field, and the button stays off. An extension such as “ext. 12” is fine.' },
       { when: 'You only know the name', shows: 'Leave the email empty; the row says “No email”. The search still finds the client by the name.' },
       { when: 'Two children share a parent', shows: 'Add the parent to each child. The search lists both.' },
       { when: 'A parent is removed', shows: 'The search no longer finds the client by their name or email.' },
