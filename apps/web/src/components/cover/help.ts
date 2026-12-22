@@ -66,6 +66,10 @@ export const COVER_HELP = {
     title: 'Clinic closed',
     body: 'The clinic is closed then for a holiday, so there is nothing to cover.',
   },
+  decided: {
+    title: 'Decided',
+    body: 'Their sessions that day marked “Therapist time off” with a decision made: covered, moved to another day, or not covered because the family didn’t want it.',
+  },
   outsideTimeOff: {
     title: 'Outside their time off',
     body: 'Their recorded time off that day is for other hours, so they may still take this session.',

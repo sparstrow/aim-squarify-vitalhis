@@ -25,7 +25,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { counted, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
@@ -48,7 +48,7 @@ function weekHeading(start: Date): string {
 
 /** Total hours of finished sessions; running timers have no end yet and are skipped. */
 function seconds(sessions: CalendarSession[]): number {
-  return sessions.reduce((sum, s) => (s.endAt ? sum + (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000 : sum), 0);
+  return counted(sessions).reduce((sum, s) => (s.endAt ? sum + (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000 : sum), 0);
 }
 
 const countLabel = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -142,7 +142,7 @@ export function ClientViewPage() {
     const sub = (list: CalendarSession[], status?: 'new' | 'on_hold' | 'discharged') => (
       <span className="flex flex-wrap items-center gap-1.5">
         <span className="tabular-nums">
-          {countLabel(list.length, 'session', 'sessions')} · {formatHours(seconds(list))}
+          {countLabel(counted(list).length, 'session', 'sessions')} · {formatHours(seconds(list))}
         </span>
         {status && (
           <HelpTarget help={CALENDAR_HELP.careStatus} reveal="hover">
@@ -349,7 +349,7 @@ export function ClientViewPage() {
           {data && linked && (
             <p className="text-xs text-muted-foreground tabular-nums max-md:order-first" aria-live="polite">
               <HelpTarget help={CALENDAR_HELP.clientSummary}>
-                {countLabel(rows.length, 'client', 'clients')} · {countLabel(shownSessions.length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
+                {countLabel(rows.length, 'client', 'clients')} · {countLabel(counted(shownSessions).length, 'session', 'sessions')} · {formatHours(seconds(shownSessions))} this week
                 {draftOn && drafts.length > 0 && ` · ${countLabel(shownSessions.filter((s) => s.draft).length, 'draft', 'drafts')}`}
                 {draftOn && shownSessions.some((s) => s.warnings?.length) && ` · ${shownSessions.filter((s) => s.warnings?.length).length} to check`}
                 {offGoal > 0 && ` · ${countLabel(offGoal, 'goal not met', 'goals not met')}`}
@@ -359,7 +359,7 @@ export function ClientViewPage() {
           )}
         </div>
 
-        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+        <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
           {body()}
         </CalendarWithPane>
       </div>

@@ -11,7 +11,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import type { HelpEntry } from '@/components/help/types';
 import { SETTINGS_HELP } from './help';
 
-type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses';
+type ListKey = 'cancellationServices' | 'cancellationTags' | 'feeServices' | 'cancelledStatuses' | 'unconfirmedStatuses' | 'therapistCancelStatuses';
 
 /**
  * Settings → Name rules: how the app reads Clockify service and tag names (the assistant's service,
@@ -96,10 +96,25 @@ export function NameRulesCard({
                     onSave={(holidayStatus) => onSave({ ...rules, holidayStatus })}
                   />
                 </Row>
+                <Row
+                  id="rule-therapist-off-status"
+                  label="Therapist time off status"
+                  help={SETTINGS_HELP.therapistOffStatus}
+                  description="The exact name of the status for sessions during their therapist’s time off."
+                >
+                  <TextField
+                    id="rule-therapist-off-status"
+                    value={rules.therapistOffStatus}
+                    disabled={disabled}
+                    maxLength={NAME_RULE_WORD_MAX}
+                    onSave={(therapistOffStatus) => onSave({ ...rules, therapistOffStatus })}
+                  />
+                </Row>
                 {(
                   [
                     ['cancelledStatuses', 'Cancelled: statuses starting with', 'A session with one of these statuses was cancelled.'],
                     ['unconfirmedStatuses', 'Unconfirmed: statuses starting with', 'A session with one of these statuses still needs confirming.'],
+                    ['therapistCancelStatuses', 'Therapist cancelled: statuses starting with', 'The therapist, not the family, cancelled a session with one of these.'],
                   ] as const
                 ).map(([key, label, description]) => (
                   <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>

@@ -558,6 +558,10 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
   /** Coverage at the same weekly time as last week's: it may have been copied by mistake. */
   z.object({ kind: z.literal('coverage_again') }),
+  /** Marked as its therapist's time off, and nobody decided yet whether it's covered, moved or cancelled. */
+  z.object({ kind: z.literal('time_off_undecided') }),
+  /** Marked as its therapist's time off, but they have no time off then (a copied week, or time off that was removed). */
+  z.object({ kind: z.literal('not_time_off') }),
   /** The clinic is closed then (a holiday): publishing leaves it out. */
   z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
 ]);

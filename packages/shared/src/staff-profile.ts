@@ -358,10 +358,12 @@ export const timeOffSchema = z.object({
   days: z.number().int(),
   /** Time blocks on a single day ("HH:MM", end up to "24:00"), earliest first; empty = the whole day(s). */
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
-  /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
+  /** The staff member's sessions during it (inside its time blocks) with nothing decided yet; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
-  /** Their sessions during it that somebody else already has (coverage). Count only; 0 once it's over. */
+  /** Their sessions during it that somebody else already has, or that moved to another day. Count only; 0 once it's over. */
   coveredSessions: z.number().int(),
+  /** Their sessions during it with no cover because the family didn't want it, or cancelled it. Count only; 0 once it's over. */
+  declinedSessions: z.number().int(),
   /** The next day during it they still have a session on, where cover is needed first. */
   nextBookedOn: z.string().nullable(),
   /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */

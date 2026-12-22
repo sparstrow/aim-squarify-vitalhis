@@ -33,6 +33,7 @@ import { tagsFor, tagsSql } from '../lib/billing-tags.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import { rowStatus, shownStatusSql } from '../lib/session-status.ts';
 import { coveredNameSql, loadSessionTypes, sessionTypeSql } from '../lib/session-type.ts';
+import { loadTimeOffInfo } from '../lib/time-off-sessions.ts';
 import { missingAssistantIds } from '../lib/assistant.ts';
 import { seriesKinds } from '../lib/booked-series.ts';
 import { clinicDaysApart, clinicTimeLabel, clinicToday } from '../lib/clinic-time.ts';
@@ -369,7 +370,7 @@ export async function appointmentRoutes(
       groups = groupRows.map((g) => ({ key: g.key, count: g.count, totalSeconds: Number(g.total_seconds) }));
     }
 
-    const [missingAssistant, inSeries, types] = await Promise.all([
+    const [missingAssistant, inSeries, types, offInfo] = await Promise.all([
       missingAssistantIds(
         db,
         config.timeZone,
@@ -384,6 +385,11 @@ export async function appointmentRoutes(
         rows.map((r) => r.id),
         rules,
         config.timeZone,
+      ),
+      loadTimeOffInfo(
+        db,
+        rows.map((r) => r.id),
+        rules,
       ),
     ]);
 
@@ -429,6 +435,7 @@ export async function appointmentRoutes(
         ...(missingAssistant.has(r.id) ? { assistantMissing: true } : {}),
         ...(inSeries.has(r.id) ? { recurring: inSeries.get(r.id) } : {}),
         ...types.get(r.id),
+        ...offInfo.get(r.id),
       })),
       page: q.page,
       pageSize: q.pageSize,

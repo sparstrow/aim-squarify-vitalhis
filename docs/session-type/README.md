@@ -26,7 +26,8 @@ Every appointment has a **Session type**, kept in Clockify's **Session Type** fi
 | [Clients tab](../caseload/README.md) | Regular clients, no standing session, coverage only |
 | [Services tab](../service-dates/README.md) | Each service shows its regular clients; ending or removing one offers to switch them |
 | [Sick-day cover](../sick-day-cover/README.md) | What's already covered and by whom; who has covered this client before |
-| [Time off](../time-off/README.md) | "2 sessions still booked, 3 covered", with Find cover |
+| [Time off](../time-off/README.md) | "2 sessions to decide, 3 covered", with Find cover |
+| [Sessions during time off](../therapist-time-off/README.md) | Cover booked from there is Coverage; a session moved to another day is One-time |
 | [Notifications](../notifications/README.md) | "Booked for a service they don't offer" isn't raised for coverage |
 
 ## Setup

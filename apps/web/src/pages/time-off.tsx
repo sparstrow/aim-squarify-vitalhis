@@ -158,7 +158,7 @@ function Requests() {
             ) : (
               <ul className="divide-y rounded-lg border">
                 {query.data.pending.map((r) => (
-                  <RequestRow key={r.id} r={r} action={<DecisionButtons entry={r} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />} />
+                  <RequestRow key={r.id} r={r} action={<DecisionButtons entry={r} staffId={r.staff.id} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />} />
                 ))}
               </ul>
             )}
@@ -179,7 +179,7 @@ function Requests() {
                             {r.decidedBy && ` by ${r.decidedBy}`}
                             {r.decidedAt && `, ${decidedFmt(r.decidedAt)}`}
                           </span>
-                          <BackToWaitingButton entry={r} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />
+                          <BackToWaitingButton entry={r} staffId={r.staff.id} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />
                         </span>
                       }
                     />

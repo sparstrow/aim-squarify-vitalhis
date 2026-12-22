@@ -14,6 +14,8 @@ import {
   appointmentCreateSchema,
   appointmentUpdateSchema,
   closedAt,
+  cancelledStatusNames,
+  isTherapistOff,
   startsWithAny,
   statusPreviewSchema,
   type AppointmentCreateResult,
@@ -34,6 +36,7 @@ import {
   PICKABLE_SESSION_TYPES,
   type SessionType,
   type SessionTypeInfo,
+  type TimeOffInfo,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -53,12 +56,14 @@ import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
 import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
-import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
+import { undoBefore, decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
 import { fetchTypeLabels, loadSessionTypes, NO_TYPE_LABELS, savedCoverage, saveCoverage, standingTherapist, typeNotConfigured, type TypeLabels } from '../lib/session-type.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { createStandingScope } from './standing-scope.ts';
+import { markOff, timeOffSessionRoutes } from './time-off-sessions.ts';
+import { loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
 import { addStanding, autoSessionsOn, previewAddStanding, startBookedStanding } from '../lib/add-standing.ts';
 
@@ -278,7 +283,7 @@ export async function appointmentEditRoutes(
   /** Whether a session is part of a recurring series (for the symbol after the client's name). */
   const kindOf = async (id: string) => (await seriesKinds(db, [id])).get(id);
 
-  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind, typeInfo?: SessionTypeInfo): AppointmentDetail => {
+  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind, typeInfo?: SessionTypeInfo & TimeOffInfo): AppointmentDetail => {
     const billable = seesBillable(req);
     const t = shownTags(req, rawTags(r.raw));
     return {
@@ -307,7 +312,11 @@ export async function appointmentEditRoutes(
       ...typeInfo,
     };
   };
-  const typeOf = async (id: string, rules: NameRules) => (await loadSessionTypes(db, [id], rules, config.timeZone)).get(id);
+  /** Its type, and what it shows about its therapist's time off. */
+  const typeOf = async (id: string, rules: NameRules): Promise<SessionTypeInfo & TimeOffInfo> => ({
+    ...(await loadSessionTypes(db, [id], rules, config.timeZone)).get(id),
+    ...(await loadTimeOffInfo(db, [id], rules)).get(id),
+  });
 
   app.get('/api/appointments/:id', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const { id } = idParams.parse(req.params);
@@ -554,7 +563,7 @@ export async function appointmentEditRoutes(
     }
 
     // Moving onto a closed day or location (status/tags/service/billing edits on a holiday stay allowed).
-    if (['start', 'end', 'location'].some((c) => changed.includes(c)) && !startsWithAny(t.status, rules.cancelledStatuses)) {
+    if (['start', 'end', 'location'].some((c) => changed.includes(c)) && !startsWithAny(t.status, cancelledStatusNames(rules))) {
       const span = localSpan(new Date(t.start), new Date(t.end), config.timeZone);
       const closed = closedAt(closedDays ?? (await loadClosedDays(db, span.date, span.date)), span, t.location);
       if (closed) {
@@ -661,6 +670,8 @@ export async function appointmentEditRoutes(
         ],
       );
       if (covers !== covered) await saveCoverage(tx, row.id, covers, req.auth!.user.id);
+      // Not their time off any more: nothing left to decide.
+      if (isTherapistOff(row.session_status, rules) && !isTherapistOff(t.status, rules)) await saveTimeOffDecision(tx, row.id, null, req.auth!.user.id);
       await writeAudit(tx, audit('success', { changed: covers !== covered ? [...changed, 'coveringFor'] : changed }));
       return rows[0]!;
     });
@@ -680,6 +691,15 @@ export async function appointmentEditRoutes(
     closedDays?: readonly ClosedDay[],
   ): Promise<{ status: 'updated' | 'unchanged'; row: EntryRow }> {
     const statusChanged = baseTarget.status !== null && baseTarget.status !== row.session_status;
+    // A therapist's time off is never billed, with or without the cancellation policy; taking it back restores the billing.
+    if (statusChanged && row.end_at && baseTarget.billable === row.billable && baseTarget.taskId === row.clockify_task_id && baseTarget.projectId === row.clockify_project_id) {
+      if (isTherapistOff(baseTarget.status, settings.nameRules)) {
+        const { target, undo } = markOff(row, baseTarget.status!);
+        return applyEdit(req, row, { ...baseTarget, taskId: target.taskId, billable: false }, settings.nameRules, { ...extra, policy: 'not_billed' }, undo, closedDays);
+      }
+      const before = isTherapistOff(row.session_status, settings.nameRules) && !settings.statusBilling.enabled ? undoBefore(row) : null;
+      if (before) return applyEdit(req, row, { ...baseTarget, ...before }, settings.nameRules, { ...extra, policy: 'restored' }, null, closedDays);
+    }
     if (!settings.statusBilling.enabled || !statusChanged || !row.clockify_project_id) {
       return applyEdit(req, row, baseTarget, settings.nameRules, extra, undefined, closedDays);
     }
@@ -735,6 +755,7 @@ export async function appointmentEditRoutes(
     clockify: needClockify,
     tags: (ws) => tags(ws),
     typeLabels,
+    defaultStatus: async (ws) => (await statusOptions(ws)).defaultValue,
     preflight: async (req, row) => {
       await readFresh(row, (reason) => writeAudit(db, { ...auditContext(req), action: 'appointment.updated', outcome: 'failure', entityType: 'clockify_time_entries', entityId: row.id, metadata: { reason, changed: ['staff'] } }), 'edited');
     },
@@ -742,6 +763,21 @@ export async function appointmentEditRoutes(
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [row.id]);
       return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(row.id, settings.nameRules));
     },
+  });
+
+  timeOffSessionRoutes(app, {
+    config,
+    db,
+    clockify: needClockify,
+    loadRow: (id) => loadRow(id),
+    loadRows,
+    apply: (req, row, target, settings, extra, undo) => applyEdit(req, row, target, settings.nameRules, extra, undo),
+    statusOptions,
+    typeLabels,
+    queueSync,
+    detail: async (req, row, settings) =>
+      toDetail(req, row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [row.id])).has(row.id), await kindOf(row.id), await typeOf(row.id, settings.nameRules)),
+    alone: (key, fn) => clientQueue.run(key, fn),
   });
 
   // The sessions made from the same standing session as this one (to pick which a change reaches).
@@ -786,7 +822,7 @@ export async function appointmentEditRoutes(
     if (!settings.statusBilling.enabled) {
       for (const id of existingIds) {
         const picked = statusByWs.get(byId.get(id)!.workspace_id)!;
-        byResult.set(id, { id, outcome: 'none', status: statusFor(picked, canSeeBillable), service: null });
+        byResult.set(id, { id, outcome: isTherapistOff(picked, settings.nameRules) ? visiblePreviewOutcome('not_billed', canSeeBillable) : 'none', status: statusFor(picked, canSeeBillable), service: null });
       }
     } else {
       // Simulate in start order per client so a free cancellation is counted once.
@@ -878,6 +914,10 @@ export async function appointmentEditRoutes(
       return scoped.update(req, { row, u, target, scope: sc.scope, ids: sc.ids, settings, nextStatus, staff });
     }
     if (staff) {
+      // It keeps their place on the calendar: whoever takes it gets a session of their own.
+      if (isTherapistOff(nextStatus, settings.nameRules)) {
+        throw new HttpError(409, 'time_off_session', 'This session is marked as the therapist’s time off. Use Decide to give it to someone else, or change its status first.');
+      }
       const out = await scoped.recreate(req, row, { ...target, ...(await scoped.typeForNewTherapist(row, staff.id, u)) }, staff.id, {});
       await queueSync(req, RESYNC_DELAY_SECONDS);
       const detail = toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id), await kindOf(out.row.id), await typeOf(out.row.id, settings.nameRules));

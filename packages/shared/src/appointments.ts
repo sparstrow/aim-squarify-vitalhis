@@ -4,6 +4,7 @@ import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { sessionTypeChange, sessionTypeFields } from './session-type.ts';
+import { timeOffFields } from './time-off-sessions.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -93,6 +94,7 @@ export const appointmentSchema = z.object({
   /** Part of a recurring series (left out when it isn't). */
   recurring: z.enum(SERIES_KINDS).optional(),
   ...sessionTypeFields,
+  ...timeOffFields,
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 

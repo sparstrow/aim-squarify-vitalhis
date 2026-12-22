@@ -16,7 +16,10 @@ import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
 import { loadClosedDays } from './holidays.ts';
+import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
+import { fetchStatusOptions } from './session-status.ts';
+import type { StatusUndo } from './status-billing.ts';
 import { sessionWarnings } from './session-warnings.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
@@ -69,14 +72,14 @@ export async function editableWeek(q: DbClient, weekStart: string, allowed: read
 /** The type of an entry (`ty`) and the therapist it covered for when they still work here (`cv`). */
 const typeJoin = (e: string, rules: NameRules) => `CROSS JOIN LATERAL (SELECT CASE WHEN ${e}.id IS NOT NULL THEN ${sessionTypeSql(e, rules)} END AS type, CASE WHEN ${e}.id IS NOT NULL THEN ${coveredStaffSql(e)} END AS covered) ty
       LEFT JOIN staff cv ON cv.id = ty.covered AND cv.deleted_at IS NULL AND cv.active`;
-const COPIED = `CASE WHEN ty.type = 'one_time' OR (ty.type = 'coverage' AND cv.id IS NULL) THEN 'left_out' WHEN ty.type = 'coverage' THEN 'given_back' END`;
+const COPIED = (rules: NameRules) => `CASE WHEN e.id IS NOT NULL AND ${inPlaceSql('e', rules)} THEN 'left_out' WHEN ty.type = 'one_time' OR (ty.type = 'coverage' AND cv.id IS NULL) THEN 'left_out' WHEN ty.type = 'coverage' THEN 'given_back' END`;
 
 /**
  * The sessions a new draft starts with, as rows of (standing_session_id, client_id, service_id,
  * staff_id, on_date, start_time, minutes, location, room). Parameters: $1 week start, $2 time zone,
  * $3 workspaces, then $4 the week to copy (source 'draft'). The last column, `copied`, says what a copy
- * does with a session that was only for its day: 'left_out' (one-time, or coverage for someone not
- * known) or 'given_back' (coverage: it goes back to the therapist who was covered).
+ * does with a session that was only for its day: 'left_out' (one-time, in place of one that is marked as
+ * time off and comes back itself, or coverage for someone not known) or 'given_back' (coverage: it goes back to the therapist who was covered).
  */
 export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRules): string {
   if (source === 'standing') {
@@ -96,7 +99,7 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
     // Last week's finished client sessions in Clockify, a week later. Times are rounded to 5 minutes
     // (as the forms use); one that would run past midnight is left out.
     return `
-      SELECT NULL::uuid, c.id, sv.id, CASE WHEN ty.type = 'coverage' THEN coalesce(cv.id, st.id) ELSE st.id END, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, ''), ${COPIED}
+      SELECT NULL::uuid, c.id, sv.id, CASE WHEN ty.type = 'coverage' THEN coalesce(cv.id, st.id) ELSE st.id END, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, ''), ${COPIED(rules)}
         FROM clockify_time_entries e
         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -115,7 +118,7 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRule
     SELECT d.standing_session_id, d.client_id, d.service_id,
            CASE WHEN ss.id IS NOT NULL THEN ss.staff_id WHEN ty.type = 'coverage' THEN coalesce(cv.id, d.staff_id) ELSE d.staff_id END,
            d.on_date + ($1::date - $4::date), d.start_time, d.minutes, d.location, d.room,
-           CASE WHEN ss.id IS NOT NULL THEN CASE WHEN ss.staff_id <> d.staff_id THEN 'given_back' END ELSE ${COPIED} END
+           CASE WHEN ss.id IS NOT NULL THEN CASE WHEN ss.staff_id <> d.staff_id THEN 'given_back' END ELSE ${COPIED(rules)} END
       FROM draft_sessions d
       JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.week_start = $4::date
       JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
@@ -369,6 +372,7 @@ interface PublishRow {
   room: string | null;
   workspace_id: string;
   clockify_user_id: string;
+  staff_id: string;
   staff_name: string;
   project_id: string;
   service_name: string;
@@ -414,6 +418,7 @@ export async function publishWeek(
 
   let created = 0;
   let matched = 0;
+  let markedOff = 0;
   const errors = new Map<PublishError, number>();
   try {
     const closedDays = await loadClosedDays(db, weekStart, addDaysIso(weekStart, 6));
@@ -421,7 +426,7 @@ export async function publishWeek(
       `SELECT d.id, to_char(d.on_date, 'YYYY-MM-DD') AS date, left(d.start_time::text, 5) AS start, d.minutes,
               (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
               ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-              d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
+              d.location, d.room, st.workspace_id, st.clockify_user_id, st.id AS staff_id, st.name AS staff_name,
               c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
               ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own
          FROM draft_sessions d
@@ -437,25 +442,25 @@ export async function publishWeek(
     // Clockify's lists, once per workspace / project for this publish.
     const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
     const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-    const defaultStatuses = new Map<string, Promise<string | null>>();
+    const statusLists = new Map<string, Promise<{ usual: string | null; off: string | null }>>();
     const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
     const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
-    const defaultStatusOf = (w: string) => {
-      const fieldId = config.clockify.statusFieldId;
-      if (!fieldId) return Promise.resolve(null);
-      let p = defaultStatuses.get(w);
+    const { nameRules: rules, markTimeOffSessions } = await loadClinicSettings(db);
+    /** The status new sessions get, and the one for a therapist's time off (null: not set up in Clockify). */
+    const statusesOf = (w: string) => {
+      let p = statusLists.get(w);
       if (!p) {
-        p = api
-          .listCustomFields(w)
-          .then((fs) => fs.find((f) => f.id === fieldId)?.defaultValue ?? null)
-          .catch(() => null);
-        defaultStatuses.set(w, p);
+        p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
+          .then((o) => ({ usual: o.defaultValue, off: offOption(o.values, rules) }))
+          .catch(() => ({ usual: null, off: null }));
+        statusLists.set(w, p);
       }
       return p;
     };
+    // Sessions made while their therapist is away are marked so (Settings: Mark sessions during time off).
+    const approvedOff = markTimeOffSessions ? await loadApprovedOff(db, [...new Set(rows.map((r) => r.staff_id))], weekStart, addDaysIso(weekStart, 6)) : null;
 
     const typeLabels = new Map<string, Promise<TypeLabels>>();
-    const rules = await loadNameRules(db);
     const typeLabelsOf = (w: string) => typeLabels.get(w) ?? (typeLabels.set(w, fetchTypeLabels(api, w, config.clockify.typeFieldId, rules).catch(() => NO_TYPE_LABELS)), typeLabels.get(w)!);
 
     const fail = async (id: string, code: PublishError) => {
@@ -505,7 +510,11 @@ export async function publishWeek(
         return fail(r.id, 'clinic_closed');
       }
 
-      const status = await defaultStatusOf(r.workspace_id);
+      const statuses = await statusesOf(r.workspace_id);
+      const away = !!statuses.off && !!approvedOff?.get(r.staff_id)?.some((t) => during({ date: r.date, startMin, endMin: startMin + r.minutes }, t));
+      const status = away ? statuses.off : statuses.usual;
+      // Not billed while it's their time off; what it goes back to if that changes.
+      const undo: StatusUndo | null = away ? { before: { taskId: task.id, billable: true }, after: { taskId: task.id, billable: false } } : null;
       const customFields: EntryUpdate['customFields'] = [];
       if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
       if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
@@ -519,7 +528,7 @@ export async function publishWeek(
         entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
           start: r.start_at.toISOString(),
           end: r.end_at.toISOString(),
-          billable: true,
+          billable: !away,
           description: '',
           projectId: project.id,
           taskId: task.id,
@@ -535,6 +544,7 @@ export async function publishWeek(
       // Keep the entry id first, on its own: a retry must never create it twice.
       await link(r.id, entry.id);
       created++;
+      if (away) markedOff++;
       await withTransaction(db, async (tx) => {
         const entityId = await mirrorCreatedEntry(tx, {
           workspaceId: r.workspace_id,
@@ -543,7 +553,7 @@ export async function publishWeek(
           project: project!,
           task: task!,
           tags: [],
-          billable: true,
+          billable: !away,
           end: r.end_at.toISOString(),
           customFields,
           location: r.location,
@@ -551,6 +561,7 @@ export async function publishWeek(
           status,
           type,
         });
+        if (undo) await tx.query(`UPDATE clockify_time_entries SET status_undo = $2::jsonb WHERE id = $1`, [entityId, JSON.stringify(undo)]);
         if (r.standing_staff_id && !r.own) await saveCoverage(tx, entityId, r.standing_staff_id, userId);
         await writeAudit(tx, {
           ...ctx,
@@ -585,7 +596,7 @@ export async function publishWeek(
       outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
       entityType: 'schedule_weeks',
       entityId: week.id,
-      metadata: { weekStart, created, matched, failed, ...(opts.via ? { via: opts.via } : {}) },
+      metadata: { weekStart, created, matched, failed, ...(markedOff ? { timeOff: markedOff } : {}), ...(opts.via ? { via: opts.via } : {}) },
     });
   });
   return { weekId: week.id, created, matched, failed, errors };

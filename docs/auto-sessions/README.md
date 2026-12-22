@@ -14,6 +14,8 @@ What is left out of the sessions it makes:
 - a session already in Clockify at the same time (for example from a weekly series);
 - clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with standing sessions follows the same client rules.
 
+A session whose therapist is on **approved time off** is still made, but with the status "Therapist time off" and not billed, so someone decides who covers it ([sessions during time off](../therapist-time-off/README.md)). Setting **Mark sessions during time off**, on by default.
+
 It is safe to run again: a second run on the same day adds and publishes nothing new. Without Clockify configured it only builds and tops up drafts.
 
 The result of a run: weeks looked at, new draft weeks, sessions added, published, linked, failed, published sessions with warnings now, weeks skipped, and whether Clockify was off.

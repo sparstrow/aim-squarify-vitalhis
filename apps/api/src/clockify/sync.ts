@@ -9,6 +9,8 @@ import { syncStaff } from './staff.ts';
 import { fillServicesFromReport } from './services-fill.ts';
 import { refreshServiceState } from './service-usage.ts';
 import { dropStaleCoverage } from '../lib/session-type.ts';
+import { dropStaleTimeOff } from '../lib/time-off-sessions.ts';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -492,6 +494,7 @@ export async function syncWorkspace(
           // so existing rows follow a change of field id.
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
           await dropStaleCoverage(client, workspaceId);
+          await dropStaleTimeOff(client, workspaceId, await loadNameRules(client));
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;

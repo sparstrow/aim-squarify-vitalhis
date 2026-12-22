@@ -51,6 +51,7 @@ export function demoClockify(db: Db): ClockifyClient {
             'Free Emergency Cancellation',
             'Holiday',
             'Therapist Cancellation',
+            'Therapist time off',
             'To Be Confirmed',
           ],
           defaultValue: 'Completed',

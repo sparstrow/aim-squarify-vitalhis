@@ -431,6 +431,39 @@ const graceWeek = addDays(nextMonday, 7);
 await timeOff('Grace Kim', 'vacation', dayOf(graceWeek, 2), dayOf(graceWeek, 4), 'approved', null);
 await entry('EF', 'ABA Direct - In home', 'Omar Haddad', dayOf(graceWeek, 2), '15:00', 120, null, null, { status: 'Scheduled', type: 'Coverage', covers: 'Grace Kim' });
 await entry('EF', 'ABA Direct - In home', 'Grace Kim', dayOf(graceWeek, 4), '15:00', 120, null, null, { status: 'Scheduled', type: 'Standing' });
+// Alex is off that Monday too, and it's mostly sorted out: one session still needs a decision.
+const alexOff = dayOf(graceWeek, 1);
+await timeOff('Alex Rivera', 'personal', alexOff, alexOff, 'approved', null);
+const offStatus = { status: 'Therapist time off', billable: false, type: 'Standing' } as const;
+const abaClinic = 'ABA Direct - Clinic';
+const mainRoom = ['Main Clinic', 'Room 1'] as const;
+const decided = async (original: string, action: 'cover' | 'move' | 'declined', replacement: string | null) =>
+  q(
+    `INSERT INTO session_time_off_decisions (entry_id, action, replacement_id, decided_by)
+     SELECT o.id, $2, r.id, $4 FROM clockify_time_entries o LEFT JOIN clockify_time_entries r ON r.clockify_id = $3 WHERE o.clockify_id = $1 RETURNING entry_id AS id`,
+    [original, action, replacement, ownerId],
+  );
+await entry('CN', abaClinic, 'Alex Rivera', alexOff, '13:00', 120, ...mainRoom, offStatus);
+await decided(
+  await entry('BC', abaClinic, 'Alex Rivera', alexOff, '11:15', 60, ...mainRoom, offStatus),
+  'cover',
+  await entry('BC', abaClinic, 'Tess Nolan', alexOff, '11:15', 60, ...mainRoom, { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(
+  await entry('KB', abaClinic, 'Alex Rivera', alexOff, '09:00', 120, ...mainRoom, offStatus),
+  'cover',
+  await entry('KB', abaClinic, 'Leo Martin', dayOf(graceWeek, 3), '10:00', 120, 'Main Clinic', 'Room 2', { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(await entry('MR', abaClinic, 'Alex Rivera', alexOff, '15:15', 60, ...mainRoom, offStatus), 'declined', null);
+await decided(
+  await entry('HI', abaClinic, 'Alex Rivera', alexOff, '16:30', 60, ...mainRoom, offStatus),
+  'move',
+  await entry('HI', abaClinic, 'Alex Rivera', dayOf(graceWeek, 5), '15:00', 60, ...mainRoom, { type: 'One-time' }),
+);
+// Jordan asked for that Thursday, and two sessions are booked then: approving asks what to do with them.
+await timeOff('Jordan Lee', 'vacation', dayOf(graceWeek, 4), dayOf(graceWeek, 4), 'pending', null);
+await entry('FW', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '14:00', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
+await entry('BC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '15:15', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
 // A sick call today, for "Also off" on sick-day cover.
 await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,

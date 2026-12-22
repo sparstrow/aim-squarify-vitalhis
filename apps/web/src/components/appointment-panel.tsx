@@ -64,6 +64,7 @@ import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { SessionTypeBadge, SessionTypeField } from '@/components/session-type';
+import { TimeOffPanel } from '@/components/time-off-sessions/outcome';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -475,7 +476,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
   // Changing the therapist creates the session for them and deletes the old one: needs both rights.
   const canCreate = useCan('appointments.create');
   const canDelete = useCan('appointments.delete');
-  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId;
+  // Marked as its therapist's time off: someone else gets a session of their own (Decide), this one stays.
+  const canChangeStaff = canCreate && canDelete && !!a.projectId && !!a.taskId && !a.timeOff;
   const staffOptions = useQuery({
     queryKey: ['appointments', 'create-options'],
     queryFn: () => api<CreateOptions>('/appointments/create-options'),
@@ -865,14 +867,15 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
 
 // ─── Viewing (inline pane) and editing (slide-over) ───
 
-const detailQuery = (id: string | null) => ({
+export const detailQuery = (id: string | null) => ({
   queryKey: ['appointments', 'detail', id],
   queryFn: () => api<AppointmentDetail>(`/appointments/${id}`),
   enabled: !!id,
 });
 
 /** Session details beside the table. Edit opens the slide-over form; Clockify-locked sessions can't be edited. */
-export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; onClose: () => void; onEdit: () => void }) {
+export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: string; onClose: () => void; onEdit: () => void; /** Show another session here (the cover of this one, say). */ onOpen?: (id: string) => void }) {
+  const seesAll = useCan('appointments.read');
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
@@ -927,6 +930,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
       ) : (
         <div className={cn('transition-opacity duration-(--dur-fast)', detail.isFetching && detail.isPlaceholderData && 'opacity-60')}>
           <SessionCard a={a} />
+          <TimeOffPanel a={a} onOpen={seesAll ? onOpen : undefined} />
           {canPlan && <SessionWarningsSection id={a.id} />}
           {a.recurring && (
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">

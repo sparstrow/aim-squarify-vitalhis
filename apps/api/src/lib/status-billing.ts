@@ -3,6 +3,7 @@ import {
   decideStatusBilling,
   feeServiceFor,
   freeLeft,
+  isTherapistOff,
   normName,
   startsWithAny,
   type BillingState,
@@ -185,6 +186,7 @@ export async function decideSessionStatusBilling(
   const origName = origTask?.name ?? (base.taskId === row.clockify_task_id ? row.task_name : null);
   const isFee = startsWithAny(origName, deps.nameRules.cancellationServices);
 
+  const off = isTherapistOff(picked, deps.nameRules);
   const isPickedFree = normName(picked) === normName(deps.rules.freeStatus);
   const isPickedLate = !isPickedFree && startsWithAny(picked, deps.rules.lateFee);
   let free = false;
@@ -233,7 +235,7 @@ export async function decideSessionStatusBilling(
       feeTaskId: feeTask?.id ?? null,
       free,
     },
-    deps.rules,
+    off ? { ...deps.rules, notBilled: [...deps.rules.notBilled, picked] } : deps.rules,
   );
 
   // If the policy switches to the free cancellation status, verify it is a real choice in Clockify.

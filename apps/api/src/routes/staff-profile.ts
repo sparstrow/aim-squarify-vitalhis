@@ -58,6 +58,7 @@ import { serviceHoldAtDates } from '../lib/service-hold.ts';
 import { countOutside } from '../lib/planned-sessions.ts';
 import { notOfferedAtDates } from '../lib/staff-offers.ts';
 import { coveredStaffSql, standingStaffAtSpans } from '../lib/session-type.ts';
+import { inPlaceSql, timeOffStateSql } from '../lib/time-off-sessions.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
@@ -117,6 +118,7 @@ export interface TimeOffRow {
   created_by: string | null;
   booked_sessions: number;
   covered_sessions: number;
+  declined_sessions: number;
   next_booked_on: string | null;
   requested_on: string;
   notice_days: number;
@@ -150,13 +152,22 @@ const sqlLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
  * Sessions the staff member has during time off `t` (inside its time blocks when it has any), in
  * clinic time, cancelled ones left out; 0 once it's over. A count only.
  */
-const timeOffBookedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, rules, 'e.clockify_user_id = st.clockify_user_id');
-/** Their sessions during time off `t` that somebody else already has. */
-const timeOffCoveredSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, rules, `e.clockify_user_id IS DISTINCT FROM st.clockify_user_id AND ${coveredStaffSql('e')} = st.id`);
+const timeOffBookedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, stillToSort(rules));
+/** Still theirs: not marked as time off yet, or marked with nothing decided. */
+const stillToSort = (rules: NameRules) => `e.clockify_user_id = st.clockify_user_id AND (NOT ${cancelledSql('e', rules)} OR ${timeOffStateSql('e', rules)} = 'undecided')`;
+/** Their sessions during time off `t` that somebody else already has, or that moved to another day. */
+const timeOffCoveredSql = (timeZone: string, rules: NameRules) =>
+  duringTimeOffSql(
+    timeZone,
+    `((e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('covered', 'moved'))
+      OR (e.clockify_user_id IS DISTINCT FROM st.clockify_user_id AND NOT ${cancelledSql('e', rules)} AND ${coveredStaffSql('e')} = st.id AND NOT ${inPlaceSql('e', rules)}))`,
+  );
+/** Their sessions during time off `t` the family doesn't want covered, or cancelled after it was. */
+const timeOffDeclinedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, `e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('declined', 'cancelled')`);
 /** The first day from today on that they still have a session booked during time off `t`, or null. */
 const timeOffNextBookedSql = (timeZone: string, rules: NameRules) =>
-  duringTimeOffSql(timeZone, rules, 'e.clockify_user_id = st.clockify_user_id AND e.start_at >= now()', `to_char(min(e.start_at AT TIME ZONE ${sqlLiteral(timeZone)}), 'YYYY-MM-DD')`, 'NULL');
-const duringTimeOffSql = (timeZone: string, rules: NameRules, whose: string, pick = 'count(*)::int', none = '0') => {
+  duringTimeOffSql(timeZone, `${stillToSort(rules)} AND e.start_at >= now()`, `to_char(min(e.start_at AT TIME ZONE ${sqlLiteral(timeZone)}), 'YYYY-MM-DD')`, 'NULL');
+const duringTimeOffSql = (timeZone: string, whose: string, pick = 'count(*)::int', none = '0') => {
   const tz = sqlLiteral(timeZone);
   const localStart = `(e.start_at AT TIME ZONE ${tz})`;
   const localEnd = `(coalesce(e.end_at, e.start_at + interval '1 minute') AT TIME ZONE ${tz})`;
@@ -165,7 +176,7 @@ const duringTimeOffSql = (timeZone: string, rules: NameRules, whose: string, pic
         FROM staff st
         JOIN clockify_time_entries e ON e.workspace_id = st.workspace_id
              AND e.start_at >= t.starts_on::timestamp AT TIME ZONE ${tz} AND e.start_at < (t.ends_on + 1)::timestamp AT TIME ZONE ${tz}
-       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL AND ${whose} AND NOT ${cancelledSql('e', rules)}
+       WHERE st.id = t.staff_id AND e.deleted_in_source_at IS NULL AND ${whose}
          AND ${localStart}::date BETWEEN t.starts_on AND t.ends_on
          AND (NOT EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id)
               OR EXISTS (SELECT 1 FROM staff_time_off_hours h
@@ -186,6 +197,7 @@ export const timeOffColumns = (timeZone: string, rules: NameRules) => `t.id, t.k
        ${timeOffHoursSql('t')} AS hours,
        ${timeOffBookedSql(timeZone, rules)} AS booked_sessions,
        ${timeOffCoveredSql(timeZone, rules)} AS covered_sessions,
+       ${timeOffDeclinedSql(timeZone, rules)} AS declined_sessions,
        ${timeOffNextBookedSql(timeZone, rules)} AS next_booked_on,
        to_char(${requestedOnSql(timeZone)}, 'YYYY-MM-DD') AS requested_on,
        (t.starts_on - ${requestedOnSql(timeZone)})::int AS notice_days,
@@ -208,6 +220,7 @@ export const toTimeOff = (r: TimeOffRow): TimeOff => ({
   hours: r.hours,
   bookedSessions: r.booked_sessions,
   coveredSessions: r.covered_sessions,
+  declinedSessions: r.declined_sessions,
   nextBookedOn: r.next_booked_on,
   requestedOn: r.requested_on,
   noticeDays: r.notice_days,

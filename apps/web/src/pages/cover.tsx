@@ -13,11 +13,14 @@ import { Combobox } from '@/components/appointment-panel';
 import { COVER_HELP } from '@/components/cover/help';
 import { HelpTarget } from '@/components/help/help-target';
 import { hours, problemText } from '@/components/slot-finder/problem-text';
+import { TimeOffDecisionDialog } from '@/components/time-off-sessions/decision-dialog';
+import { outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api } from '@/lib/api';
 import { toInputDate } from '@/lib/date-ranges';
 import { formatHm } from '@/lib/locations';
 import { useCan } from '@/lib/session';
+import { cn } from '@/lib/utils';
 
 /**
  * Sick-day cover: pick who's out and the day, see each of their sessions and who could take it.
@@ -124,6 +127,8 @@ function nobodyText(s: CoverSession, almost: number) {
 
 function SessionCard({ s }: { s: CoverSession }) {
   const [showAlmost, setShowAlmost] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const canEdit = useCan('appointments.edit');
   const fits = s.candidates.filter((c) => c.group === 'fits');
   const almost = s.candidates.filter((c) => c.group === 'almost');
   return (
@@ -157,6 +162,12 @@ function SessionCard({ s }: { s: CoverSession }) {
               <Badge variant="outline">Outside their time off</Badge>
             </HelpTarget>
           )}
+          {s.undecided && canEdit && (
+            <Button size="sm" className="ml-auto h-7" onClick={() => setDeciding(true)}>
+              Decide
+            </Button>
+          )}
+          {deciding && <TimeOffDecisionDialog id={s.id} onClose={() => setDeciding(false)} />}
         </div>
         <p className="text-sm text-muted-foreground">{[s.serviceName ?? 'No service', s.location].filter(Boolean).join(' · ')}</p>
         <FlagNotes s={s} />
@@ -351,9 +362,31 @@ export function CoverPage() {
             </Card>
           )}
 
+          {result.decided.length > 0 && (
+            <Card className="gap-0 py-0">
+              <CardHeader className="border-b px-4 py-3 [.border-b]:pb-3">
+                <CardTitle className="text-base">
+                  <HelpTarget help={COVER_HELP.decided}>Decided ({result.decided.length})</HelpTarget>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <ul className="divide-y">
+                  {result.decided.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm">
+                      <span className="tabular-nums">{span(s)}</span>
+                      <span className="font-medium">{s.clientName}</span>
+                      <span className="text-muted-foreground">{s.serviceName}</span>
+                      <span className={cn('font-medium', outcomeTone(s.timeOff))}>{outcomeText(s.timeOff, `${result.date}T${s.start}:00`)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
           {result.sessions.length === 0 ? (
-            <EmptyState icon={<CalendarCheck2 />} title={result.covered.length ? 'Nothing left to cover' : 'No sessions that day'}>
-              {result.covered.length ? `Somebody else has every session ${result.staffName} had that day.` : `${result.staffName} has no client sessions booked or drafted then.`}
+            <EmptyState icon={<CalendarCheck2 />} title={result.covered.length || result.decided.length ? 'Nothing left to cover' : 'No sessions that day'}>
+              {result.decided.length ? `Every session ${result.staffName} had that day is decided.` : result.covered.length ? `Somebody else has every session ${result.staffName} had that day.` : `${result.staffName} has no client sessions booked or drafted then.`}
             </EmptyState>
           ) : (
             <>

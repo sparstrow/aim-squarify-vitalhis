@@ -159,17 +159,28 @@ export function SchedulingSettingsPage() {
             />
           )}
           {settings.data && (
-            <NumberSetting
-              id="setting-auto-session-weeks"
-              label="Weeks of sessions ahead"
-              help={SETTINGS_HELP.autoSessionWeeks}
-              description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
-              min={1}
-              max={12}
-              value={settings.data.autoSessionWeeks}
-              disabled={save.isPending}
-              onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
-            />
+            <>
+              <NumberSetting
+                id="setting-auto-session-weeks"
+                label="Weeks of sessions ahead"
+                help={SETTINGS_HELP.autoSessionWeeks}
+                description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+                min={1}
+                max={12}
+                value={settings.data.autoSessionWeeks}
+                disabled={save.isPending}
+                onSave={(autoSessionWeeks) => save.mutate({ autoSessionWeeks })}
+              />
+              <SwitchSetting
+                id="setting-mark-time-off"
+                label="Mark sessions during time off"
+                help={SETTINGS_HELP.markTimeOffSessions}
+                description="Sessions made while their therapist is on approved time off get the “Therapist time off” status, so you can decide who covers them."
+                on={settings.data.markTimeOffSessions}
+                disabled={save.isPending}
+                onChange={(markTimeOffSessions) => save.mutate({ markTimeOffSessions })}
+              />
+            </>
           )}
         </CardContent>
       </Card>

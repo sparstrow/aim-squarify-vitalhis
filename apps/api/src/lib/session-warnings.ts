@@ -4,6 +4,7 @@ import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { coveredStaffSql, sessionTypeSql } from './session-type.ts';
+import { therapistOffSql, timeOffStateSql } from './time-off-sessions.ts';
 
 /**
  * Warnings for sessions already in Clockify: the same checks as draft sessions (`checkDrafts`), run on
@@ -95,7 +96,31 @@ export async function sessionWarnings(
   }));
   const out = await checkDrafts(q, ws, timeZone, sessions);
   for (const id of await coverageAgain(q, rows.map((r) => r.id), rules, timeZone)) out.get(id)?.push({ kind: 'coverage_again' });
+  for (const [id, kind] of await timeOffWarnings(q, where, params, rules)) out.set(id, [...(out.get(id) ?? []), { kind }]);
   return out;
+}
+
+/**
+ * Sessions ahead marked as their therapist's time off (cancelled for every other check): nobody decided
+ * yet what happens, or the therapist has no time off then (a week copied in Clockify, or time off removed).
+ */
+async function timeOffWarnings(q: DbClient, where: string, params: readonly unknown[], rules: NameRules): Promise<[string, 'time_off_undecided' | 'not_time_off'][]> {
+  const { rows } = await q.query<{ id: string; away: boolean; undecided: boolean }>(
+    `SELECT x.id, x.away, x.undecided FROM (
+       SELECT e.id, ${timeOffStateSql('e', rules)} = 'undecided' AS undecided,
+              EXISTS (SELECT 1 FROM staff_time_off t
+                       WHERE t.staff_id = st.id AND t.deleted_at IS NULL AND t.status <> 'declined' AND l.at::date BETWEEN t.starts_on AND t.ends_on
+                         AND (NOT EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id)
+                              OR EXISTS (SELECT 1 FROM staff_time_off_hours h WHERE h.time_off_id = t.id AND l.at < l.at::date + h.end_time AND l.till > l.at::date + h.start_time))) AS away
+         FROM clockify_time_entries e
+         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
+         CROSS JOIN LATERAL (SELECT e.start_at AT TIME ZONE $2 AS at, e.end_at AT TIME ZONE $2 AS till) l
+        WHERE e.workspace_id = ANY($1::text[]) AND e.deleted_in_source_at IS NULL AND e.end_at IS NOT NULL AND e.start_at > now()
+          AND ${therapistOffSql('e', rules)} AND ${where}) x
+      WHERE x.undecided OR NOT x.away`,
+    params as unknown[],
+  );
+  return rows.map((r) => [r.id, r.away ? 'time_off_undecided' : 'not_time_off']);
 }
 
 /**

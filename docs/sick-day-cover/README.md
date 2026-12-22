@@ -1,13 +1,14 @@
 # Sick-day cover
 
 ## Overview
-Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. It only looks: nothing is booked, moved or cancelled.
+Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. By itself it only looks. A session marked **Therapist time off** with nothing decided has a **Decide** button, which books the cover or the new day, or records that the family declined ([sessions during time off](../therapist-time-off/README.md)).
 
 **Above the sessions:**
 - How many sessions need cover, and how many have nobody free.
 - The therapist's own time off recorded for the day, or a note that none is, with a link to their Time off tab (recording it keeps them off other people's lists).
 - **Also off:** the others with time off that day, approved or asked for.
 - **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
+- **Decided:** their sessions marked "Therapist time off" that are covered, moved or declined, and how.
 - How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
 
 **The sessions listed:**
@@ -58,7 +59,7 @@ Shared: `packages/shared/src/cover.ts`.
 - Time off is shown as who, which hours and whether it's approved: no kind or note.
 
 ## Notes
-- **Not built:** moving the session to the person picked. Clockify can't change who a time entry belongs to, so it would mean creating a new entry and deleting the old one.
+- Sessions that aren't marked as time off are still changed by hand.
 - Each session is checked on its own: the same free person can be listed for two sessions at once.
 - Room space and travel aren't checked.
 - A dyad suggestion looks one move deep: it doesn't chain further swaps.

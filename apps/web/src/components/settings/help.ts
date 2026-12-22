@@ -141,6 +141,20 @@ export const SETTINGS_HELP = {
     body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
   },
+  therapistOffStatus: {
+    title: 'Therapist time off status',
+    body: 'The exact Session Status name for a session its therapist is away for. It stays on the calendar, isn’t billed, and shows who covers it.',
+    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, sessions can’t be marked and the pop-up says so.',
+  },
+  therapistCancelStatuses: {
+    title: 'Therapist cancelled: statuses starting with',
+    body: 'When a covering session gets one of these, its therapist couldn’t come, so the client needs someone again: the original session goes back to “Needs a decision”. Any other cancellation counts as the family’s.',
+  },
+  markTimeOffSessions: {
+    title: 'Mark sessions during time off',
+    body: 'Make sessions ahead, and publishing a week, also make the sessions of a therapist who is on approved time off. With this on, those get the status “Therapist time off”: not billed, and waiting for you to decide who covers them.',
+    note: 'Off: they’re made as normal sessions with a warning. Time off still waiting for approval never marks anything; when it’s approved, a pop-up offers to.',
+  },
   regularWeeks: {
     title: 'Regular without a standing session',
     body: 'On a therapist’s Clients tab, a client with a standing session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',

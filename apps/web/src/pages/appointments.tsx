@@ -75,6 +75,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
 import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
+import { outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
@@ -1031,7 +1032,16 @@ export function AppointmentsPage() {
       case 'room':
         return <NotSetBadge value={a.room} />;
       case 'status':
-        return <SessionStatusBadge status={a.status} />;
+        return a.timeOff ? (
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <SessionStatusBadge status={a.status} />
+            <span className={cn('max-w-full truncate text-xs', outcomeTone(a.timeOff))} title={outcomeText(a.timeOff, a.startAt)}>
+              {outcomeText(a.timeOff, a.startAt)}
+            </span>
+          </span>
+        ) : (
+          <SessionStatusBadge status={a.status} />
+        );
       case 'type':
         return <SessionTypeBadge t={a} />;
       case 'billable':
@@ -1669,6 +1679,7 @@ export function AppointmentsPage() {
                   id={openId}
                   onClose={() => setOpenId(null)}
                   onEdit={() => setEditingId(openId)}
+                  onOpen={setOpenId}
                 />
               )}
             </div>

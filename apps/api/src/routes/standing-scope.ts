@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import {
   canAll,
+  isTherapistOff,
   type AppointmentDetail,
   type AppointmentSeries,
   type ClinicSettings,
@@ -34,6 +35,8 @@ import { bookedOfEntry, loadBooked, relinkBooked } from '../lib/booked-series.ts
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { loadSessionTypes, standingTherapist, type TypeLabels } from '../lib/session-type.ts';
 import { rowStatus } from '../lib/session-status.ts';
+import { followReplacement } from '../lib/time-off-sessions.ts';
+import { unmarkOff } from './time-off-sessions.ts';
 import {
   changeStandingFrom,
   clockOf,
@@ -103,6 +106,8 @@ export interface EditKit {
   tags(workspaceId: string): Promise<{ id: string; name: string }[]>;
   /** The clinic's Session Type options in Clockify. */
   typeLabels(workspaceId: string): Promise<TypeLabels>;
+  /** The status new sessions get. */
+  defaultStatus(workspaceId: string): Promise<string | null>;
   /** Refuses (audited) a session that is locked or changed in Clockify since the last sync. */
   preflight(req: FastifyRequest, row: EntryRow): Promise<void>;
   detail(req: FastifyRequest, row: EntryRow, settings: ClinicSettings): Promise<AppointmentDetail>;
@@ -235,6 +240,8 @@ export function createStandingScope(kit: EditKit) {
   async function recreate(req: FastifyRequest, row: EntryRow, target: Target, staffId: string, extra: Record<string, unknown>): Promise<{ status: 'updated'; row: EntryRow; oldKept: boolean }> {
     await requirePermission(db, 'appointments.create')(req);
     await requirePermission(db, 'appointments.delete')(req);
+    // The old therapist's time off doesn't go with it: for someone else it's a normal session.
+    if (isTherapistOff(target.status, await loadNameRules(db))) target = unmarkOff(row, await kit.defaultStatus(row.workspace_id), target);
     const { rows } = await db.query<{ id: string; name: string; clockify_user_id: string }>(
       `SELECT id, name, clockify_user_id FROM staff WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND active`,
       [staffId, row.workspace_id],
@@ -303,6 +310,7 @@ export function createStandingScope(kit: EditKit) {
     if (res.status === 'failed') throw new HttpError(res.code === 'clockify_failed' ? 502 : 409, res.code, res.message);
     // The new session takes the old one's place, so its notes go with it.
     await withTransaction(db, async (tx) => {
+      await followReplacement(tx, row.id, res.id);
       const { rowCount } = await tx.query(`UPDATE notes SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
       if (rowCount) await writeAudit(tx, { ...auditContext(req), action: 'notes.moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: rowCount, from: row.id } });
     });

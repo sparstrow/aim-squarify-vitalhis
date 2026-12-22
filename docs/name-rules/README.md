@@ -24,7 +24,7 @@ Matching ignores case and punctuation: everything that isn't a letter or digit c
 The defaults are exactly what the code read before, so nothing changed for the clinic when this shipped. (One small difference: a service starting "Cancellation" but not "Cancellation fee" now gets its setting read like any other service.)
 
 ## Data model
-`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, and `holidayStatus` in migration 0064), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
+`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, `holidayStatus` in migration 0064, and `therapistOffStatus` and `therapistCancelStatuses` in migration 0089), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
 
 Shared (`packages/shared/src/name-rules.ts`): `NameRules`, `DEFAULT_NAME_RULES`, `normName`, `isAssistantService(name, rules)`, `isCancelledSession(service, tags, rules, status)`, `shownStatus(session, rules)`, `SESSION_STATUS_KINDS`, `isFeeService(name, rules)`, `sessionSetting(service, tags, rules)`. Every helper takes the rules explicitly: there is no fixed name left in code.
 

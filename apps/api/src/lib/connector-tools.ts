@@ -51,6 +51,7 @@ import {
   type StandingListResponse,
   type TimeOff,
   type TimeOffList,
+  cancelledStatusNames,
   notEnded,
   notOfferedText,
   SESSION_TYPE_LABELS,
@@ -154,6 +155,8 @@ const shownSession = (config: Config, a: Appointment) => ({
   ...(a.recurring ? { recurring: true } : {}),
   ...(a.type ? { sessionType: SESSION_TYPE_LABELS[a.type] } : {}),
   ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
+  // Its therapist is away: what was decided, and who has it instead.
+  ...(a.timeOff ? { therapistTimeOff: { decision: a.timeOff.state, ...(a.timeOff.by ? { with: a.timeOff.by.staffName, startAt: a.timeOff.by.startAt } : {}) } } : {}),
 });
 
 // ─── Warnings that hold a save back ───
@@ -261,7 +264,7 @@ async function plannedReasons({ db, config }: ToolContext, clientId: string, sid
       [clientId, on, today],
     ),
   ]);
-  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, cancelledStatusNames(rules))).length;
   const where = side === 'after' ? `after ${on}` : side === 'before' ? `before ${on}` : 'ahead';
   return [
     live > 0 && `Booked sessions ${where}: ${live}`,
@@ -284,7 +287,7 @@ async function madeReasons({ db, config }: ToolContext, standingId: string, afte
       [standingId, after, config.clockify.workspaceIds, config.timeZone],
     ),
   ]);
-  const booked = rows.filter((r) => r.booked && !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  const booked = rows.filter((r) => r.booked && !startsWithAny(r.session_status, cancelledStatusNames(rules))).length;
   const drafts = rows.filter((r) => !r.booked).length;
   return [booked > 0 && `Booked sessions already made from it: ${booked}`, drafts > 0 && `Draft sessions already made from it: ${drafts}`].filter((x): x is string => !!x);
 }
@@ -309,7 +312,7 @@ async function awayReasons({ db, config }: ToolContext, clientId: string, t: { s
       [clientId, from, to, clinicToday(config.timeZone)],
     ),
   ]);
-  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
+  const live = booked.rows.filter((r) => !startsWithAny(r.session_status, cancelledStatusNames(rules))).length;
   return [live > 0 && `Booked sessions while they’re away: ${live}`, drafts.rows[0]!.n > 0 && `Draft sessions while they’re away: ${drafts.rows[0]!.n}`].filter((x): x is string => !!x);
 }
 
@@ -351,7 +354,7 @@ async function outsideReasons({ db, config }: ToolContext, schedule: AgreedSched
     ),
   ]);
   const live = booked.rows.filter((r) => {
-    if (startsWithAny(r.session_status, settings.nameRules.cancelledStatuses)) return false;
+    if (startsWithAny(r.session_status, cancelledStatusNames(settings.nameRules))) return false;
     const s = localSpan(r.start_at, r.end_at, config.timeZone);
     return breaks(s.date, s.startMin, s.endMin);
   }).length;

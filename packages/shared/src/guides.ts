@@ -826,6 +826,7 @@ export const GUIDES: Guide[] = [
       { when: 'A new standing session is added after the weeks were made', shows: 'The next run adds it to every week that’s already made, and creates it in Clockify.' },
       { when: 'You deleted or cancelled a session the job made', shows: 'It never comes back: the job remembers every session it made, even one you removed.' },
       { when: 'A session was already in Clockify (for example a weekly series)', shows: 'It isn’t created twice; it counts as linked.' },
+      { when: 'The therapist is on approved time off', shows: 'The session is made with the status “Therapist time off”, not billed, so you can decide who covers it (Settings → Mark sessions during time off).' },
       { when: 'A day is a clinic holiday or the client is away', shows: 'No session is made that day. If the holiday or time off is removed later, the next run adds it.' },
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing standing sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
@@ -1280,7 +1281,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Cover a sick day',
     summary:
-      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. It only looks: you make the change yourself.',
+      'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off” you can decide right there; for the others you make the change yourself.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
     prereqs: [
       { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: only people who work then and offer the service are suggested.' },
@@ -1306,7 +1307,7 @@ export const GUIDES: Guide[] = [
         text: 'Book the session with Session type Coverage. When you look again, it’s under Already covered, with who has it.',
         shot: { src: 'cover-covered.png', caption: 'The day’s only session is already covered.' },
       },
-      { text: 'Record the sick call as time off (Record it, under the top line). That person then isn’t suggested for anyone else’s sessions that day.' },
+      { text: 'Better still, record the sick call as time off first (Record it, under the top line). Its sessions are then marked, each gets a Decide button here, and that person isn’t suggested for anyone else’s sessions that day.' },
     ],
     situations: [
       { when: 'Someone has covered this client before', shows: '“Covered them 3 times, last Dec 8” beside their name: the family already knows them.' },
@@ -1321,6 +1322,52 @@ export const GUIDES: Guide[] = [
       { when: 'Standing sessions that day aren’t booked or drafted', shows: 'A line saying how many, with a link to Standing sessions. Book or draft the day to see them here.' },
       { when: 'The session’s service isn’t one of yours', shows: 'A message on that session: set its service in Appointments, then look again.' },
       { when: 'You don’t have Plan schedules', shows: 'Sick-day cover isn’t in the sidebar, and the page says you don’t have access.' },
+    ],
+  },
+  {
+    id: 'therapist-time-off',
+    area: 'Scheduling',
+    title: 'Sort out sessions while a therapist is away',
+    summary:
+      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. The tile then shows who has it, and changes by itself if the cover changes.',
+    who: 'Scheduling team, admins and owners (anyone who can edit and book appointments)',
+    prereqs: [
+      { text: 'Clockify’s Session Status field has the option “Therapist time off”. Without it, sessions can’t be marked.' },
+      { guide: 'time-off-requests', text: 'The time off is entered and ready to approve.' },
+    ],
+    steps: [
+      {
+        text: 'Approve the time off. If sessions are booked then, a pop-up lists them. Leave them ticked and click Approve and mark: they stay on the calendar, aren’t billed, and wait for you. Untick one that is going ahead anyway.',
+        shot: { src: 'off-mark.png', caption: 'Approving time off with two sessions booked that day.' },
+      },
+      {
+        text: 'Sessions the app makes later for those days (Make sessions ahead, or publishing a week) are marked by themselves. You can switch this off: Settings → Scheduling rules → Mark sessions during time off.',
+      },
+      {
+        text: 'Look at the therapist’s day on the calendar. An amber dashed tile still needs a decision; the others say what was decided.',
+        shot: { src: 'off-tiles.png', caption: 'One day off: two sessions covered, one moved, one declined, and one still to decide.' },
+      },
+      {
+        text: 'Ask the family. Then click the tile and Decide. For cover, pick who takes it (people who are free then come first) and change the day or start if it suits them better. Click Book cover.',
+        shot: { src: 'off-decide.png', caption: 'Booking Leo to cover the session at the same time.' },
+      },
+      {
+        text: 'If the family would rather wait, choose Move it to another day and pick the new time with their own therapist. If they don’t want cover at all, choose The family doesn’t want cover: nothing is booked and there’s no fee.',
+      },
+      {
+        text: 'To do a whole day at once, open Find cover on the time off. Sessions still to decide have a Decide button, and Decided lists the rest.',
+        shot: { src: 'off-cover-page.png', caption: 'Sick-day cover: four sessions decided, and one to go.' },
+      },
+    ],
+    situations: [
+      { when: 'The cover is moved, or given to someone else', shows: 'The away therapist’s tile shows the new time or name by itself.' },
+      { when: 'The covering therapist can’t come (status Therapist Cancellation), or their session is deleted', shows: '“Cover fell through, needs a decision”: the tile turns amber again.' },
+      { when: 'The family cancels after agreeing to cover', shows: '“Family cancelled the cover”. Your usual cancellation rules apply to the covering session.' },
+      { when: 'Someone booked the cover as a normal Coverage session at the same time', shows: 'It’s found by itself: the tile says who covers.' },
+      { when: 'The time off is removed, shortened or moved back to waiting', shows: 'A pop-up offers to put the marked sessions back to normal, billing included. Ones somebody else already has start unticked; if you put one back, cancel the other.' },
+      { when: 'You try to change the therapist on a marked session', shows: 'There’s no Therapist field: use Decide, so the away therapist’s session stays where it was.' },
+      { when: 'You start a draft from last week', shows: 'The session is back with its own therapist, and the cover isn’t repeated.' },
+      { when: 'A week was duplicated in Clockify', shows: 'The status is copied too. Those sessions get the warning “Marked as therapist time off, but they aren’t away then”: set their status back.' },
     ],
   },
   {
@@ -1539,14 +1586,14 @@ export const GUIDES: Guide[] = [
         shot: { src: 'time-off-requests.png', caption: 'Requests waiting: two sent at short notice, one with sessions booked on those days.' },
       },
       {
-        text: 'Sort out the sessions booked during approved time off: click Find cover to see who could take each one, or move or cancel them. The badge counts down as they’re covered.',
-        shot: { src: 'time-off-covered.png', caption: 'One session is covered, and one still needs someone.' },
+        text: 'Approving asks what to do with the sessions booked then, and marks them “Therapist time off”. Afterwards click Find cover to decide each one. The badge counts what’s left. See Sort out sessions while a therapist is away.',
+        shot: { src: 'time-off-covered.png', caption: 'Three sessions are covered or moved, one was declined, and one still needs a decision.' },
       },
     ],
     situations: [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
-      { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. Approving doesn’t move them; reassign or cancel them yourself.' },
-      { when: 'Someone else covers some of them', shows: '“2 sessions still booked, 3 covered”, and “All 5 sessions covered” in green once none are left.' },
+      { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
+      { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 declined”, and green once none are left.' },
       { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },
@@ -1577,7 +1624,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'owner-ok-calendar.png', caption: 'Staff view: an amber dashed “Time off requested” next to approved time off in red.' },
       },
       {
-        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). Move or cancel any sessions booked during approved time off.',
+        text: 'When the owner answers, click Approve (it turns red on the calendars as Time off) or Decline (it moves to Past and declined and leaves the calendars). If sessions are booked then, approving lists them and marks the ticked ones “Therapist time off”, ready for you to decide who covers them.',
         shot: { src: 'owner-ok-approved.png', caption: 'Approved and listed under Now and upcoming. The vacation below was asked for weeks earlier, so it has no short-notice badge.' },
       },
       {
