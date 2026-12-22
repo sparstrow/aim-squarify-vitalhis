@@ -566,8 +566,15 @@ describe('changing the therapist', () => {
     const [a] = await made('THER1');
     fake.creates = [];
     fake.deleted = [];
+    await t.app.inject({ method: 'POST', url: `/api/notes/appointment/${a!.id}`, headers: owner, payload: { body: 'Bring the swing' } });
     const res = await edit('THER1', a!, { date: a!.date, start: a!.start }, { staffId: ben }, owner);
     expect(res.statusCode).toBe(200);
+    // Its notes follow it to the new session.
+    const newId = (res.json() as { id: string }).id;
+    const notes = (await t.app.inject({ method: 'GET', url: `/api/notes/appointment/${newId}`, headers: owner })).json().notes as { body: string }[];
+    expect(notes.map((n) => n.body)).toEqual(['Bring the swing']);
+    const { rows: moved } = await t.db.query(`SELECT entity_id, metadata FROM audit_log WHERE action = 'notes.moved'`);
+    expect(moved).toEqual([{ entity_id: newId, metadata: { count: 1, from: a!.id } }]);
     expect((res.json() as { id: string }).id).not.toBe(a!.id);
     expect(fake.creates.map((c) => c.userId)).toEqual(['u-ben']);
     expect(fake.deleted).toEqual([a!.clockify_id]);
