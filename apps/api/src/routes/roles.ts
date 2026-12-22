@@ -80,6 +80,7 @@ export async function rolesRoutes(app: FastifyInstance, { config, db }: { config
   // Reading the roles also backs the invite form on staff profiles, so it only needs users.manage;
   // the Roles & access page and every change need Settings access too.
   const view = requirePermission(db, 'users.manage');
+  const look = requirePermission(db, ['users.manage', 'settings.read']);
   const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
 
   async function refuse(req: FastifyRequest, role: Role, code: string, message: string): Promise<never> {
@@ -87,7 +88,7 @@ export async function rolesRoutes(app: FastifyInstance, { config, db }: { config
     throw new HttpError(403, code, message);
   }
 
-  app.get('/api/roles', { preHandler: view }, async () => loadRoles(db));
+  app.get('/api/roles', { preHandler: look }, async () => loadRoles(db));
 
   app.post(
     '/api/roles/export',

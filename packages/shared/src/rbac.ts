@@ -31,7 +31,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   accountant: 'Billing.',
   scheduler: 'Front desk and scheduling coordinator.',
   staff: 'Therapists.',
-  assistant: 'A program that signs in with an API key, such as the AI assistant. Scheduling only.',
+  assistant: 'A program that signs in with an API key, such as the AI assistant. Never changes Settings or deletes.',
 };
 
 export const PERMISSIONS = [
@@ -54,6 +54,8 @@ export const PERMISSIONS = [
   'time_off.request',
   /** Approve or decline time off requests. */
   'time_off.approve',
+  /** See everyone's time off and hours requests without deciding them. Only for the Assistant role. */
+  'time_off.read',
   'clockify.sync',
   /** Scheduling assistant: clients' agreed schedules (goals), standing sessions and weekly drafts. */
   'schedule.plan',
@@ -69,6 +71,8 @@ export const PERMISSIONS = [
   'users.manage',
   /** The whole Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Owner and Admin only. */
   'settings.access',
+  /** Look at Settings (users, roles, notifications, scheduled jobs) without changing anything. Only for the Assistant role. */
+  'settings.read',
   /** Download tables as Excel files. */
   'data.export',
   /** Ask VitalHIS: the read-only AI chat. It answers from what the person can already see. */
@@ -116,6 +120,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'For the staff member their account is linked to. Requests wait for approval.',
   },
   'time_off.approve': { group: 'time_off', label: 'Approve time off', hint: 'Approve or decline requests. Sees everyone’s requests.' },
+  'time_off.read': { group: 'time_off', label: 'View time off requests', hint: 'Sees everyone’s requests, without approving or declining. For the Assistant role.' },
   'schedule.plan': {
     group: 'scheduling',
     label: 'Plan schedules',
@@ -139,6 +144,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Settings access',
     hint: 'Open the Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Only Owners and Admins.',
   },
+  'settings.read': { group: 'admin', label: 'View Settings', hint: 'Users, roles, notification settings and scheduled jobs, without changing them. For the Assistant role.' },
   'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
   'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download tables as Excel files. Each download is in the audit log.' },
   'ai_chat.use': {
@@ -160,6 +166,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'billing.read': ['billing.status'],
   'billing.edit': ['billing.read', 'billing.status'],
   'time_off.approve': ['staff.read'],
+  'time_off.read': ['staff.read'],
   'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
   'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
   // The Access section and invites live on staff profiles.
@@ -191,16 +198,28 @@ const SCHEDULER: readonly Permission[] = [
   'billing.status',
 ];
 
-/** Everything (seeing all sessions makes appointments.read_own moot). The owner always holds this. */
-export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
+/** View-only versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
+export const VIEW_ONLY_OF = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve' } as const satisfies Partial<Record<Permission, Permission>>;
+const ASSISTANT_ONLY = Object.keys(VIEW_ONLY_OF) as (keyof typeof VIEW_ONLY_OF)[];
+
+/** Whether a role can do what this permission allows, by holding it or the wider one that includes it. */
+export const covers = (granted: readonly Permission[], p: Permission): boolean =>
+  granted.includes(p) || (p in VIEW_ONLY_OF && granted.includes(VIEW_ONLY_OF[p as keyof typeof VIEW_ONLY_OF]));
+
+/** Everything (seeing all sessions makes appointments.read_own moot, and so on). The owner always holds this. */
+export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own' && !(p in VIEW_ONLY_OF));
 
 /** Billing: whether sessions are billable, and dollar values. */
 export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
 
 /** What a role can never be given, whatever is ticked. */
 export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
-  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access'],
-  // Never more than an API key can carry, so this role can't be given users, settings or dollar values.
+  admin: ASSISTANT_ONLY,
+  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access', ...ASSISTANT_ONLY],
+  accountant: ASSISTANT_ONLY,
+  scheduler: ASSISTANT_ONLY,
+  staff: ASSISTANT_ONLY,
+  // Never more than an API key can carry, so this role can look at Settings but never change them.
   assistant: ALL_PERMISSIONS.filter((p) => !(API_KEY_PERMISSIONS as readonly Permission[]).includes(p)),
 };
 
@@ -213,8 +232,11 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
-  // No delete (sessions are cancelled by status) and no standing sessions until the owner ticks them.
-  assistant: ['appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'locations.read', 'billing.status'],
+  // Works on sessions, clients and schedules; only looks at the rest. No delete: sessions are cancelled by status.
+  assistant: normalizePermissions([
+    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'locations.read',
+    'time_off.read', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
+  ]),
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */

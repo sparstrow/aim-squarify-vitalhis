@@ -120,7 +120,9 @@ function auditExportColumns(timeZone: string): XlsxColumn<Row>[] {
 }
 
 export async function auditRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
-  app.get('/api/audit-events', { preHandler: requireAllPermissions(db, ['audit.read', 'settings.access']) }, async (req) => {
+  const look = [requirePermission(db, 'audit.read'), requirePermission(db, ['settings.access', 'settings.read'])];
+
+  app.get('/api/audit-events', { preHandler: look }, async (req) => {
     const { before, limit } = auditListQuerySchema.parse(req.query);
 
     // Keyset pagination: stays fast however large the log grows.
@@ -150,7 +152,7 @@ export async function auditRoutes(app: FastifyInstance, { config, db }: { config
   });
 
   // The Audit log page: any column filtered and sorted. Offset paging over a fixed newest event.
-  app.post('/api/audit-events/query', { preHandler: requireAllPermissions(db, ['audit.read', 'settings.access']) }, async (req) => {
+  app.post('/api/audit-events/query', { preHandler: look }, async (req) => {
     const q = auditQuerySchema.parse(req.body);
     const upTo = q.upTo ?? (await db.query<{ id: string | null }>('SELECT max(id) AS id FROM audit_log')).rows[0]!.id;
     const search = auditSearchSql(q, config.timeZone);

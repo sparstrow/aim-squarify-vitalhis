@@ -212,11 +212,11 @@ describe('connecting', () => {
 });
 
 describe('sessions', () => {
-  it('finds sessions in clinic time, with billable and without notes or amounts', async () => {
+  it('finds sessions in clinic time, with billable and without the session’s notes', async () => {
     const r = await use('find_sessions', { from: SOON, to: SOON });
     expect(r.total).toBe(1);
     expect(r.sessions[0]).toMatchObject({ date: SOON, client: 'Client Alpha (CA)', billable: true });
-    expect(JSON.stringify(r)).not.toMatch(/Private|amount/i);
+    expect(JSON.stringify(r)).not.toMatch(/Private/);
   });
 
   it('books a session as the assistant, set as not billable', async () => {
@@ -278,5 +278,110 @@ describe('clients', () => {
     expect(await use('update_client', { clientId, lastDay: dayAt(20) })).toMatchObject({ saved: true });
     await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
     expect(await use('update_client', { clientId, lastDay: dayAt(5) })).toMatchObject({ saved: true });
+  });
+});
+
+describe('planning', () => {
+  let service: string;
+  const base = () => ({ clientId, serviceId: service, staffId, weekday: 2, start: '10:00', minutes: 60, startsOn: dayAt(1) });
+  const standing = async () => (await use('view', { what: 'client_schedule', id: clientId })).standing as { id: string; endsOn: string | null; start: string }[];
+
+  beforeEach(async () => {
+    await t.db.query(`INSERT INTO services (workspace_id, name, kind) SELECT $1, 'Speech Therapy - Clinic', 'client' WHERE NOT EXISTS (SELECT 1 FROM services WHERE name = 'Speech Therapy - Clinic')`, [WS]);
+    service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    await t.db.query(`INSERT INTO client_services (client_id, service_id, source) SELECT $1, $2, 'user' WHERE NOT EXISTS (SELECT 1 FROM client_services WHERE client_id = $1 AND service_id = $2)`, [clientId, service]);
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE clients SET start_date = NULL, last_day = NULL, care_status = 'active' WHERE id = $1`, [clientId]);
+  });
+
+  it('adds a standing session, but not one with a warning', async () => {
+    expect(await use('add_standing_session', base())).toEqual({ saved: true });
+    expect((await use('add_standing_session', { ...base(), start: '10:30' })).error).toMatch(/^Not saved\. .*double-booked/);
+    expect(await standing()).toHaveLength(1);
+    expect((await use('find_standing_sessions', { search: 'alpha' })).total).toBe(1);
+  });
+
+  it('changes and stops one, unless sessions were already made from it', async () => {
+    await use('add_standing_session', base());
+    const [s] = await standing();
+    const ref = { clientId, standingSessionId: s!.id };
+    expect(await use('change_standing_session', { ...ref, start: '11:00' })).toEqual({ saved: true });
+
+    const { rows } = await t.db.query(`INSERT INTO schedule_weeks (week_start, source) VALUES (date_trunc('week', $1::date)::date, 'empty') RETURNING id`, [SOON]);
+    await t.db.query(
+      `INSERT INTO draft_sessions (week_id, standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, clockify_entry_id) VALUES ($1, $2, $3, $4, $5, $6, '11:00', 60, 'e1')`,
+      [rows[0].id, s!.id, clientId, service, staffId, SOON],
+    );
+    const made = { saved: false, heldBack: true, warnings: ['Booked sessions already made from it: 1'] };
+    expect(await use('change_standing_session', { ...ref, start: '12:00' })).toMatchObject(made);
+    expect(await use('change_standing_session', { ...ref, endsOn: dayAt(5) })).toMatchObject(made);
+    expect(await use('change_standing_session', { ...ref, endsOn: dayAt(12) })).toEqual({ saved: true });
+    expect(await standing()).toMatchObject([{ start: '11:00', endsOn: dayAt(12) }]);
+  });
+
+  it('adds a client’s time off only when nothing is booked then', async () => {
+    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, reason: 'vacation' })).toMatchObject({ saved: false, warnings: ['Booked sessions while they’re away: 1'] });
+    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, start: '00:00', end: '01:00', reason: 'other' })).toEqual({ saved: true });
+    expect(await use('add_client_time_off', { clientId, startsOn: dayAt(40), endsOn: dayAt(44), reason: 'vacation' })).toEqual({ saved: true });
+  });
+});
+
+describe('looking at the rest', () => {
+  it('shows every view the role covers', async () => {
+    const session = await sessionId('e1');
+    const ids: Record<string, string> = { client: clientId, therapist: staffId, session };
+    const tools = (await rpc('tools/list')).json().result.tools as { name: string; inputSchema: { properties: { what: { enum: string[] } } } }[];
+    const views = tools.find((x) => x.name === 'view')!.inputSchema.properties.what.enum;
+    for (const what of views.filter((v) => v !== 'program')) {
+      const id = ids[what.split('_')[0]!];
+      const r = await use('view', { what, ...(id ? { id } : {}), week: '2027-01-04', from: dayAt(0), to: dayAt(7) });
+      expect(r?.error, what).toBeUndefined();
+    }
+    expect((await use('view', { what: 'client_profile' })).error).toBe('Send the client’s id.');
+    expect((await use('view_notes')).notes).toEqual([]);
+    const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });
+    expect(log.events[0]).toMatchObject({ who: DUET.email, result: 'success' });
+  });
+
+  it('can’t change what it only looks at, or delete anything, even with the key directly', async () => {
+    const x = '00000000-0000-0000-0000-000000000000';
+    const refused: ['POST' | 'PUT' | 'PATCH' | 'DELETE', string][] = [
+      ['PUT', '/api/settings'],
+      ['PUT', '/api/roles'],
+      ['POST', '/api/users'],
+      ['PATCH', `/api/users/${x}`],
+      ['PUT', '/api/notification-settings'],
+      ['PUT', '/api/jobs/auto_sessions'],
+      ['POST', '/api/jobs/auto_sessions/run'],
+      ['POST', '/api/holidays'],
+      ['POST', `/api/time-off/${x}/decision`],
+      ['POST', `/api/hours/${x}/decision`],
+      ['PUT', `/api/clients/${clientId}/price-group`],
+      ['PATCH', `/api/services/${x}`],
+      ['PATCH', `/api/staff/${staffId}`],
+      ['PUT', `/api/locations/${x}`],
+      ['POST', `/api/notes/client/${clientId}`],
+      ['POST', `/api/notes/${x}/invalidate`],
+      ['POST', '/api/schedule/weeks/2027-01-04/publish'],
+      ['POST', '/api/audit-events/export'],
+      ['DELETE', `/api/appointments/${x}`],
+      ['POST', '/api/appointments/bulk-delete'],
+      ['POST', '/api/standing-sessions/bulk-delete'],
+      ['DELETE', `/api/clients/${clientId}/standing-sessions/${x}`],
+      ['DELETE', `/api/clients/${clientId}/contacts/${x}`],
+      ['DELETE', `/api/clients/${clientId}/goals/${x}`],
+      ['DELETE', `/api/programs/${x}`],
+      ['DELETE', '/api/schedule/weeks/2027-01-04'],
+    ];
+    for (const [method, url] of refused) {
+      const res = await t.app.inject({ method, url, headers: { authorization: `Bearer ${key}`, ...CSRF }, payload: {} });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
+  });
+
+  it('gives View Settings to no other role', async () => {
+    const owner = await signIn(t, OWNER.email, pw);
+    const res = await t.app.inject({ method: 'PUT', url: '/api/roles', headers: { ...owner, ...CSRF }, payload: { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'settings.read'] } } });
+    expect(res.statusCode).toBe(403);
   });
 });

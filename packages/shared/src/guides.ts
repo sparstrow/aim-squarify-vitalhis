@@ -649,10 +649,10 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Connect Claude as the clinic’s assistant',
     summary:
-      'Claude can look up sessions and clients, book, change and cancel sessions, and edit clients. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
+      'Claude can book, change and cancel sessions, edit clients and plan standing sessions. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
     prereqs: [
-      { text: 'Check that your agreement with the AI provider covers client health information. Claude reads client names, sessions and parents’ contact details.' },
+      { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, sessions, notes and parents’ contact details.' },
       { text: 'Make the assistant’s account and key on the server. The key is shown once. Never paste it into a chat or an email.' },
     ],
     steps: [
@@ -668,10 +668,12 @@ export const GUIDES: Guide[] = [
       { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing and tells you the warnings. Someone on the team makes the change in the app.' },
       { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
-      { when: 'You ask it to change the therapist, a whole series or a standing session', shows: 'It can’t. Do it in the app.' },
+      { when: 'It adds or changes a standing session, or adds a client’s time off', shows: 'It’s saved if there are no warnings. If sessions are already booked that it would affect, nothing is saved and Claude tells you how many.' },
+      { when: 'You ask it to change a therapist on a booked session, a whole series, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },
       { when: 'You want it to stop', shows: 'On Users, turn off the assistant’s account. It stops at once.' },
       { when: 'Claude suddenly can’t connect', shows: 'The key may have expired (90 days unless you chose otherwise). Make a new one and add the connector again.' },
+      { when: 'You ticked something new for the Assistant role and Claude still can’t do it', shows: 'The key may be older than that permission. Make a new key.' },
     ],
   },
   {

@@ -62,6 +62,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     label: 'Time off',
     ops: {
       create: { label: 'Request time off (own) or add it to a profile', any: ['staff.edit'], own: 'time_off.request' },
+      read: { label: 'See everyone’s requests', any: ['time_off.approve', 'time_off.read'] },
       update: { label: 'Approve or decline requests', any: ['time_off.approve'] },
     },
   },
@@ -103,7 +104,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     label: 'Accounts & access',
     ops: {
       create: { label: 'Invite people', any: ['users.manage'] },
-      read: { label: 'See who has which access', any: ['users.manage'] },
+      read: { label: 'See who has which access', any: ['users.manage', 'settings.read'] },
       update: { label: 'Change roles, and what each role can do', any: ['users.manage'] },
       delete: { label: 'Turn accounts off, cancel invites', any: ['users.manage'] },
     },

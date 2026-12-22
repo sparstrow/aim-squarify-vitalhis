@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { standingSessionInputSchema } from '@vitalhis/shared';
+import { STANDING_WARNING_LABELS, isWarningNote, standingSessionInputSchema, type AgreedSchedule } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -22,6 +22,14 @@ const rowParams = z.object({
   id: z.string().uuid(),
   standingId: z.string().uuid(),
 });
+
+/** `onlyIfClear`: refuse the save, in the same transaction, when the session would have a warning (the assistant's connector). */
+const saveQuery = z.object({ onlyIfClear: z.stringbool().default(false) });
+
+function needClear(schedule: AgreedSchedule, standingId: string) {
+  const found = schedule.standing.find((s) => s.id === standingId)?.warnings.filter((w) => !isWarningNote(w)) ?? [];
+  if (found.length) throw new HttpError(409, 'has_warnings', `Not saved. ${[...new Set(found.map((w) => STANDING_WARNING_LABELS[w.kind]))].join('; ')}.`);
+}
 
 type Input = z.output<typeof standingSessionInputSchema>;
 
@@ -158,11 +166,14 @@ export async function standingSessionRoutes(app: FastifyInstance, { config, db }
 
   app.post('/api/clients/:id/standing-sessions', { preHandler: plan }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
+    const { onlyIfClear } = saveQuery.parse(req.query);
     const input = standingSessionInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
-      await createStandingSession(tx, req, client, input);
-      return loadSchedule(tx, config, client);
+      const standingId = await createStandingSession(tx, req, client, input);
+      const schedule = await loadSchedule(tx, config, client);
+      if (onlyIfClear) needClear(schedule, standingId);
+      return schedule;
     });
     return reply.code(201).send(result);
   });
@@ -170,11 +181,14 @@ export async function standingSessionRoutes(app: FastifyInstance, { config, db }
   /** Change a standing session. A service no longer taken, or an inactive therapist, may stay as it was. */
   app.put('/api/clients/:id/standing-sessions/:standingId', { preHandler: plan }, async (req) => {
     const { id, standingId } = rowParams.parse(req.params);
+    const { onlyIfClear } = saveQuery.parse(req.query);
     const input = standingSessionInputSchema.parse(req.body);
     return withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
       await updateStandingSession(tx, req, client, standingId, () => input);
-      return loadSchedule(tx, config, client);
+      const schedule = await loadSchedule(tx, config, client);
+      if (onlyIfClear) needClear(schedule, standingId);
+      return schedule;
     });
   });
 
