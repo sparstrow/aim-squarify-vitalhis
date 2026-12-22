@@ -63,6 +63,7 @@ Sessions carry `timeOff` and `insteadOf` in the calendar, the appointments list 
 - Someone who can approve time off but not edit sessions gets no pop-up; the sessions then show the time off warning.
 
 ## Notes
+- The assistant can list the sessions that need a decision, look for cover and decide (`find_sessions`, `find_cover`, `decide_time_off_session` in the [assistant connector](../assistant-connector/README.md)). A cover or move with a warning is held back.
 - The status stays in Clockify's own totals: the away therapist's hours still appear there, non-billable.
 - "This and following" on a standing session leaves marked sessions alone, like cancelled ones.
 - Not built: cancelling the cover automatically when a session is put back.

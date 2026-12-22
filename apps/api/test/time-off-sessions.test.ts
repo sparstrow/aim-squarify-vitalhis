@@ -3,6 +3,7 @@ import type { AppointmentDetail, AppointmentsResponse, CalendarResponse, ClinicS
 import { DEFAULT_NAME_RULES } from '@vitalhis/shared';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../src/clockify/client.ts';
 import { createUser } from '../src/users/create.ts';
+import { createApiKey } from '../src/auth/api-keys.ts';
 import { addDaysIso } from '../src/lib/agreed-schedule.ts';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { fillWeek, nextMonday, runAutoSessions } from '../src/lib/auto-sessions.ts';
@@ -391,5 +392,97 @@ describe('making sessions ahead', () => {
     await addOff(addDaysIso(M, 22));
     await runAutoSessions({ db: t.db, config: t.config, clockify: fake as unknown as ClockifyClient }, { triggeredBy: null });
     expect(await clockify((await made())[3]!)).toMatchObject({ billable: true, status: 'Completed' });
+  });
+});
+
+describe('through the assistant’s connector', () => {
+  let key: string;
+  const use = async (name: string, args: object) => {
+    const r = await t.app.inject({ method: 'POST', url: '/api/mcp', headers: { authorization: `Bearer ${key}` }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
+    const { result, error } = r.json();
+    if (error) return { error: error.message as string };
+    return result.isError ? { error: result.content[0].text as string } : JSON.parse(result.content[0].text);
+  };
+  beforeAll(async () => {
+    await createUser(t.db, { email: 'helper@example.test', name: 'Helper', role: 'assistant', password: pw }, { userId: null, via: 'cli' });
+    key = (await createApiKey(t.db, { email: 'helper@example.test', name: 'Helper' })).key;
+  });
+
+  it('finds what needs a decision and who is free, then books the cover', async () => {
+    const { id } = await marked();
+    await book(W, '13:00', {}, 'Ben', 'p2');
+    const open = await use('find_sessions', { from: W, to: W, needsDecision: true });
+    expect(open).toMatchObject({ total: 1, sessions: [{ sessionId: id, therapist: 'Ann', therapistTimeOff: { decision: 'undecided' } }] });
+    // Ben and Cat work that day and offer the service; Cat has another client at the same time.
+    const service = (await t.db.query<{ id: string }>(`SELECT id FROM services WHERE name = 'OT - Clinic'`)).rows[0]!.id;
+    for (const n of ['Ben', 'Cat']) {
+      const blocks = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: '08:00', end: '18:00', location: null }));
+      expect((await send('PUT', `/api/staff/${staff[n]}/services`, { services: [{ id: service }] })).statusCode).toBe(200);
+      expect((await send('PUT', `/api/staff/${staff[n]}/availability/from-date`, { startsOn: W, endsOn: null, label: null, blocks })).statusCode).toBe(200);
+    }
+    await book(W, '09:00', {}, 'Cat', 'p2');
+    const day1 = await use('find_cover', { staffId: staff.Ann, date: W });
+    expect(day1.sessions).toMatchObject([{ sessionId: id, needsDecision: true, start: '09:00', client: 'Client One' }]);
+    expect(day1.sessions[0].canCover).toMatchObject([{ staffId: staff.Ben, name: 'Ben', group: 'fits' }, { name: 'Cat', group: 'almost', problems: [{ kind: 'booked' }] }]);
+
+    // Ben has another client at 13:00: held back, and nothing is booked.
+    const before = fake.entries.size;
+    const held = await use('decide_time_off_session', { sessionId: id, decision: 'cover', staffId: staff.Ben, start: '13:00' });
+    expect(held).toMatchObject({ saved: false, heldBack: true, warnings: ['The therapist already has a session then'] });
+    expect(fake.entries.size).toBe(before);
+    expect((await state(id))!.state).toBe('undecided');
+
+    const r = await use('decide_time_off_session', { sessionId: id, decision: 'cover', staffId: staff.Ben });
+    expect(r).toMatchObject({ saved: true, session: { sessionId: id, status: OFF, therapistTimeOff: { decision: 'covered', newSession: { therapist: 'Ben', date: W, start: '09:00', end: '10:00' } } } });
+    const cover = r.session.therapistTimeOff.newSession.sessionId;
+    expect(await clockify(cover)).toMatchObject({ user: 'u-Ben', billable: true, type: 'Coverage' });
+    expect((await detail(cover)).coveringFor?.name).toBe('Ann');
+    expect(await use('find_sessions', { from: W, to: W, needsDecision: true })).toMatchObject({ total: 0 });
+    expect((await use('find_sessions', { from: W, to: W, sessionType: 'coverage' })).sessions).toMatchObject([{ sessionId: cover, sessionType: 'Coverage', coveringFor: 'Ann', insteadOf: { sessionId: id, therapist: 'Ann', start: '09:00' } }]);
+    expect((await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).error).toMatch(/already has this session/);
+  });
+
+  it('moves one to another day, or notes that the family declined and takes it back', async () => {
+    const { id } = await marked();
+    expect((await use('decide_time_off_session', { sessionId: id, decision: 'move' })).error).toMatch(/another day or time/);
+    expect((await use('decide_time_off_session', { sessionId: id, decision: 'cover' })).error).toMatch(/who covers/);
+    // Another time that same day is still in the time off.
+    expect(await use('decide_time_off_session', { sessionId: id, decision: 'move', start: '15:00' })).toMatchObject({ heldBack: true, warnings: ['The therapist is on time off'] });
+    expect(await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'declined' } } });
+    expect(await use('decide_time_off_session', { sessionId: id, decision: 'undecided' })).toMatchObject({ session: { therapistTimeOff: { decision: 'undecided' } } });
+    const r = await use('decide_time_off_session', { sessionId: id, decision: 'move', date: day(2), start: '15:00' });
+    expect(r).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'moved', newSession: { therapist: 'Ann', date: day(2), start: '15:00' } } } });
+    expect(await clockify(r.session.therapistTimeOff.newSession.sessionId)).toMatchObject({ user: 'u-Ann', type: 'One-time' });
+    const plain = await book(day(3), '09:00');
+    expect((await use('decide_time_off_session', { sessionId: plain, decision: 'declined' })).error).toMatch(/isn’t marked/);
+  });
+
+  it('sets a session’s type and who is covered, when booking and after', async () => {
+    const one = (await t.db.query<{ id: string }>(`SELECT id FROM clients WHERE clockify_project_id = 'p1'`)).rows[0]!.id;
+    expect((await use('get_booking_options', { clientId: one })).sessionTypes).toEqual(['one_time', 'coverage']);
+    const r = await use('add_sessions', { clientId: one, staffId: staff.Ben, serviceId: 'tot', sessions: [{ date: day(1), start: '09:00', end: '10:00' }], sessionType: 'coverage', coveringForStaffId: staff.Ann });
+    expect(r).toMatchObject({ saved: true, created: 1 });
+    const id = r.sessions[0].sessionId;
+    expect(await detail(id)).toMatchObject({ type: 'coverage', coveringFor: { name: 'Ann' } });
+    expect(await use('change_session', { sessionId: id, coveringForStaffId: staff.Cat })).toMatchObject({ session: { sessionType: 'Coverage', coveringFor: 'Cat' } });
+    const changed = await use('change_session', { sessionId: id, sessionType: 'one_time' });
+    expect(changed.session.sessionType).toBe('One-time');
+    expect(changed.session.coveringFor).toBeUndefined();
+    expect((await use('change_session', { sessionId: id, sessionType: 'standing' })).error).toMatch(/sessionType/);
+  });
+
+  it('says when changed time off leaves sessions marked', async () => {
+    const { off } = await marked();
+    const r = await use('save_therapist_time_off', { staffId: staff.Ann, timeOffId: off, startsOn: day(1), endsOn: day(1) });
+    expect(r).toMatchObject({ approvalNeededAgain: true, warnings: ['Sessions still marked as therapist time off from before this change, to check in VitalHIS: 1'] });
+  });
+
+  it('shows a service’s first and last day, but can’t change the services someone offers', async () => {
+    const service = (await t.db.query<{ id: string }>(`SELECT id FROM services WHERE name = 'OT - Clinic'`)).rows[0]!.id;
+    expect((await send('PUT', `/api/staff/${staff.Cat}/services`, { services: [{ id: service, startsOn: day(0), endsOn: day(6) }] })).statusCode).toBe(200);
+    const { therapists } = await use('list_therapists', {});
+    expect(therapists.find((x: { name: string }) => x.name === 'Cat').services).toEqual([`OT - Clinic, from ${day(0)}, until ${day(6)}`]);
+    const direct = await t.app.inject({ method: 'PUT', url: `/api/staff/${staff.Cat}/services`, headers: { authorization: `Bearer ${key}`, 'x-vitalhis-csrf': '1' }, payload: { services: [] } });
+    expect(direct.statusCode).toBe(403);
   });
 });

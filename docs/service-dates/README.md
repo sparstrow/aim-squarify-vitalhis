@@ -38,6 +38,6 @@ Pickers get `serviceIds` plus `serviceDates` (only the services that have a date
 
 ## Notes
 - Notifications are refreshed on each Clockify sync and when a list is saved. One is open per therapist and service; ignoring it covers the sessions known then, and a later session opens a new one.
-- The assistant's connector holds back a booking for a service the therapist doesn't offer, as with any other warning, and `list_therapists` leaves out ended services.
+- The assistant's connector holds back a booking for a service the therapist doesn't offer, as with any other warning, and `list_therapists` leaves out ended services and shows first and last days. It can't change the list, which needs `staff.edit`.
 - One first and one last day per service: when someone starts again, the old dates are replaced. Past sessions show what they did.
 - Tests: `apps/api/test/staff-service-dates.test.ts`.

@@ -48,6 +48,7 @@ No routes of its own. `type` and `coveringFor` (our staff id) are optional on `P
 - Same permissions and audit events as the appointment itself. The audit names the changed fields, never who was covered.
 
 ## Notes
+- The [assistant connector](../assistant-connector/README.md) shows the type and who was covered, and can set both.
 - A published draft with no standing session behind it stays **Not set**.
 - Cancelled coverage doesn't count as coverage given.
 - Knowledge center: *Say if a session is standing, one-time or coverage* (`session-type`).
