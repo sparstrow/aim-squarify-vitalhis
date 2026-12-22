@@ -29,6 +29,7 @@ import {
   type AppointmentsResponse,
   type AuditFilterTree,
   type AuditQueryResponse,
+  type Availability,
   type AvailabilityCheck,
   type AvailabilityCheckMany,
   type ClientAvailability,
@@ -39,6 +40,8 @@ import {
   type LocationsResponse,
   type Permission,
   type ServiceOptions,
+  type ServicePlans,
+  type ServicesResponse,
   type StaffListResponse,
   type StandingListResponse,
 } from '@vitalhis/shared';
@@ -46,6 +49,7 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
 import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso, nextWeekday } from './agreed-schedule.ts';
+import type { ReplacedHours } from './hours-requests.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { clinicToday, localSpan } from './clinic-time.ts';
 import { localInstant } from './standing-scope.ts';
@@ -88,7 +92,7 @@ function tool<S extends z.ZodObject>(t: Omit<ConnectorTool, 'run' | 'input'> & {
 }
 
 /** Calls one of the app's own routes as the same caller. */
-async function call<T>({ app, req }: ToolContext, method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object): Promise<T> {
+async function call<T>({ app, req }: ToolContext, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object): Promise<T> {
   const res = await app.inject({
     method,
     url,
@@ -372,6 +376,7 @@ const VIEWS = {
   price_groups: { about: 'price groups', get: page('/api/price-groups') },
   locations: { about: 'locations, units, rooms and opening hours', get: page('/api/locations') },
   holidays: { about: 'clinic holidays', get: page('/api/holidays') },
+  service_list: { about: 'every service’s id and name, for change_client_service', get: page('/api/services') },
   programs: { about: 'programs and events', get: page('/api/programs') },
   program: { about: 'one program', of: 'program', get: pageOf((x) => `/api/programs/${x}`) },
   proposals: { about: 'every client with a proposed schedule, or waiting for one', get: page('/api/schedule-proposals') },
@@ -451,7 +456,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         startDate: c.startDate,
         lastDay: c.lastDay,
         noticeBeforeChange: c.flags.noticeBeforeChange,
-        services: c.services.map((s) => ({ name: s.name, onHold: !!s.hold, endedOn: s.endedOn })),
+        services: c.services.map((s) => ({ serviceId: s.id, name: s.name, onHold: !!s.hold, endedOn: s.endedOn })),
         contacts: contacts.map(({ id: contactId, ...rest }) => ({ contactId, ...rest })),
       };
     },
@@ -942,6 +947,97 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         throw new ToolError(`Only ${done} of ${changed.size + added.length} were saved. Look at the client’s schedule before trying again. ${err.message}`);
       }
       return { saved: true, changed: changed.size, added: added.length };
+    },
+  }),
+  tool({
+    name: 'change_client_service',
+    title: 'Change the services a client takes',
+    description:
+      'One service at a time. add: they start taking it. pause: until a day, or with no date until someone resumes it. resume: it’s back. end: their last day of it (it stays on their profile as ended). restart: undo an end. remove: only for one added by mistake. Show the person the change and get their yes first. If sessions are still planned that a pause, end or removal affects, nothing is saved.',
+    needs: ['clients.read', 'clients.edit', 'schedule.plan'],
+    readOnly: false,
+    input: z.object({
+      clientId: id,
+      serviceId: id.describe('From get_client, or service_list in view to add one (not the one from get_booking_options)'),
+      action: z.enum(['add', 'pause', 'resume', 'end', 'restart', 'remove']),
+      date: day.optional().describe('pause: the day it’s back. end: the last day.'),
+    }),
+    run: async (ctx, { clientId, serviceId, action, date }) => {
+      const now = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
+      const mine = now.services.find((s) => s.id === serviceId);
+      const ids = now.services.map((s) => s.id);
+      const url = `/api/clients/${clientId}/services`;
+      const one = `${url}/${serviceId}`;
+      const planned = async (path: string, body: object) => {
+        const p = await call<ServicePlans>(ctx, 'POST', `${one}/${path}`, body);
+        return [
+          p.booked > 0 && `Booked sessions of this service then: ${p.booked}`,
+          p.drafts > 0 && `Draft sessions of this service then: ${p.drafts}`,
+          p.standing > 0 && `Standing sessions of this service still running: ${p.standing}`,
+        ].filter((x): x is string => !!x);
+      };
+      const today = clinicToday(ctx.config.timeZone);
+
+      if (action === 'add') {
+        if (mine) throw new ToolError(mine.endedOn ? 'They took this service before and it ended. Use restart.' : 'They already take this service.');
+        const { services } = await call<ServicesResponse>(ctx, 'GET', '/api/services');
+        if (!services.some((s) => s.id === serviceId && s.active && s.kind === 'client')) throw new ToolError('Pick an active client service from service_list.');
+        await call(ctx, 'PUT', url, { serviceIds: [...ids, serviceId] });
+      } else {
+        if (!mine) throw new ToolError('This client doesn’t take this service.');
+        if (action === 'end' && !date) throw new ToolError('Send the last day.');
+        if (action === 'pause' && mine.endedOn) throw new ToolError('This service has ended. Restart it first.');
+        if (action === 'resume' && !mine.hold) throw new ToolError('This service isn’t paused.');
+        if (action === 'restart' && !mine.endedOn) throw new ToolError('This service hasn’t ended.');
+        const warnings =
+          action === 'pause'
+            ? await planned('hold-preview', { until: date ?? null })
+            : action === 'end'
+              ? await planned('end-preview', { endedOn: date })
+              : action === 'remove'
+                ? await planned('end-preview', { endedOn: addDaysIso(today, -1) })
+                : [];
+        if (action === 'remove') {
+          const { goals } = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+          if (goals.some((g) => g.serviceId === serviceId && (!g.endsOn || g.endsOn >= today))) warnings.push('A weekly goal for this service is still running');
+        }
+        if (warnings.length) return heldBack(warnings);
+        if (action === 'pause') await call(ctx, 'PUT', `${one}/hold`, { until: date ?? null });
+        else if (action === 'resume') await call(ctx, 'DELETE', `${one}/hold`);
+        else if (action === 'remove') await call(ctx, 'PUT', url, { serviceIds: ids.filter((x) => x !== serviceId) });
+        else await call(ctx, 'PUT', `${one}/end`, { endedOn: action === 'end' ? date : null });
+      }
+      const after = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
+      return { saved: true, services: after.services.map((s) => ({ serviceId: s.id, name: s.name, onHold: !!s.hold, endedOn: s.endedOn })) };
+    },
+  }),
+  tool({
+    name: 'change_therapist_hours',
+    title: 'Change a therapist’s hours',
+    description:
+      'Sets a therapist’s weekly hours from a day on, or between two days. Send the whole week, including days that stay the same: it replaces everything set for those dates, and earlier hours are kept. Look at therapist_hours first. For days off, someone adds time off in VitalHIS instead. Show the person the full week and get their yes first. If sessions ahead would fall outside the new hours, or the hours are locked, nothing is saved.',
+    needs: ['staff.read', 'staff.hours'],
+    readOnly: false,
+    input: z.object({
+      staffId: id,
+      startsOn: day.describe('Today at the earliest'),
+      endsOn: day.nullable().optional().describe('The last day; null or left out = from then on. After it, the hours set before apply again.'),
+      label: z.string().trim().max(60).optional().describe('A short name, such as Spring 2027'),
+      hours: z
+        .array(z.object({ weekday: z.number().int().min(1).max(7).describe('1 = Monday, 7 = Sunday'), start: quarterHour, end: quarterHour, location: place.nullable().optional().describe('Exactly as in knownLocations; null = any') }))
+        .min(1)
+        .max(100),
+    }),
+    run: async (ctx, { staffId, startsOn, endsOn, label, hours }) => {
+      const { knownLocations } = await call<Availability>(ctx, 'GET', `/api/staff/${staffId}/availability`);
+      if (hours.some((h) => h.location && !knownLocations.includes(h.location))) throw new ToolError('Use a location exactly as it’s written in knownLocations (therapist_hours).');
+      const { schedules } = await call<ReplacedHours>(ctx, 'PUT', `/api/staff/${staffId}/availability/from-date?onlyIfClear=true`, {
+        startsOn,
+        endsOn: endsOn ?? null,
+        label: label ?? null,
+        blocks: hours.map((h) => ({ ...h, location: h.location ?? null })),
+      });
+      return { saved: true, schedules };
     },
   }),
 ];

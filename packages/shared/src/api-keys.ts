@@ -3,7 +3,7 @@ import type { Permission } from './rbac.ts';
 /**
  * API keys let a trusted program use the API as one named account (see docs/api-keys). A key can
  * only carry these permissions: what's needed to read the schedule and to book, change, cancel and
- * plan sessions, to edit clients, and to look at the rest: dollar values, time off requests, Settings
+ * plan sessions, to edit clients and therapists' hours, and to look at the rest: dollar values, time off requests, Settings
  * and the audit log. Never changing Settings, users or prices, and never exports.
  */
 export const API_KEY_PERMISSIONS = [
@@ -15,6 +15,7 @@ export const API_KEY_PERMISSIONS = [
   'clients.read',
   'clients.edit',
   'staff.read',
+  'staff.hours',
   'services.read',
   'locations.read',
   'billing.status',

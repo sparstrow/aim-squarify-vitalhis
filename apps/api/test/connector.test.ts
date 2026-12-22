@@ -140,8 +140,11 @@ const fake = new FakeClockify();
 const dayAt = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const SOON = dayAt(10);
 
+/** A new address every 100 calls: the connector allows 120 a minute from one. */
+let calls = 0;
+const caller = () => `10.0.0.${1 + Math.floor(calls++ / 100)}`;
 const rpc = (method: string, params?: object, headers: Record<string, string> = { authorization: `Bearer ${key}` }) =>
-  t.app.inject({ method: 'POST', url: '/api/mcp', headers, payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) } });
+  t.app.inject({ method: 'POST', url: '/api/mcp', headers, remoteAddress: caller(), payload: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) } });
 async function use(name: string, args: object = {}) {
   const res = await rpc('tools/call', { name, arguments: args });
   expect(res.statusCode).toBe(200);
@@ -383,6 +386,83 @@ describe('weekly goals and when a client can come', () => {
   });
 });
 
+describe('services a client takes', () => {
+  let service: string;
+  const change = (action: string, more: object = {}) => use('change_client_service', { clientId, serviceId: service, action, ...more });
+  beforeEach(async () => {
+    service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    for (const table of ['standing_sessions', 'client_goals', 'client_availability', 'draft_sessions']) await t.db.query(`UPDATE ${table} SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE client_services SET deleted_at = NULL, ended_on = NULL, on_hold = false, hold_until = NULL WHERE client_id = $1 AND service_id = $2`, [clientId, service]);
+  });
+
+  it('holds back a pause, an end or a removal while sessions are booked', async () => {
+    const booked = { saved: false, heldBack: true, warnings: ['Booked sessions of this service then: 1'] };
+    expect(await change('pause')).toMatchObject(booked);
+    expect(await change('end', { date: dayAt(5) })).toMatchObject(booked);
+    expect(await change('remove')).toMatchObject(booked);
+    // The booked session is outside these.
+    expect(await change('pause', { date: dayAt(5) })).toMatchObject({ saved: true, services: [{ serviceId: service, onHold: true }] });
+    expect(await change('resume')).toMatchObject({ saved: true, services: [{ onHold: false }] });
+    expect(await change('end', { date: dayAt(20) })).toMatchObject({ saved: true, services: [{ endedOn: dayAt(20) }] });
+    expect(await change('restart')).toMatchObject({ saved: true, services: [{ endedOn: null }] });
+  });
+
+  it('removes one added by mistake and adds it again', async () => {
+    await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
+    await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(0) });
+    expect(await change('remove')).toMatchObject({ saved: false, warnings: ['A weekly goal for this service is still running'] });
+    await t.db.query(`UPDATE client_goals SET deleted_at = now() WHERE deleted_at IS NULL`);
+    expect(await change('remove')).toEqual({ saved: true, services: [] });
+    expect((await change('resume')).error).toMatch(/doesn’t take/);
+    expect((await use('view', { what: 'service_list' })).services).toEqual(expect.arrayContaining([expect.objectContaining({ id: service })]));
+    expect(await change('add')).toMatchObject({ saved: true, services: [{ serviceId: service }] });
+    expect((await change('add')).error).toMatch(/already take/);
+  });
+});
+
+describe('therapists’ hours', () => {
+  const weekday = new Date(`${SOON}T00:00:00Z`).getUTCDay() || 7;
+  const week = (start: string, end: string) => [{ weekday, start, end }, { weekday: (weekday % 7) + 1, start: '09:00', end: '17:00' }];
+  const hours = async () => (await use('view', { what: 'therapist_hours', id: staffId })).schedules as { startsOn: string | null; endsOn: string | null; blocks: { start: string }[] }[];
+  beforeEach(async () => {
+    await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`DELETE FROM staff_availability`);
+    await t.db.query(`DELETE FROM staff_availability_schedules`);
+  });
+
+  it('sets them from a day, keeps the earlier ones, and only for a while when asked', async () => {
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') })).toMatchObject({ saved: true });
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(20), endsOn: dayAt(30), hours: week('10:00', '12:00') })).toMatchObject({ saved: true });
+    expect((await hours()).map((s) => [s.startsOn, s.endsOn, s.blocks[0]!.start])).toEqual([
+      [dayAt(0), dayAt(19), '08:00'],
+      [dayAt(20), dayAt(30), '10:00'],
+      [dayAt(31), null, '08:00'],
+    ]);
+    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(-3), hours: week('08:00', '18:00') })).error).toMatch(/today at the earliest/);
+    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(1), hours: [{ weekday: 1, start: '09:00', end: '10:00', location: 'Nowhere' }] })).error).toMatch(/knownLocations/);
+  });
+
+  it('saves nothing when a session would no longer fit, or the hours are locked', async () => {
+    await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') });
+    const before = await hours();
+    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(2), hours: week('17:00', '20:00') })).error).toBe('Not saved. Booked sessions outside the new hours: 1.');
+    expect(await hours()).toEqual(before);
+    // Ending before the session leaves it alone.
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), endsOn: dayAt(4), hours: week('17:00', '20:00') })).toMatchObject({ saved: true });
+
+    await t.db.query(`UPDATE staff_availability_schedules SET locked_until = $1`, [dayAt(90)]);
+    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(15), hours: week('08:00', '18:00') })).error).toMatch(/^Not saved\. Their hours are locked until/);
+  });
+
+  it('counts a standing session', async () => {
+    const service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
+    await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') });
+    expect(await use('add_standing_session', { clientId, serviceId: service, staffId, weekday, start: '10:00', minutes: 60, startsOn: dayAt(1) })).toEqual({ saved: true });
+    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(30), hours: week('12:00', '18:00') })).error).toBe('Not saved. Standing sessions outside the new hours: 1.');
+  });
+});
+
 describe('looking at the rest', () => {
   it('shows every view the role covers', async () => {
     const session = await sessionId('e1');
@@ -416,6 +496,11 @@ describe('looking at the rest', () => {
       ['PUT', `/api/clients/${clientId}/price-group`],
       ['PATCH', `/api/services/${x}`],
       ['PATCH', `/api/staff/${staffId}`],
+      ['PUT', `/api/staff/${staffId}/services`],
+      ['PUT', `/api/staff/${staffId}/user`],
+      ['PUT', `/api/staff/${staffId}/details`],
+      ['POST', `/api/staff/${staffId}/time-off`],
+      ['DELETE', `/api/staff/${staffId}/availability/schedules/${x}`],
       ['PUT', `/api/locations/${x}`],
       ['POST', `/api/notes/client/${clientId}`],
       ['POST', `/api/notes/${x}/invalidate`],

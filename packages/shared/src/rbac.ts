@@ -48,6 +48,8 @@ export const PERMISSIONS = [
   'services.edit',
   'staff.read',
   'staff.edit',
+  /** Change therapists' weekly hours, and nothing else about staff. Only for the Assistant role. */
+  'staff.hours',
   'locations.read',
   'locations.edit',
   /** Ask for one's own time off (the staff member the account is linked to); it waits for approval. */
@@ -112,6 +114,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
+  'staff.hours': { group: 'staff', label: 'Edit therapists’ hours', hint: 'Only their weekly hours: not services, accounts or time off. For the Assistant role.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
   'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and clinic holidays.' },
   'time_off.request': {
@@ -162,6 +165,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'clients.edit': ['clients.read'],
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
+  'staff.hours': ['staff.read'],
   'locations.edit': ['locations.read'],
   'billing.read': ['billing.status'],
   'billing.edit': ['billing.read', 'billing.status'],
@@ -198,16 +202,16 @@ const SCHEDULER: readonly Permission[] = [
   'billing.status',
 ];
 
-/** View-only versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
-export const VIEW_ONLY_OF = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve' } as const satisfies Partial<Record<Permission, Permission>>;
-const ASSISTANT_ONLY = Object.keys(VIEW_ONLY_OF) as (keyof typeof VIEW_ONLY_OF)[];
+/** Narrower versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
+export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'staff.hours': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
+const ASSISTANT_ONLY = Object.keys(NARROWER_THAN) as (keyof typeof NARROWER_THAN)[];
 
 /** Whether a role can do what this permission allows, by holding it or the wider one that includes it. */
 export const covers = (granted: readonly Permission[], p: Permission): boolean =>
-  granted.includes(p) || (p in VIEW_ONLY_OF && granted.includes(VIEW_ONLY_OF[p as keyof typeof VIEW_ONLY_OF]));
+  granted.includes(p) || (p in NARROWER_THAN && granted.includes(NARROWER_THAN[p as keyof typeof NARROWER_THAN]));
 
 /** Everything (seeing all sessions makes appointments.read_own moot, and so on). The owner always holds this. */
-export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own' && !(p in VIEW_ONLY_OF));
+export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own' && !(p in NARROWER_THAN));
 
 /** Billing: whether sessions are billable, and dollar values. */
 export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
@@ -232,9 +236,9 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
-  // Works on sessions, clients and schedules; only looks at the rest. No delete: sessions are cancelled by status.
+  // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
   assistant: normalizePermissions([
-    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'locations.read',
+    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'locations.read',
     'time_off.read', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
   ]),
 };
