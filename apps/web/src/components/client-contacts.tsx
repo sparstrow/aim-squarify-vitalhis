@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Loader2, Mail, Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
+import { Copy, Loader2, Mail, Pencil, Phone, Plus, Trash2, UsersRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   CONTACT_EMAIL_MAX,
   CONTACT_NAME_MAX,
+  CONTACT_PHONE_MAX,
   CONTACT_RELATIONSHIP_MAX,
   CONTACT_RELATIONSHIPS,
   clientContactInputSchema,
@@ -26,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { useCan } from '@/lib/session';
 
 /**
- * Parents and contacts of a client: who the clinic writes to (name, relationship, email). Shown in the
+ * Parents and contacts of a client: who the clinic writes to (name, relationship, email, phone). Shown in the
  * client pane and, `compact`, side by side in the profile's header card. Seeing them needs clients.read; changing them, clients.edit.
  * The Clients search matches their names and emails.
  */
@@ -40,10 +41,10 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
   const [removing, setRemoving] = useState<ClientContact | null>(null);
   const list = useQuery({ queryKey: contactsKey(clientId), queryFn: () => api<ClientContactsResponse>(`/clients/${clientId}/contacts`) });
 
-  const copy = (email: string) =>
-    void navigator.clipboard.writeText(email).then(
-      () => toast.success('Email copied'),
-      () => toast.error('Couldn’t copy. Select the email and copy it instead.'),
+  const copy = (value: string, what: 'email' | 'phone number') =>
+    void navigator.clipboard.writeText(value).then(
+      () => toast.success(what === 'email' ? 'Email copied' : 'Phone number copied'),
+      () => toast.error(`Couldn’t copy. Select the ${what} and copy it instead.`),
     );
 
   return (
@@ -86,12 +87,22 @@ export function ClientContactsSection({ clientId, clientName, compact }: { clien
                     <a href={`mailto:${c.email}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
                       {c.email}
                     </a>
-                    <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.email!)} aria-label={`Copy ${c.name}’s email`} title="Copy email">
+                    <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.email!, 'email')} aria-label={`Copy ${c.name}’s email`} title="Copy email">
                       <Copy className="size-3" aria-hidden="true" />
                     </Button>
                   </div>
                 ) : (
                   <p className="mt-0.5 text-xs italic text-muted-foreground/70">No email</p>
+                )}
+                {c.phone && (
+                  <div className={cn('flex items-center gap-1', !compact && 'mt-0.5')}>
+                    <a href={`tel:${c.phone.replace(/(x|ext).*$/i, '').replace(/[^+0-9]/g, '')}`} className="min-w-0 truncate text-xs text-primary underline-offset-2 hover:underline">
+                      {c.phone}
+                    </a>
+                    <Button variant="ghost" size="icon" className={cn('size-6 shrink-0 text-muted-foreground', compact && 'max-md:-my-1.5')} onClick={() => copy(c.phone!, 'phone number')} aria-label={`Copy ${c.name}’s phone number`} title="Copy phone number">
+                      <Copy className="size-3" aria-hidden="true" />
+                    </Button>
+                  </div>
                 )}
               </div>
               {canEdit && (
@@ -129,9 +140,11 @@ function ContactDialog({ clientId, clientName, editing, onClose }: { clientId: s
   const [name, setName] = useState(editing?.name ?? '');
   const [relationship, setRelationship] = useState(editing?.relationship ?? '');
   const [email, setEmail] = useState(editing?.email ?? '');
-  const body: ClientContactInput = { name, relationship: relationship || null, email: email || null };
+  const [phone, setPhone] = useState(editing?.phone ?? '');
+  const body: ClientContactInput = { name, relationship: relationship || null, email: email || null, phone: phone || null };
   const check = clientContactInputSchema.safeParse(body);
   const emailBad = !!email.trim() && !check.success && check.error.issues.some((i) => i.path[0] === 'email');
+  const phoneBad = !!phone.trim() && !check.success && check.error.issues.some((i) => i.path[0] === 'phone');
   const save = useMutation({
     mutationFn: () =>
       api<ClientContactsResponse>(editing ? `/clients/${clientId}/contacts/${editing.id}` : `/clients/${clientId}/contacts`, {
@@ -200,6 +213,29 @@ function ContactDialog({ clientId, clientName, editing, onClose }: { clientId: s
             <p id="contact-email-hint" className={emailBad ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
               {emailBad ? 'Enter a valid email address.' : 'The address they write from, so searching it finds this client.'}
             </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="contact-phone">Phone number (optional)</Label>
+            <div className="relative">
+              <Phone className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="contact-phone"
+                type="tel"
+                autoComplete="off"
+                maxLength={CONTACT_PHONE_MAX}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="(555) 123-4567"
+                className="pl-8"
+                aria-invalid={phoneBad}
+                aria-describedby={phoneBad ? 'contact-phone-error' : undefined}
+              />
+            </div>
+            {phoneBad && (
+              <p id="contact-phone-error" className="text-xs text-destructive">
+                Enter a valid phone number.
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
