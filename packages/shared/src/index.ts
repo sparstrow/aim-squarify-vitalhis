@@ -7,6 +7,7 @@ export * from './clients.ts';
 export * from './client-missing.ts';
 export * from './client-contacts.ts';
 export * from './offered-services.ts';
+export * from './session-type.ts';
 export * from './staff.ts';
 export * from './name-rules.ts';
 export * from './status-billing.ts';

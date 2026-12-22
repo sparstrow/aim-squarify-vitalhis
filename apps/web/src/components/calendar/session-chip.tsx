@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { MARK_TEXT } from '@/components/series-scope';
+import { typeText } from '@/components/session-type';
 import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
@@ -22,6 +23,7 @@ export function describeSession(s: CalendarSession): string {
     s.staffName ? `with ${s.staffName}` : null,
     [s.location, s.room].filter(Boolean).join(' · ') || null,
     statusLabel,
+    s.type === 'coverage' ? typeText(s) : null,
     s.recurring ? MARK_TEXT[s.recurring] : null,
   ]
     .filter(Boolean)
@@ -81,7 +83,8 @@ export function SessionChip({
   const cancelled = statusKind === 'cancelled';
   const unconfirmed = statusKind === 'unconfirmed';
   const other = statusKind === 'other';
-  const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
+  const covers = s.type === 'coverage';
+  const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : covers ? 'Coverage' : null;
   const primaryField = fields.find((f) => f !== 'time');
   // Always the top right corner, so it lines up from card to card. Its meaning is in the label. Left out of a very narrow card, where the time needs the room.
   const repeats = s.recurring ? <Repeat className="ml-auto hidden size-3 shrink-0 opacity-70 @min-[4.5rem]:block" aria-hidden="true" /> : null;
@@ -94,6 +97,8 @@ export function SessionChip({
           ? 'bg-destructive/15 text-destructive'
           : unconfirmed
             ? 'bg-warning/20 text-amber-800 dark:text-warning'
+            : covers && !other
+            ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
             : 'bg-warning/15 text-amber-800 dark:text-warning',
       )}
     >

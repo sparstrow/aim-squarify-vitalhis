@@ -11,6 +11,7 @@ import type {
   ServiceOptions,
   StatusPreview,
   StatusPreviewResponse,
+  SessionType,
 } from '@vitalhis/shared';
 import { TAG_MODES } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -26,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
 import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { SessionTypeField } from '@/components/session-type';
 import { api, ApiRequestError } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate, formatTimeRange } from '@/lib/format';
@@ -33,8 +35,8 @@ import { useCan } from '@/lib/session';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
-type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'tags';
-const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', tags: 'Tags' };
+type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'type' | 'tags';
+const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', type: 'Session type', tags: 'Tags' };
 const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { add: 'Add these tags', remove: 'Remove these tags', replace: 'Replace all tags with' };
 
 interface FormState {
@@ -45,18 +47,22 @@ interface FormState {
   location: string;
   room: string;
   status: string;
+  type: SessionType | null;
+  coveringFor: string | null;
   tagMode: (typeof TAG_MODES)[number];
   tagIds: string[];
 }
 
 const EMPTY: FormState = {
-  on: { billable: false, client: false, location: false, room: false, status: false, tags: false },
+  on: { billable: false, client: false, location: false, room: false, status: false, type: false, tags: false },
   billable: false,
   clientId: '',
   serviceId: null,
   location: '',
   room: '',
   status: '',
+  type: 'one_time',
+  coveringFor: null,
   tagMode: 'add',
   tagIds: [],
 };
@@ -75,6 +81,10 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
     if (!f.status) return { missing: 'Pick a status' };
     c.status = f.status;
   }
+  if (f.on.type && f.type !== 'standing') {
+    c.type = f.type;
+    c.coveringFor = f.type === 'coverage' ? f.coveringFor : null;
+  }
   if (f.on.tags) {
     if (f.tagMode !== 'replace' && !f.tagIds.length) return { missing: 'Pick tags' };
     c.tags = { mode: f.tagMode, tagIds: f.tagIds };
@@ -89,6 +99,7 @@ const BULK_FIELD_HELP: Partial<Record<Field, HelpEntry>> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
   status: APPOINTMENTS_HELP.statusBulk,
+  type: APPOINTMENTS_HELP.sessionType,
   tags: APPOINTMENTS_HELP.bulkTags,
 };
 
@@ -397,6 +408,13 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   >
                     {statusPreviewNote?.text ?? ''}
                   </p>
+                </FieldBlock>
+              )}
+
+              {options.data?.typesOn && (
+                <FieldBlock id={ids} field="type" on={form.on.type} onToggle={(on) => toggle('type', on)}>
+                  <SessionTypeField type={form.type} coveringFor={form.coveringFor} therapists={options.data.therapists} therapistId={null} onChange={set} hideLabel />
+                  <p className="text-xs text-muted-foreground">Sessions of a standing session keep the type they have.</p>
                 </FieldBlock>
               )}
 

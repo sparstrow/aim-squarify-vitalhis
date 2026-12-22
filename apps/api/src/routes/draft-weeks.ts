@@ -231,7 +231,7 @@ export async function draftWeekRoutes(
     const result = await withTransaction(db, async (tx) => {
       const made = await createDraftWeek(tx, config, input, auditContext(req));
       const { payload } = await loadWeek(tx, config, input.weekStart);
-      return { ...payload, linked: made.linked, away: made.away, closed: made.closed };
+      return { ...payload, linked: made.linked, away: made.away, closed: made.closed, oneOff: made.oneOff, givenBack: made.givenBack };
     });
     return reply.code(201).send(result);
   });

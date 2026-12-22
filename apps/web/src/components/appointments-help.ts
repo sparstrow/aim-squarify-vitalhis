@@ -36,6 +36,16 @@ export const APPOINTMENTS_HELP = {
     body: 'What happened with the session, from Clockify’s Session Status field. Completed is the default: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
     note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; tags and times never change.',
   },
+  sessionType: {
+    title: 'Session type',
+    body: 'Standing: a weekly session, from the client’s standing sessions. One-time: just for that day; add a note to say why. Coverage: a therapist standing in for someone else that day. The app fills it in, and it’s saved in Clockify.',
+    note: 'A session that belongs to a standing session gets its type by itself: Standing, or Coverage when someone else has it that day. To make a session standing, use Add to standing sessions.',
+  },
+  coveringFor: {
+    title: 'Covering for',
+    body: 'Whose session it was. Leave it as Not known if you aren’t sure. Kept in VitalHIS only.',
+    note: 'It’s suggested from the client’s standing sessions when there is one at that time.',
+  },
   statusEdit: {
     title: 'Status',
     body: 'What happened with the session in Clockify. Completed is the default (upcoming sessions show as Scheduled), so you only need to change it when a session was cancelled, missed, or still needs confirming.',

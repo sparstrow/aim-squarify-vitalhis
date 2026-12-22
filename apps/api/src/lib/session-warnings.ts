@@ -1,8 +1,9 @@
-import type { BookingStatus, DraftWarning, WorkSetting } from '@vitalhis/shared';
+import type { BookingStatus, DraftWarning, NameRules, WorkSetting } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { checkDrafts, type DraftToCheck } from './draft-checks.ts';
 import { cancelledSql, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
+import { coveredStaffSql, sessionTypeSql } from './session-type.ts';
 
 /**
  * Warnings for sessions already in Clockify: the same checks as draft sessions (`checkDrafts`), run on
@@ -92,5 +93,30 @@ export async function sessionWarnings(
     location: r.location,
     room: r.room,
   }));
-  return checkDrafts(q, ws, timeZone, sessions);
+  const out = await checkDrafts(q, ws, timeZone, sessions);
+  for (const id of await coverageAgain(q, rows.map((r) => r.id), rules, timeZone)) out.get(id)?.push({ kind: 'coverage_again' });
+  return out;
+}
+
+/**
+ * Coverage that repeats last week's (same client, therapist, service and time): a week duplicated in
+ * Clockify copies the type. Not when it belongs to someone's standing session, or whoever is covered is off that day.
+ */
+async function coverageAgain(q: DbClient, ids: readonly string[], rules: NameRules, timeZone: string): Promise<string[]> {
+  if (!ids.length) return [];
+  const { rows } = await q.query<{ id: string }>(
+    `SELECT e.id FROM clockify_time_entries e
+      WHERE e.id = ANY($1::uuid[]) AND e.start_at > now() AND ${sessionTypeSql('e', rules)} = 'coverage'
+        AND NOT EXISTS (SELECT 1 FROM draft_sessions d JOIN standing_sessions s ON s.id = d.standing_session_id AND s.deleted_at IS NULL
+                         WHERE d.clockify_entry_id = e.clockify_id AND d.deleted_at IS NULL)
+        AND EXISTS (SELECT 1 FROM clockify_time_entries b
+                     WHERE b.workspace_id = e.workspace_id AND b.clockify_project_id = e.clockify_project_id AND b.clockify_user_id = e.clockify_user_id
+                       AND b.task_name = e.task_name AND b.deleted_in_source_at IS NULL AND NOT ${cancelledSql('b', rules)}
+                       AND b.start_at AT TIME ZONE $2 = (e.start_at AT TIME ZONE $2) - interval '7 days' AND ${sessionTypeSql('b', rules)} = 'coverage')
+        AND NOT EXISTS (SELECT 1 FROM staff_time_off t
+                         WHERE t.staff_id = ${coveredStaffSql('e')} AND t.deleted_at IS NULL AND t.status <> 'declined'
+                           AND (e.start_at AT TIME ZONE $2)::date BETWEEN t.starts_on AND t.ends_on)`,
+    [ids, timeZone],
+  );
+  return rows.map((r) => r.id);
 }

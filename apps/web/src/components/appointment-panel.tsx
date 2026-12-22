@@ -32,6 +32,7 @@ import {
   type NamedOption,
   type ScopeResult,
   type ServiceOptions,
+  type SessionType,
   type StatusPreview,
   type StatusPreviewResponse,
 } from '@vitalhis/shared';
@@ -62,6 +63,7 @@ import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { SessionTypeBadge, SessionTypeField } from '@/components/session-type';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
@@ -90,6 +92,9 @@ interface FormState {
   status: string | null;
   /** A new therapist (our staff id); null keeps the session's own. */
   staffId: string | null;
+  type: SessionType | null;
+  /** Coverage: our staff id of who was covered. */
+  coveringFor: string | null;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -109,6 +114,8 @@ function toForm(a: AppointmentDetail): FormState {
     room: a.room ?? '',
     status: null,
     staffId: null,
+    type: a.type ?? null,
+    coveringFor: a.coveringFor?.id ?? null,
   };
 }
 
@@ -119,7 +126,8 @@ function startOf(f: FormState): Date | null {
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(m[1]), Number(m[2]));
 }
 
-function toUpdate(f: FormState): AppointmentUpdate | null {
+/** `typeOf`: the session as it was, when its type can be picked; null leaves the type to the server. */
+function toUpdate(f: FormState, was: FormState | null): AppointmentUpdate | null {
   const start = startOf(f);
   if (!start || !f.clientId) return null;
   return {
@@ -133,6 +141,8 @@ function toUpdate(f: FormState): AppointmentUpdate | null {
     room: f.room.trim() || null,
     ...(f.status !== null ? { status: f.status } : {}),
     ...(f.staffId !== null ? { staffId: f.staffId } : {}),
+    // Standing isn't picked here: it can only be left as it is.
+    ...(was && f.type !== 'standing' && (f.staffId !== null || f.type !== was.type || f.coveringFor !== was.coveringFor) ? { type: f.type, coveringFor: f.type === 'coverage' ? f.coveringFor : null } : {}),
   };
 }
 
@@ -497,7 +507,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     mutationFn: (v: { u: AppointmentUpdate; scope?: EditScope; ids?: string[] }) =>
       api<AppointmentDetail & { series?: ScopeResult }>(`/appointments/${a.id}`, {
         method: 'PATCH',
-        body: v.scope && v.scope !== 'one' ? { ...v.u, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
+        body: v.scope && v.scope !== 'one' ? { ...v.u, type: undefined, coveringFor: undefined, scope: v.scope, ...(v.scope === 'chosen' ? { ids: v.ids } : {}) } : v.u,
       }),
     onSuccess: ({ series: result, ...saved }) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
@@ -531,7 +541,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           policyEnabled,
         })
       : null;
-  const update = toUpdate(form);
+  const typesOn = !!options.data?.typesOn && !a.typeFixed;
+  const update = toUpdate(form, typesOn ? initial : null);
   const waitingForSeries = series.isLoading;
   const err = save.error instanceof ApiRequestError ? save.error : null;
   const today = toInputDate(new Date());
@@ -632,7 +643,12 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
                 ]}
                 placeholder="Pick a therapist"
                 searchPlaceholder="Search therapists…"
-                onChange={(v) => set({ staffId: v === CURRENT_STAFF ? null : v })}
+                onChange={(v) => {
+                  if (v === CURRENT_STAFF) return set({ staffId: null, type: initial.type, coveringFor: initial.coveringFor });
+                  // Someone else has it that day: most often cover for the one who had it.
+                  const own = options.data?.therapists.find((s) => s.name === a.staffName)?.id ?? null;
+                  set({ staffId: v, ...(initial.type === null || initial.type === 'standing' ? { type: 'coverage' as const, coveringFor: own } : {}) });
+                }}
               />
             )}
             {form.staffId && <p className="text-xs text-muted-foreground">Clockify can’t move a session to another therapist, so it is created for them and the old one deleted.</p>}
@@ -746,6 +762,27 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           onBlocked={setRoomBlocked}
           suggestions={filterOptions}
         />
+
+        {typesOn ? (
+          <SessionTypeField
+            type={form.type}
+            coveringFor={form.coveringFor}
+            therapists={options.data!.therapists}
+            therapistId={form.staffId ?? options.data!.therapists.find((s) => s.name === a.staffName)?.id ?? null}
+            onChange={set}
+            keepStanding={initial.type === 'standing' && !form.staffId}
+          />
+        ) : (
+          a.typeFixed && (
+            <div className="space-y-1.5">
+              <HelpTarget help={APPOINTMENTS_HELP.sessionType}>
+                <span className="text-sm font-medium">Session type</span>
+              </HelpTarget>
+              <SessionTypeBadge t={a} />
+              {form.staffId && <p className="text-xs text-muted-foreground">Changing only this event makes it coverage for the therapist who has the standing session.</p>}
+            </div>
+          )
+        )}
 
         {statuses.length > 0 && (
           <div className="space-y-1.5">
@@ -936,6 +973,9 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             </DetailRow>
             <DetailRow icon={<DoorOpen />} label="Room">
               {a.room ?? <NotSet />}
+            </DetailRow>
+            <DetailRow icon={<Repeat />} label="Session type" help={APPOINTMENTS_HELP.sessionType}>
+              <SessionTypeBadge t={a} />
             </DetailRow>
             <DetailRow icon={<CircleDot />} label="Status" help={APPOINTMENTS_HELP.status}>
               <SessionStatusBadge status={a.status} />

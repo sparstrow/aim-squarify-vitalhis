@@ -31,6 +31,9 @@ import {
   type ServiceOptions,
   type SeriesKind,
   type StatusPreviewResponse,
+  PICKABLE_SESSION_TYPES,
+  type SessionType,
+  type SessionTypeInfo,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -51,6 +54,7 @@ import { offeredOnSql } from '../lib/staff-offers.ts';
 import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
 import { fetchStatusOptions, pickStatus, rowStatus, statusFor, type StatusFieldOptions } from '../lib/session-status.ts';
 import { decideSessionStatusBilling, KeyedQueue, visiblePreviewOutcome, type SimulatedSession, type StatusUndo } from '../lib/status-billing.ts';
+import { fetchTypeLabels, loadSessionTypes, NO_TYPE_LABELS, savedCoverage, saveCoverage, standingTherapist, typeNotConfigured, type TypeLabels } from '../lib/session-type.ts';
 import { usualLocationsByService } from '../lib/service-locations.ts';
 import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
@@ -93,12 +97,14 @@ export interface EntryRow {
   room: string | null;
   tags: string[];
   session_status: string | null;
+  /** The Session Type saved in Clockify, as written there. */
+  session_type: string | null;
   status_undo: unknown;
   raw: Record<string, unknown>;
 }
 
 const ROW_COLUMNS = `id, workspace_id, clockify_id, start_at, end_at, duration_seconds, clockify_project_id, project_name,
-  clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, tags, session_status, status_undo, raw`;
+  clockify_task_id, task_name, user_name, clockify_user_id, billable, rate_cents, amount_cents, currency, location, room, tags, session_status, session_type, status_undo, raw`;
 
 /** The full state a session should end up in. */
 export interface Target {
@@ -111,6 +117,9 @@ export interface Target {
   location: string | null;
   room: string | null;
   status: string | null;
+  /** The type to save (null clears it) and who it covers for (null = nobody, or not known). Left out: as it is. */
+  type?: SessionType | null;
+  coveringFor?: string | null;
 }
 
 export const rawTags = (raw: Record<string, unknown>) =>
@@ -188,6 +197,20 @@ export async function appointmentEditRoutes(
     return cached(`s:${ws}`, () => fetchStatusOptions(needClockify(), ws, config.clockify.statusFieldId), fresh).catch(safeClockifyError);
   };
 
+  const typeLabels = async (ws: string): Promise<TypeLabels> => {
+    if (!config.clockify.typeFieldId) return NO_TYPE_LABELS;
+    const rules = await loadNameRules(db);
+    return cached(`y:${ws}`, () => fetchTypeLabels(needClockify(), ws, config.clockify.typeFieldId, rules)).catch(safeClockifyError);
+  };
+  /** The Clockify option to save for a type; throws when the clinic's field isn't set up for it. */
+  const typeLabel = async (ws: string, type: SessionType | null): Promise<string | null> => {
+    if (!config.clockify.typeFieldId) throw typeNotConfigured();
+    if (!type) return null;
+    const label = (await typeLabels(ws))[type];
+    if (!label) throw typeNotConfigured();
+    return label;
+  };
+
   /** ownUserId: only if it is one of this account's linked staff's sessions (see auth/scope.ts). */
   async function loadRow(id: string, ownUserId: string | null = null): Promise<EntryRow> {
     const { rows } = await db.query<EntryRow>(
@@ -229,10 +252,33 @@ export async function appointmentEditRoutes(
     return hit;
   }
 
+  /**
+   * A type picked by hand, checked: a session that belongs to a standing session has its type already,
+   * and the therapist covered is someone else we know. Nothing to change = {}.
+   */
+  async function pickedType(row: EntryRow, u: { type?: SessionType | null; coveringFor?: string | null }): Promise<Pick<Target, 'type' | 'coveringFor'>> {
+    if (u.type === undefined && u.coveringFor === undefined) return {};
+    if (await standingTherapist(db, row.clockify_id)) {
+      throw new HttpError(409, 'type_fixed', 'This session belongs to a standing session, so its type can’t be changed. Change its therapist to record coverage.');
+    }
+    const type = u.type !== undefined ? u.type : ((await loadSessionTypes(db, [row.id], await loadNameRules(db), config.timeZone)).get(row.id)?.type ?? null);
+    if (type !== 'coverage') {
+      if (u.coveringFor) throw new HttpError(400, 'not_coverage', 'Only coverage has someone it covers for.');
+      return { ...(u.type !== undefined ? { type: u.type } : {}), coveringFor: null };
+    }
+    if (u.coveringFor) await checkCovered(row.workspace_id, u.coveringFor);
+    return { ...(u.type !== undefined ? { type: u.type } : {}), ...(u.coveringFor !== undefined ? { coveringFor: u.coveringFor } : {}) };
+  }
+  async function checkCovered(ws: string, staffId: string, by?: string | null) {
+    const { rows } = await db.query<{ clockify_user_id: string }>(`SELECT clockify_user_id FROM staff WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`, [staffId, ws]);
+    if (!rows[0]) throw new HttpError(400, 'staff_not_found', 'Pick one of the listed therapists.');
+    if (by && rows[0].clockify_user_id === by) throw new HttpError(400, 'covers_self', 'A therapist can’t cover for themselves. Pick who was away.');
+  }
+
   /** Whether a session is part of a recurring series (for the symbol after the client's name). */
   const kindOf = async (id: string) => (await seriesKinds(db, [id])).get(id);
 
-  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind): AppointmentDetail => {
+  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind, typeInfo?: SessionTypeInfo): AppointmentDetail => {
     const billable = seesBillable(req);
     const t = shownTags(req, rawTags(r.raw));
     return {
@@ -258,8 +304,10 @@ export async function appointmentEditRoutes(
       locked: r.raw.isLocked === true,
       ...(assistantMissing ? { assistantMissing: true } : {}),
       ...(recurring ? { recurring } : {}),
+      ...typeInfo,
     };
   };
+  const typeOf = async (id: string, rules: NameRules) => (await loadSessionTypes(db, [id], rules, config.timeZone)).get(id);
 
   app.get('/api/appointments/:id', { preHandler: requirePermission(db, APPOINTMENT_READ_PERMISSIONS) }, async (req) => {
     const { id } = idParams.parse(req.params);
@@ -275,14 +323,15 @@ export async function appointmentEditRoutes(
       entityId: id,
       ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
     });
-    return toDetail(req, row, rules, missingAssistant.has(row.id), await kindOf(row.id));
+    return toDetail(req, row, rules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(row.id, rules));
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.
   app.get('/api/appointments/edit-options', { preHandler: requirePermission(db, EDIT_OR_CREATE) }, async (req) => {
     const { workspaceId } = z.object({ workspaceId: z.string().max(64) }).parse(req.query);
     if (!config.clockify.workspaceIds.includes(workspaceId)) throw new HttpError(404, 'not_found', 'Unknown workspace.');
-    const [clients, tagList, statusOpts] = await Promise.all([projects(workspaceId), tags(workspaceId), statusOptions(workspaceId)]);
+    const [clients, tagList, statusOpts, labels] = await Promise.all([projects(workspaceId), tags(workspaceId), statusOptions(workspaceId), typeLabels(workspaceId)]);
+    const therapists = await db.query<{ id: string; name: string }>(`SELECT id, name FROM staff WHERE workspace_id = $1 AND deleted_at IS NULL AND active ORDER BY lower(name), id`, [workspaceId]);
     const billable = seesBillable(req);
     await writeAudit(db, {
       ...auditContext(req),
@@ -297,6 +346,8 @@ export async function appointmentEditRoutes(
       tags: shownTags(req, tagList),
       statuses: statusOpts.values.map((v) => statusFor(v, billable)),
       defaultStatus: statusOpts.defaultValue ? statusFor(statusOpts.defaultValue, billable) : null,
+      typesOn: PICKABLE_SESSION_TYPES.every((t) => labels[t]),
+      therapists: therapists.rows,
     };
     return body;
   });
@@ -464,6 +515,10 @@ export async function appointmentEditRoutes(
       ({ ...auditContext(req), action: 'appointment.updated' as const, outcome, entityType: 'clockify_time_entries', entityId: row.id, metadata: { ...metadata, ...extra } });
 
     const { project, task, tagList } = await resolveNames(row, t);
+    const label = t.type === undefined ? row.session_type : await typeLabel(ws, t.type);
+    const covered = await savedCoverage(db, row.id);
+    const covers = t.coveringFor === undefined ? covered : t.coveringFor;
+    if (covers && covers !== covered) await checkCovered(ws, covers, row.clockify_user_id);
 
     // Which fields change - names only, for the audit log.
     const changed = [
@@ -476,8 +531,17 @@ export async function appointmentEditRoutes(
       t.location !== row.location && 'location',
       t.room !== row.room && 'room',
       t.status !== row.session_status && 'status',
+      label !== row.session_type && 'type',
     ].filter((x): x is string => !!x);
-    if (!changed.length) return { status: 'unchanged', row };
+    // Who was covered is kept here only: nothing to write to Clockify for it.
+    if (!changed.length) {
+      if (covers === covered) return { status: 'unchanged', row };
+      await withTransaction(db, async (tx) => {
+        await saveCoverage(tx, row.id, covers, req.auth!.user.id);
+        await writeAudit(tx, audit('success', { changed: ['coveringFor'] }));
+      });
+      return { status: 'updated', row };
+    }
 
     // Moving the session to a client this therapist must not be booked with.
     if (changed.includes('client') && t.projectId && row.clockify_user_id && (await isExcludedInClockify(db, ws, row.clockify_user_id, t.projectId))) {
@@ -528,6 +592,7 @@ export async function appointmentEditRoutes(
     if (changed.includes('location')) setField(config.clockify.locationFieldId, t.location);
     if (changed.includes('room')) setField(config.clockify.roomFieldId, t.room);
     if (changed.includes('status')) setField(config.clockify.statusFieldId, t.status);
+    if (changed.includes('type')) setField(config.clockify.typeFieldId, label);
 
     const update: EntryUpdate = {
       start: new Date(t.start).toISOString(),
@@ -559,7 +624,7 @@ export async function appointmentEditRoutes(
                 clockify_task_id = $7, task_name = $8, billable = $9, tags = $10, location = $11, room = $12,
                 session_status = $13, amount_cents = $14, source_hash = '', last_changed_at = now(),
                 raw = $15::jsonb,
-                status_undo = CASE WHEN $16::boolean THEN $17::jsonb ELSE status_undo END
+                status_undo = CASE WHEN $16::boolean THEN $17::jsonb ELSE status_undo END, session_type = $18
           WHERE id = $1
           RETURNING ${ROW_COLUMNS}`,
         [
@@ -592,9 +657,11 @@ export async function appointmentEditRoutes(
           }),
           writeUndo,
           statusUndo ? JSON.stringify(statusUndo) : null,
+          label,
         ],
       );
-      await writeAudit(tx, audit('success', { changed }));
+      if (covers !== covered) await saveCoverage(tx, row.id, covers, req.auth!.user.id);
+      await writeAudit(tx, audit('success', { changed: covers !== covered ? [...changed, 'coveringFor'] : changed }));
       return rows[0]!;
     });
     return { status: 'updated', row: updated };
@@ -667,12 +734,13 @@ export async function appointmentEditRoutes(
     queueSync,
     clockify: needClockify,
     tags: (ws) => tags(ws),
+    typeLabels,
     preflight: async (req, row) => {
       await readFresh(row, (reason) => writeAudit(db, { ...auditContext(req), action: 'appointment.updated', outcome: 'failure', entityType: 'clockify_time_entries', entityId: row.id, metadata: { reason, changed: ['staff'] } }), 'edited');
     },
     detail: async (req, row, settings) => {
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [row.id]);
-      return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id), await kindOf(row.id));
+      return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(row.id, settings.nameRules));
     },
   });
 
@@ -801,22 +869,25 @@ export async function appointmentEditRoutes(
       room: u.room ?? null,
       status: nextStatus,
     };
+    if (sc.scope && sc.scope !== 'one' && (u.type !== undefined || u.coveringFor !== undefined)) {
+      throw new HttpError(400, 'scope_type', 'A session’s type changes only on that session.');
+    }
     // A new therapist: the session is created for them and the old one deleted.
     const staff = u.staffId ? await scoped.staffChange(row, u.staffId) : null;
     if (sc.scope && sc.scope !== 'one') {
       return scoped.update(req, { row, u, target, scope: sc.scope, ids: sc.ids, settings, nextStatus, staff });
     }
     if (staff) {
-      const out = await scoped.recreate(req, row, target, staff.id, {});
+      const out = await scoped.recreate(req, row, { ...target, ...(await scoped.typeForNewTherapist(row, staff.id, u)) }, staff.id, {});
       await queueSync(req, RESYNC_DELAY_SECONDS);
-      const detail = toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id), await kindOf(out.row.id));
+      const detail = toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id), await kindOf(out.row.id), await typeOf(out.row.id, settings.nameRules));
       return out.oldKept ? { ...detail, series: { changed: 1, unchanged: 0, failed: 1, errors: [{ code: 'old_not_deleted', count: 1 }] } } : detail;
     }
     try {
-      const { status, row: saved } = await applyEditWithPolicy(req, row, target, settings);
+      const { status, row: saved } = await applyEditWithPolicy(req, row, { ...target, ...(await pickedType(row, u)) }, settings);
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
-      return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id));
+      return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id), await typeOf(saved.id, settings.nameRules));
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
       throw err;
@@ -829,6 +900,7 @@ export async function appointmentEditRoutes(
     const { ids: rawIds, changes: c } = appointmentBulkUpdateSchema.parse(req.body);
     needBillable(req, c.billable);
     needStatusField(c.status);
+    if ((c.type !== undefined || c.coveringFor !== undefined) && !config.clockify.typeFieldId) throw typeNotConfigured();
     needClockify();
     const ids = [...new Set(rawIds)];
     const [byId, settings] = await Promise.all([loadRows(ids), loadClinicSettings(db)]);
@@ -881,7 +953,7 @@ export async function appointmentEditRoutes(
       if (!row) return results.push({ id, status: 'failed', code: 'not_found', message: 'This session no longer exists. Reload the list.' });
       if (!row.end_at) return results.push({ id, status: 'failed', code: 'running', message: 'This session is still running in Clockify.' });
       try {
-        const { status } = await applyEditWithPolicy(req, row, targetFor(row), settings, { bulk: true }, bulkClosedDays);
+        const { status } = await applyEditWithPolicy(req, row, { ...targetFor(row), ...(await pickedType(row, c)) }, settings, { bulk: true }, bulkClosedDays);
         results.push({ id, status });
       } catch (err) {
         if (!(err instanceof HttpError)) throw err;
@@ -1092,7 +1164,14 @@ export async function appointmentEditRoutes(
         // If options can't be read when none was chosen, leave the field out rather than fail.
       }
     }
+    // One-time unless it repeats, or someone said what it is. Several loose sessions aren't "one time".
+    const type: SessionType | null = c.standing ? 'standing' : c.type !== undefined ? c.type : c.sessions.length === 1 ? 'one_time' : null;
+    if (c.type && !c.standing) await typeLabel(ws, c.type);
+    const coveredStaffId = type === 'coverage' ? (c.coveringFor ?? null) : null;
+    if (coveredStaffId) await checkCovered(ws, coveredStaffId, staff.clockify_user_id);
+    const typeName = type ? (await typeLabels(ws).catch(() => NO_TYPE_LABELS))[type] : null;
     const customFields: EntryUpdate['customFields'] = [];
+    if (typeName && config.clockify.typeFieldId) customFields.push({ customFieldId: config.clockify.typeFieldId, value: typeName });
     if (location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: location });
     if (room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: room });
     if (status && config.clockify.statusFieldId) customFields.push({ customFieldId: config.clockify.statusFieldId, value: status });
@@ -1146,6 +1225,8 @@ export async function appointmentEditRoutes(
           room,
           customFields,
           status,
+          type: typeName,
+          coveredStaffId,
           ...(standing
             ? { onCreated: (created: ApiEntry) => standing.join(created.id, spans[i]!.date) }
             : seriesId

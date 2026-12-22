@@ -4,6 +4,7 @@ import {
   type DraftSource,
   type PublishError,
   type WeekStatus,
+  type NameRules,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
@@ -13,8 +14,9 @@ import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
+import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
 import { loadClosedDays } from './holidays.ts';
-import { loadClinicSettings } from './clinic-settings.ts';
+import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { sessionWarnings } from './session-warnings.ts';
 import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
@@ -64,17 +66,24 @@ export async function editableWeek(q: DbClient, weekStart: string, allowed: read
   return week;
 }
 
+/** The type of an entry (`ty`) and the therapist it covered for when they still work here (`cv`). */
+const typeJoin = (e: string, rules: NameRules) => `CROSS JOIN LATERAL (SELECT CASE WHEN ${e}.id IS NOT NULL THEN ${sessionTypeSql(e, rules)} END AS type, CASE WHEN ${e}.id IS NOT NULL THEN ${coveredStaffSql(e)} END AS covered) ty
+      LEFT JOIN staff cv ON cv.id = ty.covered AND cv.deleted_at IS NULL AND cv.active`;
+const COPIED = `CASE WHEN ty.type = 'one_time' OR (ty.type = 'coverage' AND cv.id IS NULL) THEN 'left_out' WHEN ty.type = 'coverage' THEN 'given_back' END`;
+
 /**
  * The sessions a new draft starts with, as rows of (standing_session_id, client_id, service_id,
  * staff_id, on_date, start_time, minutes, location, room). Parameters: $1 week start, $2 time zone,
- * $3 workspaces, then $4 the week to copy (source 'draft').
+ * $3 workspaces, then $4 the week to copy (source 'draft'). The last column, `copied`, says what a copy
+ * does with a session that was only for its day: 'left_out' (one-time, or coverage for someone not
+ * known) or 'given_back' (coverage: it goes back to the therapist who was covered).
  */
-export function sourceSql(source: Exclude<DraftSource, 'empty'>): string {
+export function sourceSql(source: Exclude<DraftSource, 'empty'>, rules: NameRules): string {
   if (source === 'standing') {
     // Each standing session in effect on its day this week, for a client who is receiving service
     // that day: not before their start date, not after their last day, not on hold or discharged.
     return `
-      SELECT ss.id, ss.client_id, ss.service_id, ss.staff_id, x.d, ss.start_time, ss.minutes, ss.location, ss.room
+      SELECT ss.id, ss.client_id, ss.service_id, ss.staff_id, x.d, ss.start_time, ss.minutes, ss.location, ss.room, NULL::text
         FROM standing_sessions ss
         CROSS JOIN LATERAL (SELECT $1::date + (ss.weekday - 1) AS d) x
         JOIN clients c ON c.id = ss.client_id AND c.deleted_at IS NULL
@@ -87,11 +96,12 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>): string {
     // Last week's finished client sessions in Clockify, a week later. Times are rounded to 5 minutes
     // (as the forms use); one that would run past midnight is left out.
     return `
-      SELECT NULL::uuid, c.id, sv.id, st.id, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, '')
+      SELECT NULL::uuid, c.id, sv.id, CASE WHEN ty.type = 'coverage' THEN coalesce(cv.id, st.id) ELSE st.id END, (t.local::date + 7), t.local::time, t.minutes, NULLIF(e.location, ''), NULLIF(e.room, ''), ${COPIED}
         FROM clockify_time_entries e
         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
         JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
         JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client'
+        ${typeJoin('e', rules)}
         CROSS JOIN LATERAL (
           SELECT to_timestamp(round(extract(epoch FROM e.start_at AT TIME ZONE $2) / 300) * 300) AT TIME ZONE 'UTC' AS local,
                  least(720, greatest(5, (round(extract(epoch FROM e.end_at - e.start_at) / 300) * 5)::int)) AS minutes
@@ -102,10 +112,16 @@ export function sourceSql(source: Exclude<DraftSource, 'empty'>): string {
   }
   // Another draft's sessions, moved to this week.
   return `
-    SELECT d.standing_session_id, d.client_id, d.service_id, d.staff_id, d.on_date + ($1::date - $4::date), d.start_time, d.minutes, d.location, d.room
+    SELECT d.standing_session_id, d.client_id, d.service_id,
+           CASE WHEN ss.id IS NOT NULL THEN ss.staff_id WHEN ty.type = 'coverage' THEN coalesce(cv.id, d.staff_id) ELSE d.staff_id END,
+           d.on_date + ($1::date - $4::date), d.start_time, d.minutes, d.location, d.room,
+           CASE WHEN ss.id IS NOT NULL THEN CASE WHEN ss.staff_id <> d.staff_id THEN 'given_back' END ELSE ${COPIED} END
       FROM draft_sessions d
       JOIN schedule_weeks w ON w.id = d.week_id AND w.deleted_at IS NULL AND w.week_start = $4::date
       JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
+      LEFT JOIN standing_sessions ss ON ss.id = d.standing_session_id AND ss.deleted_at IS NULL
+      LEFT JOIN clockify_time_entries e ON e.clockify_id = d.clockify_entry_id AND e.workspace_id = c.workspace_id AND e.deleted_in_source_at IS NULL
+      ${typeJoin('e', rules)}
      WHERE d.deleted_at IS NULL AND c.workspace_id = ANY($3::text[]) AND $2::text IS NOT NULL`;
 }
 
@@ -118,6 +134,10 @@ export interface FillCounts {
   away: number;
   /** Left out: clinic closed (holiday). */
   closed: number;
+  /** Copies: left out because it was only for that day (one-time, or coverage for someone not known). */
+  oneOff: number;
+  /** Copies: coverage, given back to the therapist who was covered (among the ones created). */
+  givenBack: number;
 }
 
 /**
@@ -137,6 +157,7 @@ export async function fillWeek(
   source: Exclude<DraftSource, 'empty'>,
   opts: { copyFrom?: string | null; userId: string | null; topUp?: boolean; recordLinked?: boolean },
 ): Promise<FillCounts> {
+  const rules = await loadNameRules(tx);
   const closedDays = await loadClosedDays(tx, week.weekStart, addDaysIso(week.weekStart, 6));
   const params: unknown[] = [week.weekStart, config.timeZone, config.clockify.workspaceIds, ...(source === 'draft' ? [opts.copyFrom] : [])];
   // A session joined to its standing session outside any week, or a date left out when it was booked
@@ -159,13 +180,14 @@ export async function fillWeek(
     minutes: number;
     location: string | null;
     room: string | null;
+    copied: 'left_out' | 'given_back' | null;
     linked: string | null;
     away: boolean;
   }>(
-    `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room) AS (${sourceSql(source)})
+    `WITH cand (standing_session_id, client_id, service_id, staff_id, on_date, start_time, minutes, location, room, copied) AS (${sourceSql(source, rules)})
      SELECT cand.standing_session_id, cand.client_id, cand.service_id, cand.staff_id,
             to_char(cand.on_date, 'YYYY-MM-DD') AS date, left(cand.start_time::text, 5) AS start,
-            cand.minutes, cand.location, cand.room,
+            cand.minutes, cand.location, cand.room, cand.copied,
             (
               SELECT e.clockify_id FROM clockify_time_entries e
                 JOIN clients c ON c.id = cand.client_id
@@ -190,10 +212,14 @@ export async function fillWeek(
        FROM cand WHERE ${only.join(' AND ')}`,
     params,
   );
-  const counts: FillCounts = { created: 0, linked: 0, away: 0, closed: 0 };
+  const counts: FillCounts = { created: 0, linked: 0, away: 0, closed: 0, oneOff: 0, givenBack: 0 };
   const toInsert: typeof cands = [];
   const toLink: typeof cands = [];
   for (const r of cands) {
+    if (r.copied === 'left_out') {
+      counts.oneOff++;
+      continue;
+    }
     if (r.linked) {
       counts.linked++;
       if (opts.recordLinked) toLink.push(r);
@@ -208,6 +234,7 @@ export async function fillWeek(
       counts.closed++;
       continue;
     }
+    if (r.copied === 'given_back') counts.givenBack++;
     toInsert.push(r);
   }
   if (toInsert.length) {
@@ -284,7 +311,7 @@ export async function createDraftWeek(
   const weekId = rows[0]!.id;
   const counts: FillCounts =
     input.source === 'empty'
-      ? { created: 0, linked: 0, away: 0, closed: 0 }
+      ? { created: 0, linked: 0, away: 0, closed: 0, oneOff: 0, givenBack: 0 }
       : await fillWeek(tx, config, { id: weekId, weekStart: input.weekStart }, input.source, { copyFrom: input.copyFrom, userId, recordLinked: opts.madeByJob ?? false });
   await writeAudit(tx, {
     ...ctx,
@@ -300,6 +327,8 @@ export async function createDraftWeek(
       linked: counts.linked,
       away: counts.away,
       closed: counts.closed,
+      ...(counts.oneOff ? { oneOff: counts.oneOff } : {}),
+      ...(counts.givenBack ? { givenBack: counts.givenBack } : {}),
       ...(opts.madeByJob ? { via: 'job' } : {}),
     },
   });
@@ -345,6 +374,9 @@ interface PublishRow {
   service_name: string;
   excluded: boolean;
   gender_rule: boolean;
+  /** Its standing session's therapist (null: not from a standing session), and whether that's who has it. */
+  standing_staff_id: string | null;
+  own: boolean;
 }
 
 export interface PublishOutcome {
@@ -391,8 +423,9 @@ export async function publishWeek(
               ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
               d.location, d.room, st.workspace_id, st.clockify_user_id, st.name AS staff_name,
               c.clockify_project_id AS project_id, sv.name AS service_name, ${excludedSql('d.staff_id', 'd.client_id')} AS excluded,
-              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule
+              ${genderBlockedSql('d.staff_id', 'd.client_id')} AS gender_rule, ss.staff_id AS standing_staff_id, (ss.staff_id = d.staff_id) AS own
          FROM draft_sessions d
+         LEFT JOIN standing_sessions ss ON ss.id = d.standing_session_id AND ss.deleted_at IS NULL
          JOIN staff st ON st.id = d.staff_id
          JOIN clients c ON c.id = d.client_id
          JOIN services sv ON sv.id = d.service_id
@@ -420,6 +453,10 @@ export async function publishWeek(
       }
       return p;
     };
+
+    const typeLabels = new Map<string, Promise<TypeLabels>>();
+    const rules = await loadNameRules(db);
+    const typeLabelsOf = (w: string) => typeLabels.get(w) ?? (typeLabels.set(w, fetchTypeLabels(api, w, config.clockify.typeFieldId, rules).catch(() => NO_TYPE_LABELS)), typeLabels.get(w)!);
 
     const fail = async (id: string, code: PublishError) => {
       errors.set(code, (errors.get(code) ?? 0) + 1);
@@ -473,6 +510,10 @@ export async function publishWeek(
       if (r.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: r.location });
       if (r.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: r.room });
       if (status && config.clockify.statusFieldId) customFields.push({ customFieldId: config.clockify.statusFieldId, value: status });
+      // From a standing session: standing, or coverage when someone else has it that day. A copied or
+      // added draft says nothing: it may well be a weekly one without a standing session.
+      const type = r.standing_staff_id ? (await typeLabelsOf(r.workspace_id))[r.own ? 'standing' : 'coverage'] : null;
+      if (type && config.clockify.typeFieldId) customFields.push({ customFieldId: config.clockify.typeFieldId, value: type });
       let entry;
       try {
         entry = await api.createEntry(r.workspace_id, r.clockify_user_id, {
@@ -508,7 +549,9 @@ export async function publishWeek(
           location: r.location,
           room: r.room,
           status,
+          type,
         });
+        if (r.standing_staff_id && !r.own) await saveCoverage(tx, entityId, r.standing_staff_id, userId);
         await writeAudit(tx, {
           ...ctx,
           action: 'appointment.created',

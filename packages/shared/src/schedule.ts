@@ -556,6 +556,8 @@ export const draftWarningSchema = z.union([
   z.object({ kind: z.literal('sibling_apart'), names: z.array(z.string()) }),
   z.object({ kind: z.literal('not_stacked') }),
   z.object({ kind: z.literal('split_days'), reason: z.enum(['aba_same_day', 'apart']) }),
+  /** Coverage at the same weekly time as last week's: it may have been copied by mistake. */
+  z.object({ kind: z.literal('coverage_again') }),
   /** The clinic is closed then (a holiday): publishing leaves it out. */
   z.object({ kind: z.literal('clinic_closed'), name: z.string() }),
 ]);
@@ -609,6 +611,9 @@ export const draftWeekSchema = z.object({
   sessions: z.array(draftSessionSchema),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),
+  /** Only when just created by copying: sessions that were only for their day, left out; and coverage given back to who was covered. */
+  oneOff: z.number().int().optional(),
+  givenBack: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
   /** Starting a draft: sessions left out because the clinic is closed then. */

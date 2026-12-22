@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { SessionType } from './session-type.ts';
 import { WORK_SETTINGS, type WorkSetting } from './staff.ts';
 
 /**
@@ -46,6 +47,9 @@ const DEFAULT_THERAPY_WORDS: Record<Therapy, string[]> = {
 };
 const perTherapy = z.object({ aba: wordList, ot: wordList, speech: wordList }).strict();
 
+const DEFAULT_SESSION_TYPES: Record<SessionType, string[]> = { standing: ['Standing'], one_time: ['One-time'], coverage: ['Coverage'] };
+const perType = z.object({ standing: wordList, one_time: wordList, coverage: wordList }).strict();
+
 export const nameRulesSchema = z
   .object({
     /** The service a therapist assistant's session is booked as (exact name). */
@@ -68,6 +72,10 @@ export const nameRulesSchema = z
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
     /** The Session Status sessions get when the clinic is closed that day (exact name). */
     holidayStatus: word.default('Holiday'),
+    /** The Session Type options in Clockify that mean each type (exact names). */
+    sessionTypes: perType.default(DEFAULT_SESSION_TYPES),
+    /** Tags that said coverage before the Session Type field (exact names). */
+    coverageTags: wordList.default(['Coverage']),
     /** Words in a discipline's or service's name that say which therapy it is (grouping.ts). */
     therapyWords: perTherapy.default(DEFAULT_THERAPY_WORDS),
   })
@@ -86,6 +94,8 @@ export const DEFAULT_NAME_RULES: NameRules = {
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
   holidayStatus: 'Holiday',
+  sessionTypes: DEFAULT_SESSION_TYPES,
+  coverageTags: ['Coverage'],
   therapyWords: DEFAULT_THERAPY_WORDS,
 };
 

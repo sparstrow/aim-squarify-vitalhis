@@ -141,6 +141,15 @@ export const SETTINGS_HELP = {
     body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
   },
+  sessionTypeRules: {
+    title: 'Session type',
+    body: 'Which option in Clockify’s Session Type field means Standing, One-time and Coverage. The app saves the first match and reads any of them.',
+    note: 'Change these only if the options in Clockify are renamed. If none match, a type can’t be picked here.',
+  },
+  coverageTags: {
+    title: 'Coverage: tags',
+    body: 'Sessions with one of these tags, and nothing in the Session Type field, count as coverage. For sessions from before the field. The app never adds these tags.',
+  },
   therapyRules: {
     title: 'Therapies',
     body: 'Words in a discipline’s or service’s name that say which therapy it is. Used by the session days set on a client (stack therapies on one day, or OT and speech apart from ABA) to warn when a session breaks it.',

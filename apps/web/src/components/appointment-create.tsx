@@ -26,6 +26,7 @@ import {
   DYAD_TEXT,
   dyadRefusedText,
   travelGapText,
+  type SessionType,
 } from '@vitalhis/shared';
 import { useClinicSettings, useNameRules } from '@/lib/clinic-settings';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -51,6 +52,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { SessionTypeField } from '@/components/session-type';
 import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
@@ -99,6 +101,8 @@ interface Form {
   room: string;
   /** Non-null only when the person picked a status different from defaultStatus. */
   status: string | null;
+  /** What the person picked; undefined follows the suggestion. */
+  picked?: { type: SessionType | null; coveringFor: string | null };
   tagIds: string[];
   billable: boolean;
 }
@@ -364,6 +368,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [usualLocation?.value, workLocation, placeTouched, form.staffId, check.data]);
   const otherLocation = usualLocation && !bookingOutcome && isOtherLocation(form.location, usualLocation.value) ? usualLocation : null;
 
+  // One session: cover for whoever has the client's standing session then, else one-time, until it's picked by hand.
+  const standsIn = check.data?.results[0]?.standingStaffId ?? null;
+  const suggestedType = standsIn && standsIn !== form.staffId ? { type: 'coverage' as const, coveringFor: standsIn } : { type: 'one_time' as const, coveringFor: null };
+  const sessionType = form.picked ?? suggestedType;
+  const typesOn = !!lists.data?.typesOn && !form.repeat;
+
   const statuses = lists.data?.statuses ?? [];
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
@@ -378,6 +388,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           location: form.location.trim() || null,
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
+          ...(typesOn && sessionType.type !== 'standing' ? { type: sessionType.type, coveringFor: sessionType.coveringFor } : {}),
           sessions,
           ...(form.repeat
             ? {
@@ -936,6 +947,13 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
               {usualLocationText(otherLocation.name)}
             </p>
+          )}
+
+          {typesOn && (
+            <div className="space-y-1.5">
+              <SessionTypeField type={sessionType.type} coveringFor={sessionType.coveringFor} therapists={lists.data!.therapists} therapistId={form.staffId || null} onChange={(picked) => set({ picked })} disabled={locked} />
+              {!form.picked && sessionType.type === 'coverage' && <p className="text-xs text-muted-foreground">This client has a standing session with them then.</p>}
+            </div>
           )}
 
           {statuses.length > 0 && (

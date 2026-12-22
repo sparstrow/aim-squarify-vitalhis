@@ -167,19 +167,19 @@ const customFieldText = (param: string) => `NULLIF(regexp_replace(trim((
     )), '[[:space:]]+', ' ', 'g'), '')`;
 
 /**
- * Re-derives location ($2), room ($3) and session_status ($4) from every entry in the workspace ($1),
+ * Re-derives location ($2), room ($3), session_status ($4) and session_type ($5) from every entry in the workspace ($1),
  * so a changed field id, or a value filled in later in Clockify, shows up on the next sync.
  * Only rows that differ are written.
  */
 const CUSTOM_FIELDS_SQL = `
   UPDATE clockify_time_entries t
-     SET location = d.loc, room = d.room, session_status = d.status
+     SET location = d.loc, room = d.room, session_status = d.status, session_type = d.type
     FROM (
-      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status
+      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status, ${customFieldText('$5')} AS type
         FROM clockify_time_entries
        WHERE workspace_id = $1
     ) d
-   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status)`;
+   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status OR t.session_type IS DISTINCT FROM d.type)`;
 
 const RECORD_COLUMNS = `
   clockify_id text, clockify_user_id text, user_name text, clockify_project_id text, project_name text,
@@ -489,7 +489,7 @@ export async function syncWorkspace(
           result.removed = removed.rowCount ?? 0;
           // Location, room and status come from custom fields: re-derive them for the whole workspace,
           // so existing rows follow a change of field id.
-          await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId]);
+          await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;

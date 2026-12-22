@@ -775,6 +775,8 @@ export const availabilityCheckSchema = z.object({
   genderRule: z.boolean(),
   /** The client keeps their therapist and this isn't them: who they keep. */
   keep: z.array(z.string()).nullable(),
+  /** Whose standing session with this client and service it is then (our staff id), or null: suggests who's covered. */
+  standingStaffId: z.string().uuid().nullable(),
   /** The time or client is changing for a family that wants notice. */
   notice: z.boolean(),
 });
@@ -827,6 +829,8 @@ export const availabilityCheckManySchema = z.object({
       onHold: z.boolean(),
       /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
       travel: travelGapSchema.nullable(),
+      /** Whose standing session with this client and service it is then (our staff id), or null. */
+      standingStaffId: z.string().uuid().nullable(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

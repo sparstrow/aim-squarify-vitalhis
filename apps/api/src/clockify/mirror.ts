@@ -22,6 +22,8 @@ export async function mirrorCreatedEntry(
     location: string | null;
     room: string | null;
     status: string | null;
+    /** The Session Type option sent, if any. */
+    type?: string | null;
   },
 ): Promise<string> {
   const { created } = a;
@@ -34,8 +36,8 @@ export async function mirrorCreatedEntry(
     `INSERT INTO clockify_time_entries
         (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name,
          clockify_task_id, task_name, start_at, end_at, duration_seconds, billable, tags,
-         location, room, session_status, raw, source_hash, last_changed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, '', now())
+         location, room, session_status, raw, source_hash, last_changed_at, session_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, '', now(), $18)
      ON CONFLICT (workspace_id, clockify_id) DO UPDATE SET last_changed_at = clockify_time_entries.last_changed_at
      RETURNING id`,
     [
@@ -71,6 +73,7 @@ export async function mirrorCreatedEntry(
         timeInterval: { start: cStart, end: cEnd, duration },
         customFields: fields.map((f) => ({ customFieldId: f.customFieldId, value: f.value })),
       }),
+      a.type ?? null,
     ],
   );
   return rows[0]!.id;
