@@ -322,10 +322,18 @@ describe('planning', () => {
     expect(await standing()).toMatchObject([{ start: '11:00', endsOn: dayAt(12) }]);
   });
 
-  it('adds a client’s time off only when nothing is booked then', async () => {
-    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, reason: 'vacation' })).toMatchObject({ saved: false, warnings: ['Booked sessions while they’re away: 1'] });
-    expect(await use('add_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, start: '00:00', end: '01:00', reason: 'other' })).toEqual({ saved: true });
-    expect(await use('add_client_time_off', { clientId, startsOn: dayAt(40), endsOn: dayAt(44), reason: 'vacation' })).toEqual({ saved: true });
+  it('adds a client’s time off, says which sessions are booked then, and changes it', async () => {
+    const list = async () => (await use('view', { what: 'client_schedule', id: clientId })).timeOff as { id: string; startsOn: string; endsOn: string; start: string | null }[];
+    await t.db.query(`UPDATE client_time_off SET deleted_at = now() WHERE deleted_at IS NULL`);
+    expect(await use('save_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, reason: 'vacation' })).toEqual({ saved: true, warnings: ['Booked sessions while they’re away: 1'] });
+    expect(fake.updates).toHaveLength(0);
+    // The same email read twice.
+    expect((await use('save_client_time_off', { clientId, startsOn: dayAt(9), endsOn: dayAt(12), reason: 'vacation' })).error).toMatch(/already have time off/);
+    const [away] = await list();
+    expect(await use('save_client_time_off', { clientId, timeOffId: away!.id, startsOn: dayAt(40), endsOn: dayAt(44) })).toEqual({ saved: true, warnings: [] });
+    expect(await use('save_client_time_off', { clientId, startsOn: SOON, endsOn: SOON, start: '00:00', end: '01:00', reason: 'other' })).toEqual({ saved: true, warnings: [] });
+    expect((await list()).map((x) => [x.startsOn, x.endsOn, x.start])).toEqual([[SOON, SOON, '00:00'], [dayAt(40), dayAt(44), null]]);
+    expect((await use('save_client_time_off', { clientId, startsOn: dayAt(50), endsOn: dayAt(50) })).error).toBe('Check these fields: reason.');
   });
 });
 
@@ -478,6 +486,52 @@ describe('therapists’ hours', () => {
   });
 });
 
+describe('therapists’ time off', () => {
+  const save = (more: object) => use('save_therapist_time_off', { staffId, ...more });
+  const direct = (method: 'POST' | 'PUT', url: string, payload: object) => t.app.inject({ method, url, headers: { authorization: `Bearer ${key}`, ...CSRF }, payload });
+  beforeEach(async () => {
+    await t.db.query(`UPDATE staff_time_off SET deleted_at = now() WHERE deleted_at IS NULL`);
+  });
+
+  it('enters it as waiting for approval, and says which sessions are booked then', async () => {
+    const r = await save({ kind: 'vacation', startsOn: dayAt(8), endsOn: dayAt(12), requestedOn: dayAt(-2) });
+    expect(r).toMatchObject({ saved: true, timeOff: { status: 'Waiting for approval' }, warnings: ['Booked sessions during it: 1'] });
+    expect((await save({ kind: 'personal', startsOn: dayAt(12), endsOn: dayAt(12) })).error).toMatch(/already have time off/);
+    expect((await use('view', { what: 'time_off_requests' })).pending).toHaveLength(1);
+    expect(await save({ kind: 'personal', startsOn: dayAt(20), endsOn: dayAt(20), hours: [{ start: '14:00', end: '24:00' }] })).toMatchObject({ saved: true, warnings: [] });
+  });
+
+  it('puts approved time off back to waiting when its dates change, not for a note', async () => {
+    const { timeOff } = await save({ kind: 'vacation', startsOn: dayAt(30), endsOn: dayAt(34) });
+    const owner = await signIn(t, OWNER.email, pw);
+    const approve = await t.app.inject({ method: 'POST', url: `/api/time-off/${timeOff.timeOffId}/decision`, headers: { ...owner, ...CSRF }, payload: { decision: 'approved' } });
+    expect(approve.statusCode).toBe(200);
+    expect(await save({ timeOffId: timeOff.timeOffId, note: 'Back on Monday' })).toMatchObject({ timeOff: { status: 'Approved' } });
+    expect(await save({ timeOffId: timeOff.timeOffId, endsOn: dayAt(36) })).toMatchObject({ approvalNeededAgain: true, timeOff: { status: 'Waiting for approval', startsOn: dayAt(30), endsOn: dayAt(36) } });
+    const { rows } = await t.db.query(`SELECT decided_by, decided_at, approved_on FROM staff_time_off WHERE id = $1`, [timeOff.timeOffId]);
+    expect(rows[0]).toEqual({ decided_by: null, decided_at: null, approved_on: null });
+  });
+
+  it('can’t approve, even with the key directly, and a person who can still adds it as approved', async () => {
+    const url = `/api/staff/${staffId}/time-off`;
+    const body = { kind: 'vacation', startsOn: dayAt(50), endsOn: dayAt(51) };
+    expect((await direct('POST', url, { ...body, status: 'approved' })).statusCode).toBe(403);
+    expect((await direct('POST', url, { ...body, approvedOn: dayAt(0) })).statusCode).toBe(403);
+    const made = await direct('POST', url, body);
+    expect(made.json().status).toBe('pending');
+    expect((await direct('PUT', `${url}/${made.json().id}`, { ...body, approvedOn: dayAt(0) })).statusCode).toBe(403);
+    expect((await direct('POST', `/api/time-off/${made.json().id}/decision`, { decision: 'approved' })).statusCode).toBe(403);
+    await t.db.query(`UPDATE staff_time_off SET status = 'declined' WHERE id = $1`, [made.json().id]);
+    expect((await direct('PUT', `${url}/${made.json().id}`, { ...body, endsOn: dayAt(52) })).statusCode).toBe(409);
+
+    const owner = await signIn(t, OWNER.email, pw);
+    const byOwner = await t.app.inject({ method: 'POST', url, headers: { ...owner, ...CSRF }, payload: body });
+    expect(byOwner.json().status).toBe('approved');
+    const moved = await t.app.inject({ method: 'PUT', url: `${url}/${byOwner.json().id}`, headers: { ...owner, ...CSRF }, payload: { ...body, endsOn: dayAt(53) } });
+    expect(moved.json().status).toBe('approved');
+  });
+});
+
 describe('looking at the rest', () => {
   it('shows every view the role covers', async () => {
     const session = await sessionId('e1');
@@ -514,7 +568,8 @@ describe('looking at the rest', () => {
       ['PUT', `/api/staff/${staffId}/services`],
       ['PUT', `/api/staff/${staffId}/user`],
       ['PUT', `/api/staff/${staffId}/details`],
-      ['POST', `/api/staff/${staffId}/time-off`],
+      ['DELETE', `/api/staff/${staffId}/time-off/${x}`],
+      ['DELETE', `/api/clients/${clientId}/time-off/${x}`],
       ['DELETE', `/api/staff/${staffId}/availability/schedules/${x}`],
       ['PUT', `/api/locations/${x}`],
       ['POST', `/api/notes/client/${clientId}`],

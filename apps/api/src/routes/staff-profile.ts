@@ -9,6 +9,7 @@ import {
   availabilityCheckQuerySchema,
   availabilityChecks,
   availabilityConflict,
+  canAny,
   closedAt,
   workLocationAt,
   availabilityPreferenceSchema,
@@ -71,6 +72,11 @@ const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off ent
 
 /** Adding, changing and removing time off on a profile: staff editors, and the scheduling team who approve it. */
 const TIME_OFF_MANAGE = ['staff.edit', 'time_off.approve'] as const;
+/** Adding and changing it: also an account that may only enter it for approval (time_off.edit). */
+const TIME_OFF_ENTER = [...TIME_OFF_MANAGE, 'time_off.edit'] as const;
+/** What they enter waits for someone else's OK, and they can't say it was given. */
+const entersOnly = (req: FastifyRequest) => !canAny(req.auth!.user.permissions, TIME_OFF_MANAGE);
+const needsApprover = () => new HttpError(403, 'needs_approval', 'You can enter time off, but someone else has to approve it.');
 
 /** The day it was asked for: today when left out; never after today (clinic time). */
 function checkRequestedOn(requestedOn: string | undefined, timeZone: string): string {
@@ -864,12 +870,13 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return body;
   });
 
-  app.post('/api/staff/:id/time-off', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req, reply) => {
+  app.post('/api/staff/:id/time-off', { preHandler: requirePermission(db, TIME_OFF_ENTER) }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const input = timeOffInputSchema.parse(req.body);
     const note = input.note ? input.note : null;
     const requestedOn = checkRequestedOn(input.requestedOn, config.timeZone);
-    const status = input.status ?? 'approved';
+    if (entersOnly(req) && (input.status === 'approved' || input.approvedOn)) throw needsApprover();
+    const status = input.status ?? (entersOnly(req) ? 'pending' : 'approved');
     if (input.approvedOn && status !== 'approved') throw new HttpError(400, 'not_approved', 'Only approved time off has an approval date.');
     const approvedOn = input.approvedOn ? checkApprovedOn(input.approvedOn, requestedOn, config.timeZone) : null;
 
@@ -912,7 +919,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return reply.code(201).send(item);
   });
 
-  app.put('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_MANAGE) }, async (req) => {
+  /** Changing an approved entry without being able to approve puts it back to waiting (a new note alone doesn't). */
+  app.put('/api/staff/:id/time-off/:timeOffId', { preHandler: requirePermission(db, TIME_OFF_ENTER) }, async (req) => {
     const { id, timeOffId } = timeOffParams.parse(req.params);
     const input = timeOffInputSchema.parse(req.body);
     const note = input.note ? input.note : null;
@@ -935,6 +943,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       );
       const cur = rows[0];
       if (!cur) throw timeOffNotFound();
+      if (entersOnly(req) && input.approvedOn !== undefined) throw needsApprover();
+      if (entersOnly(req) && cur.status === 'declined') throw new HttpError(409, 'declined', 'This time off was declined. Add new time off instead.');
 
       // The approval date: approved entries only; left out = unchanged, null = back to the day approved in the app.
       let approvedOn: string | null | undefined;
@@ -971,13 +981,15 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         ],
       );
       if (changed.includes('times')) await saveTimeOffHours(tx, timeOffId, input.hours);
+      const reopened = entersOnly(req) && cur.status === 'approved' && changed.some((k) => k !== 'note' && k !== 'requestedOn');
+      if (reopened) await tx.query(`UPDATE staff_time_off SET status = 'pending', decided_by = NULL, decided_at = NULL, approved_on = NULL WHERE id = $1`, [timeOffId]);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.time_off_updated',
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { timeOffId, changed },
+        metadata: { timeOffId, changed, ...(reopened ? { reopened } : {}) },
       });
       return toTimeOff(await loadTimeOff(tx, timeOffId, config.timeZone));
     });

@@ -58,6 +58,8 @@ export const PERMISSIONS = [
   'time_off.approve',
   /** See everyone's time off and hours requests without deciding them. Only for the Assistant role. */
   'time_off.read',
+  /** Enter and change staff time off, always waiting for approval. Only for the Assistant role. */
+  'time_off.edit',
   'clockify.sync',
   /** Scheduling assistant: clients' agreed schedules (goals), standing sessions and weekly drafts. */
   'schedule.plan',
@@ -124,6 +126,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   },
   'time_off.approve': { group: 'time_off', label: 'Approve time off', hint: 'Approve or decline requests. Sees everyone’s requests.' },
   'time_off.read': { group: 'time_off', label: 'View time off requests', hint: 'Sees everyone’s requests, without approving or declining. For the Assistant role.' },
+  'time_off.edit': { group: 'time_off', label: 'Enter staff time off', hint: 'Adds and changes it as waiting for approval: someone who can approve decides. For the Assistant role.' },
   'schedule.plan': {
     group: 'scheduling',
     label: 'Plan schedules',
@@ -171,6 +174,7 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'billing.edit': ['billing.read', 'billing.status'],
   'time_off.approve': ['staff.read'],
   'time_off.read': ['staff.read'],
+  'time_off.edit': ['staff.read'],
   'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
   'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
   // The Access section and invites live on staff profiles.
@@ -203,7 +207,7 @@ const SCHEDULER: readonly Permission[] = [
 ];
 
 /** Narrower versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
-export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'staff.hours': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
+export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'time_off.edit': 'time_off.approve', 'staff.hours': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
 const ASSISTANT_ONLY = Object.keys(NARROWER_THAN) as (keyof typeof NARROWER_THAN)[];
 
 /** Whether a role can do what this permission allows, by holding it or the wider one that includes it. */
@@ -239,7 +243,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
   assistant: normalizePermissions([
     'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'locations.read',
-    'time_off.read', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
+    'time_off.read', 'time_off.edit', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
   ]),
 };
 

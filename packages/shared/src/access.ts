@@ -66,7 +66,7 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     key: 'time_off',
     label: 'Time off',
     ops: {
-      create: { label: 'Request time off (own) or add it to a profile', any: ['staff.edit'], own: 'time_off.request' },
+      create: { label: 'Request time off (own) or add it to a profile', any: ['staff.edit', 'time_off.edit'], own: 'time_off.request' },
       read: { label: 'See everyone’s requests', any: ['time_off.approve', 'time_off.read'] },
       update: { label: 'Approve or decline requests', any: ['time_off.approve'] },
     },
