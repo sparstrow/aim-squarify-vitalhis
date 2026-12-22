@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { API_KEY_PERMISSIONS } from './api-keys.ts';
 
 /**
  * Role-based access control. The permissions and their defaults live here; what each role actually
@@ -9,7 +10,7 @@ import { z } from 'zod';
  * Add a permission here when a feature needs one, describe it in PERMISSION_INFO, and grant it in a
  * migration (and DEFAULT_GRANTS).
  */
-export const ROLES = ['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff'] as const;
+export const ROLES = ['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff', 'assistant'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -19,6 +20,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   accountant: 'Accountant',
   scheduler: 'Scheduler',
   staff: 'Therapist',
+  assistant: 'Assistant',
 };
 
 /** Who each role is for. What it can do is on the Roles & access page, since that can be changed. */
@@ -29,6 +31,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   accountant: 'Billing.',
   scheduler: 'Front desk and scheduling coordinator.',
   staff: 'Therapists.',
+  assistant: 'A program that signs in with an API key, such as the AI assistant. Scheduling only.',
 };
 
 export const PERMISSIONS = [
@@ -197,6 +200,8 @@ export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p)
 /** What a role can never be given, whatever is ticked. */
 export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
   admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access'],
+  // Never more than an API key can carry, so this role can't be given users, settings or billing.
+  assistant: ALL_PERMISSIONS.filter((p) => !(API_KEY_PERMISSIONS as readonly Permission[]).includes(p)),
 };
 
 /** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
@@ -208,6 +213,8 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
+  // No delete (sessions are cancelled by status) and no standing sessions until the owner ticks them.
+  assistant: ['appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'services.read', 'staff.read', 'locations.read'],
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */
@@ -283,7 +290,7 @@ const grantList = z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).optional(
 /** Replace what one or more roles can do. Missing roles are left alone. */
 export const rolesUpdateSchema = z.object({
   grants: z
-    .object({ owner: grantList, admin: grantList, admin_no_billing: grantList, accountant: grantList, scheduler: grantList, staff: grantList } satisfies Record<Role, unknown>)
+    .object({ owner: grantList, admin: grantList, admin_no_billing: grantList, accountant: grantList, scheduler: grantList, staff: grantList, assistant: grantList } satisfies Record<Role, unknown>)
     .strict(),
 });
 export type RolesUpdate = z.infer<typeof rolesUpdateSchema>;

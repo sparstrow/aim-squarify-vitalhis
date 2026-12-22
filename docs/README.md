@@ -6,6 +6,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 |---|---|---|
 | Foundation: sign-in, sessions, roles, audit log | Built | [foundation](foundation/README.md) |
 | Deployment: Supabase database, Coolify hosting | Built | [deployment](deployment/README.md) |
+| API keys: a trusted program (such as the AI assistant) uses the API as one named account, limited to scheduling permissions; made, listed and revoked on the server command line, hashed, expiring and audited | Built | [api-keys](api-keys/README.md) |
 | Staff last day: saving one sets booking to No new clients (with a pop-up); the day after, the staff member goes inactive, their account is turned off and owners and admins are notified; notification settings by module on Settings | Built | [staff-last-day](staff-last-day/README.md) |
 | Client last day: the day after it the client is set to Stopped service and owners and admins are notified (setting on Settings). Client start date: standing sessions start from it and sessions made ahead never come before it | Built | [clients](clients/README.md) |
 | Appointments: Clockify sync, table, edit, bulk edit, delete (one from the details pane, or in bulk), booking new sessions (one or a weekly series, saved to Clockify); a Warnings section on each session (time off, double booking, closed day…), Upcoming appointment warnings on client and staff profiles, and a Has warnings filter for the next 12 weeks | Built | [appointments](appointments/README.md) |
