@@ -19,6 +19,7 @@ import {
   staffDetailsUpdateSchema,
   staffWeekHoursUpdateSchema,
   staffBookingStatusUpdateSchema,
+  staffClinicStartUpdateSchema,
   staffWorkSettingsUpdateSchema,
   sessionSetting,
   settingMismatch,
@@ -464,6 +465,37 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const lastDayEffects: LastDayEffects | null =
       bookingFrom || departed || clients.handOver || clients.check ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false, clientsToHandOver: clients.handOver, clientsToCheck: clients.check } : null;
     return { ...toStaffMember(rows[0]!), lastDayEffects };
+  });
+
+  /**
+   * The day they joined the clinic (their first day with clients) alone, for the assistant connector.
+   * The profile's form saves it with the other details. Sessions before it are flagged, never changed.
+   */
+  app.put('/api/staff/:id/clinic-start', { preHandler: requirePermission(db, SCHEDULING_DETAILS) }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { clinicStartOn } = staffClinicStartUpdateSchema.parse(req.body);
+    await withTransaction(db, async (tx) => {
+      const { rows } = await tx.query<{ clinic_start_on: string | null; last_day: string | null }>(
+        `SELECT to_char(clinic_start_on, 'YYYY-MM-DD') AS clinic_start_on, to_char(last_day, 'YYYY-MM-DD') AS last_day
+           FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
+        [id, ws],
+      );
+      const cur = rows[0];
+      if (!cur) throw staffNotFound();
+      if (clinicStartOn && cur.last_day && cur.last_day < clinicStartOn) throw new HttpError(400, 'bad_dates', 'The last day can’t be before they joined.');
+      if (cur.clinic_start_on === clinicStartOn) return;
+      await tx.query(`UPDATE staff SET clinic_start_on = $2::date WHERE id = $1`, [id, clinicStartOn]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.details_updated',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { changed: ['clinicStartOn'] },
+      });
+    });
+    const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
+    return toStaffMember(rows[0]!);
   });
 
   /** Booking status alone. The profile's form saves it with the other details (above). */

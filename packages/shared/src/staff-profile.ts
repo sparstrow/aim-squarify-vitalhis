@@ -539,6 +539,9 @@ export const staffDetailsUpdateSchema = z
   .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 
+/** The day they joined the clinic alone, so the assistant can set it without the rest of the profile. null = not set. */
+export const staffClinicStartUpdateSchema = z.object({ clinicStartOn: isoDate.nullable() });
+
 /**
  * What saving a last day did on its own, to tell the user: booking moved (from Open to No new
  * clients; for a last day already past, to Not bookable), and for a past last day they were set

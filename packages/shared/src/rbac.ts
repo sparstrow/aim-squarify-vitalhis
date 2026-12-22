@@ -50,7 +50,7 @@ export const PERMISSIONS = [
   'staff.edit',
   /** Change therapists' weekly hours, and nothing else about staff. Only for the Assistant role. */
   'staff.hours',
-  /** Change therapists' services (with dates), weekly hours limits, where they work and booking status, and nothing else about staff. Only for the Assistant role. */
+  /** Change therapists' services (with dates), weekly hours limits, where they work, booking status and the day they joined, and nothing else about staff. Only for the Assistant role. */
   'staff.scheduling',
   'locations.read',
   'locations.edit',
@@ -126,7 +126,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
   'staff.hours': { group: 'staff', label: 'Edit therapists’ hours', hint: 'Only their weekly hours: not services, accounts or time off. For the Assistant role.' },
-  'staff.scheduling': { group: 'staff', label: 'Edit therapists’ scheduling details', hint: 'Only the services they offer, weekly hours limits, where they work and booking status: not their profile, last day or account. For the Assistant role.' },
+  'staff.scheduling': { group: 'staff', label: 'Edit therapists’ scheduling details', hint: 'Only the services they offer, weekly hours limits, where they work, booking status and the day they joined the clinic: not the rest of their profile, last day or account. For the Assistant role.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
   'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and clinic holidays.' },
   'time_off.request': {
