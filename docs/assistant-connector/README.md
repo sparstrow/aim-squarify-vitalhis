@@ -21,16 +21,20 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
 | `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date) |
 | `add_client_time_off` | schedule.plan | Days, or part of a day, a client is away |
+| `save_weekly_goal` | schedule.plan | Add, change or end a goal; says what it ended and what the standing sessions give |
+| `change_client_availability` | schedule.plan | Add, change or end (with a last date) the times a client can come, up to 20 at once |
 | `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, locations, holidays, programs, proposals, draft weeks, settings, users, roles, notification settings, scheduled jobs |
 | `view_notes` | clients.read | Notes, 50 at a time |
 | `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
 
-Weekly goals, client availability, proposals, programs, sick-day cover and draft weeks can be looked at but have no tool to change them. Publishing a week is never possible with a key.
+Proposals, programs, sick-day cover and draft weeks can be looked at but have no tool to change them. Publishing a week is never possible with a key.
 
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
 - **Status, tags, room or billable only:** not held back, so a session with an old warning can still be cancelled.
 - **Standing session:** any warning the agreed schedule shows (notes don't count). The save and the check are one transaction: `POST`/`PUT …/standing-sessions?onlyIfClear=true` answers `409 has_warnings` and saves nothing. A change is also held back when booked or draft sessions were already made from it, or the family wants notice. Ending one sooner only checks sessions after the new end date.
+- **When a client can come:** booked, draft or standing sessions ahead that fit the times now and wouldn't after the whole change. Ones already outside, and cancelled ones, don't count. Not checked when the clinic setting for client availability is off.
+- **Weekly goal:** nothing is held back; a goal doesn't touch sessions.
 - **Client time off:** booked or draft sessions in those days.
 - **Last day, start date, on hold or stopped service:** booked, draft or standing sessions still planned on the wrong side of it.
 

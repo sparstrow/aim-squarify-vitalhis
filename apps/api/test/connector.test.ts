@@ -326,6 +326,63 @@ describe('planning', () => {
   });
 });
 
+describe('weekly goals and when a client can come', () => {
+  let service: string;
+  const schedule = () => use('view', { what: 'client_schedule', id: clientId });
+  beforeEach(async () => {
+    service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
+    for (const table of ['standing_sessions', 'client_goals', 'client_availability']) await t.db.query(`UPDATE ${table} SET deleted_at = now() WHERE deleted_at IS NULL`);
+    await t.db.query(`UPDATE draft_sessions SET deleted_at = now()`);
+  });
+
+  it('adds a goal, renews it from a date, changes it and says what the standing sessions give', async () => {
+    const first = await use('save_weekly_goal', { clientId, serviceId: service, unit: 'sessions', amount: 2, startsOn: dayAt(-30) });
+    expect(first).toMatchObject({ saved: true, goal: { goal: '2 sessions a week' }, standingSessionsGive: { booked: 0, of: 2, result: 'short' } });
+    const renewed = await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1.5, sessionMinutes: 45, startsOn: dayAt(5) });
+    expect(renewed.endedInstead).toEqual([{ goalId: first.goal.goalId, goal: '2 sessions a week', endsOn: dayAt(4) }]);
+    const changed = await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 3, endsOn: dayAt(60) });
+    expect(changed.goal).toMatchObject({ goalId: renewed.goal.goalId, startsOn: dayAt(5), endsOn: dayAt(60) });
+    expect((await schedule()).goals).toHaveLength(2);
+
+    expect((await use('save_weekly_goal', { clientId, goalId: renewed.goal.goalId, amount: 1.1 })).error).toBe('Check these fields: amount.');
+    expect((await use('save_weekly_goal', { clientId, serviceId: service, unit: 'hours', amount: 1, startsOn: dayAt(5) })).error).toMatch(/already has a goal/);
+  });
+
+  it('changes when a client can come, unless a session would no longer fit', async () => {
+    const [s] = (await use('find_sessions', { from: SOON, to: SOON })).sessions;
+    const weekday = new Date(`${SOON}T00:00:00Z`).getUTCDay() || 7;
+    const other = (weekday % 7) + 1;
+    const held = { saved: false, heldBack: true, warnings: ['Booked sessions that would be outside when the client can come: 1'] };
+    // Listing only another day leaves the booked session out; listing both at once is fine.
+    expect(await use('change_client_availability', { clientId, add: [{ weekday: other, start: '09:00', end: '12:00' }] })).toMatchObject(held);
+    expect((await schedule()).availability).toEqual([]);
+    expect(await use('change_client_availability', { clientId, add: [{ weekday: other, start: '09:00', end: '12:00' }, { weekday, start: '08:00', end: '18:00' }] })).toEqual({ saved: true, changed: 0, added: 2 });
+
+    const windows = (await schedule()).availability as { id: string; weekday: number }[];
+    const mine = windows.find((w) => w.weekday === weekday)!.id;
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '09:00' }] })).toMatchObject(held);
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, endsOn: dayAt(3) }] })).toMatchObject(held);
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '19:00' }] })).toEqual({ saved: true, changed: 1, added: 0 });
+    expect((await use('change_client_availability', { clientId, add: [{ weekday, start: '08:00', end: '19:00' }] })).error).toMatch(/already on the list/);
+
+    // A cancelled session doesn't stand in the way.
+    await use('change_session', { sessionId: s.sessionId, status: 'Cancellation' });
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: mine, end: '09:00' }] })).toMatchObject({ saved: true });
+  });
+
+  it('counts a standing session that stops fitting later', async () => {
+    await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
+    await use('change_client_availability', { clientId, add: [{ weekday: 2, start: '09:00', end: '12:00' }] });
+    expect(await use('add_standing_session', { clientId, serviceId: service, staffId, weekday: 2, start: '10:00', minutes: 60, startsOn: dayAt(1) })).toEqual({ saved: true });
+    const [w] = (await schedule()).availability;
+    await use('change_client_availability', { clientId, add: [{ weekday: 4, start: '09:00', end: '12:00' }] });
+    expect(await use('change_client_availability', { clientId, change: [{ availabilityId: w.id, endsOn: dayAt(90) }] })).toMatchObject({
+      saved: false,
+      warnings: ['Standing sessions that would be outside when the client can come: 1'],
+    });
+  });
+});
+
 describe('looking at the rest', () => {
   it('shows every view the role covers', async () => {
     const session = await sessionId('e1');
@@ -370,6 +427,7 @@ describe('looking at the rest', () => {
       ['DELETE', `/api/clients/${clientId}/standing-sessions/${x}`],
       ['DELETE', `/api/clients/${clientId}/contacts/${x}`],
       ['DELETE', `/api/clients/${clientId}/goals/${x}`],
+      ['DELETE', `/api/clients/${clientId}/availability/${x}`],
       ['DELETE', `/api/programs/${x}`],
       ['DELETE', '/api/schedule/weeks/2027-01-04'],
     ];
