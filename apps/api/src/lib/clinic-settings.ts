@@ -47,10 +47,11 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     siblings_together: boolean;
     ai_chat: boolean;
     gender_rule: boolean;
+    regular_weeks: number;
     name_rules: unknown;
     status_billing: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -68,6 +69,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     resumeReminderDays: rows[0]?.resume_reminder_days ?? 7,
     leavingSoonDays: rows[0]?.leaving_soon_days ?? 30,
     hoursEndSoonDays: rows[0]?.hours_end_soon_days ?? 21,
+    regularWeeks: rows[0]?.regular_weeks ?? 0,
     assistantCoverage: rows[0]?.assistant_coverage ?? 'whole',
     siblingsTogether: rows[0]?.siblings_together ?? true,
     aiChat: rows[0]?.ai_chat ?? false,

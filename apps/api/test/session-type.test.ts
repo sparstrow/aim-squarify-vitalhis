@@ -339,6 +339,38 @@ describe('copying a week', () => {
   });
 });
 
+describe('who covers whom', () => {
+  const D = () => addDaysIso(W, 15); // A Tuesday.
+  let off: string;
+  beforeAll(async () => {
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) SELECT id, (SELECT id FROM services) FROM staff`);
+    // Cat is off: one session still hers, one covered by Ann, one of her coverages cancelled.
+    await synced(D(), '09:00', { user: 'u-Cat' });
+    for (const [time, status] of [['10:00', null], ['11:00', 'Therapist Cancellation']] as const) {
+      const e = await synced(D(), time, { type: 'Coverage' });
+      await t.db.query(`INSERT INTO session_coverage (entry_id, covered_staff_id) VALUES ($1, $2)`, [e, staff.Cat]);
+      if (status) await t.db.query(`UPDATE clockify_time_entries SET session_status = $2 WHERE id = $1`, [e, status]);
+    }
+    off = (await send('POST', `/api/staff/${staff.Cat}/time-off`, { kind: 'vacation', startsOn: D(), endsOn: D(), note: null })).json().id;
+  });
+
+  it('time off says how many are still booked and how many are covered', async () => {
+    const list = (await send('GET', `/api/staff/${staff.Cat}/time-off`)).json().timeOff as { id: string; bookedSessions: number; coveredSessions: number }[];
+    expect(list.find((x) => x.id === off)).toMatchObject({ bookedSessions: 1, coveredSessions: 1 });
+  });
+
+  it('sick-day cover lists what’s covered, and who covered the client before', async () => {
+    const past = addDaysIso(clinicToday(tz), -9);
+    for (const d of [past, addDaysIso(past, -7)]) await synced(d, '09:00', { type: 'Coverage', user: 'u-Ben' });
+    const r = (await send('POST', '/api/cover', { staffId: staff.Cat, date: D() })).json();
+    expect(r.covered).toMatchObject([{ start: '10:00', end: '11:00', clientName: 'Client One', staffName: 'Ann' }]);
+    expect(r.sessions.map((s: { start: string }) => s.start)).toEqual(['09:00']);
+    const ben = r.sessions[0].candidates.find((c: { name: string }) => c.name === 'Ben');
+    expect(ben.coveredBefore).toEqual({ count: 2, lastOn: past });
+    expect(r.sessions[0].candidates.find((c: { name: string }) => c.name === 'Ann').coveredBefore).toBeUndefined();
+  });
+});
+
 describe('without the field', () => {
   it('can’t be picked, but standing and tags still say it', async () => {
     fake.options = ['Something else'];

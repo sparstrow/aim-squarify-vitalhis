@@ -360,6 +360,8 @@ export const timeOffSchema = z.object({
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
   /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
+  /** Their sessions during it that somebody else already has (coverage). Count only; 0 once it's over. */
+  coveredSessions: z.number().int(),
   /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */
   requestedOn: z.string(),
   /** Days between asking (requestedOn) and its first day: under the clinic's notice days is short notice. */
@@ -542,8 +544,10 @@ export const lastDayEffectsSchema = z.object({
   bookingFrom: z.enum(BOOKING_STATUSES).nullable(),
   setInactive: z.boolean(),
   accountTurnedOff: z.boolean(),
-  /** Clients kept for them with nobody to take over yet (0 for someone who can’t plan schedules). */
+  /** Clients only they have, or with a standing session with them, and nobody to take over yet (0 for someone who can’t plan schedules). */
   clientsToHandOver: z.number().int(),
+  /** Others who see them without a standing session (coverage left out): to check by hand. */
+  clientsToCheck: z.number().int(),
 });
 export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
 

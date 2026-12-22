@@ -8,6 +8,7 @@ import type { DbClient } from '../db/pool.ts';
 import { syncStaff } from './staff.ts';
 import { fillServicesFromReport } from './services-fill.ts';
 import { refreshServiceState } from './service-usage.ts';
+import { dropStaleCoverage } from '../lib/session-type.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -490,6 +491,7 @@ export async function syncWorkspace(
           // Location, room and status come from custom fields: re-derive them for the whole workspace,
           // so existing rows follow a change of field id.
           await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
+          await dropStaleCoverage(client, workspaceId);
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;

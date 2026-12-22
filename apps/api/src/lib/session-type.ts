@@ -1,7 +1,7 @@
 import { normName, SESSION_TYPES, type NameRules, type SessionType, type SessionTypeInfo } from '@vitalhis/shared';
 import type { ClockifyClient } from '../clockify/client.ts';
 import type { DbClient } from '../db/pool.ts';
-import { nameLiteral, normNameSql } from './clinic-settings.ts';
+import { loadNameRules, nameLiteral, normNameSql } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
 
 /**
@@ -104,6 +104,16 @@ export async function saveCoverage(q: DbClient, entryId: string, coveredStaffId:
       [entryId, coveredStaffId, userId],
     );
   } else await q.query(`UPDATE session_coverage SET deleted_at = now() WHERE entry_id = $1 AND deleted_at IS NULL`, [entryId]);
+}
+
+/** Sessions that aren't coverage any more (the type was changed in Clockify) cover for nobody. */
+export async function dropStaleCoverage(q: DbClient, workspaceId: string): Promise<void> {
+  const rules = await loadNameRules(q);
+  await q.query(
+    `UPDATE session_coverage sc SET deleted_at = now() FROM clockify_time_entries e
+      WHERE e.id = sc.entry_id AND e.workspace_id = $1 AND sc.deleted_at IS NULL AND ${sessionTypeSql('e', rules)} IS DISTINCT FROM 'coverage'`,
+    [workspaceId],
+  );
 }
 
 /** Who a session is saved as covering for, or null. */

@@ -1,7 +1,8 @@
-import { isFeeService } from '@vitalhis/shared';
+import { isFeeService, type NameRules } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { cancelledSql, loadNameRules } from '../lib/clinic-settings.ts';
 import { offeredOnSql } from '../lib/staff-offers.ts';
+import { sessionTypeSql } from '../lib/session-type.ts';
 
 /**
  * Keeps, for every service on a client or staff profile, how many stored sessions use it, and opens
@@ -121,9 +122,9 @@ export async function refreshServiceReviews(db: DbClient, workspaceId: string): 
 /**
  * Client sessions booked with a therapist for a service they don't offer that day, since someone last
  * decided about it, per staff member and service. $1 = workspace, $2 = time zone, $3 = fee services
- * (never offered by anyone). Sessions from before the lists were kept by hand (assigned_at NULL) don't count.
+ * (never offered by anyone). Coverage doesn't count: someone already said it's a one-off. Sessions from before the lists were kept by hand (assigned_at NULL) don't count.
  */
-const notOfferedSql = (cancelled: string) => `
+const notOfferedSql = (rules: NameRules) => `
   SELECT st.id AS staff_id, sv.id AS service_id, count(*)::int AS n,
          to_char(min(e.start_at AT TIME ZONE $2), 'YYYY-MM-DD') AS first_on, to_char(max(e.start_at AT TIME ZONE $2), 'YYYY-MM-DD') AS last_on
     FROM clockify_time_entries e
@@ -131,7 +132,8 @@ const notOfferedSql = (cancelled: string) => `
     JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
     JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client' AND NOT (sv.id = ANY($3::uuid[]))
     LEFT JOIN staff_services ss ON ss.staff_id = st.id AND ss.service_id = sv.id
-   WHERE e.workspace_id = $1 AND e.deleted_in_source_at IS NULL AND e.assigned_at IS NOT NULL AND NOT ${cancelled}
+   WHERE e.workspace_id = $1 AND e.deleted_in_source_at IS NULL AND e.assigned_at IS NOT NULL AND NOT ${cancelledSql('e', rules)}
+     AND ${sessionTypeSql('e', rules)} IS DISTINCT FROM 'coverage'
      AND (ss.staff_id IS NULL OR NOT ${offeredOnSql('ss', '(e.start_at AT TIME ZONE $2)::date')})
      AND e.assigned_at > coalesce(ss.reviewed_at, '-infinity')
      AND e.assigned_at > coalesce((SELECT max(n.resolved_at) FROM notifications n
@@ -143,7 +145,7 @@ async function refreshNotOffered(db: DbClient, workspaceId: string, timeZone: st
   const rules = await loadNameRules(db);
   const { rows: services } = await db.query<{ id: string; name: string }>(`SELECT id, name FROM services WHERE workspace_id = $1 AND kind = 'client'`, [workspaceId]);
   const params = [workspaceId, timeZone, services.filter((s) => isFeeService(s.name, rules)).map((s) => s.id)];
-  const now = notOfferedSql(cancelledSql('e', rules));
+  const now = notOfferedSql(rules);
   const resolved = await db.query(
     `WITH now_ AS (${now})
      UPDATE notifications n

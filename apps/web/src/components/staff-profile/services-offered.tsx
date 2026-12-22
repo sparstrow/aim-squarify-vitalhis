@@ -2,19 +2,22 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { notEnded, type LinkedService, type ServiceReviewAction, type ServicesPreview, type StaffMember, type StaffServicesUpdate } from '@vitalhis/shared';
+import { needsSwitch, notEnded, type LinkedService, type ServiceReviewAction, type ServicesPreview, type StaffMember, type StaffServicesUpdate } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { HelpTarget } from '@/components/help/help-target';
 import { servicesQuery } from '@/components/client-panel';
+import { SwitchDialog, caseloadQuery, dayAfter, dayText } from '@/components/caseload/switch-dialog';
 import { ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { useReplaceMember } from '@/components/staff-panel';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { STAFF_HELP } from './help';
 import { outsideText, outsideTotal, useSessionsOutside } from './hours-outside';
@@ -43,6 +46,8 @@ function useSaveServices(member: StaffMember) {
   const queryClient = useQueryClient();
   const replaceMember = useReplaceMember();
   const outside = useSessionsOutside(member.name, todayIso(), 'services');
+  const canPlan = useCan('schedule.plan');
+  const [ending, setEnding] = useState<Ending[]>([]);
   const save = useMutation({
     mutationFn: async (services: ServicePick[]) => {
       const url = `/staff/${member.id}/services`;
@@ -57,12 +62,78 @@ function useSaveServices(member: StaffMember) {
       // Session warnings and the pickers follow the list.
       for (const queryKey of [['appointments'], ['appointment-services'], ['standing-sessions'], ['agreed-schedule'], ['draft-week'], ['staff-availability'], ['notifications'], ['staff', 'caseload']])
         void queryClient.invalidateQueries({ queryKey });
+      // A service that stops: its regular clients need someone else from the day after.
+      const was = new Map(notEnded(member.services, todayIso()).map((s) => [s.id, s]));
+      const now = new Map(saved.member.services.map((s) => [s.id, s]));
+      if (canPlan)
+        setEnding(
+          [...was.values()].flatMap((s): Ending[] => {
+            const next = now.get(s.id);
+            if (next && (!next.endedOn || next.endedOn === s.endedOn)) return [];
+            return [{ serviceId: s.id, name: s.name, from: next?.endedOn && next.endedOn >= todayIso() ? dayAfter(next.endedOn) : todayIso() }];
+          }),
+        );
       const total = outsideTotal(saved.left);
       toast.success(`Saved services for ${member.name}`, total > 0 ? { description: `${outsideText(saved.left)} for a service they don’t offer then: marked with a warning.` } : undefined);
     },
     onError: (err) => toast.error(err.message),
   });
-  return { save, dialog: outside.dialog };
+  return {
+    save,
+    dialog: (
+      <>
+        {outside.dialog}
+        {ending.length > 0 && <HandOverClients staffId={member.id} name={member.name} ending={ending} onClose={() => setEnding([])} />}
+      </>
+    ),
+  };
+}
+
+/** A service that stops, and the first day without it. */
+interface Ending {
+  serviceId: string;
+  name: string;
+  from: string;
+}
+
+/** After a service was ended or removed: the regular clients who still have this therapist for it, with the switch. Nothing to show = no pop-up. */
+function HandOverClients({ staffId, name, ending, onClose }: { staffId: string; name: string; ending: Ending[]; onClose: () => void }) {
+  const caseload = useQuery({ ...caseloadQuery(staffId), refetchOnMount: 'always' });
+  const [switching, setSwitching] = useState<Ending | null>(null);
+  const rows = caseload.isFetchedAfterMount ? (caseload.data?.rows.filter(needsSwitch) ?? []) : [];
+  const list = ending.map((e) => ({ ...e, clients: rows.filter((r) => r.serviceId === e.serviceId) })).filter((e) => e.clients.length);
+  if (switching) return <SwitchDialog staffId={staffId} from={switching.from} only={(r) => r.serviceId === switching.serviceId && needsSwitch(r)} onClose={() => setSwitching(null)} />;
+  if (!list.length) return null;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            <HelpTarget help={STAFF_HELP.serviceHandOver}>Clients who need someone else</HelpTarget>
+          </DialogTitle>
+          <DialogDescription>The services are saved. These regular clients still have {name}.</DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-[50vh] space-y-3 overflow-y-auto">
+          {list.map((e) => (
+            <li key={e.serviceId} className="space-y-2 rounded-md border p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">{e.name}</span>
+                <Button size="sm" onClick={() => setSwitching(e)}>
+                  Switch from {dayText(e.from)}
+                </Button>
+              </div>
+              <p className="text-muted-foreground">{e.clients.map((c) => c.clientName).join(', ')}</p>
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Later
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 // ─── Staff table cell ───
@@ -196,10 +267,13 @@ function DatesBadge({ p, today }: { p: ServicePick; today: string }) {
 }
 
 /** Services offered: each with its dates, services to review, and the legend. */
-export function ServicesEditorBody({ editor, id }: { editor: ServicesEditor; id: string }) {
+export function ServicesEditorBody({ editor, id, onClients }: { editor: ServicesEditor; id: string; /** Opens a service's clients (profile only). */ onClients?: (serviceId: string) => void }) {
   const { member, canEdit, services, options, picked, setPicked, saving, review } = editor;
   const [adding, setAdding] = useState(false);
   const today = todayIso();
+  const canPlan = useCan('schedule.plan');
+  const caseload = useQuery({ ...caseloadQuery(member.id), enabled: canPlan && !!onClients });
+  const regular = (sid: string) => new Set(caseload.data?.rows.filter((r) => r.serviceId === sid && r.group === 'regular').map((r) => r.clientId)).size;
   const name = (sid: string) => options.find((o) => o.id === sid)?.name ?? 'Unknown service';
   const ended = (p: ServicePick) => !!p.endsOn && p.endsOn < today;
   const change = (sid: string, patch: Partial<ServicePick>) => setPicked((list) => list.map((p) => (p.id === sid ? { ...p, ...patch } : p)));
@@ -253,6 +327,7 @@ export function ServicesEditorBody({ editor, id }: { editor: ServicesEditor; id:
               ended={ended(p)}
               canEdit={canEdit}
               disabled={saving}
+              clients={onClients && caseload.data ? { n: regular(p.id), open: () => onClients(p.id) } : null}
               onChange={(patch) => change(p.id, patch)}
               onRemove={() => setPicked((list) => list.filter((x) => x.id !== p.id))}
             />
@@ -282,10 +357,11 @@ function ServiceRow(props: {
   ended: boolean;
   canEdit: boolean;
   disabled: boolean;
+  clients: { n: number; open: () => void } | null;
   onChange: (patch: Partial<ServicePick>) => void;
   onRemove: () => void;
 }) {
-  const { p, name, service, today, ended, canEdit, disabled, onChange, onRemove } = props;
+  const { p, name, service, today, ended, canEdit, disabled, clients, onChange, onRemove } = props;
   const ids = useId();
   const wrong = !!p.startsOn && !!p.endsOn && p.startsOn > p.endsOn;
   return (
@@ -303,6 +379,14 @@ function ServiceRow(props: {
               : service.sessions
                 ? `${service.sessions.toLocaleString()} ${service.sessions === 1 ? 'session' : 'sessions'}, last one ${service.lastSessionAt ? formatDate(service.lastSessionAt) : 'not known'}`
                 : 'No sessions yet'}
+            {!!clients?.n && (
+              <>
+                {' · '}
+                <button type="button" className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={clients.open}>
+                  {clients.n} regular {clients.n === 1 ? 'client' : 'clients'}
+                </button>
+              </>
+            )}
           </p>
         </div>
         {canEdit && (

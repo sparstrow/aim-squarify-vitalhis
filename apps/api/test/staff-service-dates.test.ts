@@ -258,6 +258,14 @@ describe('a session for a service that isn’t on their list', () => {
     expect((await open())[0]!.notOffered!.sessions).toBe(1);
   });
 
+  it('coverage doesn’t open one', async () => {
+    const e = await book('cov', addDays(W, 3), '13:00', 'ABA - In home');
+    entries.push({ ...e, tags: [{ _id: 'g', name: 'Coverage' }] });
+    await sync();
+    expect((await open())[0]!.notOffered!.sessions).toBe(1); // e4 only.
+    entries.pop();
+  });
+
   it('closes by itself when the session is corrected', async () => {
     entries.pop();
     await sync();

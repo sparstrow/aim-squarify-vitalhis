@@ -27,7 +27,7 @@ export async function caseloadRoutes(app: FastifyInstance, { config, db }: { con
 
   app.get('/api/staff/:id/caseload', { preHandler: plan }, async (req): Promise<Caseload> => {
     const { id } = idParams.parse(req.params);
-    const body = await loadCaseload(db, await find(db, id), clinicToday(config.timeZone));
+    const body = await loadCaseload(db, await find(db, id), clinicToday(config.timeZone), config.timeZone);
     await writeAudit(db, { ...auditContext(req), action: 'staff.caseload_viewed', outcome: 'success', entityType: 'staff', entityId: id, metadata: { count: body.rows.length } });
     return body;
   });
@@ -56,7 +56,7 @@ export async function caseloadRoutes(app: FastifyInstance, { config, db }: { con
     return withTransaction(db, async (tx) => {
       const staff = await find(tx, id);
       await applySwitch(tx, req, staff, today, from, items, sessions);
-      return loadCaseload(tx, staff, today);
+      return loadCaseload(tx, staff, today, config.timeZone);
     });
   });
 }

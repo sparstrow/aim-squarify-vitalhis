@@ -12,6 +12,7 @@ import {
   type NotificationSettingsUpdate,
   TRAVEL_GAP_MAX,
   WARNINGS_MAX_WEEKS,
+  REGULAR_WEEKS_OF,
 } from '@vitalhis/shared';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -251,6 +252,27 @@ export function SchedulingSettingsPage() {
                 disabled={save.isPending}
                 onSave={(resumeReminderDays) => save.mutate({ resumeReminderDays })}
               />
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <HelpTarget help={SETTINGS_HELP.regularWeeks}>
+                    <Label htmlFor="setting-regular-weeks">Regular client without a standing session</Label>
+                  </HelpTarget>
+                  <p className="text-xs text-muted-foreground">Counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.</p>
+                </div>
+                <Select value={String(settings.data.regularWeeks)} onValueChange={(v) => save.mutate({ regularWeeks: Number(v) })} disabled={save.isPending}>
+                  <SelectTrigger id="setting-regular-weeks" className="w-36 shrink-0">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">Off</SelectItem>
+                    {[1, 2, 3, 4].map((n) => (
+                      <SelectItem key={n} value={String(n)}>
+                        {n} of {REGULAR_WEEKS_OF} weeks
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <NumberSetting
                 id="setting-leaving-soon"
                 label="Leaving soon (days)"

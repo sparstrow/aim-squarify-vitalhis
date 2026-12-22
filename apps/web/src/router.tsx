@@ -176,7 +176,7 @@ const knowledgeRoute = createRoute({
 });
 const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/slot-finder', component: SlotFinderPage });
 // The therapist and day are picked on the page and travel in the POST body, never the URL.
-const coverRoute = createRoute({ getParentRoute: () => appRoute, path: '/cover', component: CoverPage });
+const coverRoute = createRoute({ getParentRoute: () => appRoute, path: '/cover', component: CoverPage, validateSearch: z.object({ staff: z.uuid().optional().catch(undefined), date: z.iso.date().optional().catch(undefined) }) });
 const proposalsRoute = createRoute({ getParentRoute: () => appRoute, path: '/schedule-proposals', component: ScheduleProposalsPage });
 const timeOffRoute = createRoute({
   getParentRoute: () => appRoute,

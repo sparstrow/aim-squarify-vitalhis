@@ -90,6 +90,8 @@ export const coverResultSchema = z.object({
   /** Everyone else with time off that day. */
   alsoOff: z.array(coverTimeOffSchema.extend({ staffId: z.uuid(), name: z.string() })),
   sessions: z.array(coverSessionSchema),
+  /** Their sessions that day somebody else already has, by start. */
+  covered: z.array(z.object({ id: z.uuid(), start: z.string(), end: z.string(), clientName: z.string(), serviceName: z.string().nullable(), staffName: z.string() })),
   /** Sessions already cancelled that day (not listed). */
   cancelled: z.number().int(),
   /** Standing sessions of theirs that day that are neither booked nor in a draft. */

@@ -6,6 +6,9 @@ import { TRAVEL_GAP_MAX } from './travel.ts';
 import type { AvailabilityChecks } from './staff-profile.ts';
 import { WARNINGS_MAX_WEEKS } from './session-warnings.ts';
 
+/** The recent weeks looked at for a therapist's regular clients. */
+export const REGULAR_WEEKS_OF = 4;
+
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
   /** "Where they work": the staff profile card and its setting checks in booking, calendars and drafts. */
@@ -44,6 +47,11 @@ export const clinicSettingsSchema = z.object({
   leavingSoonDays: z.number().int().min(1).max(180),
   /** Days before a therapist's weekly hours run out the "Hours end" badge shows. */
   hoursEndSoonDays: z.number().int().min(1).max(180),
+  /**
+   * A client without a standing session counts as a therapist's regular client when seen in at least
+   * this many of the last REGULAR_WEEKS_OF weeks (coverage doesn't count). 0 = off.
+   */
+  regularWeeks: z.number().int().min(0).max(REGULAR_WEEKS_OF),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */

@@ -1,10 +1,12 @@
 import type { FastifyRequest } from 'fastify';
 import type { Caseload, CaseloadRow, CaseloadSwitchPreview, SwitchRefusal, SwitchSessions } from '@vitalhis/shared';
-import { BULK_EDIT_MAX } from '@vitalhis/shared';
+import { BULK_EDIT_MAX, CASELOAD_WEEKS, needsSwitch, REGULAR_WEEKS_OF } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { addDaysIso } from './agreed-schedule.ts';
-import { cancelledSql, loadNameRules, loadStatusBilling } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules, loadStatusBilling } from './clinic-settings.ts';
+import { loadClosedDays } from './holidays.ts';
+import { coveredStaffSql, sessionTypeSql } from './session-type.ts';
 import { HttpError } from './errors.ts';
 import { offeredOnSql, serviceDatesSql } from './staff-offers.ts';
 import { excludedSql } from './exclusions.ts';
@@ -12,7 +14,7 @@ import { genderBlockedSql } from './gender-rule.ts';
 import { changeStandingFrom, dropDraftsFrom, endStandingFrom, followStanding, loadStandingRow } from './standing-scope.ts';
 
 /**
- * A therapist's caseload (the clients they're listed for, per service) and switching clients to
+ * A therapist's caseload (the clients they're listed for or see, per service) and switching clients to
  * someone else from a day. PHI: callers check schedule.plan. Audit holds ids and counts only.
  */
 
@@ -38,8 +40,8 @@ const ROWS_FROM = `client_service_staff k
   JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL AND (cs.ended_on IS NULL OR cs.ended_on >= $2::date)
  WHERE k.staff_id = $1 AND k.deleted_at IS NULL AND (k.ends_on IS NULL OR k.ends_on >= $2::date)`;
 
-export async function loadCaseload(q: DbClient, staff: CaseloadStaff, today: string): Promise<Caseload> {
-  const { rows } = await q.query<CaseloadRow>(
+export async function loadCaseload(q: DbClient, staff: CaseloadStaff, today: string, timeZone: string): Promise<Caseload> {
+  const { rows: listed } = await q.query<ListedRow>(
     `SELECT c.id AS "clientId", c.name AS "clientName", c.care_status AS "careStatus", sv.id AS "serviceId", sv.name AS "serviceName", k.keep,
             to_char(k.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(k.ends_on, 'YYYY-MM-DD') AS "endsOn",
             coalesce((SELECT json_agg(json_build_object('staffId', st.id, 'name', st.name, 'startsOn', to_char(n.starts_on, 'YYYY-MM-DD')) ORDER BY n.starts_on, lower(st.name))
@@ -50,6 +52,7 @@ export async function loadCaseload(q: DbClient, staff: CaseloadStaff, today: str
       ORDER BY lower(sv.name), lower(c.name), c.id`,
     [staff.id, today],
   );
+  const { rows, regularWeeks } = await withSessions(q, staff, today, timeZone, listed);
   const { rows: others } = await q.query<Caseload['others'][number]>(
     `SELECT st.id, st.name, to_char(st.last_day, 'YYYY-MM-DD') AS "lastDay", array_agg(ss.service_id) AS "serviceIds", ${serviceDatesSql('st.id')} AS "serviceDates"
        FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL AND ss.service_id = ANY($1::uuid[]) AND (ss.ends_on IS NULL OR ss.ends_on >= $4::date)
@@ -57,13 +60,99 @@ export async function loadCaseload(q: DbClient, staff: CaseloadStaff, today: str
       GROUP BY st.id ORDER BY lower(st.name), st.id`,
     [[...new Set(rows.map((r) => r.serviceId))], staff.workspace_id, staff.id, today],
   );
-  return { staff: { id: staff.id, name: staff.name, active: staff.active, lastDay: staff.last_day }, rows, others };
+  return { staff: { id: staff.id, name: staff.name, active: staff.active, lastDay: staff.last_day }, rows, regularWeeks, others };
 }
 
-/** How many clients the therapist has with nobody taking over after their last day. */
-export async function clientsToHandOver(q: DbClient, staffId: string, today: string): Promise<number> {
-  const { rows } = await q.query<{ n: number }>(`SELECT count(DISTINCT k.client_id)::int AS n FROM ${ROWS_FROM} AND k.keep AND k.ends_on IS NULL`, [staffId, today]);
-  return rows[0]!.n;
+type ListedRow = Pick<CaseloadRow, 'clientId' | 'clientName' | 'careStatus' | 'serviceId' | 'serviceName' | 'keep' | 'startsOn' | 'endsOn' | 'next'>;
+
+/** What the therapist does with each client: the listed rows, and clients they see without being listed, each in its group. */
+async function withSessions(q: DbClient, staff: CaseloadStaff, today: string, timeZone: string, listed: ListedRow[]): Promise<{ rows: CaseloadRow[]; regularWeeks: number }> {
+  const { nameRules: rules, regularWeeks } = await loadClinicSettings(q);
+  const type = sessionTypeSql('e', rules);
+  // Their client sessions of the last weeks and ahead. A cancelled one still counts as the client's slot, but isn't coverage given.
+  const { rows: seen } = await q.query<
+    Pick<CaseloadRow, 'clientId' | 'clientName' | 'careStatus' | 'serviceId' | 'serviceName'> & {
+      weeks: number[] | null; own: boolean; typed_standing: boolean; last_on: string | null; next_on: string | null; covers: number; cover_minutes: number; cover_last: string | null; cover_for: string[] | null;
+    }
+  >(
+    `WITH s AS (
+       SELECT c.id AS client_id, c.name AS client_name, c.care_status, sv.id AS service_id, sv.name AS service_name, (e.start_at AT TIME ZONE $4)::date AS d, e.start_at,
+              ${type} AS type, ${cancelledSql('e', rules)} AS cancelled,
+              EXISTS (SELECT 1 FROM draft_sessions ld JOIN standing_sessions ls ON ls.id = ld.standing_session_id AND ls.deleted_at IS NULL WHERE ld.clockify_entry_id = e.clockify_id AND ld.deleted_at IS NULL) AS linked,
+              round(extract(epoch FROM coalesce(e.end_at, e.start_at) - e.start_at) / 60)::int AS minutes,
+              (SELECT cs.name FROM staff cs WHERE cs.id = ${coveredStaffSql('e')}) AS covered
+         FROM clockify_time_entries e
+         JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL AND NOT c.archived AND c.care_status <> 'discharged'
+         JOIN services sv ON sv.workspace_id = e.workspace_id AND sv.name = e.task_name AND sv.kind = 'client'
+         JOIN client_services k ON k.client_id = c.id AND k.service_id = sv.id AND k.deleted_at IS NULL AND (k.ended_on IS NULL OR k.ended_on >= $3::date)
+        WHERE e.workspace_id = $1 AND e.clockify_user_id = $2 AND e.deleted_in_source_at IS NULL
+          AND e.start_at >= (($3::date - ${CASELOAD_WEEKS * 7})::timestamp AT TIME ZONE $4))
+     SELECT client_id AS "clientId", client_name AS "clientName", care_status AS "careStatus", service_id AS "serviceId", service_name AS "serviceName",
+            array_agg(DISTINCT ($3::date - 1 - d) / 7) FILTER (WHERE type IS DISTINCT FROM 'coverage' AND d < $3::date AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}) AS weeks,
+            coalesce(bool_or(type IS DISTINCT FROM 'coverage' AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}), false) AS own,
+            -- Marked Standing in Clockify with no standing session here. A linked one is read from its standing session, which may have ended.
+            coalesce(bool_or(type = 'standing' AND NOT linked AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}), false) AS typed_standing,
+            to_char(max(d) FILTER (WHERE d < $3::date), 'YYYY-MM-DD') AS last_on, to_char(min(d) FILTER (WHERE d >= $3::date AND NOT cancelled), 'YYYY-MM-DD') AS next_on,
+            count(*) FILTER (WHERE type = 'coverage' AND NOT cancelled AND start_at < now())::int AS covers,
+            coalesce(sum(minutes) FILTER (WHERE type = 'coverage' AND NOT cancelled AND start_at < now()), 0)::int AS cover_minutes,
+            to_char(max(d) FILTER (WHERE type = 'coverage' AND NOT cancelled AND start_at < now()), 'YYYY-MM-DD') AS cover_last,
+            array_agg(DISTINCT covered ORDER BY covered) FILTER (WHERE type = 'coverage' AND covered IS NOT NULL) AS cover_for
+       FROM s GROUP BY 1, 2, 3, 4, 5`,
+    [staff.workspace_id, staff.clockify_user_id, today, timeZone],
+  );
+  const { rows: standing } = await q.query<Pick<CaseloadRow, 'clientId' | 'clientName' | 'careStatus' | 'serviceId' | 'serviceName' | 'standing'>>(
+    `SELECT c.id AS "clientId", c.name AS "clientName", c.care_status AS "careStatus", sv.id AS "serviceId", sv.name AS "serviceName",
+            json_agg(json_build_object('weekday', s.weekday, 'start', left(s.start_time::text, 5), 'minutes', s.minutes) ORDER BY s.weekday, s.start_time) AS standing
+       FROM standing_sessions s
+       JOIN clients c ON c.id = s.client_id AND c.deleted_at IS NULL AND NOT c.archived AND c.care_status <> 'discharged'
+       JOIN services sv ON sv.id = s.service_id
+      WHERE s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date)
+      GROUP BY c.id, sv.id`,
+    [staff.id, today],
+  );
+  // A week the clinic was closed on isn't held against a client who has nothing in it.
+  const closed = new Set(
+    (regularWeeks ? await loadClosedDays(q, addDaysIso(today, -REGULAR_WEEKS_OF * 7), addDaysIso(today, -1)) : [])
+      .filter((d) => !d.location)
+      .map((d) => Math.floor(((Date.parse(today) - Date.parse(d.date)) / 86_400_000 - 1) / 7)),
+  );
+  const key = (r: { clientId: string; serviceId: string }) => `${r.clientId}|${r.serviceId}`;
+  const sessionsOf = new Map(seen.map((r) => [key(r), r]));
+  const standingOf = new Map(standing.map((r) => [key(r), r.standing]));
+  const full = (r: ListedRow, isListed: boolean): CaseloadRow => {
+    const s = sessionsOf.get(key(r));
+    const st = standingOf.get(key(r)) ?? [];
+    const weeks = s?.weeks ?? [];
+    const often = regularWeeks > 0 && weeks.length > 0 && weeks.length + [...closed].filter((w) => !weeks.includes(w)).length >= regularWeeks;
+    return {
+      ...r,
+      listed: isListed,
+      group: st.length || s?.typed_standing || often ? 'regular' : s?.own ? 'no_standing' : s && (s.covers || s.next_on) ? 'coverage' : 'idle',
+      standing: st,
+      weeksSeen: weeks.length,
+      lastOn: s?.last_on ?? null,
+      nextOn: s?.next_on ?? null,
+      coverage: s?.covers ? { count: s.covers, minutes: s.cover_minutes, lastOn: s.cover_last!, for: s.cover_for ?? [] } : null,
+    };
+  };
+  const have = new Set(listed.map(key));
+  const extra = [...new Map([...standing, ...seen].filter((r) => !have.has(key(r))).map((r) => [key(r), r])).values()];
+  const rows = [
+    ...listed.map((r) => full(r, true)),
+    // Seen, but not listed. With nothing but old sessions they aren't this therapist's client any more.
+    ...extra
+      .map(({ clientId, clientName, careStatus, serviceId, serviceName }) => full({ clientId, clientName, careStatus, serviceId, serviceName, keep: false, startsOn: null, endsOn: null, next: [] }, false))
+      .filter((r) => r.group !== 'idle'),
+  ].sort((a, b) => a.serviceName.localeCompare(b.serviceName) || a.clientName.localeCompare(b.clientName) || a.clientId.localeCompare(b.clientId));
+  return { rows, regularWeeks };
+}
+
+/** Clients with nobody taking over after the therapist's last day, and the ones to check by hand (no standing session). */
+export async function clientsToHandOver(q: DbClient, staff: CaseloadStaff, today: string, timeZone: string): Promise<{ handOver: number; check: number }> {
+  const { rows } = await loadCaseload(q, staff, today, timeZone);
+  const people = (list: CaseloadRow[]) => new Set(list.map((r) => r.clientId));
+  const handOver = people(rows.filter(needsSwitch));
+  return { handOver: handOver.size, check: [...people(rows.filter((r) => !r.endsOn && r.group === 'no_standing'))].filter((c) => !handOver.has(c)).length };
 }
 
 /** Each item is on the therapist's caseload from that day, and the one taking over is active and offers the service. */
@@ -72,7 +161,15 @@ async function checkItems(q: DbClient, staff: CaseloadStaff, from: string, today
   if (items.some((i) => i.toStaffId === staff.id)) throw new HttpError(400, 'same_therapist', 'Pick someone else to take over.');
   const { rows } = await q.query<{ i: number; listed: boolean; offers: boolean; excluded: boolean; gender: boolean; leaves: boolean }>(
     `SELECT u.i::int AS i,
-            EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service AND (k.ends_on IS NULL OR k.ends_on >= $3::date)) AS listed,
+            -- Listed from that day, or seen by them (a standing session or sessions lately) without being listed.
+            (EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service AND (k.ends_on IS NULL OR k.ends_on >= $3::date))
+             OR (NOT EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service)
+                 AND EXISTS (SELECT 1 FROM clients c JOIN client_services cs ON cs.client_id = c.id AND cs.service_id = u.service AND cs.deleted_at IS NULL JOIN services sv ON sv.id = u.service
+                              WHERE c.id = u.client AND c.deleted_at IS NULL AND c.workspace_id = $4
+                                AND (EXISTS (SELECT 1 FROM standing_sessions s WHERE s.client_id = c.id AND s.service_id = sv.id AND s.staff_id = $1 AND s.deleted_at IS NULL AND (s.ends_on IS NULL OR s.ends_on >= $2::date))
+                                     OR EXISTS (SELECT 1 FROM clockify_time_entries e JOIN staff me ON me.id = $1
+                                                 WHERE e.workspace_id = c.workspace_id AND e.clockify_project_id = c.clockify_project_id AND e.clockify_user_id = me.clockify_user_id AND e.task_name = sv.name
+                                                   AND e.deleted_in_source_at IS NULL AND e.start_at >= $2::date - ${CASELOAD_WEEKS * 7}))))) AS listed,
             EXISTS (SELECT 1 FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.service_id = u.service AND ${offeredOnSql('ss', '$3::date')}
                      WHERE st.id = u.staff AND st.workspace_id = $4 AND st.active AND st.deleted_at IS NULL) AS offers,
             ${excludedSql('u.staff', 'u.client')} AS excluded, ${genderBlockedSql('u.staff', 'u.client')} AS gender,
@@ -159,7 +256,8 @@ export async function applySwitch(tx: DbClient, req: FastifyRequest, staff: Case
         RETURNING keep`,
       [item.clientId, item.serviceId, staff.id, from, until],
     );
-    const keep = old[0]!.keep;
+    // Not listed (seen without it): the new therapist is, from that day.
+    const keep = old[0]?.keep ?? false;
     // Listed already: carry on from there rather than add a second row. A stretch that ended with a gap
     // before the switch is over: a new row starts.
     const target = [item.clientId, item.serviceId, item.toStaffId];

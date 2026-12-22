@@ -141,6 +141,11 @@ export const SETTINGS_HELP = {
     body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
   },
+  regularWeeks: {
+    title: 'Regular client without a standing session',
+    body: 'On a therapist’s Clients tab, a client with a standing session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',
+    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only standing sessions count.',
+  },
   sessionTypeRules: {
     title: 'Session type',
     body: 'Which option in Clockify’s Session Type field means Standing, One-time and Coverage. The app saves the first match and reads any of them.',

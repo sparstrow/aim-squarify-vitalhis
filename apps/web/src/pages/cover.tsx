@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { CalendarCheck2, ChevronDown, ChevronRight, UserRoundX } from 'lucide-react';
 import { dyadRefusal, dyadRefusedText, NOTICE_TEXT, type CoverDyad, type CoverResult, type CoverSession, type CoverStaff, type CoverTimeOff, type SlotCandidate } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +25,7 @@ import { useCan } from '@/lib/session';
  */
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const asDate = (iso: string) => new Date(`${iso}T00:00:00`);
 const span = (s: { start: string; end: string }) => `${formatHm(s.start)}–${formatHm(s.end)}`;
@@ -39,7 +40,13 @@ function Candidate({ c, showProblems }: { c: SlotCandidate; showProblems?: boole
         <span className="font-medium">{c.name}</span>
         {c.jobTitle && <span className="text-sm text-muted-foreground">{c.jobTitle}</span>}
         {c.preferred && <Badge variant="secondary">Preferred</Badge>}
-        {c.seesClient && <Badge variant="secondary">Sees this client</Badge>}
+        {c.coveredBefore ? (
+          <Badge variant="secondary">
+            Covered them {c.coveredBefore.count === 1 ? 'once' : `${c.coveredBefore.count} times`}, last {shortDate.format(asDate(c.coveredBefore.lastOn))}
+          </Badge>
+        ) : (
+          c.seesClient && <Badge variant="secondary">Sees this client</Badge>
+        )}
         {wantsMore && <Badge variant="secondary">Wants more hours</Badge>}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
@@ -224,8 +231,10 @@ function SessionCard({ s }: { s: CoverSession }) {
 export function CoverPage() {
   const allowed = useCan('schedule.plan');
   const ids = useId();
-  const [staffId, setStaffId] = useState('');
-  const [date, setDate] = useState(() => toInputDate(new Date()));
+  // Opened from someone's time off: them, on that day.
+  const from = useSearch({ from: '/app/cover' });
+  const [staffId, setStaffId] = useState(from.staff ?? '');
+  const [date, setDate] = useState(() => from.date ?? toInputDate(new Date()));
 
   const staff = useQuery({ queryKey: ['cover', 'staff'], queryFn: () => api<CoverStaff>('/cover/staff'), enabled: allowed, staleTime: 5 * 60_000 });
   const cover = useQuery({
@@ -321,9 +330,30 @@ export function CoverPage() {
             )}
           </div>
 
+          {result.covered.length > 0 && (
+            <Card className="gap-0 py-0">
+              <CardHeader className="border-b px-4 py-3 [.border-b]:pb-3">
+                <CardTitle className="text-base">
+                  <HelpTarget help={COVER_HELP.covered}>Already covered ({result.covered.length})</HelpTarget>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <ul className="divide-y">
+                  {result.covered.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm">
+                      <span className="tabular-nums">{span(s)}</span>
+                      <span className="font-medium">{s.clientName}</span>
+                      <span className="text-muted-foreground">{[s.serviceName, `with ${s.staffName}`].filter(Boolean).join(' · ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+
           {result.sessions.length === 0 ? (
-            <EmptyState icon={<CalendarCheck2 />} title="No sessions that day">
-              {result.staffName} has no client sessions booked or drafted then.
+            <EmptyState icon={<CalendarCheck2 />} title={result.covered.length ? 'Nothing left to cover' : 'No sessions that day'}>
+              {result.covered.length ? `Somebody else has every session ${result.staffName} had that day.` : `${result.staffName} has no client sessions booked or drafted then.`}
             </EmptyState>
           ) : (
             <>

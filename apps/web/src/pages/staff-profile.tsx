@@ -151,6 +151,8 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
     enabled: canManage,
   });
 
+  // The Services tab opens one service's clients.
+  const [clientsOf, setClientsOf] = useState<string | null>(null);
   const phone = usePhone();
   const tabs: { id: ProfileTab; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
@@ -176,8 +178,17 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
-        {tab === 'services' && <ServicesTab member={member} canEdit={canEdit} />}
-        {tab === 'clients' && <CaseloadTab member={member} />}
+        {tab === 'services' && (
+          <ServicesTab
+            member={member}
+            canEdit={canEdit}
+            onClients={(id) => {
+              setClientsOf(id);
+              onTab('clients');
+            }}
+          />
+        )}
+        {tab === 'clients' && <CaseloadTab member={member} service={clientsOf} onService={setClientsOf} />}
         {tab === 'timeoff' && <TimeOffTab member={member} canEdit={canEdit} />}
         {tab === 'access' && (
           <div className="max-w-xl">
@@ -526,7 +537,7 @@ export const formatDay = (isoDate: string) => format(new Date(`${isoDate}T00:00:
 
 // ─── Services ───
 
-function ServicesTab({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+function ServicesTab({ member, canEdit, onClients }: { member: StaffMember; canEdit: boolean; onClients: (serviceId: string) => void }) {
   const editor = useServicesEditor(member, canEdit);
   return (
     <Card className="max-w-3xl gap-3">
@@ -548,7 +559,7 @@ function ServicesTab({ member, canEdit }: { member: StaffMember; canEdit: boolea
         )}
       </CardHeader>
       <CardContent className="space-y-3">
-        <ServicesEditorBody editor={editor} id="staff-profile-services" />
+        <ServicesEditorBody editor={editor} id="staff-profile-services" onClients={onClients} />
       </CardContent>
     </Card>
   );

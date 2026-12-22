@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { AlertTriangle, Check, Loader2, MoreHorizontal, Pencil, Plus, Sun, Trash2, Undo2, X } from 'lucide-react';
@@ -103,17 +104,34 @@ function nextBlock(blocks: readonly { start: string; end: string }[]) {
 export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hours'>) =>
   `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
 
-/** "3 sessions booked then": sessions to move before (or because of) this time off. Not for declined ones. */
-export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'status'> }) {
-  if (!t.bookedSessions || t.status === 'declined') return null;
+/** "2 sessions still booked, 3 covered": sessions to move before (or because of) this time off. Not for declined ones. */
+export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'coveredSessions' | 'status'> }) {
+  if (t.status === 'declined') return null;
+  if (!t.bookedSessions)
+    return t.coveredSessions ? (
+      <Badge variant="outline" className="border-transparent bg-success/15 px-1.5 py-0 text-[10px] font-medium text-success" title="Somebody else has every session of theirs during this time off.">
+        {t.coveredSessions === 1 ? 'Session covered' : `All ${t.coveredSessions} sessions covered`}
+      </Badge>
+    ) : null;
   return (
     <Badge
       variant="outline"
       className="border-warning/40 bg-warning/10 px-1.5 py-0 text-[10px] font-medium text-warning"
       title="Sessions in Clockify during this time off. Move or cancel them."
     >
-      {t.bookedSessions} {t.bookedSessions === 1 ? 'session' : 'sessions'} booked then
+      {t.bookedSessions} {t.bookedSessions === 1 ? 'session' : 'sessions'} {t.coveredSessions ? `still booked, ${t.coveredSessions} covered` : 'booked then'}
     </Badge>
+  );
+}
+
+/** To the sick-day cover page, on the first day still ahead. Only while sessions are still booked. */
+export function FindCoverLink({ staffId, t }: { staffId: string; t: Pick<TimeOff, 'bookedSessions' | 'status' | 'startsOn'> }) {
+  const canPlan = useCan('schedule.plan');
+  if (!canPlan || !t.bookedSessions || t.status === 'declined') return null;
+  return (
+    <Link to="/cover" search={{ staff: staffId, date: t.startsOn > todayIso() ? t.startsOn : todayIso() }} className="text-xs font-normal text-primary underline-offset-4 hover:underline">
+      Find cover
+    </Link>
   );
 }
 
@@ -225,7 +243,7 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
       Add time off
     </Button>
   );
-  const sectionProps = { today, canEdit, canApprove, onEdit: setEditing, onRemove: setRemoving };
+  const sectionProps = { staffId: member.id, today, canEdit, canApprove, onEdit: setEditing, onRemove: setRemoving };
 
   return (
     <div className="max-w-3xl space-y-4">
@@ -269,6 +287,7 @@ export function TimeOffTab({ member, canEdit: canEditStaff }: { member: StaffMem
 }
 
 function Section({
+  staffId,
   title,
   help,
   action,
@@ -280,6 +299,7 @@ function Section({
   onEdit,
   onRemove,
 }: {
+  staffId: string;
   title: string;
   help: HelpEntry;
   action?: ReactNode;
@@ -319,11 +339,12 @@ function Section({
                         </HelpTarget>
                       )}
                       <NoticeBadge t={t} />
-                      {!!t.bookedSessions && t.status !== 'declined' && (
+                      {!!(t.bookedSessions || t.coveredSessions) && t.status !== 'declined' && (
                         <HelpTarget help={STAFF_HELP.bookedSessions} reveal="hover">
                           <BookedSessionsBadge t={t} />
                         </HelpTarget>
                       )}
+                      <FindCoverLink staffId={staffId} t={t} />
                       {now && (
                         <HelpTarget help={STAFF_HELP.awayNow} reveal="hover">
                           <Badge variant="secondary" className="bg-primary/10 px-1.5 py-0 text-[10px] text-primary">

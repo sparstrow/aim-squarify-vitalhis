@@ -53,6 +53,7 @@ import {
   type TimeOffList,
   notEnded,
   notOfferedText,
+  SESSION_TYPE_LABELS,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -151,6 +152,8 @@ const shownSession = (config: Config, a: Appointment) => ({
   ...(a.billable === null ? {} : { billable: a.billable }),
   ...(a.amountCents === null ? {} : { amount: a.amountCents / 100 }),
   ...(a.recurring ? { recurring: true } : {}),
+  ...(a.type ? { sessionType: SESSION_TYPE_LABELS[a.type] } : {}),
+  ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
 });
 
 // ─── Warnings that hold a save back ───
