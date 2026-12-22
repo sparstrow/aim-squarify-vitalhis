@@ -34,6 +34,7 @@ import { api } from '@/lib/api';
 import { useCan } from '@/lib/session';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { cn } from '@/lib/utils';
+import { Combobox } from '@/components/appointment-panel';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
@@ -414,18 +415,14 @@ function GoalForm({ clientId, schedule, goal, defaultFrom, onDone }: { clientId:
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-md:px-4">
         <div className="space-y-2">
           <Label htmlFor="goal-service">Service</Label>
-          <Select value={serviceId} onValueChange={setServiceId}>
-            <SelectTrigger id="goal-service" className="w-full">
-              <SelectValue placeholder="Pick a service" />
-            </SelectTrigger>
-            <SelectContent>
-              {services.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Combobox
+            id="goal-service"
+            value={serviceId}
+            options={services}
+            placeholder="Pick a service"
+            searchPlaceholder="Search services…"
+            onChange={setServiceId}
+          />
           <p className="text-xs text-muted-foreground">One of the services this client takes.</p>
         </div>
 

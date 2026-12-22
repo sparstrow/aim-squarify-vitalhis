@@ -30,6 +30,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
 type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'tags';
@@ -202,6 +203,9 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
     enabled: open && !!ws && form.on.client && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  // Several therapists can be in the selection, so services follow the client only.
+  const narrowed = narrowServices(services.data, form.clientId);
+  const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
   const rowIds = rows.map((r) => r.id);
@@ -334,25 +338,16 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                     <Label htmlFor={`${ids}-service`} className="sr-only">
                       Service
                     </Label>
-                    <Select
+                    <Combobox
+                      id={`${ids}-service`}
                       value={form.serviceId ?? NO_SERVICE}
-                      onValueChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
+                      options={[{ id: NO_SERVICE, name: 'No service' }, ...(services.data?.services ?? [])]}
+                      narrow={servicesNarrow}
+                      placeholder="Pick a service"
+                      searchPlaceholder="Search services…"
+                      onChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
                       disabled={!form.clientId || services.isPending}
-                    >
-                      <SelectTrigger id={`${ids}-service`} className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_SERVICE}>
-                          <span className="text-muted-foreground">No service</span>
-                        </SelectItem>
-                        {(services.data?.services ?? []).map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
                   </>
                 )}
               </FieldBlock>

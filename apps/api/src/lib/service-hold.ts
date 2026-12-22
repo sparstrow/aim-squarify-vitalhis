@@ -1,15 +1,15 @@
 import type { FastifyRequest } from 'fastify';
-import { BULK_EDIT_MAX, RESUME_REMINDER_DAYS, type NameRules, type ServicePlans, type StatusBilling } from '@vitalhis/shared';
+import { BULK_EDIT_MAX, type NameRules, type ServicePlans, type StatusBilling } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { clinicToday } from './clinic-time.ts';
-import { cancelledSql } from './clinic-settings.ts';
+import { cancelledSql, loadClinicSettings } from './clinic-settings.ts';
 import { HttpError } from './errors.ts';
 
 /**
  * Pausing or ending one service of a client (PHI: callers check clients.edit). A held service is left
  * out of new drafts until someone confirms with the family and resumes it; the reminder
- * (processResumeReminders, RESUME_REMINDER_DAYS before the return date) asks them to. Audit holds ids
+ * (processResumeReminders, the setting `resumeReminderDays` before the return date) asks them to. Audit holds ids
  * and flags only.
  */
 
@@ -231,14 +231,14 @@ const auditCleanup = (tx: DbClient, req: FastifyRequest, clientId: string, servi
   writeAudit(tx, { ...auditContext(req), action: 'client.service_ended', outcome: 'success', entityType: 'clients', entityId: clientId, metadata: { serviceId, ended: true, wasHeld: false, notificationId: null, ...cleaned } });
 
 /**
- * Held services due back within RESUME_REMINDER_DAYS get one notification ("confirm they're ready to
+ * Held services due back within the setting `resumeReminderDays` get one notification ("confirm they're ready to
  * resume"), once per hold (hold_reminded). Run by the daily job and when a hold is saved.
  */
 export async function processResumeReminders(
   q: DbClient,
   opts: { timeZone: string; workspaceIds: string[] | null; clientId?: string; actorUserId?: string | null },
 ): Promise<number> {
-  const until = addDays(clinicToday(opts.timeZone), RESUME_REMINDER_DAYS);
+  const until = addDays(clinicToday(opts.timeZone), (await loadClinicSettings(q)).resumeReminderDays);
   const { rows } = await q.query<{ client_id: string; service_id: string; workspace_id: string; hold_until: string }>(
     `SELECT cs.client_id, cs.service_id, c.workspace_id, to_char(cs.hold_until, 'YYYY-MM-DD') AS hold_until
        FROM client_services cs JOIN clients c ON c.id = cs.client_id

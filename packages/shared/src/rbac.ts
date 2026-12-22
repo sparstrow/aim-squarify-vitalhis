@@ -95,7 +95,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'See own sessions only',
     hint: 'Only the sessions of the staff member their account is linked to.',
   },
-  'appointments.create': { group: 'sessions', label: 'Book sessions', hint: 'One or a repeating series, for any therapist. Saved to Clockify.' },
+  'appointments.create': { group: 'sessions', label: 'Book sessions', hint: 'For any therapist, saved to Clockify. Repeating one every week also needs Plan schedules.' },
   'appointments.edit': { group: 'sessions', label: 'Edit sessions', hint: 'Changes are saved to Clockify.' },
   'appointments.delete': { group: 'sessions', label: 'Delete sessions', hint: 'Deletes them in Clockify.' },
   'clockify.sync': { group: 'sessions', label: 'Sync from Clockify', hint: 'The Sync now button.' },

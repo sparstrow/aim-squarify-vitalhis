@@ -57,8 +57,10 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
@@ -444,13 +446,6 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     queryFn: () => api<EditOptions>(`/appointments/edit-options?workspaceId=${encodeURIComponent(a.workspaceId)}`),
     staleTime: 5 * 60_000,
   });
-  const services = useQuery({
-    queryKey: ['appointment-services', a.workspaceId, form.clientId],
-    queryFn: () =>
-      api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}`),
-    enabled: !!form.clientId,
-    staleTime: 5 * 60_000,
-  });
   // Suggestions for location / room: values already used on synced sessions.
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
@@ -476,6 +471,20 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
     staleTime: 5 * 60_000,
   });
   const therapists = (staffOptions.data?.staff ?? []).filter((s) => s.workspaceId === a.workspaceId && (s.bookingStatus !== 'not_bookable' || s.name === a.staffName));
+  // Services follow the client and the therapist: the one picked, else the session's own (found by name).
+  const serviceStaffId = form.staffId ?? therapists.find((s) => s.name === a.staffName)?.id ?? null;
+  const services = useQuery({
+    queryKey: ['appointment-services', a.workspaceId, form.clientId, serviceStaffId],
+    queryFn: () =>
+      api<ServiceOptions>(
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(a.workspaceId)}&clientId=${encodeURIComponent(form.clientId)}${serviceStaffId ? `&staffId=${encodeURIComponent(serviceStaffId)}` : ''}`,
+      ),
+    enabled: !!form.clientId,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
+  });
+  const narrowed = narrowServices(services.data, `${form.clientId}|${serviceStaffId}`);
+  const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
 
   // A session of a recurring series asks which events the change reaches (a standing session's only with schedule.plan).
   const series = useSeries(a, 'appointments.edit');
@@ -588,21 +597,15 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
           {services.isPending && form.clientId ? (
             <Skeleton className="h-9 w-full" />
           ) : (
-            <Select value={form.serviceId ?? NO_SERVICE} onValueChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}>
-              <SelectTrigger id={`${ids}-service`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_SERVICE}>
-                  <span className="text-muted-foreground">No service</span>
-                </SelectItem>
-                {(services.data?.services ?? []).map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              id={`${ids}-service`}
+              value={form.serviceId ?? NO_SERVICE}
+              options={[{ id: NO_SERVICE, name: 'No service' }, ...(services.data?.services ?? [])]}
+              narrow={servicesNarrow}
+              placeholder="Pick a service"
+              searchPlaceholder="Search services…"
+              onChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
+            />
           )}
         </div>
 
@@ -835,6 +838,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
   const [deleting, setDeleting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
 
@@ -888,9 +892,20 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
               <Repeat className="size-3.5" aria-hidden="true" />
               <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Part of a recurring series">
-                Part of a recurring series
+                {a.recurring === 'standing' ? 'Part of a standing session' : 'Part of a recurring series'}
               </HelpTarget>
             </p>
+          )}
+          {canPlan && a.recurring !== 'standing' && a.projectId && a.taskId && a.endAt && (
+            <div className="mt-3">
+              <HelpTarget help={APPOINTMENTS_HELP.addStanding}>
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                  <Repeat aria-hidden="true" />
+                  Add to standing sessions
+                </Button>
+              </HelpTarget>
+              <AddStandingDialog id={a.id} open={adding} onClose={() => setAdding(false)} />
+            </div>
           )}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">

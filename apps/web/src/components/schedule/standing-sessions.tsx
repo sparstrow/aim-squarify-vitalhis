@@ -37,13 +37,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
-import { narrowToService } from '@/lib/service-therapists';
+import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -63,7 +64,7 @@ const shortDate = (iso: string) =>
     day: 'numeric',
     year: 'numeric',
   }).format(dateOf(iso));
-const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
+export const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
 const dayShort = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2024, 0, w));
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m: number) =>
@@ -139,11 +140,12 @@ export function warningText(w: StandingWarning): string {
 
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
 export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+  const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
   const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
   if (!minutes.length) return <p className="text-xs text-muted-foreground">No standing sessions for this yet.</p>;
-  const p = goalProgress(goal, minutes);
+  const p = goalProgress(goal, minutes, tolerance);
   return (
     <p
       className={cn(
@@ -393,9 +395,14 @@ export function StandingForm({
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-service`}>Service</Label>
-          <Select
+          <Combobox
+            id={`${ids}-service`}
             value={serviceId}
-            onValueChange={(id) => {
+            options={services}
+            narrow={narrowToTherapist(staff, staffId)}
+            placeholder="Pick a service"
+            searchPlaceholder="Search services…"
+            onChange={(id) => {
               setServiceId(id);
               const usual = usualFor(id);
               if (usual && isOtherLocation(location, usual.clockifyValue)) {
@@ -406,18 +413,7 @@ export function StandingForm({
               const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(String(agreed));
             }}
-          >
-            <SelectTrigger id={`${ids}-service`} className="w-full">
-              <SelectValue placeholder="Pick a service" />
-            </SelectTrigger>
-            <SelectContent>
-              {services.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </div>
 
         <div className="space-y-2">

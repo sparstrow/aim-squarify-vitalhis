@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  can,
   AVAILABILITY_MAX_SCHEDULES,
   STAFF_RECENT_DAYS,
   availabilityMinutes,
   availabilityCheckManyQuerySchema,
   availabilityCheckQuerySchema,
+  availabilityChecks,
   availabilityConflict,
   closedAt,
   workLocationAt,
@@ -45,10 +47,11 @@ import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './sta
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { clientAwayAtSpans } from '../lib/client-time-off.ts';
+import { clientsToHandOver } from '../lib/caseload.ts';
 import { serviceHoldAtDates } from '../lib/service-hold.ts';
 import { clientOutsideAtSpans } from '../lib/client-availability.ts';
 import { staffHeldAtSpans } from '../lib/schedule-proposals.ts';
-import { loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
+import { loadClinicSettings, loadNameRules, workSettingsSql } from '../lib/clinic-settings.ts';
 import { isExcludedInClockify } from '../lib/exclusions.ts';
 import { isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { travelAtSpans } from '../lib/travel-checks.ts';
@@ -336,6 +339,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const d = staffDetailsUpdateSchema.parse(req.body);
     let autoBooking: BookingStatus | null = null;
     let bookingFrom: BookingStatus | null = null;
+    let lastDaySet = false;
     const left: { departed: Departure | null } = { departed: null };
     await withTransaction(db, async (tx) => {
       const { rows } = await tx.query<{
@@ -363,6 +367,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       // A new last day closes them to new clients, unless booking was changed in the same save. One
       // already past makes them inactive (below), and an inactive therapist is never bookable.
       const lastDayNew = !!lastDay && lastDay !== cur.last_day;
+      lastDaySet = lastDayNew;
       const lastDayPast = lastDayNew && lastDay! < clinicToday(config.timeZone);
       const bookingLeft = d.bookingStatus === undefined || d.bookingStatus === cur.booking_status;
       if (lastDayPast) autoBooking = cur.booking_status !== 'not_bookable' ? 'not_bookable' : null;
@@ -400,8 +405,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     });
     const { rows } = await db.query<StaffRow>(`${STAFF_SELECT} AND s.id = $3`, [ws, STAFF_RECENT_DAYS, id]);
     const { departed } = left;
+    const toHandOver = lastDaySet && can(req.auth!.user.permissions, 'schedule.plan') ? await clientsToHandOver(db, id, clinicToday(config.timeZone)) : 0;
     const lastDayEffects: LastDayEffects | null =
-      bookingFrom || departed ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false } : null;
+      bookingFrom || departed || toHandOver ? { bookingFrom, setInactive: !!departed, accountTurnedOff: departed?.accountTurnedOff ?? false, clientsToHandOver: toHandOver } : null;
     return { ...toStaffMember(rows[0]!), lastDayEffects };
   });
 
@@ -470,7 +476,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    * names, notes or client data (a count only).
    */
   app.post('/api/staff-availability/check', { preHandler: requirePermission(db, 'appointments.edit') }, async (req) => {
-    const rules = await loadNameRules(db);
+    const settings = await loadClinicSettings(db);
+    const rules = settings.nameRules;
+    const checks = availabilityChecks(settings);
     const q = availabilityCheckQuerySchema.parse(req.body);
     const { rows } = await db.query<{
       staff_id: string | null;
@@ -520,7 +528,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const [serviceHold] = await serviceHoldAtDates(db, rows[0].workspace_id, projectId, q.service ?? rows[0].task_name, [span.date]);
     const location = q.location !== undefined ? q.location : rows[0].location;
     const closed = closedAt(await loadClosedDays(db, span.date, span.date), span, location)?.name ?? null;
-    const [outsideAvailability] = await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]);
+    const [outsideAvailability] = settings.checkClientAvailability ? await clientOutsideAtSpans(db, rows[0].workspace_id, projectId, [span]) : [false];
     const excluded = !!(rows[0].clockify_user_id && projectId && (await isExcludedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
     const genderRule = !!(rows[0].clockify_user_id && projectId && (await isGenderBlockedInClockify(db, rows[0].workspace_id, rows[0].clockify_user_id, projectId)));
     const service = q.service ?? rows[0].task_name;
@@ -528,7 +536,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     const [dyad] = await dyadAtSpans(db, rows[0].workspace_id, mine.projectId, [booked ? overlap : []], [mine]);
     const own = rows[0].clockify_project_id;
     const flags = await loadClientFlags(db, [rows[0].workspace_id], [], [own, projectId].filter((p): p is string => !!p));
-    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: service }, rules);
+    const keep = keptInstead(flags.ofProject(rows[0].workspace_id, projectId), staffId, { name: service }, rules, span.date);
     // The family whose session is being changed is the session's own, not one picked in the form.
     // To the minute: the form drops the seconds a timer records.
     const moved = (iso: string, was: Date) => Math.abs(Date.parse(iso) - was.getTime()) >= 60_000;
@@ -558,13 +566,14 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       wrongSetting: settingMismatch(setting, rows[0].work_settings),
       excluded,
       genderRule,
-      hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
+      hoursSet: !checks.hours || schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
       conflict: availabilityConflict(
         schedules,
         off.rows.map((t) => ({ startsOn: t.starts_on, endsOn: t.ends_on, hours: t.hours, status: t.status })),
         span,
         q.location,
         { startsOn: rows[0].starts_on, lastDay: rows[0].last_day },
+        checks,
       ),
       booked,
       travel: travel ?? null,
@@ -581,7 +590,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
    * put them? Counts only; no names or client data.
    */
   app.post('/api/staff-availability/check-many', { preHandler: requirePermission(db, ['appointments.create', 'appointments.edit']) }, async (req) => {
-    const rules = await loadNameRules(db);
+    const settings = await loadClinicSettings(db);
+    const rules = settings.nameRules;
+    const checks = availabilityChecks(settings);
     const q = availabilityCheckManyQuerySchema.parse(req.body);
     const {
       rows: [staff],
@@ -637,7 +648,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     }
     const away = await clientAwayAtSpans(db, staff.workspace_id, q.projectId, spans);
     const holds = await serviceHoldAtDates(db, staff.workspace_id, q.projectId, q.service, spans.map((sp) => sp.date));
-    const outside = await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans);
+    const outside = settings.checkClientAvailability ? await clientOutsideAtSpans(db, staff.workspace_id, q.projectId, spans) : [];
     const held = await staffHeldAtSpans(db, config, q.staffId, q.projectId, spans);
     const travel = await travelAtSpans(
       db,
@@ -657,7 +668,9 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       q.sessions.map((s) => ({ ...s, service, location: q.location ?? null })),
     );
     const flags = q.projectId ? await loadClientFlags(db, [staff.workspace_id], [], [q.projectId]) : null;
-    const keep = keptInstead(flags?.ofProject(staff.workspace_id, q.projectId), q.staffId, { name: q.service }, rules);
+    // A series can run past a switch to another therapist: the first day somebody else is kept.
+    const clientFlags = flags?.ofProject(staff.workspace_id, q.projectId);
+    const keep = spans.map((sp) => keptInstead(clientFlags, q.staffId, { name: q.service }, rules, sp.date)).find((names) => names) ?? null;
     const body: AvailabilityCheckMany = {
       bookingNote,
       keep,
@@ -665,8 +678,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       excluded: !!q.projectId && (await isExcludedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
       genderRule: !!q.projectId && (await isGenderBlockedInClockify(db, staff.workspace_id, staff.clockify_user_id, q.projectId)),
       results: spans.map((span, i) => ({
-        conflict: availabilityConflict(schedules, timeOff, span, q.location, employment),
-        hoursSet: schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
+        conflict: availabilityConflict(schedules, timeOff, span, q.location, employment, checks),
+        hoursSet: !checks.hours || schedules.some((sc) => (sc.startsOn === null || sc.startsOn <= span.date) && (sc.endsOn === null || span.date <= sc.endsOn)),
         booked: overlaps[i]!.length,
         dyad: dyad[i]!,
         clientAway: away[i] ?? false,

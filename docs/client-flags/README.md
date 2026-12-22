@@ -33,6 +33,6 @@ A new flag is a new switch plus the rule that reads it (code and a migration); f
 - Save sends the flags, then Session days, then Can be in a dyad, then each sibling added or removed, one request each (each is audited on its own). If one fails, the card shows what was saved.
 - The reminders don't send anything to the family and don't record that they were told.
 - Deleting a session doesn't remind.
-- A therapist kept before they left or went onto the avoid list stays listed until removed.
+- A therapist kept before they left or went onto the avoid list stays listed until removed or switched. Each row can have a start and an end day; see [caseload](../caseload/README.md).
 - Knowledge center: *Flag a client who needs notice or keeps their therapist* (`client-flags`).
 - Tests: `apps/api/test/client-flags.test.ts`.

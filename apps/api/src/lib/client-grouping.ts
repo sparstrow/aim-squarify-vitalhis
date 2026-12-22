@@ -33,7 +33,7 @@ export const groupSession = (rules: NameRules, day: string, start: number, end: 
   end,
   location,
   setting: sessionSetting(serviceName, [], rules),
-  kind: therapyKind(discipline, serviceName),
+  kind: therapyKind(rules, discipline, serviceName),
   assistant: isAssistantService(serviceName, rules),
 });
 

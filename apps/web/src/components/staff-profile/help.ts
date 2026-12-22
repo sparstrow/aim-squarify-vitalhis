@@ -31,7 +31,7 @@ export const STAFF_HELP = {
   },
   hoursBadge: {
     title: 'Hours badge',
-    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. Add another schedule to clear it.',
+    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. How soon it shows is in Settings → Scheduling rules. Add another schedule to clear it.',
     note: 'Only shown for active staff who have had hours set.',
   },
   clinicStart: {

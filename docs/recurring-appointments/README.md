@@ -2,13 +2,27 @@
 
 ## Overview
 A session can be one of a weekly **recurring series**:
-- **Booked series:** booked in one go with **Repeats weekly** in New session (also from the Slot Finder).
-- **Standing series:** made from a client's standing session by the "Make sessions ahead" job or a
-  published draft week (see [standing-sessions](../standing-sessions/README.md) and
-  [auto-sessions](../auto-sessions/README.md)).
+- **Standing series:** the sessions of a client's standing session, made by the "Make sessions ahead" job,
+  a published draft week, **Repeats weekly**, or **Add to standing sessions** (see
+  [standing-sessions](../standing-sessions/README.md) and [auto-sessions](../auto-sessions/README.md)).
+- **Booked series:** older weekly bookings, from before Repeats weekly made standing sessions. They still
+  work as before; Add to standing sessions turns one into a standing series.
 
-Such a session shows a small muted **repeat symbol** after the client's name: in the Appointments table,
-on the phone cards and in the session details pane ("Part of a recurring series", with ⓘ help). Hover or
+**Repeats weekly** (New session, also from the Slot Finder) makes one standing session per weekday picked. It
+keeps going, or ends after a number of sessions or on a date. Only the first weeks are booked at once: up to the
+end of the weeks the job covers (*Weeks of sessions ahead*), and at least one week from the start. The job makes
+the rest. A date unticked in the list is remembered, so the job never makes it. Tags, status and billable apply
+to the sessions booked now; the job uses the defaults. The form warns when the job is switched off.
+
+**Add to standing sessions** is in the details pane of every client session that isn't part of a standing
+session. A pop-up shows the weekly slot, the upcoming appointments that join (same client, therapist, service,
+weekday, start and length, to 5 minutes), warnings for the standing session and for each week the job will
+make, and an optional Until date. If the client already has that standing session, they join it instead. Nothing
+is written to Clockify; the job makes the missing weeks.
+
+Such a session shows a small muted **repeat symbol**: in the top right corner of its card on the calendars
+(`recurring` on `POST /api/calendar/query`), and after the client's name in the Appointments table,
+on the phone cards and in the session details pane ("Part of a standing session" or "Part of a recurring series", with ⓘ help). Hover or
 focus the symbol for "Part of a recurring series".
 
 Editing one (**Save changes** in the edit form) or deleting one (**Delete** in the details pane) first asks
@@ -17,7 +31,7 @@ apply to?"** (the delete dialog asks the same under "Which events?"):
 - **This event** (default): only this occurrence.
 - **This and following events:** this occurrence and every later one of the series.
 - **All events:** every occurrence that hasn't started yet, earlier ones included.
-- **Choose events:** a list of the occurrences still to come (and this one), to tick.
+- **Selected appointments:** the dates still to come (and this one), to tick; the same change is made to each.
 
 Under the choices the app shows what the choice reaches, checked on the server before saving: **"N sessions
 will be changed / deleted"** and every risky one with what will happen to it: *Locked in Clockify* (will be
@@ -37,7 +51,7 @@ Rules:
   [appointments](../appointments/README.md)); re-created sessions stay in the series. Client, tags and
   billable are never carried (moving to another client changes only that session; the form doesn't ask).
 - For a **standing series**, *This and following events* also changes (or ends, on delete) the standing
-  session from this session's date, and *All events* from today; *Choose events* leaves it alone. This is the
+  session from this session's date, and *All events* from today; *Selected appointments* leaves it alone. This is the
   behaviour described in [appointments](../appointments/README.md) ("Sessions made from a standing session").
 - There is no drag-to-move on the calendars today; edit and delete are the only ways to change a session here.
 
@@ -54,7 +68,8 @@ created by one booking request with more than one session gets the same `series_
 Clockify accepts it. A session re-created for another therapist moves its link to the new entry. Ids only,
 no PHI.
 
-Standing series need no new table: they are linked through `draft_sessions.standing_session_id` /
+Standing series need no new table (migration `0077_standing_links.sql` lets a `draft_sessions` row have no week, so a
+session can be linked before its week is planned; a left-out date is such a row, deleted): they are linked through `draft_sessions.standing_session_id` /
 `clockify_entry_id`. `lib/booked-series.ts` loads either kind; `seriesKinds()` answers "which of these rows
 is in a series" for a page of the table in one query.
 
@@ -63,7 +78,9 @@ Shapes in `packages/shared/src/standing-scope.ts` and `appointments.ts`.
 
 | Route | Does |
 |---|---|
-| `POST /api/appointments` | Unchanged body; a request with several sessions links them as one booked series. |
+| `POST /api/appointments` | Optional `standing: { weekdays (1 = Monday), startsOn, endsOn, skip }` makes the standing sessions and joins the booked ones; taken back if nothing could be booked. Without it, several sessions are linked as one booked series (the app no longer sends that). |
+| `POST /api/appointments/:id/standing-preview` | Body `{ endsOn }`. What Add to standing sessions would do: the slot, `existing`, `joined`, `warnings`, `upcoming` with their warnings, `autoSessionsOn`. Changes nothing. |
+| `POST /api/appointments/:id/standing` | Same body; does it, checking again. Answers `{ standingSessionId, existing, joined }`. Refusals: `already_standing`, `service_not_taken`, `cancelled`, `running`, `not_client_session`, `ends_before_start`. |
 | `POST /api/appointments/query`, `GET /api/appointments/:id` | Each row/detail has `recurring: 'booked' \| 'standing'` when it is part of a series (left out otherwise). |
 | `GET /api/appointments/:id/series` | `{ kind, standingSessionId, noticeHours, fromDate, sessions }`: this session and the series' sessions that haven't started (not cancelled), each with `locked` / `late`. |
 | `POST /api/appointments/:id/series-preview` | Body `{ mode: 'update' \| 'delete', scope, ids?, start?, end?, location? }` (the edit's new values). Answers `{ sessions: [{ …session, newDate?, newStart?, risks: ('locked' \| 'late' \| 'clinic_closed')[] }], noticeHours }`. Changes nothing. |
@@ -74,6 +91,9 @@ A scope on a session that isn't part of a series is refused (400 `not_standing`)
 occurrences still to come of this series are refused (400 `not_in_series`).
 
 ## Access & audit
+- Making a standing session from appointments (`standing`, `standing-preview`, and `POST /api/appointments` with
+  `standing`) needs `schedule.plan`; the last also needs `appointments.create`. Audited as
+  `appointment.standing_previewed`, `client.standing_session_created` and `client.standing_session_linked` (ids and counts).
 - Booked series: `appointments.edit` (change) or `appointments.delete` (delete), checked on the server.
   Standing series also need `schedule.plan` (the change reaches the standing session). The UI asks the
   question only to people who may answer it; everyone else edits just the one session.
@@ -96,5 +116,5 @@ occurrences still to come of this series are refused (400 `not_in_series`).
 - Series booked before migration 0075 aren't linked (there was nothing to link them by), so they show no
   symbol and are edited one by one.
 - The demo seed links one weekly booking as a series, for the Knowledge center screenshots.
-- Knowledge center: "Change or delete a recurring series" (`recurring-appointments`), and "Change one
+- Knowledge center: "Repeat a session every week, and change or delete the series" (`recurring-appointments`), and "Change one
   session, the ones after it, or the ones you pick" for standing series.

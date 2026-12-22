@@ -21,7 +21,7 @@ import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
-import { keptInstead, loadClientFlags } from './client-flags.ts';
+import { keptInstead, loadClientFlags, staffRowOnSql } from './client-flags.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
@@ -174,11 +174,11 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
                  AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
             ($3::uuid IS NOT NULL AND EXISTS (
               SELECT 1 FROM ${cover && isAssistantService(service.name, rules) ? 'client_preferred_assistants p' : 'client_service_staff p'}
-               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name, rules) ? '' : ' AND p.service_id = $2'})) AS preferred
+               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name, rules) ? '' : ` AND p.service_id = $2 AND ${staffRowOnSql('p', '$5::date')}`})) AS preferred
        FROM staff st
       WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
       ORDER BY lower(st.name)`,
-    [ws, q.serviceId, client?.id ?? null, client?.clockify_project_id ?? null],
+    [ws, q.serviceId, client?.id ?? null, client?.clockify_project_id ?? null, ...(cover && isAssistantService(service.name, rules) ? [] : [dates[0]])],
   );
   const ids = staff.map((s) => s.id);
   const flags = client ? (await loadClientFlags(db, [], [client.id])).of(client.id) : undefined;
@@ -349,14 +349,16 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
     if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
     if (s.excluded) add({ kind: 'excluded', dates: [] });
     if (s.gender_rule) add({ kind: 'gender_rule', dates: [] });
-    const keep = keptInstead(flags, s.id, service, rules);
-    if (keep) add({ kind: 'keep_therapist', dates: [], names: keep });
+    // Per day: a switch to another therapist can fall between the dates.
+    const keeps = dates.map((date) => ({ date, names: keptInstead(flags, s.id, service, rules, date) }));
+    const everyDay = keeps.every((k) => k.names);
+    for (const k of keeps) if (k.names) add({ kind: 'keep_therapist', dates: [], names: k.names }, everyDay ? undefined : k.date);
     const wrong = settingMismatch(setting, s.work_settings);
     if (wrong) add({ kind: 'wrong_setting', dates: [], setting: wrong });
 
     let fitsDays = 0;
     for (const date of dates) {
-      let ok = true;
+      let ok = !keeps.find((k) => k.date === date)?.names;
       const span = { date, weekday: isoWeekday(date), startMin, endMin };
       const c = availabilityConflict(mine, timeOff, span, q.location, { startsOn: s.starts_on, lastDay: s.last_day });
       if (c) {

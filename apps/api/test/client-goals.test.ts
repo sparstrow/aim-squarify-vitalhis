@@ -184,6 +184,9 @@ describe('goal progress', () => {
   it('counts hours with a few minutes of slack, and notes sessions of another length', () => {
     expect(goalProgress(g('hours', 6, 120), [120, 120, 120])).toMatchObject({ status: 'met', booked: 6, lengthDiffers: false });
     expect(goalProgress(g('hours', 6, 120), [120, 118, 121])).toMatchObject({ status: 'met' });
+    // The clinic's own tolerance (Settings).
+    expect(goalProgress(g('hours', 6, 120), [120, 118, 121], 0)).toMatchObject({ status: 'short', lengthDiffers: true });
+    expect(goalProgress(g('hours', 6, 120), [120, 120, 90], 30)).toMatchObject({ status: 'met', lengthDiffers: false });
     expect(goalProgress(g('hours', 6, 120), [120, 120])).toMatchObject({ status: 'short', booked: 4 });
     expect(goalProgress(g('hours', 6, 120), [60, 60, 60, 60, 60, 60])).toMatchObject({ status: 'met', lengthDiffers: true });
     expect(goalProgress(g('hours', 6, null), [60, 60, 60, 60, 60, 60, 60])).toMatchObject({ status: 'over', lengthDiffers: false });

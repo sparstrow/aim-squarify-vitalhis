@@ -50,6 +50,7 @@ import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
 import { formatDuration, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
 /**
@@ -90,7 +91,7 @@ interface Form {
   durationMinutes: number;
   repeat: boolean;
   weekdays: number[];
-  endMode: 'count' | 'date';
+  endMode: 'never' | 'count' | 'date';
   count: number;
   until: string;
   location: string;
@@ -106,7 +107,7 @@ function nextHour(): string {
   return `${String(Math.min(d.getHours() + 1, 23)).padStart(2, '0')}:00`;
 }
 
-function initialForm(d: CreateDefaults): Form {
+function initialForm(d: CreateDefaults, canRepeat: boolean): Form {
   const date = d.date ?? toInputDate(new Date());
   return {
     staffId: d.staffId ?? '',
@@ -115,9 +116,9 @@ function initialForm(d: CreateDefaults): Form {
     date,
     startTime: d.startTime ?? nextHour(),
     durationMinutes: d.durationMinutes ?? 60,
-    repeat: (d.repeatWeeks ?? 1) > 1,
+    repeat: canRepeat && (d.repeatWeeks ?? 1) > 1,
     weekdays: [fromInputDate(date)?.getDay() ?? 1],
-    endMode: 'count',
+    endMode: (d.repeatWeeks ?? 1) > 1 ? 'count' : 'never',
     count: d.repeatWeeks && d.repeatWeeks > 1 ? d.repeatWeeks : 10,
     until: toInputDate(addDays(fromInputDate(date) ?? new Date(), 7 * 12)),
     location: '',
@@ -150,6 +151,15 @@ export function occurrences(f: Pick<Form, 'date' | 'startTime' | 'repeat' | 'wee
 
 const key = (d: Date) => d.toISOString();
 
+/** The end (exclusive) of the weeks booked now: what "Make sessions ahead" covers, and at least one week from the start. */
+function bookedThrough(startDate: string, weeksAhead: number): Date {
+  const now = new Date();
+  const nextMonday = addDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), ((8 - now.getDay()) % 7) || 7);
+  const jobEnd = addDays(nextMonday, weeksAhead * 7);
+  const firstWeek = addDays(fromInputDate(startDate) ?? now, 7);
+  return firstWeek > jobEnd ? firstWeek : jobEnd;
+}
+
 interface BookingOutcome {
   therapist: AppointmentCreateResult;
   assistant?: {
@@ -165,7 +175,9 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const seesBillable = useCan('billing.status');
   const queryClient = useQueryClient();
   const ids = useId();
-  const initial = useMemo(() => initialForm(defaults), [defaults]);
+  // Repeating makes a standing session: scheduling.
+  const canRepeat = useCan('schedule.plan');
+  const initial = useMemo(() => initialForm(defaults, canRepeat), [defaults, canRepeat]);
   const [form, setForm] = useState<Form>(initial);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   /** Sessions of the series the user took out (e.g. a holiday), by start time. */
@@ -197,8 +209,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
     staleTime: 5 * 60_000,
   });
   const services = useQuery({
-    queryKey: ['appointment-services', workspaceId, form.clientId],
-    queryFn: () => api<ServiceOptions>(`/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}`),
+    queryKey: ['appointment-services', workspaceId, form.clientId, form.staffId],
+    queryFn: () =>
+      api<ServiceOptions>(
+        `/appointments/edit-options/services?workspaceId=${encodeURIComponent(workspaceId!)}&clientId=${encodeURIComponent(form.clientId)}${form.staffId ? `&staffId=${encodeURIComponent(form.staffId)}` : ''}`,
+      ),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === form.clientId ? prev : undefined),
     enabled: !!workspaceId && !!form.clientId,
     staleTime: 5 * 60_000,
   });
@@ -226,7 +242,15 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   }, [defaults.serviceName, form.serviceId, services.data]);
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
-  const all = occurrences(form);
+  // Repeating: the first weeks are booked now (as far as the weekly job looks); the job makes the rest.
+  const weeksAhead = useClinicSettings().data?.autoSessionWeeks ?? null;
+  const series = occurrences(form);
+  const horizon = weeksAhead === null ? null : bookedThrough(form.date, weeksAhead);
+  const all = form.repeat && horizon ? series.filter((d) => d < horizon) : series;
+  const lastOne = series[series.length - 1];
+  const endsOn = form.endMode === 'never' ? null : form.endMode === 'date' ? form.until : lastOne ? toInputDate(lastOne) : null;
+  const jobOn = options.data?.autoSessionsOn ?? true;
+  const later = form.repeat && (form.endMode === 'never' || series.length > all.length);
   const tooMany = all.length > APPOINTMENT_CREATE_MAX;
   const unskippedStarts = all.slice(0, APPOINTMENT_CREATE_MAX).filter((d) => !skipped.has(key(d)));
   const checkedSessions = unskippedStarts.map((s) => ({ start: s.toISOString(), end: new Date(s.getTime() + form.durationMinutes * 60_000).toISOString() }));
@@ -343,7 +367,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
   const defaultStatus = lists.data?.defaultStatus ?? null;
 
   const body: AppointmentCreate | null =
-    form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany
+    form.staffId && form.clientId && form.serviceId && sessions.length && !tooMany && (!form.repeat || (horizon && form.weekdays.length))
       ? {
           staffId: form.staffId,
           projectId: form.clientId,
@@ -354,6 +378,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           room: form.room.trim() || null,
           ...(form.status && form.status !== defaultStatus ? { status: form.status } : {}),
           sessions,
+          ...(form.repeat
+            ? {
+                standing: {
+                  weekdays: form.weekdays.map((d) => d || 7),
+                  startsOn: form.date,
+                  endsOn,
+                  skip: all.filter((d) => skipped.has(key(d))).map(toInputDate),
+                },
+              }
+            : {}),
         }
       : null;
 
@@ -385,6 +419,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         location: b.location,
         room: b.room,
         ...(b.status ? { status: b.status } : {}),
+        ...(b.standing ? { standing: b.standing } : {}),
         sessions: assistantSessions,
       };
       try {
@@ -403,7 +438,8 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
         };
       }
     },
-    onSuccess: (res) => {
+    onSuccess: (res, sent) => {
+      if (sent.standing) for (const queryKey of [['standing-sessions'], ['agreed-schedule'], ['clients']]) void queryClient.invalidateQueries({ queryKey });
       const therapistClean = !res.therapist.skipped && !res.therapist.failed;
       const assistantClean = !res.assistant || (!res.assistant.error && !!res.assistant.result && !res.assistant.result.skipped && !res.assistant.result.failed);
       if (therapistClean && assistantClean) {
@@ -566,18 +602,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
             ) : services.isError ? (
               <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
             ) : (
-              <Select value={form.serviceId ?? ''} onValueChange={(v) => set({ serviceId: v })} disabled={!form.clientId || locked}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(services.data?.services ?? []).map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox
+                id={`${ids}-service`}
+                value={form.serviceId ?? ''}
+                options={services.data?.services ?? []}
+                narrow={narrowServices(services.data, `${form.clientId}|${form.staffId}`)}
+                placeholder={form.clientId ? (services.data?.services.length ? 'Pick a service' : 'This client has no services') : 'Pick a client first'}
+                searchPlaceholder="Search services…"
+                onChange={(serviceId) => set({ serviceId })}
+                disabled={!form.clientId || locked}
+              />
             )}
           </div>
 
@@ -615,26 +649,19 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   <Label htmlFor={`${ids}-assistant`}>
                     Therapist assistant <span className="text-destructive">*</span>
                   </Label>
-                  <Select
+                  <Combobox
+                    id={`${ids}-assistant`}
                     value={assistantStaffId}
-                    onValueChange={(v) => {
+                    options={assistantChoices.map((a) => ({ id: a.staffId, name: a.name, note: a.preferred ? 'Preferred' : undefined }))}
+                    placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'}
+                    searchPlaceholder="Search assistants…"
+                    className="bg-background"
+                    onChange={(v) => {
                       setAssistantStaffId(v);
                       setAssistantTouched(true);
                     }}
                     disabled={locked || !assistantChoices.length}
-                  >
-                    <SelectTrigger id={`${ids}-assistant`} className="w-full bg-background">
-                      <SelectValue placeholder={assistantChoices.length ? 'Pick an assistant' : 'No assistants available'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assistantChoices.map((a) => (
-                        <SelectItem key={a.staffId} value={a.staffId}>
-                          {a.name}
-                          {a.preferred && <span className="text-muted-foreground"> · Preferred</span>}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  />
                   {assistantBookingNote && (
                     <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                       <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
@@ -770,11 +797,12 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               </span>
               <span className="flex-1">
                 <span className="block text-sm font-medium">Repeats weekly</span>
-                <span className="block text-xs text-muted-foreground">Book a series on the days you pick</span>
+                <span className="block text-xs text-muted-foreground">{canRepeat ? 'Makes a standing session for each day you pick' : 'Needs the “Plan schedules” permission'}</span>
               </span>
               <Switch
                 id={`${ids}-repeat`}
                 checked={form.repeat}
+                disabled={!canRepeat}
                 onCheckedChange={(repeat) => set({ repeat, ...(repeat && !form.weekdays.length ? { weekdays: [fromInputDate(form.date)?.getDay() ?? 1] } : {}) })}
               />
             </label>
@@ -817,6 +845,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="never">Keeps going</SelectItem>
                         <SelectItem value="count">After a number of sessions</SelectItem>
                         <SelectItem value="date">On a date</SelectItem>
                       </SelectContent>
@@ -834,13 +863,24 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                         onChange={(e) => set({ count: Math.max(1, Math.min(APPOINTMENT_CREATE_MAX, Number(e.target.value) || 1)) })}
                       />
                     </div>
-                  ) : (
+                  ) : form.endMode === 'date' ? (
                     <div className="space-y-1.5">
                       <Label htmlFor={`${ids}-until`}>Last day</Label>
                       <Input id={`${ids}-until`} type="date" min={form.date} value={form.until} onChange={(e) => set({ until: e.target.value })} />
                     </div>
-                  )}
+                  ) : null}
                 </div>
+                {later && all.length > 0 && (
+                  <p className={cn('flex items-start gap-1.5 text-xs', jobOn ? 'text-muted-foreground' : 'text-warning')} role="status">
+                    {!jobOn && <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />}
+                    <span>
+                      Sessions up to {rowDate.format(all[all.length - 1])} are booked now.{' '}
+                      {jobOn
+                        ? 'Make sessions ahead adds the later ones every week, with the default status and no tags.'
+                        : 'Later ones won’t be made: Make sessions ahead is switched off in Settings, Scheduled jobs.'}
+                    </span>
+                  </p>
+                )}
               </div>
             )}
           </div>

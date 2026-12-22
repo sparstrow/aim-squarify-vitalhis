@@ -3,6 +3,7 @@ import { DYAD_SETTINGS } from './dyad.ts';
 import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
 import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
+import { therapistLeftSchema } from './caseload.ts';
 import { CLIENT_MISSING } from './client-missing.ts';
 import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
@@ -156,8 +157,6 @@ export const serviceEndSchema = z.object({
 export type ServiceEnd = z.infer<typeof serviceEndSchema>;
 export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
-/** Days before a held service's return date that the reminder to confirm with the family is raised. A policy value: could be a setting. */
-export const RESUME_REMINDER_DAYS = 7;
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;
@@ -303,6 +302,8 @@ export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
   flags: clientFlagsSchema,
+  /** Services whose kept therapist has left with nobody taking over. */
+  therapistLeft: z.array(therapistLeftSchema),
   grouping: clientGroupingSchema,
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),

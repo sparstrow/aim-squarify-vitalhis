@@ -19,7 +19,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
+        text: 'On Overview, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
         shot: { src: 'profile-overview.png', caption: 'The strip, what’s missing, then the notes.' },
       },
       {
@@ -86,6 +86,7 @@ export const GUIDES: Guide[] = [
       { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
       { when: 'The client has no services', shows: 'Weekly goal and Standing sessions say “Add a service first.”' },
       { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'The only therapist for a service has left', shows: '“Replacement therapist” is missing, and Overview shows a red issue at the top with Choose who takes over.' },
       { when: 'You can’t plan schedules', shows: 'No Weekly goal, Standing sessions or Client availability columns, and they aren’t in the list of what’s missing.' },
       { when: 'You open a saved view made before these columns', shows: 'Only the columns saved in it. Tick the new ones under Display and save the view again.' },
     ],
@@ -207,6 +208,31 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'pick-service',
+    area: 'Scheduling',
+    title: 'Pick the right service when booking',
+    summary:
+      'The service list follows the therapist and client you picked: it shows only the services on the client’s profile that the therapist offers. Every therapist, client and service list can be searched by typing.',
+    who: 'Owners, admins and schedulers',
+    steps: [
+      {
+        text: 'Open New session (Calendar or Appointments). Pick the therapist, then the client. Type part of a name in any list to find it quickly.',
+      },
+      {
+        text: 'Open Service. Only the services the client takes that this therapist offers are listed. Type to search them. Change the therapist and the list changes with them.',
+      },
+      {
+        text: 'Need another one, for example a cancellation fee? Press Show all services at the bottom of the list. Services outside the client’s and therapist’s are marked so you can see why they were hidden.',
+      },
+    ],
+    situations: [
+      { when: 'The client has no services on their profile', shows: 'All of the client’s services in Clockify are listed. Add their services on the client profile to narrow the list.' },
+      { when: 'The therapist has no Services offered', shows: 'The list follows the client only. Add them on the Staff page.' },
+      { when: 'Nothing matches both', shows: 'The list says so. Press Show all services, or check the client’s services and the therapist’s Services offered.' },
+      { when: 'Editing a session, a standing session or a draft', shows: 'The same search and narrowing. In a bulk edit the list follows the client only, as the sessions can have different therapists.' },
+    ],
+  },
+  {
     id: 'service-locations',
     area: 'Clients',
     title: 'Set a different location for each service',
@@ -313,7 +339,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-form.png', caption: 'Edit details: a last day entered, and the booking note saying it will change.' },
       },
       {
-        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK.',
+        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK. If clients have only this therapist for a service, it says how many and offers Switch clients.',
         shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
       },
       {
@@ -343,7 +369,64 @@ export const GUIDES: Guide[] = [
       { when: 'The last day you enter has already passed', shows: 'Before you save, the Booking field says it will change to Not bookable. On save they go inactive and Not bookable (account off), and the pop-up says so.' },
       { when: 'A therapist is inactive, however it happened', shows: 'Booking is always Not bookable and can’t be changed in Edit details. Set back to active, they stay Not bookable until you change it.' },
       { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
+      { when: 'Clients have only them for a service', shows: 'How many, before and after you save, with a Switch clients button. After the last day, each client without someone new shows an issue on Overview.' },
       { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
+    ],
+  },
+  {
+    id: 'switch-clients',
+    area: 'Staff',
+    title: 'Switch a therapist’s clients to someone else',
+    summary:
+      'A client’s ABA Supervision (or any service) can belong to one therapist with Only them switched on. When that therapist is leaving, hand their clients to others from a day you pick. If a therapist has left and nobody took over, the client’s Overview says so until you choose someone.',
+    who: 'Scheduling team, admins and owners (schedule planning access)',
+    prereqs: [{ guide: 'client-flags', text: 'The therapist must be listed on the client’s service first, with Only them on, so the app knows whose clients they are.' }],
+    steps: [
+      {
+        text: 'Give each client their supervisor: open the client, go to Agreed schedule, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
+        shot: { src: 'flags-profile.png', caption: 'Therapists on a service, with Only them switched on.' },
+      },
+      {
+        text: 'When a therapist is leaving, enter their Last day (Staff, their name, Edit details). The form says how many clients have only them.',
+        shot: { src: 'caseload-last-day.png', caption: 'Edit details: two clients have only this therapist.' },
+      },
+      {
+        text: 'Save, then click Switch clients in the pop-up. Click Later to do it another time.',
+        shot: { src: 'caseload-last-day-saved.png', caption: 'Last day saved, with Switch clients.' },
+      },
+      {
+        text: 'You can also start from the Clients tab on the therapist’s profile, whether or not they are leaving. Tick the clients, or the box beside the service for all of them, and click Switch.',
+        shot: { src: 'caseload-tab.png', caption: 'The Clients tab with two clients ticked.' },
+      },
+      {
+        text: 'Check the day the new therapist starts (the day after the last day, if there is one). Pick the same therapist for all, or a different one for each client. The amber box lists the sessions still planned with the current therapist from that day: give them to the new therapist, remove them, or leave them. Click Switch.',
+        shot: { src: 'caseload-switch.png', caption: 'Two clients going to Marcus from January 1, with their standing sessions.' },
+      },
+      {
+        text: 'The Clients tab now says until when they have each client, and who is next.',
+        shot: { src: 'caseload-planned.png', caption: 'The switch is planned.' },
+      },
+      {
+        text: 'The client’s Agreed schedule shows both therapists with their dates.',
+        shot: { src: 'caseload-client.png', caption: 'ABA Supervision: one therapist until December 31, the next from January 1.' },
+      },
+      {
+        text: 'If a therapist has left and nobody took over, the client’s Overview shows it in red. Click Choose who takes over.',
+        shot: { src: 'caseload-left.png', caption: 'The issue on Overview: the supervisor has left.' },
+      },
+      {
+        text: 'Pick the new therapist and click Switch. The issue is gone.',
+        shot: { src: 'caseload-take-over.png', caption: 'Choosing who takes over for one client.' },
+      },
+    ],
+    situations: [
+      { when: 'You want every client whose therapist has left', shows: 'On Clients, filter by Missing info and tick Replacement therapist.' },
+      { when: 'Sessions are already booked with the current therapist after that day', shows: 'They are counted in the pop-up, with how many are close. “Remove them” deletes them; otherwise they stay and are flagged until you change the therapist on each from the calendar.' },
+      { when: 'The new therapist is on the client’s avoid list, breaks the gender rule or leaves before that day', shows: 'It says so beside the client. Pick someone else before you can save.' },
+      { when: 'Nobody else offers the service', shows: '“Nobody else offers this service”. Add the service on another therapist’s Services tab first.' },
+      { when: 'The new therapist isn’t available at that time', shows: 'The standing session moves and is flagged to check on the client’s Agreed schedule.' },
+      { when: 'You leave a client without a new therapist', shows: 'They stay with the current one. Once that therapist has left, the client shows the issue.' },
+      { when: 'The therapist is listed without Only them', shows: 'They can be switched, but there is no issue when they leave.' },
     ],
   },
   {
@@ -685,6 +768,43 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'upcoming-warnings',
+    area: 'Scheduling',
+    title: 'Check and fix a person’s upcoming appointments',
+    summary:
+      'The Overview of every client and therapist lists their coming appointments that have a problem, such as time off, a double booking or a closed day. Open one, fix it, and it leaves the list. Owners and admins choose which checks give a warning.',
+    who: 'Scheduling team, admins and owners',
+    steps: [
+      {
+        text: 'Open a client or a staff profile. On Overview, Upcoming appointment warnings lists the appointments to check, soonest first, with the reason in red.',
+        shot: { src: 'upcoming-warnings-card.png', caption: 'A therapist’s appointments that need a look.' },
+      },
+      {
+        text: 'Click an appointment to see its details and all its warnings beside the page.',
+        shot: { src: 'upcoming-warnings-details.png', caption: 'The appointment’s details, opened from the list.' },
+      },
+      {
+        text: 'Click Edit to change the date, time, therapist, location or room, then save. The list is checked again: once the problem is gone the appointment leaves it.',
+        shot: { src: 'upcoming-warnings-edit.png', caption: 'Edit appointment, opened from the list.' },
+      },
+      {
+        text: 'Owners and admins: choose the checks in Settings → Configuration → Scheduling rules, under Appointment warnings. Switch off a check the clinic doesn’t use, and set how many weeks ahead the list looks.',
+        shot: { src: 'upcoming-warnings-settings.png', caption: 'Which checks give a warning.' },
+      },
+      {
+        text: 'Under Limits and reminders on the same page, set the goal tolerance, proposal check weeks, and how early you’re told about a paused service, a last day or hours running out.',
+        shot: { src: 'limits-reminders-settings.png', caption: 'Limits and reminders.' },
+      },
+    ],
+    situations: [
+      { when: 'Nothing is wrong', shows: '“Nothing to check in the next 4 weeks.”' },
+      { when: 'There are more than five', shows: 'The first five, then Show all.' },
+      { when: 'A check is switched off', shows: 'That warning goes everywhere: booking, calendars, drafts, standing sessions and this list. The Slot Finder still looks for therapists who work then.' },
+      { when: 'A double booking, approved time off, a last day, a paused service, a full room or a holiday', shows: 'Always checked. These can’t be switched off here.' },
+      { when: 'You can’t plan schedules', shows: 'The list isn’t on the profile.' },
+    ],
+  },
+  {
     id: 'edit-made-sessions',
     area: 'Scheduling',
     title: 'Change one session, the ones after it, or the ones you pick',
@@ -694,14 +814,14 @@ export const GUIDES: Guide[] = [
     prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
     steps: [
       {
-        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which events to change (see “Change or delete a recurring series” for the dialog and the check under it).',
-        shot: { src: 'recurring-dialog.png', caption: 'This event, This and following events, All events, or Choose events.' },
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which events to change (see “Repeat a session every week, and change or delete the series” for the dialog and the check under it).',
+        shot: { src: 'recurring-dialog.png', caption: 'This event, This and following events, All events, or Selected appointments.' },
       },
       {
         text: 'This event changes just this one: right for a one-off cancellation or a day off. This and following events changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good. All events also reaches the earlier ones still to come, and changes the standing session from today.',
       },
       {
-        text: 'Choose events lists the sessions still to come; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        text: 'Selected appointments lists the dates still to come; tick the ones to change (for example the weeks a therapist is away), and the same change is made to each. The standing session stays as it is.',
         shot: { src: 'recurring-choose.png', caption: 'Two sessions ticked.' },
       },
       {
@@ -723,18 +843,34 @@ export const GUIDES: Guide[] = [
   {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
-    title: 'Change or delete a recurring series',
+    title: 'Repeat a session every week, and change or delete the series',
     summary:
-      'Sessions booked with “Repeats weekly”, and sessions made from a standing session, are one recurring series. They show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, or all events, and checks the sessions it reaches before you save.',
-    who: 'Anyone who can edit or delete sessions. A series made from a standing session also needs Plan schedules.',
-    prereqs: [{ text: 'The series must be booked with “Repeats weekly” in New session (or made from a standing session). Sessions booked one by one aren’t linked.' }],
+      'A weekly session is a standing session: the app books it for the coming weeks and keeps adding more. Its sessions show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, all events, or the appointments you select, and checks the sessions it reaches before you save.',
+    who: 'Scheduling team, admins and owners (Plan schedules, with the right to book, edit or delete sessions)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for the later weeks to be booked by themselves.' }],
     steps: [
+      {
+        text: 'To book a weekly session, open New session, fill it in and switch on Repeats weekly. Pick the days, and whether it keeps going or ends. Each day becomes a standing session; the first weeks are booked now and Make sessions ahead adds the rest.',
+        shot: { src: 'repeat-weekly.png', caption: 'Repeats weekly in New session.' },
+      },
+      {
+        text: 'To make a session you already have repeat, open it and click Add to standing sessions. The button is there on every client session that isn’t part of one yet.',
+        shot: { src: 'add-standing-button.png', caption: 'A one-off session.' },
+      },
+      {
+        text: 'Check what will repeat, which booked appointments join it and what to look at in the coming weeks. Add an Until date if it should stop. Then click Add.',
+        shot: { src: 'add-standing-dialog.png', caption: 'The confirmation, with one thing to check.' },
+      },
       {
         text: 'Find the series on Appointments: a small repeat symbol after the client’s name means the session is part of a recurring series. Hover it to see what it means.',
         shot: { src: 'recurring-table.png', caption: 'The repeat symbol after the client’s name.' },
       },
       {
-        text: 'Open a session. The details say “Part of a recurring series”.',
+        text: 'On the Calendar the same symbol is in the top right corner of the session. Very narrow cards in the Schedule leave it out: hover one to see “Repeats every week”.',
+        shot: { src: 'recurring-calendar.png', caption: 'Staff view: weekly sessions with the repeat symbol.' },
+      },
+      {
+        text: 'Open a session. The details say “Part of a standing session”.',
         shot: { src: 'recurring-details.png', caption: 'The session details of one occurrence.' },
       },
       {
@@ -742,8 +878,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-phone.png', caption: 'A session of a series on a phone.' },
       },
       {
-        text: 'Click Edit, make the change (for example a new start time) and click Save changes. The app asks “Edit recurring appointment”: This event (only this occurrence, the default), This and following events, All events, or Choose events.',
-        shot: { src: 'recurring-dialog.png', caption: 'This and following events: 7 sessions will be changed.' },
+        text: 'Click Edit, make the change (for example a new start time) and click Save changes. The app asks “Edit recurring appointment”: This event (only this occurrence, the default), This and following events, All events, or Selected appointments.',
+        shot: { src: 'recurring-dialog.png', caption: 'This and following events: the dialog says how many sessions will be changed.' },
       },
       {
         text: 'Under the choices the app says how many sessions will be changed and calls out the risky ones: inside the notice hours (a late change for the family), locked in Clockify, or on a day the clinic is closed (those two are refused). Click Continue to save, or Cancel to go back to the form.',
@@ -754,7 +890,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-delete.png', caption: 'Deleting this and the following events.' },
       },
       {
-        text: 'Choose events lists the occurrences still to come; tick the ones to change or delete.',
+        text: 'Selected appointments lists the dates still to come; tick the ones to change or delete. The same change (time, therapist, room…) is made to each.',
         shot: { src: 'recurring-choose.png', caption: 'Two occurrences ticked.' },
       },
     ],
@@ -764,7 +900,12 @@ export const GUIDES: Guide[] = [
       { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why, for example “6 sessions changed, 1 failed: locked in Clockify.”' },
       { when: 'You change the therapist', shows: 'Each session is created again for the new therapist and the old one deleted; it stays in the series. It needs the rights to book and delete sessions.' },
       { when: 'You move the session to another client', shows: 'No question: only this session changes.' },
-      { when: 'The series was made from a standing session', shows: 'This and following events also changes the standing session from this date, All events from today, so the weeks not made yet follow. You need Plan schedules to see the question.' },
+      { when: 'You leave a date out when booking', shows: 'It stays out: the weekly job never makes it.' },
+      { when: 'The client already has that standing session', shows: 'The appointment joins it; no second one is made.' },
+      { when: 'Make sessions ahead is switched off', shows: 'The form and the pop-up warn that later weeks won’t be booked until it is switched on.' },
+      { when: 'The client doesn’t take the service, or a rule forbids the therapist', shows: 'The pop-up says why, and nothing is added.' },
+      { when: 'You can’t plan schedules', shows: 'You can book and change single sessions, but not repeat them or add them to standing sessions.' },
+      { when: 'You change a series', shows: 'This and following events also changes the standing session from this date, All events from today, so the weeks not made yet follow. You need Plan schedules to see the question.' },
     ],
   },
   {
@@ -860,7 +1001,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
       },
       {
-        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then, because time off or bookings may have changed. A red line says what no longer fits.',
+        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then (Proposal check weeks in Settings), because time off or bookings may have changed. A red line says what no longer fits.',
         shot: { src: 'proposal-accept.png', caption: 'Checked again from the start date: everything still fits.' },
       },
       {
@@ -937,7 +1078,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
-        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
+        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks (Proposal check weeks in Settings): therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
         shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Tuesday at 3 PM.' },
       },
       {
@@ -956,7 +1097,7 @@ export const GUIDES: Guide[] = [
       { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Availability tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
       { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
       { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
-      { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
+      { when: 'A therapist’s last day or time off falls in the weeks checked (4 unless changed)', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
       { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
@@ -1117,7 +1258,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Pause or end one service',
     summary:
-      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised a week before its return date so you can confirm with the family before resuming.',
+      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised before its return date (a week, unless changed in Settings) so you can confirm with the family before resuming.',
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
@@ -1129,7 +1270,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'service-hold-end.png', caption: 'Ending Speech Therapy: a booked session inside 24 hours is a late cancellation, only cancelled if you tick the box.' },
       },
       {
-        text: 'A week before the return date a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
+        text: 'A week before the return date (Paused service reminder in Settings) a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
         shot: { src: 'service-hold-reminder.png', caption: 'The reminder a week before the return date, with Resume service.' },
       },
       {
@@ -1257,6 +1398,7 @@ export const GUIDES: Guide[] = [
       { when: 'You move a session, or change a standing session’s day, time or therapist, for a client who needs notice', shows: '“Tell the family before changing this”.' },
       { when: 'A week draft moves a client who needs notice off their standing session', shows: '“Moved from its standing session: tell the family first” on the draft session.' },
       { when: 'You book, draft or add a standing session with someone who isn’t kept', shows: '“Client keeps their therapist” and their names. You can still save.' },
+      { when: 'The only therapist for a service leaves', shows: 'A red issue on the client’s Overview until you choose who takes over.' },
       { when: 'The service has no therapist listed with Only them on, or it’s a therapist assistant session', shows: 'Nothing: it doesn’t apply to that service.' },
     ],
   },

@@ -1,4 +1,5 @@
 import {
+  availabilityChecks,
   availabilityConflict,
   clientAvailableAt,
   clientAwayAt,
@@ -10,6 +11,7 @@ import {
   travelGapConflict,
   type WorkSetting,
   type AgreedSchedule,
+  type ClientServiceStaff,
   type BookingStatus,
   type ClientGoal,
   type StandingSession,
@@ -24,7 +26,7 @@ import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
-import { keptInstead, loadClientFlags } from './client-flags.ts';
+import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
@@ -234,7 +236,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   );
   const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
   // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
-  const travelGap = (await loadClinicSettings(q)).travelGapMinutes;
+  const settings = await loadClinicSettings(q);
+  const travelGap = settings.travelGapMinutes;
+  const checks = availabilityChecks(settings);
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
@@ -268,9 +272,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const conflict = availabilityConflict(schedules, [], span, r.location, {
         startsOn: r.staff_starts_on,
         lastDay: r.last_day,
-      });
+      }, checks);
       if (conflict) warnings.push(conflict);
-      else if (!schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
+      else if (checks.hours && !schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
@@ -279,7 +283,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       if (wrongSetting) warnings.push({ kind: 'wrong_setting', setting: wrongSetting });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
       else if (r.booking_status === 'no_new_clients' && !hadSession.has(`${r.client_id}|${r.staff_id}`)) warnings.push({ kind: 'new_client' });
-      const keep = keptInstead(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules);
+      const keep = keptInsteadBetween(flags.of(r.client_id), r.staff_id, { id: r.service_id, name: r.service_name }, rules, checkedOn, r.ends_on);
       if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
       const side = (client: string, dyad: DyadSetting | null, service: string, dyadService: boolean, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
         client, dyad, assistant: isAssistantService(service, rules), service, dyadService, start, end: start + minutes, location, from, to,
@@ -326,7 +330,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const hold = holds.get(`${r.client_id}|${r.service_id}`);
       if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
       else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
-      if (clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+      if (settings.checkClientAvailability && clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
       id: r.id,
@@ -387,12 +391,14 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
   const timeOff = await loadClientTimeOff(q, [client.id], clinicToday(config.timeZone), null);
   const excluded = await q.query<{ staff_id: string }>(`SELECT staff_id FROM staff_client_exclusions WHERE client_id = $1 AND deleted_at IS NULL`, [client.id]);
   const availability = await loadClientAvailability(q, [client.id]);
-  const serviceStaff = await q.query<{ serviceId: string; staffId: string; keep: boolean; note: string | null }>(
-    `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", p.keep, p.note
+  const serviceStaff = await q.query<ClientServiceStaff>(
+    `SELECT p.service_id AS "serviceId", p.staff_id AS "staffId", st.name AS "staffName", p.keep, p.note,
+            to_char(p.starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(p.ends_on, 'YYYY-MM-DD') AS "endsOn"
        FROM client_service_staff p JOIN staff st ON st.id = p.staff_id JOIN services sv ON sv.id = p.service_id
        JOIN client_services cs ON cs.client_id = p.client_id AND cs.service_id = p.service_id AND cs.deleted_at IS NULL
-      WHERE p.client_id = $1 AND p.deleted_at IS NULL ORDER BY lower(sv.name), lower(st.name)`,
-    [client.id],
+      WHERE p.client_id = $1 AND p.deleted_at IS NULL AND (p.ends_on IS NULL OR p.ends_on >= $2::date)
+      ORDER BY lower(sv.name), p.starts_on NULLS FIRST, lower(st.name)`,
+    [client.id, clinicToday(config.timeZone)],
   );
   const preferredAssistants = await q.query<{ staffId: string; note: string | null }>(
     `SELECT p.staff_id AS "staffId", p.note FROM client_preferred_assistants p JOIN staff st ON st.id = p.staff_id

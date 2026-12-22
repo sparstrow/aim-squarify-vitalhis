@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  PROPOSAL_CHECK_WEEKS,
   PROPOSAL_REPLY_NOTE_MAX,
   PROPOSAL_STATUS_LABELS,
   proposalGoalText,
@@ -51,6 +50,7 @@ import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { formatHm } from '@/lib/locations';
 import { usePhone } from '@/lib/use-media';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 
 /**
@@ -74,12 +74,15 @@ const dateFmtShort = new Intl.DateTimeFormat(undefined, {
 });
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(`${iso}T00:00:00`));
 
+/** Weeks a schedule is checked over (clinic setting); 0 until it's loaded. */
+const useCheckWeeks = () => useClinicSettings().data?.proposalCheckWeeks ?? 0;
+
 /** Everything in the way for a session, as text. */
-export function sessionIssues(s: ProposalSession): string[] {
+export function sessionIssues(s: ProposalSession, checkWeeks: number): string[] {
   return [
     ...(s.cantDo ? ['The family can’t do this one'] : []),
     ...(s.staffId ? [] : ['No therapist yet']),
-    ...s.problems.map((p) => problemText(p, PROPOSAL_CHECK_WEEKS)),
+    ...s.problems.map((p) => problemText(p, checkWeeks)),
     ...(s.outsideAvailability ? ['Outside when the client can come'] : []),
     ...(s.clientAway ? ['Client away then'] : []),
     ...(s.clash.client ? ['Overlaps another session in this schedule'] : []),
@@ -159,6 +162,7 @@ function ProposalBody({
   agreed: AgreedSchedule | undefined;
   onChange: (r: ClientProposalResponse) => void;
 }) {
+  const checkWeeks = useCheckWeeks();
   const [editing, setEditing] = useState<{
     session: ProposalSession | null;
   } | null>(null);
@@ -175,14 +179,14 @@ function ProposalBody({
     },
     onError: (err) => toast.error(err.message),
   });
-  const issues = proposal.sessions.filter((s) => sessionIssues(s).length).length;
+  const issues = proposal.sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <HelpTarget help={PROPOSAL_HELP.version}>
-            Version {proposal.version.number} · checked over the {PROPOSAL_CHECK_WEEKS} weeks from {dateText(proposal.version.weekOf)}
+            Version {proposal.version.number} · checked over {checkWeeks === 1 ? 'the week' : `the ${checkWeeks} weeks`} from {dateText(proposal.version.weekOf)}
           </HelpTarget>
           <Badge variant="secondary">{PROPOSAL_STATUS_LABELS[proposal.version.status]}</Badge>
         </p>
@@ -278,6 +282,7 @@ function WeekSchedule({ proposal, agreed, onOpen }: { proposal: ScheduleProposal
 
 /** Phone view of the proposal week: days and sessions as a vertical list, with no sideways scroll. */
 function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const checkWeeks = useCheckWeeks();
   const windows = agreed?.availability ?? [];
   const days = [1, 2, 3, 4, 5, 6, 7].filter(
     (d) => proposal.sessions.some((s) => s.weekday === d) || windows.some((w) => w.weekday === d),
@@ -307,7 +312,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
             ) : (
               <ul className="mt-2 space-y-2">
                 {mine.map((s) => {
-                  const bad = sessionIssues(s);
+                  const bad = sessionIssues(s, checkWeeks);
                   return (
                     <li key={s.id}>
                       <button
@@ -361,6 +366,7 @@ function WeekList({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
 }
 
 function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; agreed: AgreedSchedule | undefined; onOpen: (s: ProposalSession) => void }) {
+  const checkWeeks = useCheckWeeks();
   const windows = agreed?.availability ?? [];
   const { days, from, to } = useMemo(() => {
     const used = new Set([...windows.map((w) => w.weekday), ...proposal.sessions.map((s) => s.weekday)]);
@@ -421,7 +427,7 @@ function WeekGrid({ proposal, agreed, onOpen }: { proposal: ScheduleProposal; ag
                 // Side by side when sessions overlap.
                 const lane = mine.filter((o) => toMin(o.start) < toMin(s.end) && toMin(s.start) < toMin(o.end));
                 const i = lane.indexOf(s);
-                const bad = sessionIssues(s);
+                const bad = sessionIssues(s, checkWeeks);
                 return (
                   <button
                     key={s.id}
@@ -485,6 +491,7 @@ function SessionDialog({
   onSaved: (r: ClientProposalResponse) => void;
   onClose: () => void;
 }) {
+  const checkWeeks = useCheckWeeks();
   const ids = useId();
   const services = agreed?.services ?? proposal.goals.map((g) => ({ id: g.serviceId, name: g.serviceName }));
   const firstGoal = proposal.goals.find((g) => !g.met) ?? proposal.goals[0];
@@ -512,13 +519,13 @@ function SessionDialog({
   // Who could take it: the Slot Finder for this slot.
   const valid = !!serviceId && !timeError;
   const finder = useQuery({
-    queryKey: ['proposal-slot', proposal.id, weekday, start, end, serviceId, location],
+    queryKey: ['proposal-slot', proposal.id, checkWeeks, weekday, start, end, serviceId, location],
     queryFn: () =>
       api<SlotFinderResult>('/slot-finder', {
         method: 'POST',
         body: {
           date: addDays(proposal.version.weekOf, weekday - 1),
-          weeks: PROPOSAL_CHECK_WEEKS,
+          weeks: checkWeeks,
           start,
           end,
           serviceId,
@@ -526,7 +533,7 @@ function SessionDialog({
           clientId: proposal.clientId,
         },
       }),
-    enabled: valid && !readOnly,
+    enabled: valid && !readOnly && checkWeeks > 0,
     staleTime: 30_000,
   });
   const fits = finder.data?.candidates.filter((c) => c.group === 'fits') ?? [];
@@ -573,7 +580,7 @@ function SessionDialog({
     setError(null);
     save.mutate(parsed.data);
   };
-  const issues = session ? sessionIssues(session) : [];
+  const issues = session ? sessionIssues(session, checkWeeks) : [];
   const busy = save.isPending || remove.isPending;
 
   return (
@@ -663,18 +670,7 @@ function SessionDialog({
             )}
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
-              <Select value={serviceId} onValueChange={setServiceId}>
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder="Pick a service" />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Combobox id={`${ids}-service`} value={serviceId} options={services} placeholder="Pick a service" searchPlaceholder="Search services…" onChange={setServiceId} />
             </div>
             <div className="space-y-2">
               <span className="flex items-center gap-2">
@@ -693,7 +689,7 @@ function SessionDialog({
                   { heading: 'Fits', options: fits.map((c) => ({ id: c.staffId, name: c.name, note: c.preferred ? 'preferred' : undefined })) },
                   {
                     heading: 'Almost fits',
-                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], PROPOSAL_CHECK_WEEKS, c.dyadWith) : undefined })),
+                    options: almost.map((c) => ({ id: c.staffId, name: c.name, note: c.problems[0] ? problemText(c.problems[0], checkWeeks, c.dyadWith) : undefined })),
                   },
                 ]}
                 placeholder="No therapist yet"
@@ -1098,6 +1094,7 @@ function AcceptedState({
 
 /** Accept: pick the start date, see every check again for it, then make the standing sessions. */
 function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClose: () => void }) {
+  const checkWeeks = useCheckWeeks();
   const queryClient = useQueryClient();
   const formId = useId();
   const today = todayIso();
@@ -1123,7 +1120,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
     onError: (err) => toast.error(err.message),
   });
   const sessions = [...(check.data?.proposal?.sessions ?? [])].sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
-  const bad = sessions.filter((s) => sessionIssues(s).length).length;
+  const bad = sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (bad && !window.confirm(`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. Accept anyway? You can change standing sessions afterwards.`)) return;
@@ -1161,7 +1158,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
             ) : (
               <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">
                 {sessions.map((s) => {
-                  const issues = sessionIssues(s);
+                  const issues = sessionIssues(s, checkWeeks);
                   return (
                     <li key={s.id} className="flex items-start gap-2 px-3 py-2 text-sm">
                       {issues.length ? (
