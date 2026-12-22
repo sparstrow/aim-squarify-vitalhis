@@ -1270,7 +1270,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_therapist_scheduling',
     title: 'Change a therapist’s scheduling details',
     description:
-      'Changes how many hours a week a therapist should get, where they work, or their booking status: open, no_new_clients (keeps their current clients only) or not_bookable (takes no sessions). Send only what changes. Look at therapist_profile first. Show the person the change and get their yes first. Sessions already booked don’t stop the save: they stay as they are, and the ones flagged afterwards are counted in warnings, so tell the person. For their hours on each day use change_therapist_hours.',
+      'Changes how many hours a week a therapist should get, where they work, the day they joined the clinic, or their booking status: open, no_new_clients (keeps their current clients only) or not_bookable (takes no sessions). Send only what changes. Look at therapist_profile first. Show the person the change and get their yes first. Sessions already booked don’t stop the save: they stay as they are, and the ones flagged afterwards are counted in warnings, so tell the person. For their hours on each day use change_therapist_hours.',
     needs: ['staff.read', 'staff.scheduling'],
     readOnly: false,
     input: z.object({
@@ -1279,8 +1279,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       maxWeekHours: z.number().nullable().optional().describe('Half hours; null = no maximum'),
       workSettings: z.array(z.enum(WORK_SETTINGS)).max(WORK_SETTINGS.length).optional().describe('The full list of places they work; empty = not set, so it isn’t checked'),
       bookingStatus: z.enum(BOOKING_STATUSES).optional(),
+      clinicStartOn: day.nullable().optional().describe('The day they joined the clinic (“Joined the clinic” on the profile), their first day with clients; null = not set'),
     }),
-    run: async (ctx, { staffId, minWeekHours, maxWeekHours, workSettings, bookingStatus }) => {
+    run: async (ctx, { staffId, minWeekHours, maxWeekHours, workSettings, bookingStatus, clinicStartOn }) => {
       const url = `/api/staff/${staffId}`;
       const now = await call<StaffMember>(ctx, 'GET', url);
       if (bookingStatus && !now.active) throw new ToolError('This therapist is inactive, so they can’t be booked. Someone on the team has to make them active first.');
@@ -1291,6 +1292,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       }
       if (workSettings) steps.push(['where they work', 'work-settings', { workSettings }]);
       if (bookingStatus) steps.push(['booking status', 'booking-status', { bookingStatus }]);
+      if (clinicStartOn !== undefined) steps.push(['the day they joined', 'clinic-start', { clinicStartOn }]);
       if (!steps.length) throw new ToolError('Say what to change.');
       const done: string[] = [];
       for (const [what, path, body] of steps) {
@@ -1306,11 +1308,12 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       // The sessions the change leaves flagged, as the app lists them on the profile.
       const warnings: string[] = [];
       if (workSettings && !(await loadClinicSettings(ctx.db)).whereTheyWork) warnings.push('Where they work is switched off in the clinic’s settings, so it’s saved but not checked when booking');
-      if ((workSettings || bookingStatus) && can(ctx.req.auth!.user.permissions, 'schedule.plan')) {
+      if ((workSettings || bookingStatus || clinicStartOn) && can(ctx.req.auth!.user.permissions, 'schedule.plan')) {
         const { sessions, weeks } = await call<UpcomingWarnings>(ctx, 'POST', '/api/appointments/warnings/upcoming', { staffId });
         const flagged = (kind: string) => sessions.filter((s) => s.warnings.some((w) => w.kind === kind)).length;
         const add = (n: number, text: string) => n > 0 && warnings.push(`${text} in the next ${weeks} weeks: ${n}`);
         if (workSettings) add(flagged('wrong_setting'), 'Booked sessions somewhere they don’t work');
+        if (clinicStartOn) add(sessions.filter((s) => s.warnings.some((w) => w.kind === 'not_employed' && w.when === 'before_start')).length, 'Booked sessions before the day they joined');
         if (bookingStatus === 'not_bookable') add(flagged('not_bookable'), 'Booked sessions they still have');
         if (bookingStatus === 'no_new_clients') add(flagged('new_client'), 'Booked sessions with a client who is new to them');
       }
@@ -1323,6 +1326,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
           maxWeekHours: after.maxWeekHours,
           worksAt: after.workSettings.map((s) => WORK_SETTING_LABELS[s]),
           bookingStatus: BOOKING_STATUS_LABELS[after.bookingStatus],
+          joinedClinicOn: after.clinicStartOn,
         },
         warnings,
       };

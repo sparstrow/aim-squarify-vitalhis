@@ -591,6 +591,22 @@ describe('therapists’ services and scheduling details', () => {
     await t.db.query(`UPDATE staff SET active = true WHERE id = $1`, [staffId]);
   });
 
+  it('sets the day a therapist joined, counting the sessions before it, and nothing else on the profile', async () => {
+    const set = (more: object) => use('change_therapist_scheduling', { staffId, ...more });
+    expect(await set({ clinicStartOn: '2025-01-06' })).toMatchObject({ saved: true, therapist: { joinedClinicOn: '2025-01-06' }, warnings: [] });
+    const { rows } = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'staff.details_updated' ORDER BY id DESC LIMIT 1`);
+    expect(rows[0].metadata).toEqual({ changed: ['clinicStartOn'] });
+    // A date after a booked session flags it; the session is kept.
+    expect((await set({ clinicStartOn: dayAt(60) })).warnings).toEqual([expect.stringMatching(/^Booked sessions before the day they joined in the next \d+ weeks: 1$/)]);
+    expect((await set({ clinicStartOn: null })).therapist).toMatchObject({ joinedClinicOn: null });
+
+    await t.db.query(`UPDATE staff SET last_day = $2::date WHERE id = $1`, [staffId, dayAt(20)]);
+    expect((await set({ clinicStartOn: dayAt(30) })).error).toMatch(/before they joined/);
+    await t.db.query(`UPDATE staff SET last_day = NULL WHERE id = $1`, [staffId]);
+    const details = await t.app.inject({ method: 'PUT', url: `/api/staff/${staffId}/details`, headers: { authorization: `Bearer ${key}`, ...CSRF }, payload: { jobTitle: null, clinicStartOn: null, careerStart: null } });
+    expect(details.statusCode).toBe(403);
+  });
+
   it('is only for the Assistant role, and reaches the full key already in use but not a smaller one', async () => {
     const owner = await signIn(t, OWNER.email, pw);
     const res = await t.app.inject({ method: 'PUT', url: '/api/roles', headers: { ...owner, ...CSRF }, payload: { grants: { scheduler: [...DEFAULT_GRANTS.scheduler, 'staff.scheduling'] } } });
