@@ -21,6 +21,7 @@ import {
 import { toast } from 'sonner';
 import {
   NEEDS_ASSISTANT_TEXT,
+  NOTE_READ_PERMISSION,
   sessionSetting,
   type AppointmentDetail,
   type AppointmentFilterOptions,
@@ -55,6 +56,7 @@ import { useCan } from '@/lib/session';
 import { SidePane } from '@/components/side-pane';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
+import { NotesSection } from '@/components/notes/notes-section';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
 import { AddStandingDialog } from '@/components/add-standing-dialog';
@@ -837,6 +839,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
+  const canSeeNotes = useCan(NOTE_READ_PERMISSION.appointment);
   const [deleting, setDeleting] = useState(false);
   const [adding, setAdding] = useState(false);
   const detail = useQuery(detailQuery(id));
@@ -967,6 +970,11 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
               )}
             </DetailRow>
           </div>
+          {canSeeNotes && (
+            <div className="mt-4 border-t pt-4">
+              <NotesSection entityType="appointment" entityId={a.id} recordName={a.clientName ?? 'this appointment'} />
+            </div>
+          )}
         </div>
       )}
       {a && canDelete && (

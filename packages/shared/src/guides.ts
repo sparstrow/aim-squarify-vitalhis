@@ -133,9 +133,9 @@ export const GUIDES: Guide[] = [
   {
     id: 'notes',
     area: 'Clients',
-    title: 'Keep notes on clients, staff, locations and services',
+    title: 'Keep notes on clients, staff, locations, services and appointments',
     summary:
-      'Every client, staff member, location and service has a notes thread where the team can leave timestamped notes. Notes can’t be edited or deleted—if a note is wrong, mark it invalid with a reason so the full history stays intact.',
+      'Every client, staff member, location, service and appointment has a notes thread where the team can leave timestamped notes. Notes can’t be edited or deleted—if a note is wrong, mark it invalid with a reason so the full history stays intact.',
     who: 'Anyone who can see the record',
     steps: [
       {
@@ -155,8 +155,16 @@ export const GUIDES: Guide[] = [
         shot: { src: 'notes-service.png', caption: 'The Notes section inside the service pane on Services.' },
       },
       {
-        text: 'Open Notes in the sidebar to see every note you have access to in one list, with search, record type, status and author filters. Click any row to open that record.',
+        text: 'For something about one session only, open the appointment (on Appointments or a calendar) and scroll down to Notes. It works the same way.',
+        shot: { src: 'notes-appointment.png', caption: 'The Notes section at the bottom of the appointment details.' },
+      },
+      {
+        text: 'Open Notes in the sidebar to see every note you have access to in one list, with search, record type, status and author filters. An appointment’s note also shows its date, time, service and therapist. Click any row to open that record.',
         shot: { src: 'notes-page.png', caption: 'The Notes page with filters and a list of notes across records.' },
+      },
+      {
+        text: 'To write a note from there, click Add note. Pick the type (Client, Staff, Location, Service or Appointment), pick the record, type the note and click Add note. For an appointment, choose its date first, then pick it from that day’s list.',
+        shot: { src: 'notes-page-add.png', caption: 'Adding a note to an appointment from the Notes page.' },
       },
     ],
     situations: [
@@ -171,6 +179,18 @@ export const GUIDES: Guide[] = [
       {
         when: 'A staff member doesn’t have access to clients',
         shows: 'Client notes aren’t shown to them on client records or on the Notes page.',
+      },
+      {
+        when: 'An appointment with notes gets a new therapist',
+        shows: 'The notes move with it to the new session.',
+      },
+      {
+        when: 'An appointment with notes is deleted',
+        shows: 'Its notes stay on the Notes page, marked “Appointment deleted”. The row no longer opens anything.',
+      },
+      {
+        when: 'A therapist can only see their own sessions',
+        shows: 'Appointment notes aren’t shown to them. They need “See all sessions”.',
       },
       {
         when: 'Someone tries to delete or edit a note',

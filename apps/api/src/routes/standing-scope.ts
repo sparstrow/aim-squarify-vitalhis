@@ -275,6 +275,11 @@ export function createStandingScope(kit: EditKit) {
     });
     if (res.status === 'duplicate') throw new HttpError(409, 'duplicate', res.message);
     if (res.status === 'failed') throw new HttpError(res.code === 'clockify_failed' ? 502 : 409, res.code, res.message);
+    // The new session takes the old one's place, so its notes go with it.
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(`UPDATE notes SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
+      if (rowCount) await writeAudit(tx, { ...auditContext(req), action: 'notes.moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: rowCount, from: row.id } });
+    });
     const fresh = await kit.loadRow(res.id);
     let oldKept = false;
     try {

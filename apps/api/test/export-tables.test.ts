@@ -943,29 +943,29 @@ describe('notes export', () => {
     expect(wb.name).toBe('Notes');
     expect(wb.frozenRows).toBe(1);
     expect(wb.rows[0]!.map((c) => c?.value)).toEqual([
-      'Record', 'Type', 'Note', 'Added by', 'Date & time', 'Status', 'Invalid reason', 'Marked invalid by', 'Marked invalid at',
+      'Record', 'Type', 'Appointment time', 'Note', 'Added by', 'Date & time', 'Status', 'Invalid reason', 'Marked invalid by', 'Marked invalid at',
     ]);
     // All 4 notes exported despite limit: 1
     expect(wb.rows.length).toBe(5);
 
     const clientRow = wb.rows.slice(1).find((r) => r[1]?.value === 'Client')!;
     expect(clientRow[0]?.value).toBe('Alpha Child');
-    expect(clientRow[2]?.value).toBe('=SUM(A1:A5) Sensitive clinical note for Alpha');
-    expect(clientRow[2]?.t).toBe('s');
-    expect(clientRow[2]?.isFormula).toBe(false);
-    expect(clientRow[3]?.value).toBe('Owner User');
-    expect(clientRow[4]?.numFmt).toBe('yyyy-mm-dd hh:mm');
-    expect(clientRow[5]?.value).toBe('Valid');
-    expect(clientRow[6]).toBeNull();
+    expect(clientRow[3]?.value).toBe('=SUM(A1:A5) Sensitive clinical note for Alpha');
+    expect(clientRow[3]?.t).toBe('s');
+    expect(clientRow[3]?.isFormula).toBe(false);
+    expect(clientRow[4]?.value).toBe('Owner User');
+    expect(clientRow[5]?.numFmt).toBe('yyyy-mm-dd hh:mm');
+    expect(clientRow[6]?.value).toBe('Valid');
     expect(clientRow[7]).toBeNull();
     expect(clientRow[8]).toBeNull();
+    expect(clientRow[9]).toBeNull();
 
     const locRow = wb.rows.slice(1).find((r) => r[1]?.value === 'Location')!;
-    expect(locRow[5]?.value).toBe('Invalid');
-    expect(locRow[6]?.value).toBe('Rescheduled to next month');
-    expect(locRow[7]?.value).toBe('Owner User');
-    expect(locRow[8]?.numFmt).toBe('yyyy-mm-dd hh:mm');
-    expect(typeof locRow[8]?.value).toBe('number');
+    expect(locRow[6]?.value).toBe('Invalid');
+    expect(locRow[7]?.value).toBe('Rescheduled to next month');
+    expect(locRow[8]?.value).toBe('Owner User');
+    expect(locRow[9]?.numFmt).toBe('yyyy-mm-dd hh:mm');
+    expect(typeof locRow[9]?.value).toBe('number');
 
     // Filtered export with search & authorId: audit must not store search text or note/client names
     const filtered = await t.app.inject({

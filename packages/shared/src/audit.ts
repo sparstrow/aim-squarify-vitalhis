@@ -157,6 +157,8 @@ export const AUDIT_ACTIONS = [
   'note.invalidated',
   'notes.viewed',
   'notes.listed',
+  'notes.records_viewed',
+  'notes.moved',
   'client.goal_created',
   'client.goal_updated',
   'client.goal_deleted',
@@ -394,6 +396,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'note.invalidated': 'Marked a note invalid',
   'notes.viewed': 'Viewed a record’s notes',
   'notes.listed': 'Viewed the Notes page',
+  'notes.records_viewed': 'Listed records to add a note to',
+  'notes.moved': 'Moved an appointment’s notes to its replacement',
 };
 
 export const AUDIT_OUTCOMES = ['success', 'failure', 'denied'] as const;
