@@ -20,7 +20,7 @@ import { addDays, approvedSchedules, clearDates, hoursBreaks, insertBlocks, load
  */
 
 const idParams = z.object({ id: z.string().uuid() });
-const saveQuery = z.object({ onlyIfClear: z.stringbool().default(false) });
+const saveQuery = z.object({ unlessLocked: z.stringbool().default(false) });
 const notFound = () => new HttpError(404, 'not_found', 'These new hours no longer exist. Reload the page.');
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -178,13 +178,13 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
 
   /**
    * New weekly hours from a day (to a day), replacing what was set for those dates the way approving a
-   * request does; earlier hours are kept. Returns the schedules, and the sessions ahead that no longer
-   * fit. `onlyIfClear` (the assistant's connector) saves nothing when there are any, or the clinic
-   * locked the hours.
+   * request does; earlier hours are kept. Returns the schedules, and warnings: sessions ahead that no
+   * longer fit (they are kept, and flagged wherever they show) and a lock. `unlessLocked` (the
+   * assistant's connector) saves nothing when the clinic locked the hours.
    */
   app.put('/api/staff/:id/availability/from-date', { preHandler: requirePermission(db, ['staff.edit', 'staff.hours']) }, async (req): Promise<ReplacedHours> => {
     const { id } = idParams.parse(req.params);
-    const { onlyIfClear } = saveQuery.parse(req.query);
+    const { unlessLocked } = saveQuery.parse(req.query);
     const input = replaceHoursInputSchema.parse(req.body);
     if (input.startsOn < clinicToday(tz)) throw new HttpError(400, 'bad_date', 'New hours can start today at the earliest.');
     return withTransaction(db, async (tx) => {
@@ -211,7 +211,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
         [id],
       );
       const warnings = [...(lock ? [`Their hours are locked until ${fmt(lock)}`] : []), ...(await hoursBreaks(tx, config, id, input.startsOn, input.endsOn, before, after))];
-      if (onlyIfClear && warnings.length) throw new HttpError(409, 'has_warnings', `Not saved. ${warnings.join('; ')}.`);
+      if (unlessLocked && lock) throw new HttpError(409, 'hours_locked', `Not saved. Their hours are locked until ${fmt(lock)}.`);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.availability_schedule_added',

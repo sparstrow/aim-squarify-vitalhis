@@ -442,24 +442,39 @@ describe('therapists’ hours', () => {
     expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(1), hours: [{ weekday: 1, start: '09:00', end: '10:00', location: 'Nowhere' }] })).error).toMatch(/knownLocations/);
   });
 
-  it('saves nothing when a session would no longer fit, or the hours are locked', async () => {
+  it('saves hours a booked session no longer fits, saying so, but never over locked hours', async () => {
     await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') });
-    const before = await hours();
-    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(2), hours: week('17:00', '20:00') })).error).toBe('Not saved. Booked sessions outside the new hours: 1.');
-    expect(await hours()).toEqual(before);
     // Ending before the session leaves it alone.
-    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), endsOn: dayAt(4), hours: week('17:00', '20:00') })).toMatchObject({ saved: true });
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), endsOn: dayAt(4), hours: week('17:00', '20:00') })).toMatchObject({ saved: true, warnings: [] });
+    const e1 = await sessionId('e1');
+    const session = async () => (await t.db.query(`SELECT * FROM clockify_time_entries WHERE id = $1`, [e1])).rows[0];
+    const booked = await session();
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(2), hours: week('17:00', '20:00') })).toMatchObject({
+      saved: true,
+      warnings: ['Booked sessions outside the new hours: 1'],
+    });
+    expect(await session()).toEqual(booked);
 
+    const saved = await hours();
     await t.db.query(`UPDATE staff_availability_schedules SET locked_until = $1`, [dayAt(90)]);
     expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(15), hours: week('08:00', '18:00') })).error).toMatch(/^Not saved\. Their hours are locked until/);
+    expect((await hours()).map((s) => s.startsOn)).toEqual(saved.map((s) => s.startsOn));
   });
 
-  it('counts a standing session', async () => {
+  it('keeps a standing session outside the new hours, and flags it', async () => {
     const service = (await t.db.query(`SELECT id FROM services WHERE name = 'Speech Therapy - Clinic'`)).rows[0].id;
     await use('change_session', { sessionId: await sessionId('e1'), status: 'Cancellation' });
     await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') });
     expect(await use('add_standing_session', { clientId, serviceId: service, staffId, weekday, start: '10:00', minutes: 60, startsOn: dayAt(1) })).toEqual({ saved: true });
-    expect((await use('change_therapist_hours', { staffId, startsOn: dayAt(30), hours: week('12:00', '18:00') })).error).toBe('Not saved. Standing sessions outside the new hours: 1.');
+    expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(30), hours: week('12:00', '18:00') })).toMatchObject({
+      saved: true,
+      warnings: ['Standing sessions outside the new hours: 1'],
+    });
+    const { rows } = await t.db.query(`SELECT ends_on FROM standing_sessions WHERE deleted_at IS NULL`);
+    expect(rows).toEqual([{ ends_on: null }]);
+    // Its next date still fits, so the flag says from when it doesn't.
+    const { standing } = (await use('view', { what: 'client_schedule', id: clientId })) as { standing: { warnings: unknown[] }[] };
+    expect(standing[0]!.warnings).toContainEqual({ kind: 'hours_change', from: expect.any(String), problem: 'outside_hours' });
   });
 });
 

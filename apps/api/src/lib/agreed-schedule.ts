@@ -277,6 +277,19 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       else if (checks.hours && !schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
+      // New hours that start after the next date: look at the first date under each.
+      if (!conflict) {
+        for (const h of schedules) {
+          if (h.startsOn === null || h.startsOn <= checkedOn) continue;
+          const date = nextWeekday(h.startsOn, r.weekday);
+          if ((r.ends_on !== null && date > r.ends_on) || (h.endsOn !== null && date > h.endsOn)) continue;
+          const later = availabilityConflict(schedules, [], { ...span, date }, r.location, { startsOn: r.staff_starts_on, lastDay: r.last_day }, checks);
+          if (later?.kind === 'outside_hours' || later?.kind === 'wrong_location') {
+            warnings.push({ kind: 'hours_change', from: date, problem: later.kind });
+            break;
+          }
+        }
+      }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
         warnings.push({ kind: 'last_day', date: r.last_day });
       const wrongSetting = settingMismatch(sessionSetting(r.service_name, [], rules), r.work_settings);
