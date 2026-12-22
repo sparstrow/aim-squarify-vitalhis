@@ -325,7 +325,7 @@ export async function staffRoutes(app: FastifyInstance, { config, db }: { config
    * services; one already there may stay. Sessions ahead it leaves out never stop the save: they're
    * flagged wherever they show. `?preview=true` lists them and saves nothing.
    */
-  app.put('/api/staff/:id/services', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
+  app.put('/api/staff/:id/services', { preHandler: requirePermission(db, ['staff.edit', 'staff.scheduling']) }, async (req) => {
     const { id } = idParams.parse(req.params);
     const { preview } = previewQuery.parse(req.query);
     const { services } = staffServicesUpdateSchema.parse(req.body);

@@ -42,6 +42,10 @@ export const staffWorkSettingsUpdateSchema = z.object({
 });
 export type StaffWorkSettingsUpdate = z.input<typeof staffWorkSettingsUpdateSchema>;
 
+/** PUT /api/staff/:id/booking-status: only that, for an account that can't change the rest of the profile. */
+export const staffBookingStatusUpdateSchema = z.object({ bookingStatus: z.enum(BOOKING_STATUSES) }).strict();
+export type StaffBookingStatusUpdate = z.infer<typeof staffBookingStatusUpdateSchema>;
+
 /** Window for the "recent work" columns. */
 export const STAFF_RECENT_DAYS = 30;
 

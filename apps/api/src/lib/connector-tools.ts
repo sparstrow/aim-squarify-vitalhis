@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   AUDIT_ACTION_LABELS,
+  BOOKING_STATUSES,
+  BOOKING_STATUS_LABELS,
   CARE_STATUSES,
   CLIENT_AWAY_REASONS,
   CLIENT_EXCLUDED_TEXT,
@@ -30,6 +32,7 @@ import {
   notEnded,
   notOfferedText,
   sessionSetting,
+  staffWeekHoursUpdateSchema,
   standingMinutesInWeek,
   startsWithAny,
   timeOffInputSchema,
@@ -56,11 +59,14 @@ import {
   type ServiceOptions,
   type ServicePlans,
   type ServicesResponse,
+  type ServicesPreview,
   type StaffListResponse,
+  type StaffMember,
   type StandingListResponse,
   type TimeOff,
   type TimeOffList,
   type TimeOffSessionsPlan,
+  type UpcomingWarnings,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -1222,6 +1228,104 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         blocks: hours.map((h) => ({ ...h, location: h.location ?? null })),
       });
       return { saved: true, schedules, warnings };
+    },
+  }),
+  tool({
+    name: 'change_therapist_services',
+    title: 'Change the services a therapist offers',
+    description:
+      'One service at a time. add: they offer it, from and until a day if given. change_dates: a new first or last day (null = no limit); to stop offering a service, set endsOn. remove: only for one added by mistake. Look at therapist_profile first. Show the person the change and get their yes first. If sessions ahead that fit now would be for a service they don’t offer then, nothing is saved.',
+    needs: ['staff.read', 'staff.scheduling'],
+    readOnly: false,
+    input: z.object({
+      staffId: id,
+      serviceId: id.describe('From therapist_profile, or service_list in view to add one (not the one from get_booking_options)'),
+      action: z.enum(['add', 'change_dates', 'remove']),
+      startsOn: day.nullable().optional().describe('The first day they offer it'),
+      endsOn: day.nullable().optional().describe('The last day they offer it'),
+    }),
+    run: async (ctx, { staffId, serviceId, action, startsOn, endsOn }) => {
+      const now = await call<StaffMember>(ctx, 'GET', `/api/staff/${staffId}`);
+      const list = now.services.map((s) => ({ id: s.id, startsOn: s.startsOn, endsOn: s.endedOn }));
+      const mine = list.find((s) => s.id === serviceId);
+      if (action === 'add' && mine) throw new ToolError('It’s already on their list. Use change_dates to change when they offer it.');
+      if (action !== 'add' && !mine) throw new ToolError('This service isn’t on their list.');
+      if (action === 'change_dates' && startsOn === undefined && endsOn === undefined) throw new ToolError('Send the first or last day.');
+      const next = { id: serviceId, startsOn: startsOn === undefined ? (mine?.startsOn ?? null) : startsOn, endsOn: endsOn === undefined ? (mine?.endsOn ?? null) : endsOn };
+      if (next.startsOn && next.endsOn && next.endsOn < next.startsOn) throw new ToolError('The last day can’t be before the first.');
+      const services = action === 'add' ? [...list, next] : action === 'remove' ? list.filter((s) => s.id !== serviceId) : list.map((s) => (s.id === serviceId ? next : s));
+      const url = `/api/staff/${staffId}/services`;
+      const left = await call<ServicesPreview>(ctx, 'PUT', `${url}?preview=true`, { services });
+      const warnings = [
+        left.booked > 0 && `Booked sessions for a service they wouldn’t offer then: ${left.booked}`,
+        left.drafts > 0 && `Draft sessions for a service they wouldn’t offer then: ${left.drafts}`,
+        left.standing > 0 && `Standing sessions for a service they wouldn’t offer then: ${left.standing}`,
+      ].filter((x): x is string => !!x);
+      if (warnings.length) return heldBack(warnings);
+      const saved = await call<StaffMember>(ctx, 'PUT', url, { services });
+      return { saved: true, services: saved.services.map((s) => ({ serviceId: s.id, name: s.name, startsOn: s.startsOn, endsOn: s.endedOn })) };
+    },
+  }),
+  tool({
+    name: 'change_therapist_scheduling',
+    title: 'Change a therapist’s scheduling details',
+    description:
+      'Changes how many hours a week a therapist should get, where they work, or their booking status: open, no_new_clients (keeps their current clients only) or not_bookable (takes no sessions). Send only what changes. Look at therapist_profile first. Show the person the change and get their yes first. Sessions already booked don’t stop the save: they stay as they are, and the ones flagged afterwards are counted in warnings, so tell the person. For their hours on each day use change_therapist_hours.',
+    needs: ['staff.read', 'staff.scheduling'],
+    readOnly: false,
+    input: z.object({
+      staffId: id,
+      minWeekHours: z.number().nullable().optional().describe('Half hours; null = no minimum'),
+      maxWeekHours: z.number().nullable().optional().describe('Half hours; null = no maximum'),
+      workSettings: z.array(z.enum(WORK_SETTINGS)).max(WORK_SETTINGS.length).optional().describe('The full list of places they work; empty = not set, so it isn’t checked'),
+      bookingStatus: z.enum(BOOKING_STATUSES).optional(),
+    }),
+    run: async (ctx, { staffId, minWeekHours, maxWeekHours, workSettings, bookingStatus }) => {
+      const url = `/api/staff/${staffId}`;
+      const now = await call<StaffMember>(ctx, 'GET', url);
+      if (bookingStatus && !now.active) throw new ToolError('This therapist is inactive, so they can’t be booked. Someone on the team has to make them active first.');
+      const steps: [string, string, object][] = [];
+      if (minWeekHours !== undefined || maxWeekHours !== undefined) {
+        const hours = { minWeekHours: minWeekHours === undefined ? now.minWeekHours : minWeekHours, maxWeekHours: maxWeekHours === undefined ? now.maxWeekHours : maxWeekHours };
+        steps.push(['weekly hours limits', 'week-hours', staffWeekHoursUpdateSchema.parse(hours)]);
+      }
+      if (workSettings) steps.push(['where they work', 'work-settings', { workSettings }]);
+      if (bookingStatus) steps.push(['booking status', 'booking-status', { bookingStatus }]);
+      if (!steps.length) throw new ToolError('Say what to change.');
+      const done: string[] = [];
+      for (const [what, path, body] of steps) {
+        try {
+          await call(ctx, 'PUT', `${url}/${path}`, body);
+        } catch (err) {
+          if (!(err instanceof ToolError) || !done.length) throw err;
+          throw new ToolError(`Saved: ${done.join(', ')}. Not saved: ${what}. ${err.message}`);
+        }
+        done.push(what);
+      }
+
+      // The sessions the change leaves flagged, as the app lists them on the profile.
+      const warnings: string[] = [];
+      if (workSettings && !(await loadClinicSettings(ctx.db)).whereTheyWork) warnings.push('Where they work is switched off in the clinic’s settings, so it’s saved but not checked when booking');
+      if ((workSettings || bookingStatus) && can(ctx.req.auth!.user.permissions, 'schedule.plan')) {
+        const { sessions, weeks } = await call<UpcomingWarnings>(ctx, 'POST', '/api/appointments/warnings/upcoming', { staffId });
+        const flagged = (kind: string) => sessions.filter((s) => s.warnings.some((w) => w.kind === kind)).length;
+        const add = (n: number, text: string) => n > 0 && warnings.push(`${text} in the next ${weeks} weeks: ${n}`);
+        if (workSettings) add(flagged('wrong_setting'), 'Booked sessions somewhere they don’t work');
+        if (bookingStatus === 'not_bookable') add(flagged('not_bookable'), 'Booked sessions they still have');
+        if (bookingStatus === 'no_new_clients') add(flagged('new_client'), 'Booked sessions with a client who is new to them');
+      }
+      const after = await call<StaffMember>(ctx, 'GET', url);
+      return {
+        saved: true,
+        therapist: {
+          name: after.fullName ?? after.name,
+          minWeekHours: after.minWeekHours,
+          maxWeekHours: after.maxWeekHours,
+          worksAt: after.workSettings.map((s) => WORK_SETTING_LABELS[s]),
+          bookingStatus: BOOKING_STATUS_LABELS[after.bookingStatus],
+        },
+        warnings,
+      };
     },
   }),
   tool({

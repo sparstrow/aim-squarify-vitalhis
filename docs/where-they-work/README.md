@@ -31,7 +31,7 @@ Shared (`packages/shared/src/staff.ts`): `WORK_SETTINGS`, `WORK_SETTING_LABELS`,
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/staff/:id`, `GET /api/staff` | `staff.read` | Each member now has `workSettings`. |
-| `PUT /api/staff/:id/work-settings` | `staff.edit` | Replace the settings (`{ workSettings: [...] }`). `400` for an unknown setting, `404` for an unknown person. Returns the member. |
+| `PUT /api/staff/:id/work-settings` | `staff.edit` or `staff.scheduling` (the assistant) | Replace the settings (`{ workSettings: [...] }`). `400` for an unknown setting, `404` for an unknown person. Returns the member. |
 | `POST /api/staff-availability/check-many` | booking | Takes the form's `setting`; returns `wrongSetting` (the setting, or null). |
 | `POST /api/staff-availability/check` | `appointments.edit` | Takes the form's `setting` (left out = the session's own, from its service and tags); returns `wrongSetting`. |
 | `POST /api/calendar/query` | sessions read | Each session has `setting`; `workSettings` lists the settings of the people shown who have any. |
