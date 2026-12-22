@@ -29,7 +29,8 @@ const KEY_VIEW_ONLY = [/^\/api\/notes\/(?!query$|export$)/, /^\/api\/notificatio
  */
 function refusedForKeys(method: string, url: string | undefined): boolean {
   if (!url || !UNSAFE_METHODS.has(method) || url === CONNECTOR_PATH) return false;
-  if (method === 'DELETE') return url !== '/api/appointments/:id';
+  // Taking a service off hold is a DELETE too, but it removes nothing.
+  if (method === 'DELETE') return url !== '/api/appointments/:id' && url !== '/api/clients/:id/services/:serviceId/hold';
   return url === '/api/standing-sessions/bulk-delete' || KEY_VIEW_ONLY.some((r) => r.test(url));
 }
 

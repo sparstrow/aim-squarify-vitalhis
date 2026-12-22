@@ -195,6 +195,23 @@ export const myHoursInputSchema = z
   .superRefine(checkSchedule);
 export type MyHoursInput = z.input<typeof myHoursInputSchema>;
 
+/** PUT /api/staff/:id/availability/from-date: new weekly hours from a day (to a day), replacing what was set for those dates. */
+export const replaceHoursInputSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .max(60)
+      .nullish()
+      .transform((v) => v || null),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date().nullable(),
+    blocks: z.array(availabilityBlockSchema).min(1, 'Add the hours they can work.').max(AVAILABILITY_MAX_BLOCKS),
+  })
+  .strict()
+  .superRefine(checkSchedule);
+export type ReplaceHoursInput = z.input<typeof replaceHoursInputSchema>;
+
 // ─── Which schedule applies when ───
 
 type DateRange = { startsOn: string | null; endsOn: string | null };

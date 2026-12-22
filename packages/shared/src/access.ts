@@ -58,6 +58,11 @@ export const ACCESS_AREAS: readonly AccessArea[] = [
     },
   },
   {
+    key: 'staff_hours',
+    label: 'Therapists’ hours',
+    ops: { update: { label: 'Weekly hours', any: ['staff.edit', 'staff.hours'] } },
+  },
+  {
     key: 'time_off',
     label: 'Time off',
     ops: {
