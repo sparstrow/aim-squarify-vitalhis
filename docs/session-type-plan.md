@@ -7,7 +7,8 @@ Agreed in discussion on 2026-12-22. Nothing here is built yet. Each step ships o
 - Coverage is recorded only as a **Coverage** tag. It doesn't say who was covered, and it's copied along when last week's schedule is duplicated.
 - So the app can't tell a client who needs a new therapist from one who was only covered.
 
-## The Clockify field (created by the clinic)
+## The Clockify field
+Created by the clinic on 2026-12-22 and checked: id `6b2a8c7563d45f3f15889fa1`, visible, not required, no default.
 
 | Setting | Value |
 |---|---|
@@ -44,7 +45,7 @@ Agreed in discussion on 2026-12-22. Nothing here is built yet. Each step ships o
 
 **Time changed for one day:** stays Standing and says "Moved from Tue 4:00 PM".
 
-**The Coverage tag:** the app keeps adding it with the type, and removes it when the type changes, until the clinic says it isn't needed.
+**The Coverage tag:** replaced by the field. The clinic only used it to see who covered. The app still reads it on older sessions, and never adds it.
 
 **Existing sessions** show the type worked out above. Nothing is written to Clockify for them until someone saves one.
 
@@ -59,9 +60,11 @@ Agreed in discussion on 2026-12-22. Nothing here is built yet. Each step ships o
 | Group | Who | Switch |
 |---|---|---|
 | Regular | Has a standing session with them, or came in at least 3 of the last 4 weeks, not counting coverage | Yes |
+| Occasional | Some sessions that weren't coverage, but fewer than that | Check first |
 | Coverage only | Every session with them was coverage | No |
 | Listed, no recent sessions | On the tab today, not seen in the last 4 weeks and nothing booked | Check first |
 
+- A cancelled session still counts as a week they had (the slot is theirs); a week the clinic was closed isn't counted against them.
 - Each client shows their weekly slots, the last session and the next one.
 - Coverage only shows how many, the hours, the last date and who was covered.
 - A regular client who isn't listed on the client's service is marked **Not listed**. Ticking them for a switch lists them, so nobody is missed.
@@ -88,6 +91,4 @@ On a therapist's time off: "5 sessions: 3 covered, 2 still need someone", with a
 From `CLAUDE.md`: server checks and permissions, audit with ids and counts only, tests, ⓘ help, loading, empty, error and no-access states, a docs page, and a Knowledge center guide with demo-clinic screenshots. The demo clinic's Clockify stand-in gets the new field too.
 
 ## Needed from the clinic
-1. The field above, created in Clockify.
-2. Whether the Coverage tag is used in any Clockify report or invoice. If not, the app can stop adding it.
-3. Whether "3 of the last 4 weeks" should be a setting.
+Whether "3 of the last 4 weeks" is right for a regular client, and should be a setting.
