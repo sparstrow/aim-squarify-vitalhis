@@ -53,7 +53,10 @@ export const AVAILABILITY_MAX_SCHEDULES = 20;
 export const availabilitySchema = z.object({
   /** Earliest first (a schedule with no start comes first). */
   schedules: z.array(availabilityScheduleSchema),
-  /** Shown as PRIMARY on the profile; a location with hours in some schedule, or null. */
+  /**
+   * Their main or preferred location, filled in when booking if the hours don't name one: a location
+   * with hours in some schedule, or any known one when they have "any location" hours. Or null.
+   */
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
@@ -71,7 +74,7 @@ export type AvailabilityPreference = z.infer<typeof availabilityPreferenceSchema
 /**
  * Create or replace one schedule: its dates and all its hours. Hours on the same weekday may not
  * overlap, even at different locations (one person, one place). The server also checks the dates
- * don't overlap another schedule, and that the primary location has hours somewhere.
+ * don't overlap another schedule, and that they have hours at the primary location (or anywhere).
  */
 export const availabilityScheduleInputSchema = z
   .object({
@@ -106,6 +109,44 @@ function checkSchedule(u: { startsOn: string | null; endsOn: string | null; bloc
     }
   }
 }
+
+/** What a save of someone's hours leaves outside them: sessions ahead that fitted before. */
+const hoursOutsideCounts = {
+  booked: z.number().int(),
+  drafts: z.number().int(),
+  standing: z.number().int(),
+};
+export const hoursOutsideSchema = z.object(hoursOutsideCounts);
+export type HoursOutside = z.infer<typeof hoursOutsideSchema>;
+
+/** Sessions listed by name in the preview; the counts always cover them all. */
+export const HOURS_OUTSIDE_LISTED = 100;
+
+/**
+ * POST/PUT …/availability/schedules?preview=true: the same checks as saving, with nothing saved. A
+ * warning only: saving is never refused for it. `sessions` holds what the account may see (booked:
+ * all sessions; drafts and standing: planning), standing first, then by date.
+ */
+export const hoursPreviewSchema = z.object({
+  ...hoursOutsideCounts,
+  sessions: z.array(
+    z.object({
+      kind: z.enum(['standing', 'booked', 'draft']),
+      /** The day it's on; for a standing session, the first one that no longer fits. */
+      date: z.string(),
+      start: z.string(),
+      end: z.string(),
+      client: z.string(),
+      service: z.string(),
+      location: z.string().nullable(),
+      problem: z.enum(['outside_hours', 'wrong_location']),
+    }),
+  ),
+});
+export type HoursPreview = z.infer<typeof hoursPreviewSchema>;
+
+/** A saved schedule: the availability after it, and what is now outside the hours. */
+export type AvailabilitySaved = Availability & { outside: HoursOutside };
 
 // ─── New hours sent by a therapist (scheduling plan step 9) ───
 

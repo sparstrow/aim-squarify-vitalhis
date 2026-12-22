@@ -203,12 +203,13 @@ function Fact({ icon, label, help, children }: { icon: ReactNode; label: string;
   );
 }
 
-/** Locations with hours, primary first and tagged. */
+/** Locations with hours, primary first and tagged, and the one they prefer when they can work anywhere. */
 export function LocationList({ availability }: { availability: Availability | undefined }) {
   if (!availability) return <Skeleton className="h-4 w-32" />;
   const blocks = availability.schedules.flatMap((s) => s.blocks);
   const names = [...new Set(blocks.map((b) => b.location).filter((l): l is string => !!l))];
-  if (!names.length) return <span className="text-muted-foreground">{blocks.length ? 'Any location' : 'None set'}</span>;
+  const anywhere = blocks.some((b) => b.location === null) && `Any location${availability.primaryLocation ? `, prefers ${availability.primaryLocation}` : ''}`;
+  if (!names.length) return anywhere ? <span className="whitespace-normal">{anywhere}</span> : <span className="text-muted-foreground">None set</span>;
   names.sort((a, b) => (a === availability.primaryLocation ? -1 : b === availability.primaryLocation ? 1 : a.localeCompare(b)));
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-normal">
@@ -222,6 +223,7 @@ export function LocationList({ availability }: { availability: Availability | un
           )}
         </span>
       ))}
+      {anywhere && <span>{anywhere}</span>}
     </span>
   );
 }

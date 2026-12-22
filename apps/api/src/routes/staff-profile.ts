@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   can,
   AVAILABILITY_MAX_SCHEDULES,
+  HOURS_OUTSIDE_LISTED,
   STAFF_RECENT_DAYS,
   availabilityMinutes,
   availabilityCheckManyQuerySchema,
@@ -32,7 +33,10 @@ import {
   type TimeOffStatus,
   type Availability,
   type AvailabilityBlock,
+  type AvailabilitySaved,
   type AvailabilitySchedule,
+  type HoursOutside,
+  type HoursPreview,
   type TimeOff,
   type TimeOffKind,
   type TimeOffList,
@@ -43,7 +47,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { processDepartures, type Departure } from '../lib/staff-departures.ts';
-import { loadHoursRequests } from '../lib/hours-requests.ts';
+import { approvedSchedules, countOutside, dropUnusedPrimary, loadHoursRequests, sessionsOutside } from '../lib/hours-requests.ts';
 import { STAFF_SELECT, staffNotFound, toStaffMember, type StaffRow } from './staff.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
@@ -66,6 +70,7 @@ import { keptInstead, loadClientFlags } from '../lib/client-flags.ts';
 
 const idParams = z.object({ id: z.string().uuid() });
 const scheduleParams = z.object({ id: z.string().uuid(), scheduleId: z.string().uuid() });
+const scheduleQuery = z.object({ preview: z.stringbool().default(false) });
 const scheduleNotFound = () => new HttpError(404, 'not_found', 'This schedule no longer exists. Reload the page.');
 const timeOffParams = z.object({ id: z.string().uuid(), timeOffId: z.string().uuid() });
 const timeOffNotFound = () => new HttpError(404, 'not_found', 'This time-off entry no longer exists. Reload the page.');
@@ -199,6 +204,21 @@ export async function loadTimeOff(db: DbClient, id: string, timeZone: string): P
   return rows[0]!;
 }
 
+/** Locations on sessions in the last year, as Clockify writes them. */
+async function sessionLocations(q: DbClient, ws: readonly string[]): Promise<string[]> {
+  const { rows } = await q.query<{ location: string }>(
+    `SELECT DISTINCT btrim(location) AS location
+       FROM clockify_time_entries
+      WHERE workspace_id = ANY($1::text[])
+        AND deleted_in_source_at IS NULL
+        AND start_at >= now() - interval '365 days'
+        AND location IS NOT NULL
+        AND btrim(location) <> ''`,
+    [ws],
+  );
+  return rows.map((r) => r.location);
+}
+
 async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZone: string): Promise<Availability> {
   const { rows: staffRows } = await db.query<{ primary_location: string | null; one_location_per_day: boolean }>(
     `SELECT primary_location, one_location_per_day FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])`,
@@ -226,19 +246,10 @@ async function loadAvailability(db: Db, ws: readonly string[], id: string, timeZ
         ORDER BY lower(location) NULLS FIRST, location, weekday, start_time`,
       [id],
     ),
-    db.query<{ location: string }>(
-      `SELECT DISTINCT btrim(location) AS location
-         FROM clockify_time_entries
-        WHERE workspace_id = ANY($1::text[])
-          AND deleted_in_source_at IS NULL
-          AND start_at >= now() - interval '365 days'
-          AND location IS NOT NULL
-          AND btrim(location) <> ''`,
-      [ws],
-    ),
+    sessionLocations(db, ws),
   ]);
 
-  const known = new Set<string>(knownRes.rows.map((r) => r.location));
+  const known = new Set<string>(knownRes);
   for (const b of blockRes.rows) if (b.location !== null) known.add(b.location);
   const knownLocations = [...known].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b));
 
@@ -731,26 +742,26 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
 
   /**
    * Save one schedule (its dates, label and hours) and the primary location. Locks the staff row so
-   * two saves can't create overlapping dates. `scheduleId` null adds a new schedule.
+   * two saves can't create overlapping dates. `scheduleId` null adds a new schedule. Sessions ahead
+   * that fitted before and don't now never stop the save: they're counted in `outside`, and flagged
+   * wherever they show. `?preview=true` does the same and undoes it, listing those sessions.
    */
-  async function saveSchedule(req: FastifyRequest, id: string, scheduleId: string | null) {
+  async function saveSchedule(req: FastifyRequest, id: string, scheduleId: string | null): Promise<AvailabilitySaved | HoursPreview> {
+    const { preview } = scheduleQuery.parse(req.query);
     const input = availabilityScheduleInputSchema.parse(req.body);
-    await withTransaction(db, async (tx) => {
+    const done = await withTransaction(db, async (tx): Promise<HoursOutside | HoursPreview> => {
+      await tx.query('SAVEPOINT before_save');
       const { rowCount } = await tx.query(
         `SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`,
         [id, ws],
       );
       if (!rowCount) throw staffNotFound();
-      const { rows: others } = await tx.query<{ id: string; starts_on: string | null; ends_on: string | null }>(
-        `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on
-           FROM staff_availability_schedules WHERE staff_id = $1 AND status = 'approved'`,
-        [id],
-      );
+      const others = await approvedSchedules(tx, [id]);
       if (scheduleId && !others.some((o) => o.id === scheduleId)) throw scheduleNotFound();
       if (!scheduleId && others.length >= AVAILABILITY_MAX_SCHEDULES) {
         throw new HttpError(400, 'too_many_schedules', `Up to ${AVAILABILITY_MAX_SCHEDULES} schedules per person. Delete an old one first.`);
       }
-      const clash = others.some((o) => o.id !== scheduleId && rangesOverlap({ startsOn: o.starts_on, endsOn: o.ends_on }, input));
+      const clash = others.some((o) => o.id !== scheduleId && rangesOverlap(o, input));
       if (clash) throw new HttpError(409, 'schedule_overlap', 'These dates overlap another schedule. Change the dates of one of them first.');
 
       let sid = scheduleId;
@@ -787,14 +798,36 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         );
       }
       if (input.primaryLocation !== null) {
-        const { rowCount: has } = await tx.query(
-          `SELECT 1 FROM staff_availability a JOIN staff_availability_schedules s ON s.id = a.schedule_id AND s.status = 'approved'
-            WHERE a.staff_id = $1 AND a.location = $2 LIMIT 1`,
+        // Hours there, or hours that aren't tied to a place: then it's the one they prefer.
+        const { rows } = await tx.query<{ here: boolean | null; any: boolean | null }>(
+          `SELECT bool_or(a.location = $2) AS here, bool_or(a.location IS NULL) AS any
+             FROM staff_availability a JOIN staff_availability_schedules s ON s.id = a.schedule_id AND s.status = 'approved'
+            WHERE a.staff_id = $1`,
           [id, input.primaryLocation],
         );
-        if (!has) throw new HttpError(400, 'validation_error', 'The primary location needs hours in a schedule.');
+        if (!rows[0]?.here && !rows[0]?.any) throw new HttpError(400, 'validation_error', 'The primary location needs hours in a schedule.');
+        if (!rows[0].here && !(await sessionLocations(tx, ws)).includes(input.primaryLocation)) {
+          throw new HttpError(400, 'validation_error', 'Pick the preferred location from the list.');
+        }
       }
       await tx.query(`UPDATE staff SET primary_location = $2 WHERE id = $1`, [id, input.primaryLocation]);
+
+      const sessions = await sessionsOutside(tx, config, id, clinicToday(config.timeZone), null, others, await approvedSchedules(tx, [id]));
+      const outside = countOutside(sessions);
+      if (preview) {
+        await tx.query('ROLLBACK TO SAVEPOINT before_save');
+        const { permissions } = req.auth!.user;
+        const seen = sessions.filter((s) => can(permissions, s.kind === 'booked' ? 'appointments.read' : 'schedule.plan')).slice(0, HOURS_OUTSIDE_LISTED);
+        await writeAudit(tx, {
+          ...auditContext(req),
+          action: 'staff.availability_previewed',
+          outcome: 'success',
+          entityType: 'staff',
+          entityId: id,
+          metadata: { ...(scheduleId ? { scheduleId } : {}), ...outside, listed: seen.length },
+        });
+        return { ...outside, sessions: seen };
+      }
 
       const locations = new Set(blocks.map((b) => b.location).filter((l): l is string => l !== null)).size;
       await writeAudit(tx, {
@@ -803,10 +836,12 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
         outcome: 'success',
         entityType: 'staff',
         entityId: id,
-        metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks) },
+        metadata: { scheduleId: sid, blocks: blocks.length, locations, minutesPerWeek: availabilityMinutes(blocks), outside: outside.booked + outside.drafts + outside.standing },
       });
+      return outside;
     });
-    return loadAvailability(db, ws, id, config.timeZone);
+    if ('sessions' in done) return done;
+    return { ...(await loadAvailability(db, ws, id, config.timeZone)), outside: done };
   }
 
   app.post('/api/staff/:id/availability/schedules', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
@@ -819,7 +854,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     return saveSchedule(req, id, scheduleId);
   });
 
-  /** Delete a schedule and its hours. Clears the primary location if no hours there remain. */
+  /** Delete a schedule and its hours. Clears the primary location if no hours there (or anywhere) remain. */
   app.delete('/api/staff/:id/availability/schedules/:scheduleId', { preHandler: requirePermission(db, 'staff.edit') }, async (req) => {
     const { id, scheduleId } = scheduleParams.parse(req.params);
     await withTransaction(db, async (tx) => {
@@ -833,12 +868,7 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       if (!found) throw scheduleNotFound();
       await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [scheduleId]);
       await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [scheduleId]);
-      await tx.query(
-        `UPDATE staff SET primary_location = NULL
-          WHERE id = $1 AND primary_location IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM staff_availability a WHERE a.staff_id = $1 AND a.location = staff.primary_location)`,
-        [id],
-      );
+      await dropUnusedPrimary(tx, id);
       await writeAudit(tx, {
         ...auditContext(req),
         action: 'staff.availability_schedule_deleted',

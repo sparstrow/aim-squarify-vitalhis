@@ -1813,6 +1813,47 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'therapist-hours',
+    area: 'Staff',
+    title: 'Enter a therapist’s weekly hours',
+    summary:
+      'Enter when a therapist can work and where, including someone who works at more than one location. If sessions still to come would fall outside the new hours, the app lists them first. You can always save.',
+    who: 'Admins and owners (anyone who can edit staff)',
+    steps: [
+      {
+        text: 'Open the therapist’s profile (Staff, then their name) and click the Availability tab. If the hours start later, click New schedule and give it a start date. If there are no hours yet, click Add hours.',
+      },
+      {
+        text: 'Click Add location. Pick a location for hours that are only there, such as Mondays at one clinic and Thursdays at the other. Pick Any location when they can work the same hours at either one: don’t enter them twice.',
+      },
+      {
+        text: 'Click a day, set the hours, and pick the other days with the same hours. Click Apply.',
+        shot: { src: 'therapist-hours-day.png', caption: 'One set of hours for Monday to Thursday.' },
+      },
+      {
+        text: 'With Any location, choose the one they would rather work at under Prefers, or leave No preference. Booking a session for them then fills in that location.',
+        shot: { src: 'therapist-hours-prefers.png', caption: 'Works at any location, and prefers West Clinic.' },
+      },
+      {
+        text: 'Click Save availability. If standing, booked or draft sessions would fall outside the hours, they’re listed. Click Save anyway to keep the hours, or Go back to change them.',
+        shot: { src: 'therapist-hours-outside.png', caption: 'The sessions outside the new hours, before saving.' },
+      },
+      {
+        text: 'Go through them when you’re ready. Booked sessions are on the profile’s Overview, under Upcoming appointment warnings. Standing sessions are on the Standing sessions page, under To check.',
+        shot: { src: 'therapist-hours-warnings.png', caption: 'Booked sessions outside their hours, on Overview.' },
+      },
+    ],
+    situations: [
+      { when: 'You save anyway', shows: 'Only the hours change. Nothing is moved or cancelled, and each session shows “Outside their hours” until you change it or the hours.' },
+      { when: 'A booked session is today or tomorrow', shows: 'The list says so at the top.' },
+      { when: 'A session was already outside their hours', shows: 'It isn’t listed again. It still has its warning.' },
+      { when: 'The hours start later and a standing session won’t fit then', shows: 'It says from which date, such as “Outside their hours from Jan 5”.' },
+      { when: 'You book them at the location they don’t prefer', shows: 'No warning: they can work at either.' },
+      { when: 'The hours are at one location and the session is at another', shows: '“Works at … then” on the session. It’s listed before saving too.' },
+      { when: 'You enter the same hours at two locations', shows: 'The app says they overlap. Use Any location instead.' },
+    ],
+  },
+  {
     id: 'send-new-hours',
     area: 'Staff',
     title: 'Send new hours (therapists)',
