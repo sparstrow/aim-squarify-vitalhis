@@ -116,6 +116,8 @@ export function warningText(w: StandingWarning): string {
       return dyadRefusedText(w.by);
     case 'no_hours':
       return 'No hours set to check against';
+    case 'hours_change':
+      return `${w.problem === 'wrong_location' ? 'Therapist works elsewhere then' : 'Outside their hours'} from ${shortDate(w.from)}`;
     case 'service_held':
     case 'service_ended':
       return serviceWarningText(w);

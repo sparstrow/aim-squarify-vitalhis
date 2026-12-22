@@ -1015,7 +1015,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_therapist_hours',
     title: 'Change a therapist’s hours',
     description:
-      'Sets a therapist’s weekly hours from a day on, or between two days. Send the whole week, including days that stay the same: it replaces everything set for those dates, and earlier hours are kept. Look at therapist_hours first. For days off, someone adds time off in VitalHIS instead. Show the person the full week and get their yes first. If sessions ahead would fall outside the new hours, or the hours are locked, nothing is saved.',
+      'Sets a therapist’s weekly hours from a day on, or between two days. Send the whole week, including days that stay the same: it replaces everything set for those dates, and earlier hours are kept. Look at therapist_hours first. For days off, someone adds time off in VitalHIS instead. Show the person the full week and get their yes first. Sessions ahead that fall outside the new hours don’t stop the save: they stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Locked hours are never changed.',
     needs: ['staff.read', 'staff.hours'],
     readOnly: false,
     input: z.object({
@@ -1031,13 +1031,13 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     run: async (ctx, { staffId, startsOn, endsOn, label, hours }) => {
       const { knownLocations } = await call<Availability>(ctx, 'GET', `/api/staff/${staffId}/availability`);
       if (hours.some((h) => h.location && !knownLocations.includes(h.location))) throw new ToolError('Use a location exactly as it’s written in knownLocations (therapist_hours).');
-      const { schedules } = await call<ReplacedHours>(ctx, 'PUT', `/api/staff/${staffId}/availability/from-date?onlyIfClear=true`, {
+      const { schedules, warnings } = await call<ReplacedHours>(ctx, 'PUT', `/api/staff/${staffId}/availability/from-date?unlessLocked=true`, {
         startsOn,
         endsOn: endsOn ?? null,
         label: label ?? null,
         blocks: hours.map((h) => ({ ...h, location: h.location ?? null })),
       });
-      return { saved: true, schedules };
+      return { saved: true, schedules, warnings };
     },
   }),
 ];

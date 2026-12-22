@@ -671,7 +671,7 @@ export const GUIDES: Guide[] = [
       { when: 'It adds or changes a standing session, or adds a client’s time off', shows: 'It’s saved if there are no warnings. If sessions are already booked that it would affect, nothing is saved and Claude tells you how many.' },
       { when: 'It changes when a client can come', shows: 'If a session ahead would no longer fit, nothing is saved and Claude tells you how many. Give it all the new days in one go.' },
       { when: 'It pauses, ends or removes a service a client takes', shows: 'If sessions of that service are still planned then, nothing is saved and Claude tells you how many. Cancel or move them first.' },
-      { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. If a session ahead would fall outside it, or the hours are locked, nothing is saved.' },
+      { when: 'It changes a therapist’s hours', shows: 'The new week counts from the day you give, and earlier hours are kept. Sessions that fall outside it are kept and flagged, and Claude tells you how many. If the hours are locked, nothing is saved.' },
       { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
       { when: 'You ask it to change a therapist on a booked session, a whole series, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
       { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },

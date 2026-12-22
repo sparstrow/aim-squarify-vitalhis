@@ -276,7 +276,9 @@ export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w
  * - not_bookable / new_client: the therapist's booking status (takes no sessions / no new clients and
  *   has had no session with this client);
  * - therapist_clash / client_clash: other standing sessions at the same weekday and time (count);
- * - no_hours: no weekly hours set for that date, so hours and location weren't checked (a note).
+ * - no_hours: no weekly hours set for that date, so hours and location weren't checked (a note);
+ * - hours_change: fits on its next date, but not from a later date (`from`), when the therapist's
+ *   hours change.
  */
 export const standingWarningSchema = z.union([
   availabilityCheckSchema.shape.conflict.unwrap(),
@@ -288,6 +290,7 @@ export const standingWarningSchema = z.union([
   z.object({ kind: z.literal('client_clash'), count: z.number().int() }),
   travelGapSchema.extend({ kind: z.literal('travel_gap') }),
   z.object({ kind: z.literal('no_hours') }),
+  z.object({ kind: z.literal('hours_change'), from: z.string(), problem: z.enum(['outside_hours', 'wrong_location']) }),
   /** A note, not a problem: the therapist's other session then makes a dyad. */
   z.object({ kind: z.literal('dyad') }),
   /** The client keeps their therapist (a client flag), and this isn't them. */
