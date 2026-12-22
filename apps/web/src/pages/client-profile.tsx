@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
@@ -28,6 +28,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { cn } from '@/lib/utils';
+import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
@@ -456,17 +457,19 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
 function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
   // Has a card of its own, naming who left.
   const missing = c.missing.filter((k) => k !== 'therapistLeft');
+  const [openId, setOpenId] = useState<string | null>(null);
   return (
-    <div className="space-y-4">
+    <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
       <TherapistLeftCard c={c} />
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
+      {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
       {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} />}
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
         </CardContent>
       </Card>
-    </div>
+    </OverviewWithAppointment>
   );
 }
 

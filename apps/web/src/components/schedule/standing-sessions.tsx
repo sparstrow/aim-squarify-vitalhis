@@ -44,6 +44,7 @@ import { progressText } from '@/components/schedule/goal-progress';
 import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -139,11 +140,12 @@ export function warningText(w: StandingWarning): string {
 
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
 export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+  const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
   const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
   if (!minutes.length) return <p className="text-xs text-muted-foreground">No standing sessions for this yet.</p>;
-  const p = goalProgress(goal, minutes);
+  const p = goalProgress(goal, minutes, tolerance);
   return (
     <p
       className={cn(

@@ -157,8 +157,6 @@ export const serviceEndSchema = z.object({
 export type ServiceEnd = z.infer<typeof serviceEndSchema>;
 export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
-/** Days before a held service's return date that the reminder to confirm with the family is raised. A policy value: could be a setting. */
-export const RESUME_REMINDER_DAYS = 7;
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;

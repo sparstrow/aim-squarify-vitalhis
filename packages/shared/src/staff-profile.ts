@@ -590,11 +590,22 @@ export function workLocationAt(schedules: readonly ScheduleHours[], span: LocalS
   return blocksAt(schedules, span).find((b) => b.location)?.location ?? null;
 }
 
+/** Checks the clinic can switch off (Settings, Scheduling rules). Left out = on. */
+export interface AvailabilityChecks {
+  /** The weekly hours. */
+  hours: boolean;
+  /** Where those hours are. */
+  workLocation: boolean;
+  /** Time off that isn't approved yet. */
+  pendingTimeOff: boolean;
+}
+
 /**
  * Why someone can't take a session at this time, or null. Before their first day or after their
  * last first; then time off; then the weekly hours of
  * the schedule in effect that day, but only when there is one with hours (else nothing to check);
  * then, when the session's `location` is known, whether those hours are at that location.
+ * `checks`: the ones the clinic switched off are skipped.
  */
 export function availabilityConflict(
   schedules: readonly ScheduleHours[],
@@ -602,11 +613,13 @@ export function availabilityConflict(
   span: LocalSpan,
   location?: string | null,
   employment?: Employment | null,
+  checks?: AvailabilityChecks,
 ): AvailabilityConflict | null {
   const away = employmentOn(employment, span.date);
   if (away) return { kind: 'not_employed', when: away, date: away === 'before_start' ? employment!.startsOn! : employment!.lastDay! };
   // A session of no length still counts if it starts inside the time off.
-  const off = timeOffOn(timeOff, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
+  const counted = checks?.pendingTimeOff === false ? timeOff.filter((t) => t.status === 'approved') : timeOff;
+  const off = timeOffOn(counted, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
   if (off) {
     const { startsOn, endsOn, hours } = off;
     return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, hours };
@@ -615,11 +628,12 @@ export function availabilityConflict(
   if (!blocks.length) return null;
   const day = dayIntervals(blocks, span.weekday);
   if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) {
-    if (!location?.trim()) return null;
+    if (!location?.trim() || checks?.workLocation === false) return null;
     const here = blocksAt(schedules, span);
     if (here.some((b) => !b.location || normLocation(b.location) === normLocation(location))) return null;
     return { kind: 'wrong_location', locations: [...new Set(here.map((b) => b.location!))] };
   }
+  if (checks?.hours === false) return null;
   const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   return { kind: 'outside_hours', hours: day.map(([a, b]) => ({ start: hhmm(a), end: hhmm(b) })) };
 }

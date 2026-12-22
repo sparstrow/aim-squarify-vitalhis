@@ -19,7 +19,7 @@ The rules in detail (`packages/shared/src/grouping.ts`):
 - **Who is warned about a sibling:** the one who comes on fewer days (both, if equal). Jade three days a week and Liam two: Liam's sessions are checked, so Jade's extra day is fine. A sibling with no sessions in that week is ignored.
 - **Same place:** the same location (or none given), and not at home while the other is at the clinic.
 - **Back to back is not together:** one child 10–11 and the other 11–12 is flagged, and so is a different pick-up. A different drop-off is not flagged.
-- **OT, speech, ABA** come from the service's discipline, or its name. Other services are never OT or speech.
+- **OT, speech, ABA** come from the service's discipline, or its name, by the words under **Therapies** in Settings → Clockify names (`therapyWords`, see [name-rules](../name-rules/README.md)). Other services are never OT or speech.
 - **Therapist assistant sessions** are ignored.
 
 ## Where it shows

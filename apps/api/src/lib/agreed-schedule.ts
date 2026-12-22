@@ -1,4 +1,5 @@
 import {
+  availabilityChecks,
   availabilityConflict,
   clientAvailableAt,
   clientAwayAt,
@@ -235,7 +236,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   );
   const usual = new Map(places.rows.map((r) => [`${r.client_id}|${r.service_id}`, r]));
   // Travel: each therapist's other standing sessions with a place, to find ones too close at another location.
-  const travelGap = (await loadClinicSettings(q)).travelGapMinutes;
+  const settings = await loadClinicSettings(q);
+  const travelGap = settings.travelGapMinutes;
+  const checks = availabilityChecks(settings);
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
@@ -269,9 +272,9 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const conflict = availabilityConflict(schedules, [], span, r.location, {
         startsOn: r.staff_starts_on,
         lastDay: r.last_day,
-      });
+      }, checks);
       if (conflict) warnings.push(conflict);
-      else if (!schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
+      else if (checks.hours && !schedules.some((s) => (s.startsOn === null || s.startsOn <= checkedOn) && (s.endsOn === null || checkedOn <= s.endsOn))) {
         warnings.push({ kind: 'no_hours' });
       }
       if (conflict?.kind !== 'not_employed' && r.last_day && (r.ends_on === null || r.ends_on > r.last_day))
@@ -327,7 +330,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const hold = holds.get(`${r.client_id}|${r.service_id}`);
       if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
       else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
-      if (clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
+      if (settings.checkClientAvailability && clientAvailableAt(windows.get(r.client_id) ?? [], checkedOn, r.weekday, span.startMin, span.endMin) === false) warnings.push({ kind: 'outside_availability' });
     }
     return {
       id: r.id,

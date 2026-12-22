@@ -767,6 +767,43 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'upcoming-warnings',
+    area: 'Scheduling',
+    title: 'Check and fix a person’s upcoming appointments',
+    summary:
+      'The Overview of every client and therapist lists their coming appointments that have a problem, such as time off, a double booking or a closed day. Open one, fix it, and it leaves the list. Owners and admins choose which checks give a warning.',
+    who: 'Scheduling team, admins and owners',
+    steps: [
+      {
+        text: 'Open a client or a staff profile. On Overview, Upcoming appointment warnings lists the appointments to check, soonest first, with the reason in red.',
+        shot: { src: 'upcoming-warnings-card.png', caption: 'A therapist’s appointments that need a look.' },
+      },
+      {
+        text: 'Click an appointment to see its details and all its warnings beside the page.',
+        shot: { src: 'upcoming-warnings-details.png', caption: 'The appointment’s details, opened from the list.' },
+      },
+      {
+        text: 'Click Edit to change the date, time, therapist, location or room, then save. The list is checked again: once the problem is gone the appointment leaves it.',
+        shot: { src: 'upcoming-warnings-edit.png', caption: 'Edit appointment, opened from the list.' },
+      },
+      {
+        text: 'Owners and admins: choose the checks in Settings → Configuration → Scheduling rules, under Appointment warnings. Switch off a check the clinic doesn’t use, and set how many weeks ahead the list looks.',
+        shot: { src: 'upcoming-warnings-settings.png', caption: 'Which checks give a warning.' },
+      },
+      {
+        text: 'Under Limits and reminders on the same page, set the goal tolerance, proposal check weeks, and how early you’re told about a paused service, a last day or hours running out.',
+        shot: { src: 'limits-reminders-settings.png', caption: 'Limits and reminders.' },
+      },
+    ],
+    situations: [
+      { when: 'Nothing is wrong', shows: '“Nothing to check in the next 4 weeks.”' },
+      { when: 'There are more than five', shows: 'The first five, then Show all.' },
+      { when: 'A check is switched off', shows: 'That warning goes everywhere: booking, calendars, drafts, standing sessions and this list. The Slot Finder still looks for therapists who work then.' },
+      { when: 'A double booking, approved time off, a last day, a paused service, a full room or a holiday', shows: 'Always checked. These can’t be switched off here.' },
+      { when: 'You can’t plan schedules', shows: 'The list isn’t on the profile.' },
+    ],
+  },
+  {
     id: 'edit-made-sessions',
     area: 'Scheduling',
     title: 'Change one session, the ones after it, or the ones you pick',
@@ -963,7 +1000,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-accept-button.png', caption: 'A proposed version, ready to accept.' },
       },
       {
-        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then, because time off or bookings may have changed. A red line says what no longer fits.',
+        text: 'Pick the start date: the first day the schedule applies. Every session is checked again for the 4 weeks from then (Proposal check weeks in Settings), because time off or bookings may have changed. A red line says what no longer fits.',
         shot: { src: 'proposal-accept.png', caption: 'Checked again from the start date: everything still fits.' },
       },
       {
@@ -1040,7 +1077,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'proposal-start.png', caption: 'The Proposal tab before a proposal is started.' },
       },
       {
-        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks: therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
+        text: 'Click Recommend schedule. Each goal is split into sessions by its session length and placed inside the times the client can come. Every slot is checked over the next 4 weeks (Proposal check weeks in Settings): therapists’ hours, time off, last day, location, sessions already booked and their weekly maximum. It keeps one therapist per service where it can, tries preferred therapists first, and uses the same time each day.',
         shot: { src: 'proposal-recommended.png', caption: 'Both goals met: ABA 6 of 6 h with one therapist at 5 PM, Speech on Tuesday at 3 PM.' },
       },
       {
@@ -1059,7 +1096,7 @@ export const GUIDES: Guide[] = [
       { when: 'The client’s times aren’t set', shows: '“Add when the client can come on the Availability tab first”, and Recommend schedule is greyed out. You can still add sessions by hand.' },
       { when: 'Recommend can’t place every session', shows: 'The goal shows how much it placed (“4 of 6 h”) and why. Add the missing sessions by hand, or widen the client’s times.' },
       { when: 'You click Recommend again', shows: 'It asks before replacing the sessions shown with a new recommendation.' },
-      { when: 'A therapist’s last day or time off falls in the next 4 weeks', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
+      { when: 'A therapist’s last day or time off falls in the weeks checked (4 unless changed)', shows: 'They aren’t recommended for that slot, and show under Almost fits with the date.' },
       { when: 'Two sessions overlap', shows: '“Overlaps another session in this schedule” on both, side by side on the grid.' },
       { when: 'You don’t have Plan schedules', shows: 'The Agreed schedule, Availability and Proposal tabs aren’t shown.' },
     ],
@@ -1220,7 +1257,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Pause or end one service',
     summary:
-      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised a week before its return date so you can confirm with the family before resuming.',
+      'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised before its return date (a week, unless changed in Settings) so you can confirm with the family before resuming.',
     who: 'Scheduling team, admins and owners (edit clients)',
     steps: [
       {
@@ -1232,7 +1269,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'service-hold-end.png', caption: 'Ending Speech Therapy: a booked session inside 24 hours is a late cancellation, only cancelled if you tick the box.' },
       },
       {
-        text: 'A week before the return date a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
+        text: 'A week before the return date (Paused service reminder in Settings) a notification appears in the bell: “… is due back …”. Confirm with the family that they’re ready, then click Resume service on the notification (or Resume on the client’s service). If the date changed, click Change date: the reminder is replaced for the new date.',
         shot: { src: 'service-hold-reminder.png', caption: 'The reminder a week before the return date, with Resume service.' },
       },
       {

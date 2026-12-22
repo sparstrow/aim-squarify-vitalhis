@@ -26,6 +26,59 @@ export const SETTINGS_HELP = {
     body: 'Linked brothers and sisters are picked up at the same time, so no child waits for the other and the family isn’t billed for waiting. Any services can fill the time, and they can arrive at different times.',
     note: 'Link siblings on a client’s profile. Warnings only; nothing is blocked.',
   },
+  appointmentWarnings: {
+    title: 'Appointment warnings',
+    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, standing sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
+    note: 'Double bookings, approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
+  },
+  checkHours: {
+    title: 'Therapist’s hours',
+    body: 'Warns when a session is outside the therapist’s weekly hours, or when they have no hours set to check against.',
+    note: 'Hours are on the Availability tab of a staff profile.',
+  },
+  checkWorkLocation: {
+    title: 'Where the therapist is',
+    body: 'Warns when a session is at one location while the therapist’s hours at that time are at another.',
+  },
+  checkPendingTimeOff: {
+    title: 'Time off waiting for approval',
+    body: 'Warns about time off a therapist has asked for that nobody has approved or declined yet. Approved time off always gives a warning.',
+  },
+  checkClientAvailability: {
+    title: 'When the client can come',
+    body: 'Warns when a session is outside the times the client can come. Clients with no times set aren’t checked.',
+    note: 'The times are on the Availability tab of a client profile.',
+  },
+  warningWeeks: {
+    title: 'Upcoming warnings: weeks ahead',
+    body: 'How many weeks of appointments the Upcoming appointment warnings on client and staff profiles look through, starting today.',
+  },
+  timeWindows: {
+    title: 'Limits and reminders',
+    body: 'How far ahead the app looks, how early it reminds you, and how exact booked time has to be.',
+  },
+  goalToleranceMinutes: {
+    title: 'Goal tolerance',
+    body: 'How many minutes the booked time in a week may be over or under a client’s goal and still count as met. The same is allowed on the agreed session length.',
+    note: 'Clockify times often drift by a minute or two.',
+  },
+  proposalCheckWeeks: {
+    title: 'Proposal check weeks',
+    body: 'How many weeks a proposed or recommended schedule is checked over, so time off, a last day or sessions already booked in those weeks count.',
+  },
+  resumeReminderDays: {
+    title: 'Paused service reminder',
+    body: 'How many days before a paused service is due back the reminder to confirm with the family appears.',
+    note: 'Each pause is reminded once.',
+  },
+  leavingSoonDays: {
+    title: 'Leaving soon',
+    body: 'How many days before their last day a therapist counts as Leaving soon in the Staff page filter.',
+  },
+  hoursEndSoonDays: {
+    title: 'Hours end soon',
+    body: 'How many days before a therapist’s weekly hours run out the “Hours end” badge shows on the Staff page and their profile.',
+  },
   autoSessionWeeks: {
     title: 'Weeks of sessions ahead',
     body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
@@ -87,6 +140,11 @@ export const SETTINGS_HELP = {
     title: 'Holiday status',
     body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
+  },
+  therapyRules: {
+    title: 'Therapies',
+    body: 'Words in a discipline’s or service’s name that say which therapy it is. Used by the session days set on a client (stack therapies on one day, or OT and speech apart from ABA) to warn when a session breaks it.',
+    note: 'The discipline is read first, then the service name. Whole words only: “OT” doesn’t match “Other”.',
   },
   feeServices: {
     title: 'Other fees: services starting with',

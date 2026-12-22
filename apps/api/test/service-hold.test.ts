@@ -76,6 +76,19 @@ describe('service hold', () => {
     expect(JSON.stringify(audit.rows[0].metadata)).not.toContain('Client');
   });
 
+  it('reminds as many days before as the clinic set', async () => {
+    const aba = await addService('ABA');
+    const c = await addClient(aba);
+    await hold(c, aba, day(20));
+    expect(await reminders(c)).toEqual([]);
+    const set = (resumeReminderDays: number) => t.app.inject({ method: 'PUT', url: '/api/settings', headers: owner, payload: { resumeReminderDays } });
+    expect((await set(0)).statusCode).toBe(400);
+    expect((await set(21)).statusCode).toBe(200);
+    expect(await run()).toBe(1);
+    expect(await reminders(c)).toHaveLength(1);
+    expect((await set(7)).statusCode).toBe(200);
+  });
+
   it('a hold saved inside the window reminds straight away; a new date replaces the reminder; resume closes it', async () => {
     const aba = await addService('ABA');
     const c = await addClient(aba);

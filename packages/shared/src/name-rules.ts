@@ -35,6 +35,17 @@ export const wordList = z
 
 const perSetting = z.object(Object.fromEntries(WORK_SETTINGS.map((s) => [s, wordList])) as Record<WorkSetting, typeof wordList>).strict();
 
+/** The therapies the "session days" rule (stack or split) knows. */
+export const THERAPIES = ['aba', 'ot', 'speech'] as const;
+export type Therapy = (typeof THERAPIES)[number];
+export const THERAPY_LABELS: Record<Therapy, string> = { aba: 'ABA', ot: 'OT', speech: 'Speech' };
+const DEFAULT_THERAPY_WORDS: Record<Therapy, string[]> = {
+  aba: ['ABA', 'Behavior', 'Behaviour', 'Behavioral', 'Behavioural'],
+  ot: ['Occupational', 'OT'],
+  speech: ['Speech', 'SLP'],
+};
+const perTherapy = z.object({ aba: wordList, ot: wordList, speech: wordList }).strict();
+
 export const nameRulesSchema = z
   .object({
     /** The service a therapist assistant's session is booked as (exact name). */
@@ -57,6 +68,8 @@ export const nameRulesSchema = z
     unconfirmedStatuses: wordList.default(['To Be Confirmed']),
     /** The Session Status sessions get when the clinic is closed that day (exact name). */
     holidayStatus: word.default('Holiday'),
+    /** Words in a discipline's or service's name that say which therapy it is (grouping.ts). */
+    therapyWords: perTherapy.default(DEFAULT_THERAPY_WORDS),
   })
   .strict();
 export type NameRules = z.infer<typeof nameRulesSchema>;
@@ -73,6 +86,7 @@ export const DEFAULT_NAME_RULES: NameRules = {
   cancelledStatuses: ['Cancellation', 'Free Emergency Cancellation', 'Therapist Cancellation', 'Holiday'],
   unconfirmedStatuses: ['To Be Confirmed'],
   holidayStatus: 'Holiday',
+  therapyWords: DEFAULT_THERAPY_WORDS,
 };
 
 /** Does a name start with any of these, as the rules compare them? */
@@ -87,6 +101,18 @@ const hasWord = (name: string, w: string) => {
   const q = normName(w);
   return q !== '' && ` ${name} `.includes(` ${q} `);
 };
+
+/** Which therapy a discipline or service is, from words in its name; the first name that says. */
+export function therapyKind(rules: Pick<NameRules, 'therapyWords'>, ...names: (string | null | undefined)[]): Therapy | 'other' {
+  for (const n of names) {
+    const name = normName(n);
+    if (!name) continue;
+    for (const t of THERAPY_ORDER) if (rules.therapyWords[t].some((w) => hasWord(name, w))) return t;
+  }
+  return 'other';
+}
+/** A name with words of two therapies: the first of these. */
+const THERAPY_ORDER: readonly Therapy[] = ['ot', 'speech', 'aba'];
 
 /** Is this the therapist assistant's service? */
 export const isAssistantService = (name: string | null | undefined, rules: NameRules) =>

@@ -43,6 +43,7 @@ import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
 import { isToday, useCalendar, weekStart } from '@/lib/calendar';
 import { formatDate, formatRelative } from '@/lib/format';
+import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
@@ -169,7 +170,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       </div>
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
@@ -263,6 +264,7 @@ function staffFacts(member: StaffMember, availability: Availability | undefined)
 
 /** Phones: who they are and what limits booking them. The rest is on the Details tab, so the tabs sit near the top. */
 function PhoneHeader({ member }: { member: StaffMember }) {
+  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
   return (
     <div className="flex min-w-0 items-center gap-3">
       <BackLink />
@@ -272,7 +274,7 @@ function PhoneHeader({ member }: { member: StaffMember }) {
             <h1 className="text-lg leading-tight font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
           </HelpTarget>
           <StatusBadge active={member.active} />
-          {hoursBadgeText(member) ? (
+          {hoursBadgeText(member, endsSoon) ? (
             <HelpTarget help={STAFF_HELP.hoursBadge}>
               <HoursBadge member={member} className="py-0.5 text-xs" />
             </HelpTarget>
@@ -318,6 +320,7 @@ function DetailsTab({ member, availability, role, canEdit }: { member: StaffMemb
 }
 
 function ProfileHeader({ member, availability, role, canEdit }: { member: StaffMember; availability: Availability | undefined; role: Role | undefined; canEdit: boolean }) {
+  const endsSoon = useClinicSettings().data?.hoursEndSoonDays ?? 0;
   const [editing, setEditing] = useState(false);
   return (
     <Card className="py-5">
@@ -337,7 +340,7 @@ function ProfileHeader({ member, availability, role, canEdit }: { member: StaffM
                 <h1 className="text-xl font-semibold tracking-tight">{member.fullName ?? member.name}</h1>
               </HelpTarget>
               <StatusBadge active={member.active} />
-              {hoursBadgeText(member) ? (
+              {hoursBadgeText(member, endsSoon) ? (
                 <HelpTarget help={STAFF_HELP.hoursBadge}>
                   <HoursBadge member={member} className="py-0.5 text-xs" />
                 </HelpTarget>
@@ -415,6 +418,7 @@ function OverviewTab({
   timeOff,
   seesSessions,
   canEdit,
+  canPlan,
   onTab,
 }: {
   member: StaffMember;
@@ -422,8 +426,10 @@ function OverviewTab({
   timeOff: TimeOffList | undefined;
   seesSessions: boolean;
   canEdit: boolean;
+  canPlan: boolean;
   onTab: (t: ProfileTab) => void;
 }) {
+  const [openId, setOpenId] = useState<string | null>(null);
   const from = weekStart(new Date());
   const week = useCalendar('profile', from, addDays(from, 7), seesSessions, member.id);
   const sessions = week.data?.sessions ?? [];
@@ -441,7 +447,7 @@ function OverviewTab({
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
-    <div className="min-w-0 space-y-4">
+    <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : week.isError ? '—' : loading} label="Sessions today" />}
         {seesSessions && <Stat icon={<CalendarDays />} value={week.data ? sessions.length : week.isError ? '—' : loading} label="Sessions this week" />}
@@ -449,6 +455,7 @@ function OverviewTab({
         <Stat icon={<CalendarClock />} value={availability ? formatMinutes(availabilityMinutes(currentSchedule(availability)?.blocks ?? [])) : loading} label="Available per week" help={STAFF_HELP.availablePerWeek} />
       </div>
       {missing.length > 0 && <StaffMissingCard missing={missing} onFill={toFill} />}
+      {canPlan && <UpcomingWarningsCard person={{ kind: 'staff', id: member.id }} openId={openId} onOpen={setOpenId} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <div className="min-w-0 space-y-4">
           <Card>
@@ -496,7 +503,7 @@ function OverviewTab({
         <AvoidListCard side="staff" id={member.id} name={member.name} />
         </div>
       </div>
-    </div>
+    </OverviewWithAppointment>
   );
 }
 

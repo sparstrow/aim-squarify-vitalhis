@@ -71,7 +71,7 @@ Every draft session is checked whenever the week is opened, so time off approved
 
 **How progress is counted**
 - Against the week's finished sessions for that client, matched by service name (the Clockify task). This is all of the client's sessions that week, whatever the discipline filter shows. Running timers don't count.
-- Hours are met within 5 minutes of the target, because Clockify times drift a little.
+- Hours are met within 5 minutes of the target (setting **Goal tolerance**), because Clockify times drift a little.
 - If a goal changes mid-week, the one that started last counts for that week.
 - A cancelled session (deleted in Clockify) leaves the client short, which is the cue to book a make-up.
 

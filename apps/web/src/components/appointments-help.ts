@@ -150,6 +150,11 @@ export const APPOINTMENTS_HELP = {
     body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
     note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
   },
+  upcomingWarnings: {
+    title: 'Upcoming appointment warnings',
+    body: 'This person’s coming appointments that have a problem to look at, such as time off, a double booking or a time outside the hours. Click one to see its details, or Edit to change it. It leaves the list once the problem is gone.',
+    note: 'Which checks are on, and how many weeks ahead this looks, is in Settings → Scheduling rules.',
+  },
   hasWarnings: {
     title: 'Has warnings',
     body: 'Shows only the sessions from today to 12 weeks ahead that have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day.',

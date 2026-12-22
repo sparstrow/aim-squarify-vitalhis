@@ -4,7 +4,6 @@ import {
   fitsSiblingTrip,
   groupingIssues,
   isAssistantService,
-  PROPOSAL_CHECK_WEEKS,
   sessionSetting,
   type ClientAvailability,
   type ClientGoal,
@@ -16,7 +15,7 @@ import {
   type WorkSetting,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
-import { loadNameRules } from './clinic-settings.ts';
+import { loadClinicSettings } from './clinic-settings.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
 import { clinicToday } from './clinic-time.ts';
@@ -33,8 +32,8 @@ import { groupSession, loadGrouping } from './client-grouping.ts';
  */
 
 export const fromMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-/** The planning date and the same weekday in the following weeks. */
-const checkDates = (date: string) => Array.from({ length: PROPOSAL_CHECK_WEEKS }, (_, i) => addDaysIso(date, 7 * i));
+/** The planning date and the same weekday in the following weeks (`weeks` in all: the setting `proposalCheckWeeks`). */
+const checkDates = (date: string, weeks: number) => Array.from({ length: weeks }, (_, i) => addDaysIso(date, 7 * i));
 const overlaps = (a: { weekday: number; s: number; e: number }, b: { weekday: number; s: number; e: number }) => a.weekday === b.weekday && a.s < b.e && b.s < a.e;
 
 interface ProposalRow {
@@ -105,7 +104,7 @@ const windowsOn = (windows: readonly ClientAvailability[], date: string, weekday
   windows.filter((w) => w.weekday === weekday && (w.startsOn === null || w.startsOn <= date) && (w.endsOn === null || date <= w.endsOn));
 
 export async function loadProposalView(q: DbClient, config: Config, client: AgreedClient, p: ProposalRow): Promise<ScheduleProposal> {
-  const rules = await loadNameRules(q);
+  const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
   const { rows } = await q.query<SessionRow>(
     `SELECT ps.id, ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start,
             CASE WHEN ps.end_time = '24:00' THEN '24:00' ELSE to_char(ps.end_time, 'HH24:MI') END AS end,
@@ -118,14 +117,14 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
     [p.version_id],
   );
   const windows = await loadClientAvailability(q, [client.id]);
-  const away = await loadClientTimeOff(q, [client.id], p.week_of, addDaysIso(p.week_of, 7 * PROPOSAL_CHECK_WEEKS - 1));
+  const away = await loadClientTimeOff(q, [client.id], p.week_of, addDaysIso(p.week_of, 7 * weeks - 1));
   const spans = rows.map((r) => ({ weekday: r.weekday, s: toMin(r.start), e: toMin(r.end) }));
 
   const sessions: ProposalSession[] = [];
   for (const [i, r] of rows.entries()) {
     const date = addDaysIso(p.week_of, r.weekday - 1);
     // One query batch at a time (the pool is shared).
-    const ev = await evaluateSlot(q, config, { dates: checkDates(date), start: r.start, end: r.end, serviceId: r.service_id, location: r.location, client });
+    const ev = await evaluateSlot(q, config, { dates: checkDates(date, weeks), start: r.start, end: r.end, serviceId: r.service_id, location: r.location, client });
     const mine = r.staff_id ? ev.candidates.find((c) => c.staffId === r.staff_id) : undefined;
     const dyad = !!r.staff_id && ev.pairs.has(r.staff_id);
     sessions.push({
@@ -141,7 +140,7 @@ export async function loadProposalView(q: DbClient, config: Config, client: Agre
       location: r.location,
       problems: mine?.problems.filter((x) => !(dyad && x.kind === 'booked')) ?? [],
       outsideAvailability: clientAvailableAt(windows, date, r.weekday, spans[i]!.s, spans[i]!.e) === false,
-      clientAway: checkDates(date).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
+      clientAway: checkDates(date, weeks).some((d) => !!clientAwayAt(away, d, spans[i]!.s, spans[i]!.e)),
       clash: {
         staff: !!r.staff_id && rows.some((o, j) => j !== i && o.staff_id === r.staff_id && overlaps(spans[i]!, spans[j]!)),
         client: rows.some((o, j) => j !== i && isAssistantService(o.service_name, rules) === isAssistantService(r.service_name, rules) && overlaps(spans[i]!, spans[j]!)),
@@ -244,7 +243,7 @@ export async function recommend(
   weekOf: string,
 ): Promise<{ sessions: RecommendedSession[]; notes: { serviceId: string; note: string }[] }> {
   const goals = await loadWeekGoals(q, client.id, weekOf);
-  const rules = await loadNameRules(q);
+  const { nameRules: rules, proposalCheckWeeks: weeks } = await loadClinicSettings(q);
   const windows = await loadClientAvailability(q, [client.id]);
   const placed: RecommendedSession[] = [];
   const assistPlaced = new Set<RecommendedSession>();
@@ -288,7 +287,7 @@ export async function recommend(
           const key = `${date}|${s}|${len}|${w.location ?? ''}`;
           let ev = cache.get(`${g.serviceId}|${key}`);
           if (!ev) {
-            ev = await evaluateSlot(q, config, { dates: checkDates(date), start: fromMin(s), end: fromMin(s + len), serviceId: g.serviceId, location: w.location, client });
+            ev = await evaluateSlot(q, config, { dates: checkDates(date, weeks), start: fromMin(s), end: fromMin(s + len), serviceId: g.serviceId, location: w.location, client });
             cache.set(`${g.serviceId}|${key}`, ev);
           }
           slots.push({ weekday, s, e: s + len, location: w.location, fits: ev.candidates.filter((c) => c.group === 'fits').map((c) => c.staffId) });

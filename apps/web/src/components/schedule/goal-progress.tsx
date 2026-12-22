@@ -13,6 +13,7 @@ import {
   type WeekGoalsResponse,
 } from '@vitalhis/shared';
 import { api } from '@/lib/api';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 
 /** A client's goal in the shown week, with what is booked against it. */
@@ -36,6 +37,7 @@ export function useWeekGoals(from: string, enabled: boolean) {
  * service (matched by service name). Running timers have no end yet and don't count.
  */
 export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessions: readonly CalendarSession[] | undefined, from: string, to: string) {
+  const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   return useMemo(() => {
     const out = new Map<string, ClientGoalProgress[]>();
     if (!goals) return out;
@@ -48,12 +50,12 @@ export function useGoalProgress(goals: readonly ClientGoal[] | undefined, sessio
     }
     for (const [key, goal] of goalsInWeek(goals, from, to)) {
       const list = out.get(goal.clientId) ?? [];
-      list.push({ goal, progress: goalProgress(goal, minutes.get(key) ?? []) });
+      list.push({ goal, progress: goalProgress(goal, minutes.get(key) ?? [], tolerance) });
       out.set(goal.clientId, list);
     }
     for (const list of out.values()) list.sort((a, b) => a.goal.serviceName.localeCompare(b.goal.serviceName));
     return out;
-  }, [goals, sessions, from, to]);
+  }, [goals, sessions, from, to, tolerance]);
 }
 
 const num = (n: number) => +n.toFixed(2);

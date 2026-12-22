@@ -11,7 +11,7 @@ A client can pause or end **one service** without touching the others ("ABA on h
   - **Keep them for now:** nothing is touched.
   Choosing cancel or delete also removes the draft sessions in the window (and ends the standing ones when ending); what you can't do is said in the pop-up.
 - **Warnings:** a session for a held or ended service gets a warning wherever "Client away" does: **Service on hold until <date>** (or just "on hold") while the service is held, and **Service ended on <date>** for a session after that day, or for a standing session that still carries on past it. They show on appointments (the warnings list and details), draft sessions, standing sessions and program sessions, and count as something to check. The booking form (each time of a series) and the edit form show it too, as soon as the client and service are picked, before anything is saved. Warnings only: a make-up can still be booked. Cancelled sessions aren't checked, as before.
-- **Reminder:** `RESUME_REMINDER_DAYS` (7) days before a return date, one notification asks someone to confirm with the family and **Resume**. Raised by the daily *Last days* job, and right away when a hold is saved with a date already inside the window.
+- **Reminder:** **Paused service reminder** days (setting `resumeReminderDays`, default 7) before a return date, one notification asks someone to confirm with the family and **Resume**. Raised by the daily *Last days* job, and right away when a hold is saved with a date already inside the window.
 - **Never automatic:** a hold doesn't end on its date. It stays "confirm and resume" in amber until someone presses Resume (on the service or the notification). Changing the date replaces the reminder.
 - Where: the client's **Services** list (Pause / End / Resume / Change date / Bring back, under each service name), and **Notifications** (Resume service).
 
@@ -20,7 +20,7 @@ States: loading, error and no-access come from the client page; the buttons need
 ## Data model (`0073_service_hold.sql`)
 - `client_services`: `on_hold`, `hold_until` (date, null = unknown), `hold_reminded` (reminder already raised for this hold), `ended_on` (date). Checks: `hold_until` / `hold_reminded` only while on hold; never on hold and ended.
 - `notifications`: new kind `service_resume` (client + service, `details = { resumeOn }`); new resolutions `resumed` and `rescheduled`. A removed service closes it as `gone`.
-- Shared: warning kinds `service_held` `{ until }` and `service_ended` `{ endedOn }` (`serviceHeldWarningSchema`, `serviceEndedWarningSchema` in `schedule.ts`, in the draft and standing warnings); `LinkedService.hold` (`{ until }` or null) and `endedOn` (always null for staff services), `serviceHoldSchema`, `serviceEndSchema`, `RESUME_REMINDER_DAYS`. Server: `apps/api/src/lib/service-hold.ts`.
+- Shared: warning kinds `service_held` `{ until }` and `service_ended` `{ endedOn }` (`serviceHeldWarningSchema`, `serviceEndedWarningSchema` in `schedule.ts`, in the draft and standing warnings); `LinkedService.hold` (`{ until }` or null) and `endedOn` (always null for staff services), `serviceHoldSchema`, `serviceEndSchema`. Server: `apps/api/src/lib/service-hold.ts`.
 
 ## API
 | Route | Permission | Does |

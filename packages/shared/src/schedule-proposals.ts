@@ -19,9 +19,6 @@ export const PROPOSAL_STATUS_LABELS: Record<ProposalStatus, string> = {
   withdrawn: 'Withdrawn',
 };
 
-/** A weekly schedule is checked over this many weeks from its planning week (time off, last days, bookings). */
-export const PROPOSAL_CHECK_WEEKS = 4;
-
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const quarterTime = z
   .string()
@@ -76,7 +73,7 @@ export const scheduleProposalSchema = z.object({
     id: z.string().uuid(),
     number: z.number().int(),
     status: z.enum(PROPOSAL_STATUSES),
-    /** The first Monday the checks run over (for PROPOSAL_CHECK_WEEKS weeks). */
+    /** The first Monday the checks run over (for the setting `proposalCheckWeeks`). */
     weekOf: isoDate,
     /** The family's reply to this version, once recorded (team only). */
     replyNote: z.string().nullable(),

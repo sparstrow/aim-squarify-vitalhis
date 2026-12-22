@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
+import { Fragment, useState } from 'react';
+import { DEFAULT_NAME_RULES, NAME_RULE_LIST_MAX, NAME_RULE_WORD_MAX, THERAPIES, THERAPY_LABELS, WORK_SETTINGS, WORK_SETTING_LABELS, normName, type ClinicSettings, type NameRules, type WorkSetting } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -105,6 +105,27 @@ export function NameRulesCard({
                   <Row key={key} id={`rule-${key}`} label={label} help={SETTINGS_HELP[key]} description={`${description} One per line.`} wide>
                     <ListField lines id={`rule-${key}`} value={rules[key as ListKey]} disabled={disabled} onSave={(v) => onSave({ ...rules, [key]: v })} />
                   </Row>
+                ))}
+              </div>
+            </section>
+            <section className="space-y-3 border-t pt-5">
+              <HelpTarget help={SETTINGS_HELP.therapyRules}>
+                <h3 className="text-sm font-medium">Therapies</h3>
+              </HelpTarget>
+              <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm max-sm:grid-cols-1">
+                <span className="max-sm:hidden" />
+                <span className="text-xs text-muted-foreground max-sm:hidden">Words in the discipline or service name</span>
+                {THERAPIES.map((t) => (
+                  <Fragment key={t}>
+                    <span className="font-medium">{THERAPY_LABELS[t]}</span>
+                    <ListField
+                      id={`rule-therapy-${t}`}
+                      ariaLabel={`${THERAPY_LABELS[t]}: words in the name`}
+                      value={rules.therapyWords[t]}
+                      disabled={disabled}
+                      onSave={(v) => onSave({ ...rules, therapyWords: { ...rules.therapyWords, [t]: v } })}
+                    />
+                  </Fragment>
                 ))}
               </div>
             </section>

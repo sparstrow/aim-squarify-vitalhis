@@ -12,6 +12,7 @@ import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
 import { agreedScheduleKey } from '@/components/schedule/agreed-schedule';
 import { api } from '@/lib/api';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate } from '@/lib/format';
 
 const day = (d: string) => formatDate(`${d}T12:00:00`);
@@ -120,6 +121,7 @@ function HoldDialog({
   onClose: () => void;
   onSaved: (next: ClientDetail, message: string) => void;
 }) {
+  const remind = useClinicSettings().data?.resumeReminderDays;
   const id = useId();
   const qc = useQueryClient();
   const hold = mode === 'hold';
@@ -195,7 +197,7 @@ function HoldDialog({
           <DialogTitle>{hold ? `Pause ${s.name}` : `End ${s.name}`}</DialogTitle>
           <DialogDescription>
             {hold
-              ? 'Their other services carry on. New drafts leave this service out until you resume it. A reminder is raised a week before the return date so you can confirm with the family.'
+              ? `Their other services carry on. New drafts leave this service out until you resume it. A reminder is raised ${remind ? `${remind} ${remind === 1 ? 'day' : 'days'} ` : ''}before the return date so you can confirm with the family.`
               : 'Their other services carry on. Sessions after this day are no longer made. It stays listed as “Ended on” so the history is kept.'}
           </DialogDescription>
         </DialogHeader>

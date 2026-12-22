@@ -403,8 +403,8 @@ export type WeekGoalsResponse = z.infer<typeof weekGoalsResponseSchema>;
 
 // ─── Progress against a goal ───
 
-/** Sessions within this many minutes of the target count as on target (Clockify times drift a little). */
-export const GOAL_TOLERANCE_MINUTES = 5;
+/** Default for the setting `goalToleranceMinutes`: within this many minutes of the target counts as on target (Clockify times drift a little). */
+export const DEFAULT_GOAL_TOLERANCE = 5;
 
 export type GoalStatus = 'met' | 'short' | 'over';
 
@@ -420,17 +420,17 @@ export interface GoalProgress {
 }
 
 /** Progress of one goal from the week's sessions of that client and service (minutes each). */
-export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[]): GoalProgress {
+export function goalProgress(goal: Pick<ClientGoal, 'unit' | 'amount' | 'sessionMinutes'>, sessionMinutes: readonly number[], tolerance: number = DEFAULT_GOAL_TOLERANCE): GoalProgress {
   const minutes = sessionMinutes.reduce((a, b) => a + b, 0);
   const sessions = sessionMinutes.length;
   let status: GoalStatus;
   if (goal.unit === 'hours') {
     const diff = minutes - goal.amount * 60;
-    status = Math.abs(diff) <= GOAL_TOLERANCE_MINUTES ? 'met' : diff < 0 ? 'short' : 'over';
+    status = Math.abs(diff) <= tolerance ? 'met' : diff < 0 ? 'short' : 'over';
   } else {
     status = sessions === goal.amount ? 'met' : sessions < goal.amount ? 'short' : 'over';
   }
-  const lengthDiffers = goal.sessionMinutes !== null && sessionMinutes.some((m) => Math.abs(m - goal.sessionMinutes!) > GOAL_TOLERANCE_MINUTES);
+  const lengthDiffers = goal.sessionMinutes !== null && sessionMinutes.some((m) => Math.abs(m - goal.sessionMinutes!) > tolerance);
   return { status, booked: goal.unit === 'hours' ? minutes / 60 : sessions, target: goal.amount, sessions, minutes, lengthDiffers };
 }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Therapy } from './name-rules.ts';
 import type { WorkSetting } from './staff.ts';
 
 /**
@@ -30,18 +31,7 @@ export const clientSiblingInputSchema = z.object({ siblingId: z.uuid() }).strict
 export const siblingOptionsSchema = z.object({ clients: z.array(z.object({ id: z.uuid(), name: z.string() })) });
 export type SiblingOptions = z.infer<typeof siblingOptionsSchema>;
 
-export type TherapyKind = 'aba' | 'ot' | 'speech' | 'other';
-
-/** From a service's discipline or name; the first that says. */
-export function therapyKind(...names: (string | null | undefined)[]): TherapyKind {
-  for (const n of names) {
-    if (!n) continue;
-    if (/\boccupational\b|\bOT\b/i.test(n)) return 'ot';
-    if (/speech|\bSLP\b/i.test(n)) return 'speech';
-    if (/\bABA\b|behaviou?r/i.test(n)) return 'aba';
-  }
-  return 'other';
-}
+export type TherapyKind = Therapy | 'other';
 
 export interface GroupSession {
   /** A date or a weekday: sessions compare only within the same one. */
