@@ -231,8 +231,8 @@ const PARENTS: [client: string, name: string, relationship: string, email: strin
   ['LC', 'Mei Chen', 'Mother', 'mei.chen@example.com'],
 ];
 for (const [i, [c, name, relationship, email]] of PARENTS.entries())
-  await q(`INSERT INTO client_contacts (client_id, name, relationship, email, created_by, updated_by, created_at) VALUES ($1, $2, $3, $4, $5, $5, now() - make_interval(mins => $6)) RETURNING id`,
-    [C(c).id, name, relationship, email, ownerId, PARENTS.length - i]);
+  await q(`INSERT INTO client_contacts (client_id, name, relationship, email, phone, created_by, updated_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $6, now() - make_interval(mins => $7)) RETURNING id`,
+    [C(c).id, name, relationship, email, `(555) 010-${String(i + 101).padStart(4, '0')}`, ownerId, PARENTS.length - i]);
 
 // ---------------------------------------------------------------- standing sessions (the agreed weekly plan)
 type Standing = [client: string, service: string, staff: string, days: number[], start: string, minutes: number, location: string | null, room: string | null];
