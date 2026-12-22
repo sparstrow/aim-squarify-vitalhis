@@ -11,9 +11,9 @@ An API key lets a trusted program, such as the clinic's AI assistant, use the AP
 - There's no screen for keys yet. They're made, listed and revoked on the server's command line, so only someone with access to the server (the owner) can do it.
 
 ## The Assistant role
-`--create-account` puts the account in the **Assistant** role. To change what the program can do, tick or untick that role on **Settings → Roles & access**; it applies from the next request. It starts with: see, book and edit sessions (cancel through Session Status), see and set billable, see and edit clients, plan schedules, change therapists' weekly hours, and see staff, services, locations, dollar values, time off requests, Settings and the audit log. Delete is off. The role can never be given anything that changes Settings, users, prices, staff, services or locations, or exports.
+`--create-account` puts the account in the **Assistant** role. To change what the program can do, tick or untick that role on **Settings → Roles & access**; it applies from the next request. It starts with: see, book and edit sessions (cancel through Session Status), see and set billable, see and edit clients, plan schedules, change therapists' weekly hours, enter staff time off for approval, and see staff, services, locations, dollar values, time off requests, Settings and the audit log. Delete is off. The role can never be given anything that changes Settings, users, prices, staff, services or locations, or exports.
 
-A key's own list is fixed when it's made. One made before a permission was added to the list (migrations 0082 and 0083) doesn't carry it (0084 is the one exception: the owner asked for the connected assistant's key to get `staff.hours` too): make a new key and revoke the old one.
+A key's own list is fixed when it's made. One made before a permission was added to the list (migrations 0082 and 0083) doesn't carry it (0084 and 0085 are the exceptions: the owner asked for the connected assistant's key to get `staff.hours` and `time_off.edit` too): make a new key and revoke the old one.
 
 ## Making, listing and revoking keys
 Locally: `pnpm apikey …`. In production, in Coolify's **Terminal** for the container: `node dist/cli/api-key.js …`.

@@ -9,18 +9,23 @@ import {
   GOAL_UNITS,
   NOTE_ENTITY_TYPES,
   NOTICE_TEXT,
+  TIME_OFF_KINDS,
+  TIME_OFF_MAX_BLOCKS,
+  TIME_OFF_STATUS_LABELS,
   WORK_SETTINGS,
   WORK_SETTING_LABELS,
   clientAvailabilityInputSchema,
   clientAvailableAt,
   clientContactInputSchema,
   clientGoalInputSchema,
+  clientTimeOffInputSchema,
   goalProgress,
   goalText,
   keepTherapistText,
   sessionSetting,
   standingMinutesInWeek,
   startsWithAny,
+  timeOffInputSchema,
   travelGapText,
   type AgreedSchedule,
   type Appointment,
@@ -44,6 +49,8 @@ import {
   type ServicesResponse,
   type StaffListResponse,
   type StandingListResponse,
+  type TimeOff,
+  type TimeOffList,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -277,7 +284,7 @@ async function madeReasons({ db, config }: ToolContext, standingId: string, afte
 }
 
 /** Booked (not cancelled) and draft sessions while a client is away. */
-async function awayReasons({ db, config }: ToolContext, clientId: string, t: { startsOn: string; endsOn: string; start?: string | undefined; end?: string | undefined }): Promise<string[]> {
+async function awayReasons({ db, config }: ToolContext, clientId: string, t: { startsOn: string; endsOn: string; start: string | null; end: string | null }): Promise<string[]> {
   const from = `${t.startsOn} ${t.start ?? '00:00'}`;
   const to = t.end ? `${t.endsOn} ${t.end}` : `${t.endsOn} 24:00`;
   const [rules, booked, drafts] = await Promise.all([
@@ -298,6 +305,17 @@ async function awayReasons({ db, config }: ToolContext, clientId: string, t: { s
   ]);
   const live = booked.rows.filter((r) => !startsWithAny(r.session_status, rules.cancelledStatuses)).length;
   return [live > 0 && `Booked sessions while they’re away: ${live}`, drafts.rows[0]!.n > 0 && `Draft sessions while they’re away: ${drafts.rows[0]!.n}`].filter((x): x is string => !!x);
+}
+
+/** The same days can't be entered twice, such as when an email is read again. */
+function refuseSameTimeOff(t: TimeOffSpan, others: readonly TimeOffSpan[]) {
+  const same = others.find((o) => o.startsOn <= t.endsOn && t.startsOn <= o.endsOn && (!o.hours.length || !t.hours.length || o.hours.some((x) => t.hours.some((y) => x.start < y.end && y.start < x.end))));
+  if (same) throw new ToolError(`They already have time off then (${same.startsOn} to ${same.endsOn}). Change that one instead.`);
+}
+interface TimeOffSpan {
+  startsOn: string;
+  endsOn: string;
+  hours: readonly { start: string; end: string }[];
 }
 
 type Windows = readonly Pick<ClientAvailability, 'weekday' | 'start' | 'end' | 'startsOn' | 'endsOn'>[];
@@ -840,21 +858,35 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     },
   }),
   tool({
-    name: 'add_client_time_off',
-    title: 'Add a client’s time off',
+    name: 'save_client_time_off',
+    title: 'Add or change a client’s time off',
     description:
-      'Records days a client is away, so no sessions are planned then. For part of one day send start and end too. Show the person the dates and get their yes first. If sessions are still booked or drafted then, nothing is saved: cancel the booked ones first if the person agrees.',
+      'Records days a client is away, so no new sessions are planned then. To change one, send its timeOffId from client_schedule and only what changes. For part of one day send start and end; null for both makes it the whole day. Show the person the dates and get their yes first. Sessions already booked or drafted then stay as they are, are flagged in VitalHIS and are counted in warnings: tell the person, and ask before cancelling any. It can’t be removed here.',
     needs: PLAN,
     readOnly: false,
-    input: z.object({ clientId: id, startsOn: day, endsOn: day, start: clock.optional(), end: clock.optional(), reason: z.enum(CLIENT_AWAY_REASONS) }),
-    run: async (ctx, { clientId, ...t }) => {
-      if (t.endsOn < t.startsOn) throw new ToolError('The last day can’t be before the first.');
-      if (!t.start !== !t.end || (t.start && (t.startsOn !== t.endsOn || t.start >= t.end!))) throw new ToolError('Times need a start and a later end, on a single day.');
-      await projectOf(ctx, clientId);
-      const warnings = await awayReasons(ctx, clientId, t);
-      if (warnings.length) return heldBack(warnings);
-      await call(ctx, 'POST', `/api/clients/${clientId}/time-off`, t);
-      return { saved: true };
+    input: z.object({
+      clientId: id,
+      timeOffId: id.optional(),
+      startsOn: day.optional(),
+      endsOn: day.optional(),
+      start: quarterHour.nullable().optional(),
+      end: quarterHour.nullable().optional(),
+      reason: z.enum(CLIENT_AWAY_REASONS).optional(),
+      note: z.string().trim().max(200).nullable().optional(),
+    }),
+    run: async (ctx, { clientId, timeOffId, ...changes }) => {
+      const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+      if (timeOffId && !Object.keys(given).length) throw new ToolError('Say what to change.');
+      const { timeOff } = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
+      const now = timeOffId ? timeOff.find((t) => t.id === timeOffId) : undefined;
+      if (timeOffId && !now) throw new ToolError('This time off no longer exists, or is over. Look at the client’s schedule again.');
+      const { startsOn, endsOn, start, end, reason, note } = { ...now };
+      const body = clientTimeOffInputSchema.parse({ startsOn, endsOn, start, end, reason, note, ...given });
+      const blocks = (t: { start: string | null; end: string | null }) => (t.start && t.end ? [{ start: t.start, end: t.end }] : []);
+      refuseSameTimeOff({ ...body, hours: blocks(body) }, timeOff.filter((t) => t.id !== timeOffId).map((t) => ({ ...t, hours: blocks(t) })));
+      const url = `/api/clients/${clientId}/time-off`;
+      await call(ctx, timeOffId ? 'PUT' : 'POST', timeOffId ? `${url}/${timeOffId}` : url, body);
+      return { saved: true, warnings: await awayReasons(ctx, clientId, body) };
     },
   }),
   tool({
@@ -1015,7 +1047,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'change_therapist_hours',
     title: 'Change a therapist’s hours',
     description:
-      'Sets a therapist’s weekly hours from a day on, or between two days. Send the whole week, including days that stay the same: it replaces everything set for those dates, and earlier hours are kept. Look at therapist_hours first. For days off, someone adds time off in VitalHIS instead. Show the person the full week and get their yes first. Sessions ahead that fall outside the new hours don’t stop the save: they stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Locked hours are never changed.',
+      'Sets a therapist’s weekly hours from a day on, or between two days. Send the whole week, including days that stay the same: it replaces everything set for those dates, and earlier hours are kept. Look at therapist_hours first. For days off use save_therapist_time_off instead. Show the person the full week and get their yes first. Sessions ahead that fall outside the new hours don’t stop the save: they stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Locked hours are never changed.',
     needs: ['staff.read', 'staff.hours'],
     readOnly: false,
     input: z.object({
@@ -1038,6 +1070,42 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         blocks: hours.map((h) => ({ ...h, location: h.location ?? null })),
       });
       return { saved: true, schedules, warnings };
+    },
+  }),
+  tool({
+    name: 'save_therapist_time_off',
+    title: 'Enter or change a therapist’s time off',
+    description:
+      'Enters a therapist’s time off as waiting for approval: someone approves it in VitalHIS, not here. To change one, send its timeOffId from therapist_time_off and only what changes; changing approved time off puts it back to waiting for approval, so say so. For part of one day send hours; an empty list makes it the whole day. Show the person the dates and get their yes first. Sessions booked then stay as they are, are flagged in VitalHIS and are counted in warnings, so tell the person. Keep medical details out of the note. It can’t be removed here.',
+    needs: ['staff.read', 'time_off.edit'],
+    readOnly: false,
+    input: z.object({
+      staffId: id,
+      timeOffId: id.optional(),
+      kind: z.enum(TIME_OFF_KINDS).optional(),
+      startsOn: day.optional(),
+      endsOn: day.optional(),
+      hours: z.array(z.object({ start: quarterHour, end: quarterHour })).max(TIME_OFF_MAX_BLOCKS).optional().describe('The times they are off, on a single day'),
+      requestedOn: day.optional().describe('The day they asked, such as the date of their email. Left out = today.'),
+      note: z.string().trim().max(300).nullable().optional(),
+    }),
+    run: async (ctx, { staffId, timeOffId, ...changes }) => {
+      const given = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
+      if (timeOffId && !Object.keys(given).length) throw new ToolError('Say what to change.');
+      const url = `/api/staff/${staffId}/time-off`;
+      const { timeOff } = await call<TimeOffList>(ctx, 'GET', url);
+      const now = timeOffId ? timeOff.find((t) => t.id === timeOffId) : undefined;
+      if (timeOffId && !now) throw new ToolError('This time off no longer exists. Look at therapist_time_off again.');
+      const { kind, startsOn, endsOn, hours, note } = { ...now };
+      const body = timeOffInputSchema.parse({ kind, startsOn, endsOn, hours: hours ?? [], note, ...given });
+      refuseSameTimeOff({ ...body, hours: body.hours ?? [] }, timeOff.filter((t) => t.id !== timeOffId && t.status !== 'declined'));
+      const saved = await call<TimeOff>(ctx, timeOffId ? 'PUT' : 'POST', timeOffId ? `${url}/${timeOffId}` : url, body);
+      return {
+        saved: true,
+        timeOff: { timeOffId: saved.id, kind: saved.kind, startsOn: saved.startsOn, endsOn: saved.endsOn, hours: saved.hours, status: TIME_OFF_STATUS_LABELS[saved.status] },
+        ...(now?.status === 'approved' && saved.status === 'pending' ? { approvalNeededAgain: true } : {}),
+        warnings: saved.bookedSessions > 0 ? [`Booked sessions during it: ${saved.bookedSessions}`] : [],
+      };
     },
   }),
 ];
