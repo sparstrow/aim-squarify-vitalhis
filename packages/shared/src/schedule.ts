@@ -199,8 +199,12 @@ export type ClientPreferredStaffInput = z.input<typeof clientPreferredStaffInput
 export const clientServiceStaffSchema = z.object({
   serviceId: z.string().uuid(),
   staffId: z.string().uuid(),
+  staffName: z.string(),
   keep: z.boolean(),
   note: z.string().nullable(),
+  /** From when until when (inclusive), set by switching the client to someone else; null = no limit. */
+  startsOn: isoDate.nullable(),
+  endsOn: isoDate.nullable(),
 });
 export type ClientServiceStaff = z.infer<typeof clientServiceStaffSchema>;
 export const CLIENT_SERVICE_STAFF_MAX = 100;

@@ -239,7 +239,7 @@ export async function checkDrafts(
     if (genderRule.has(`${d.staffId}|${d.clientId}`)) warnings.push({ kind: 'gender_rule' });
 
     const flag = flags.of(d.clientId);
-    const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules);
+    const keep = keptInstead(flag, d.staffId, { name: d.serviceName }, rules, d.date);
     if (keep) warnings.push({ kind: 'keep_therapist', names: keep });
     if (flag?.notice && changed.has(d.id)) warnings.push({ kind: 'tell_family' });
     warnings.push(...(grouped.get(d.id) ?? []));

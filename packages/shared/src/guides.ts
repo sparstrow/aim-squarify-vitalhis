@@ -19,7 +19,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, an amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
+        text: 'On Overview, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as standing sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
         shot: { src: 'profile-overview.png', caption: 'The strip, what’s missing, then the notes.' },
       },
       {
@@ -86,6 +86,7 @@ export const GUIDES: Guide[] = [
       { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
       { when: 'The client has no services', shows: 'Weekly goal and Standing sessions say “Add a service first.”' },
       { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'The only therapist for a service has left', shows: '“Replacement therapist” is missing, and Overview shows a red issue at the top with Choose who takes over.' },
       { when: 'You can’t plan schedules', shows: 'No Weekly goal, Standing sessions or Client availability columns, and they aren’t in the list of what’s missing.' },
       { when: 'You open a saved view made before these columns', shows: 'Only the columns saved in it. Tick the new ones under Display and save the view again.' },
     ],
@@ -337,7 +338,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'last-day-form.png', caption: 'Edit details: a last day entered, and the booking note saying it will change.' },
       },
       {
-        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK.',
+        text: 'A pop-up says what changed: booking is now No new clients (they keep their current clients), and what happens after the last day. Click OK. If clients have only this therapist for a service, it says how many and offers Switch clients.',
         shot: { src: 'last-day-popup.png', caption: 'Last day saved: booking changed to No new clients.' },
       },
       {
@@ -367,7 +368,64 @@ export const GUIDES: Guide[] = [
       { when: 'The last day you enter has already passed', shows: 'Before you save, the Booking field says it will change to Not bookable. On save they go inactive and Not bookable (account off), and the pop-up says so.' },
       { when: 'A therapist is inactive, however it happened', shows: 'Booking is always Not bookable and can’t be changed in Edit details. Set back to active, they stay Not bookable until you change it.' },
       { when: 'They’re staying after all', shows: 'Change or clear the last day and turn them back on. Turned on by hand, they stay on; only a new last day starts it again.' },
+      { when: 'Clients have only them for a service', shows: 'How many, before and after you save, with a Switch clients button. After the last day, each client without someone new shows an issue on Overview.' },
       { when: 'They have an owner account', shows: 'The staff record goes inactive, but owner accounts are never turned off by a date.' },
+    ],
+  },
+  {
+    id: 'switch-clients',
+    area: 'Staff',
+    title: 'Switch a therapist’s clients to someone else',
+    summary:
+      'A client’s ABA Supervision (or any service) can belong to one therapist with Only them switched on. When that therapist is leaving, hand their clients to others from a day you pick. If a therapist has left and nobody took over, the client’s Overview says so until you choose someone.',
+    who: 'Scheduling team, admins and owners (schedule planning access)',
+    prereqs: [{ guide: 'client-flags', text: 'The therapist must be listed on the client’s service first, with Only them on, so the app knows whose clients they are.' }],
+    steps: [
+      {
+        text: 'Give each client their supervisor: open the client, go to Agreed schedule, click the pencil on ABA Supervision, pick the therapist and switch on Only them. Click Save. Anyone else booked for it is flagged.',
+        shot: { src: 'flags-profile.png', caption: 'Therapists on a service, with Only them switched on.' },
+      },
+      {
+        text: 'When a therapist is leaving, enter their Last day (Staff, their name, Edit details). The form says how many clients have only them.',
+        shot: { src: 'caseload-last-day.png', caption: 'Edit details: two clients have only this therapist.' },
+      },
+      {
+        text: 'Save, then click Switch clients in the pop-up. Click Later to do it another time.',
+        shot: { src: 'caseload-last-day-saved.png', caption: 'Last day saved, with Switch clients.' },
+      },
+      {
+        text: 'You can also start from the Clients tab on the therapist’s profile, whether or not they are leaving. Tick the clients, or the box beside the service for all of them, and click Switch.',
+        shot: { src: 'caseload-tab.png', caption: 'The Clients tab with two clients ticked.' },
+      },
+      {
+        text: 'Check the day the new therapist starts (the day after the last day, if there is one). Pick the same therapist for all, or a different one for each client. The amber box lists the sessions still planned with the current therapist from that day: give them to the new therapist, remove them, or leave them. Click Switch.',
+        shot: { src: 'caseload-switch.png', caption: 'Two clients going to Marcus from January 1, with their standing sessions.' },
+      },
+      {
+        text: 'The Clients tab now says until when they have each client, and who is next.',
+        shot: { src: 'caseload-planned.png', caption: 'The switch is planned.' },
+      },
+      {
+        text: 'The client’s Agreed schedule shows both therapists with their dates.',
+        shot: { src: 'caseload-client.png', caption: 'ABA Supervision: one therapist until December 31, the next from January 1.' },
+      },
+      {
+        text: 'If a therapist has left and nobody took over, the client’s Overview shows it in red. Click Choose who takes over.',
+        shot: { src: 'caseload-left.png', caption: 'The issue on Overview: the supervisor has left.' },
+      },
+      {
+        text: 'Pick the new therapist and click Switch. The issue is gone.',
+        shot: { src: 'caseload-take-over.png', caption: 'Choosing who takes over for one client.' },
+      },
+    ],
+    situations: [
+      { when: 'You want every client whose therapist has left', shows: 'On Clients, filter by Missing info and tick Replacement therapist.' },
+      { when: 'Sessions are already booked with the current therapist after that day', shows: 'They are counted in the pop-up, with how many are close. “Remove them” deletes them; otherwise they stay and are flagged until you change the therapist on each from the calendar.' },
+      { when: 'The new therapist is on the client’s avoid list, breaks the gender rule or leaves before that day', shows: 'It says so beside the client. Pick someone else before you can save.' },
+      { when: 'Nobody else offers the service', shows: '“Nobody else offers this service”. Add the service on another therapist’s Services tab first.' },
+      { when: 'The new therapist isn’t available at that time', shows: 'The standing session moves and is flagged to check on the client’s Agreed schedule.' },
+      { when: 'You leave a client without a new therapist', shows: 'They stay with the current one. Once that therapist has left, the client shows the issue.' },
+      { when: 'The therapist is listed without Only them', shows: 'They can be switched, but there is no issue when they leave.' },
     ],
   },
   {
@@ -1281,6 +1339,7 @@ export const GUIDES: Guide[] = [
       { when: 'You move a session, or change a standing session’s day, time or therapist, for a client who needs notice', shows: '“Tell the family before changing this”.' },
       { when: 'A week draft moves a client who needs notice off their standing session', shows: '“Moved from its standing session: tell the family first” on the draft session.' },
       { when: 'You book, draft or add a standing session with someone who isn’t kept', shows: '“Client keeps their therapist” and their names. You can still save.' },
+      { when: 'The only therapist for a service leaves', shows: 'A red issue on the client’s Overview until you choose who takes over.' },
       { when: 'The service has no therapist listed with Only them on, or it’s a therapist assistant session', shows: 'Nothing: it doesn’t apply to that service.' },
     ],
   },

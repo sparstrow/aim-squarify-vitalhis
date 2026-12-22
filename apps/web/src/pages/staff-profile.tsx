@@ -32,6 +32,7 @@ import { HoursBadge, StaffStatusBadges, hoursBadgeText } from '@/components/staf
 import { TimeOffStatusBadge, TimeOffTab, timeOffQuery, todayIso, timeOffHoursText, upcomingTimeOff } from '@/components/staff-profile/time-off';
 import { DetailsDialog, careerStartText, yearsSince, yearsText } from '@/components/staff-profile/details';
 import { WeekHoursCard } from '@/components/staff-profile/week-hours';
+import { CaseloadTab } from '@/components/caseload/caseload-tab';
 import { StaffMissingCard, openFill } from '@/components/missing-info';
 import { GenderCard } from '@/components/gender/gender-value';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
@@ -60,7 +61,7 @@ import type { HelpEntry } from '@/components/help/types';
  */
 
 /** 'details' is offered on phones only; a wider screen has those facts in the header. */
-export const STAFF_PROFILE_TABS = ['overview', 'details', 'schedule', 'availability', 'services', 'timeoff', 'access'] as const;
+export const STAFF_PROFILE_TABS = ['overview', 'details', 'schedule', 'availability', 'services', 'clients', 'timeoff', 'access'] as const;
 type ProfileTab = (typeof STAFF_PROFILE_TABS)[number];
 
 const initials = (name: string) =>
@@ -137,6 +138,7 @@ function ProfileSkeleton() {
 function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: ProfileTab; onTab: (t: ProfileTab) => void }) {
   const canEdit = useCan('staff.edit');
   const canManage = useCan('users.manage');
+  const canPlan = useCan('schedule.plan');
   const seesSessions = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const availability = useQuery(availabilityQuery(member.id));
   const timeOff = useQuery(timeOffQuery(member.id));
@@ -153,6 +155,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
     { id: 'availability', label: 'Availability' },
     { id: 'services', label: 'Services', count: member.services.length },
+    ...(canPlan ? [{ id: 'clients' as const, label: 'Clients' }] : []),
     { id: 'timeoff', label: 'Time off', count: timeOff.data ? upcomingTimeOff(timeOff.data.timeOff).length : undefined },
     ...(canManage ? [{ id: 'access' as const, label: 'Access' }] : []),
   ];
@@ -171,6 +174,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
         {tab === 'services' && <ServicesTab member={member} canEdit={canEdit} />}
+        {tab === 'clients' && <CaseloadTab member={member} />}
         {tab === 'timeoff' && <TimeOffTab member={member} canEdit={canEdit} />}
         {tab === 'access' && (
           <div className="max-w-xl">

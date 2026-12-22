@@ -270,7 +270,7 @@ export async function coverRoutes(app: FastifyInstance, { config, db }: { config
           }),
         clientDyad: s.dyad,
         notice: !!flags.of(s.client_id)?.notice,
-        keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name }, rules)?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
+        keptOnly: keptFor(flags.of(s.client_id), { id: s.service_id, name: s.service_name }, rules, date)?.filter((k) => k.id !== therapist!.id).map((k) => k.name) ?? null,
         dyads,
       });
     }

@@ -19,6 +19,7 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { TherapistLeftCard } from '@/components/caseload/therapist-left-card';
 import { ClientMissingCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
@@ -172,6 +173,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     const header = phone ? 'details' : tab;
     const tabs: Record<ClientMissing, ClientProfileTab> = {
       services: canPlan ? 'agreed' : 'services',
+      therapistLeft: 'overview',
       serviceLocation: 'agreed',
       goal: 'agreed',
       standing: 'agreed',
@@ -452,10 +454,13 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
 }
 
 function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
+  // Has a card of its own, naming who left.
+  const missing = c.missing.filter((k) => k !== 'therapistLeft');
   return (
     <div className="space-y-4">
+      <TherapistLeftCard c={c} />
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
-      {c.missing.length > 0 && <ClientMissingCard missing={c.missing} onFill={onFill} />}
+      {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} />}
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />

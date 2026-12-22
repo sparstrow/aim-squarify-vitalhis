@@ -83,10 +83,11 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
-import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, missingKeys, missingListSql } from '../lib/client-missing.ts';
+import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom } from '../lib/client-missing.ts';
 import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
+import { staffRowOnSql } from '../lib/client-flags.ts';
 import { closeReminders, endService, holdService, previewServicePlans, resumeService, type PlanWindow } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
@@ -984,18 +985,23 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
   }
 
   async function loadFullDetail(id: string, canPlan: boolean): Promise<ClientDetail> {
-    const { rows } = await db.query<ClientRow & { clockify_project_id: string; flags: ClientFlags; grouping: ClientGrouping }>(
-      `SELECT ${clientColumns(canPlan, clinicToday(config.timeZone))}, c.clockify_project_id,
+    const today = clinicToday(config.timeZone);
+    const onNow = staffRowOnSql('k', `'${today}'::date`);
+    const { rows } = await db.query<ClientRow & { clockify_project_id: string; flags: ClientFlags; grouping: ClientGrouping; therapist_left: ClientDetail['therapistLeft'] }>(
+      `SELECT ${clientColumns(canPlan, today)}, c.clockify_project_id,
               json_build_object(
                 'noticeBeforeChange', c.notice_before_change,
-                'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep),
+                'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep AND ${onNow}),
                 'keptStaff', coalesce((
                   SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'services', t.services) ORDER BY lower(t.name), t.id)
                     FROM (SELECT st.id, st.name, json_agg(sv.name ORDER BY lower(sv.name)) AS services
                             FROM client_service_staff k JOIN staff st ON st.id = k.staff_id AND st.deleted_at IS NULL JOIN services sv ON sv.id = k.service_id
                             JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL
-                           WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep
+                           WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep AND ${onNow}
                            GROUP BY st.id, st.name) t), '[]')) AS flags,
+              CASE WHEN ${needsInfoSql} THEN coalesce((
+                SELECT json_agg(json_build_object('serviceId', sv.id, 'serviceName', sv.name, 'staffId', st.id, 'staffName', st.name, 'lastDay', to_char(st.last_day, 'YYYY-MM-DD')) ORDER BY lower(sv.name), lower(st.name))
+                  FROM ${therapistLeftFrom(today)}), '[]') ELSE '[]' END AS therapist_left,
               json_build_object(
                 'sessionDays', c.session_days,
                 'siblings', coalesce((
@@ -1034,6 +1040,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     return {
       ...toClient(r),
       flags: r.flags,
+      therapistLeft: r.therapist_left,
       grouping: r.grouping,
       sessionsLastYear: year.rows[0]!.n,
       rates: rates.rows.map((x) => ({

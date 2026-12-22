@@ -476,6 +476,8 @@ export const lastDayEffectsSchema = z.object({
   bookingFrom: z.enum(BOOKING_STATUSES).nullable(),
   setInactive: z.boolean(),
   accountTurnedOff: z.boolean(),
+  /** Clients kept for them with nobody to take over yet (0 for someone who can’t plan schedules). */
+  clientsToHandOver: z.number().int(),
 });
 export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
 

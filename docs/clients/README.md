@@ -40,6 +40,7 @@ What scheduling needs to know about a client and nobody has filled in, in one li
 | Gender, Dyad, Session days | not set |
 | Start date | not set and they haven't had a session yet |
 | Weekly goal, Standing sessions, Client availability | none that is running or starts later (`schedule.plan`) |
+| Replacement therapist | the only therapist kept for a service has left and nobody takes over (`schedule.plan`); on Overview it is a red issue of its own, see [caseload](../caseload/README.md) |
 | Service location | "Different locations per service" is on and a service has none (`schedule.plan`) |
 
 - Nothing counts as missing for clients who stopped service or are archived in Clockify.

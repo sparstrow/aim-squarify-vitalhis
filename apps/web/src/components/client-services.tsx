@@ -17,6 +17,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
+import { dayText } from '@/components/caseload/switch-dialog';
 import { ServiceHoldLine } from '@/components/service-hold';
 import { ServiceBadge, ServiceLegend, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
@@ -31,6 +32,10 @@ export const servicesQuery = {
 };
 
 const NO_LOCATION = 'none';
+
+/** "until Dec 31, 2026" for a therapist who is being switched, "from Jan 1, 2027" for the one taking over. */
+const datesText = (r: { startsOn: string | null; endsOn: string | null }) =>
+  [r.startsOn && r.startsOn > new Date().toLocaleDateString('en-CA') && `from ${dayText(r.startsOn)}`, r.endsOn && `until ${dayText(r.endsOn)}`].filter(Boolean).join(' ');
 type Locations = AgreedSchedule['serviceLocations'];
 type ServiceName = { id: string; name: string };
 
@@ -92,7 +97,6 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
     const at = placed?.services.find((s) => s.serviceId === serviceId)?.locationId;
     return placed?.options.find((o) => o.id === at)?.name ?? null;
   };
-  const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? 'Former staff';
 
   return (
     <section className="@container space-y-3" aria-labelledby={`${ids}-title`}>
@@ -176,7 +180,8 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                     <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', plain && '@max-2xl:hidden')}>
                       {team.map((r) => (
                         <Badge key={r.staffId} variant="secondary" className="font-normal" title={r.note ?? undefined}>
-                          {staffName(r.staffId)}
+                          {r.staffName}
+                          {datesText(r) && <span className="text-muted-foreground">{datesText(r)}</span>}
                           {r.note && <MessageSquare aria-label={`Note: ${r.note}`} />}
                         </Badge>
                       ))}
@@ -283,6 +288,11 @@ function LocationSelect({
   );
 }
 
+function DatesNote({ row }: { row: { startsOn: string | null; endsOn: string | null } | undefined }) {
+  const text = row && datesText(row);
+  return text ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">{text}</span> : null;
+}
+
 /** Add a service (`service` null) or change one: its location, therapists and assistant, saved together. */
 function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; schedule: AgreedSchedule | undefined; service: ServiceName | null; onClose: () => void }) {
   const rules = useNameRules();
@@ -303,7 +313,8 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
   const name = service?.name ?? choices.find((s) => s.id === serviceId)?.name ?? '';
   const details = !!schedule && !!serviceId && !isAssistantService(name, rules);
   const asksLocation = details && !!placed?.enabled;
-  const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? 'Former staff';
+  // Someone who left isn't in the staff list any more: their name comes with the row.
+  const staffName = (id: string) => schedule?.staff.find((s) => s.id === id)?.name ?? savedTeam.find((r) => r.staffId === id)?.staffName ?? 'Former staff';
   const addable = (schedule?.staff ?? []).filter(
     (s) => s.serviceIds.includes(serviceId) && !team.some((t) => t.staffId === s.id) && !schedule!.excludedStaffIds.includes(s.id) && !schedule!.genderBlockedStaffIds.includes(s.id) && s.bookingStatus !== 'not_bookable',
   );
@@ -404,7 +415,10 @@ function ServiceDialog({ c, schedule, service, onClose }: { c: ClientDetail; sch
                     {team.map((t) => (
                       <li key={t.staffId} className="space-y-1.5 py-2 pr-2 pl-3">
                         <div className="flex items-center justify-between gap-2 text-sm">
-                          <span className="min-w-0 truncate font-medium">{staffName(t.staffId)}</span>
+                          <span className="min-w-0 truncate font-medium">
+                            {staffName(t.staffId)}
+                            <DatesNote row={savedTeam.find((r) => r.staffId === t.staffId)} />
+                          </span>
                           <Button
                             type="button"
                             variant="ghost"

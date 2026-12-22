@@ -38,6 +38,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 | Schedule | Their **actual sessions**, with the Calendar's Day / Week / Month / Agenda views, search, filters and the appointment pane (same keys: D/W/M/A, T, ←/→, /). Day view is one column. With `schedule.plan`, a **Draft** switch adds their [draft sessions](../scheduling-assistant/README.md). | `appointments.read` (or `read_own`, which only ever shows their own) |
 | Availability | When they **can** work: dated schedules of weekly hours per location, on a 06:00–21:00 timeline (wider if hours fall outside) | Read: `staff.read`. Change: `staff.edit` |
 | Services | Services offered, with the same picker, review list and legend as the side pane. Saved with **Save services** | Read: `staff.read`. Change: `staff.edit` |
+| Clients | The clients they're listed for, per service, and **Switch clients** ([caseload](../caseload/README.md)) | `schedule.plan` |
 | Time off | Waiting for approval (with Approve / Decline for the scheduling team), now and upcoming, then past and declined: type, dates, days, note | Read: `staff.read`. Change: `staff.edit`. Decide: `time_off.approve` |
 | Access | The Access section: invite, role, turning the account off | `users.manage` only |
 

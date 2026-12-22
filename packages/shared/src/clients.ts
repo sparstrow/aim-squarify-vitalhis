@@ -3,6 +3,7 @@ import { DYAD_SETTINGS } from './dyad.ts';
 import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
 import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
+import { therapistLeftSchema } from './caseload.ts';
 import { CLIENT_MISSING } from './client-missing.ts';
 import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
@@ -303,6 +304,8 @@ export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
   flags: clientFlagsSchema,
+  /** Services whose kept therapist has left with nobody taking over. */
+  therapistLeft: z.array(therapistLeftSchema),
   grouping: clientGroupingSchema,
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),
