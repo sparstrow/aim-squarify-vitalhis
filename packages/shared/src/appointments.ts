@@ -376,6 +376,20 @@ export const appointmentCreateSchema = z
     /** Left out: the default status. */
     status: z.string().trim().min(1).max(100).optional(),
     sessions: z.array(sessionTime).min(1).max(APPOINTMENT_CREATE_MAX),
+    /**
+     * "Repeats weekly": makes a standing session per weekday and joins `sessions` (the first weeks) to it;
+     * the "Make sessions ahead" job makes the later weeks. Needs schedule.plan. Dates are clinic-local.
+     */
+    standing: z
+      .object({
+        /** ISO weekdays, 1 = Monday. */
+        weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+        startsOn: z.iso.date(),
+        endsOn: z.iso.date().nullable(),
+        /** Dates left out on purpose: never made later either. */
+        skip: z.array(z.iso.date()).max(APPOINTMENT_CREATE_MAX),
+      })
+      .optional(),
   })
   .superRefine((c, ctx) => {
     const spans = c.sessions.map((t) => [new Date(t.start).getTime(), new Date(t.end).getTime()] as const).sort((a, b) => a[0] - b[0]);
@@ -412,6 +426,8 @@ export type AppointmentCreateResult = z.infer<typeof appointmentCreateResultSche
 
 /** Who sessions can be booked for: active staff with a Clockify user, by name. */
 export const createOptionsSchema = z.object({
+  /** The "Make sessions ahead" job is switched on: weekly sessions keep being made after the first weeks. */
+  autoSessionsOn: z.boolean(),
   /** bookingStatus: not_bookable staff are only offered when searched for. */
   /** workSettings: Clinic, In-home…; the picker sorts those who work in the service's setting first. */
   staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), workspaceId: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), workSettings: z.array(z.enum(WORK_SETTINGS)) })),

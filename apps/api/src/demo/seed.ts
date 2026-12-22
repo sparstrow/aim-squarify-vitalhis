@@ -63,6 +63,9 @@ const ownerId = await createUser(db, { email, name: 'Dev Owner', role: 'owner', 
   if (hash) await q(`UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id`, [hash, ownerId]);
 }
 
+// A made-up second owner, for scripts and tools that take the screenshots. The demo database is local only.
+await createUser(db, { email: 'demo@example.test', name: 'Demo Manager', role: 'owner', password: 'demo-clinic-local' }, { userId: null, via: 'cli' });
+
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
 await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
@@ -445,7 +448,7 @@ for (const r of standingRows) {
 await q(`UPDATE staff_availability_schedules SET locked_until = ends_on WHERE label = 'This term' RETURNING id`);
 await q(`UPDATE staff SET user_id = $1 WHERE id = $2 RETURNING id`, [ownerId, staff['Omar Haddad']!.id]);
 const omarFrom = addDays(nextMonday, 14);
-// Booked in one go with "Repeats weekly": one recurring series (the repeat symbol, docs/recurring-appointments).
+// Booked in one go before weekly bookings made standing sessions: an old series, which "Add to standing sessions" turns into one.
 const imSeries = String(await one(`SELECT gen_random_uuid() AS id`));
 for (let w = 2; w <= 5; w++)
   for (const wd of [1, 3]) {

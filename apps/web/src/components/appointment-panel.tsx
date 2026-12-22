@@ -57,6 +57,7 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { AvailabilityWarning } from '@/components/calendar/availability-warning';
 import { SessionWarningsSection } from '@/components/session-warnings';
 import { DeleteSessionDialog } from '@/components/bulk-delete-dialog';
+import { AddStandingDialog } from '@/components/add-standing-dialog';
 import { RecurringMark, ScopeDialog, showScopeResult, useScopeState, useSeries } from '@/components/series-scope';
 import { SessionStatusBadge, StatusSelect, statusPreviewMessage } from '@/components/session-status';
 import { narrowServices } from '@/lib/service-therapists';
@@ -837,6 +838,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
   const canDelete = useCan('appointments.delete');
   const canPlan = useCan('schedule.plan');
   const [deleting, setDeleting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const detail = useQuery(detailQuery(id));
   const a = detail.data;
 
@@ -890,9 +892,20 @@ export function AppointmentDetailsPane({ id, onClose, onEdit }: { id: string; on
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
               <Repeat className="size-3.5" aria-hidden="true" />
               <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Part of a recurring series">
-                Part of a recurring series
+                {a.recurring === 'standing' ? 'Part of a standing session' : 'Part of a recurring series'}
               </HelpTarget>
             </p>
+          )}
+          {canPlan && a.recurring !== 'standing' && a.projectId && a.taskId && a.endAt && (
+            <div className="mt-3">
+              <HelpTarget help={APPOINTMENTS_HELP.addStanding}>
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                  <Repeat aria-hidden="true" />
+                  Add to standing sessions
+                </Button>
+              </HelpTarget>
+              <AddStandingDialog id={a.id} open={adding} onClose={() => setAdding(false)} />
+            </div>
           )}
           {a.assistantMissing && (
             <div className="mt-3 flex items-center">

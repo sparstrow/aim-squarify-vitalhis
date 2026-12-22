@@ -63,7 +63,7 @@ const shortDate = (iso: string) =>
     day: 'numeric',
     year: 'numeric',
   }).format(dateOf(iso));
-const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
+export const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
 const dayShort = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2024, 0, w));
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m: number) =>

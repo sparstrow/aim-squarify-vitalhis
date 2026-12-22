@@ -59,7 +59,7 @@ export function showScopeResult(r: ScopeResult, verb: 'changed' | 'deleted') {
 
 const MARK_TEXT: Record<SeriesKind, string> = {
   booked: 'Part of a recurring series',
-  standing: 'Part of a recurring series (made from a standing session)',
+  standing: 'Repeats every week (standing session)',
 };
 
 /** The small muted repeat symbol after a client's name, with what it means on hover or focus. */
@@ -152,7 +152,7 @@ export interface ScopeChoice {
   ids: string[];
 }
 
-/** This event / This and following events / All events / Choose events, with the list when choosing. */
+/** This event / This and following events / All events / Selected appointments, with the list when choosing. */
 export function ScopePicker({
   series,
   scope,
@@ -189,7 +189,7 @@ export function ScopePicker({
       label: 'All events',
       note: `Every occurrence in the series that hasn’t happened yet${upcoming ? `: ${upcoming} more session${upcoming === 1 ? '' : 's'}` : ''}.${standing ? (mode === 'delete' ? ' The standing session ends today.' : ' The standing session changes from today.') : ''}`,
     },
-    { value: 'chosen', label: 'Choose events', note: `Tick the occurrences to ${mode === 'delete' ? 'delete' : 'change'}.${standing ? ' The standing session stays as it is.' : ''}` },
+    { value: 'chosen', label: 'Selected appointments', note: `Pick the dates to ${mode === 'delete' ? 'delete' : 'change'}.${standing ? ' The standing session stays as it is.' : ''}` },
   ];
   return (
     <fieldset className="space-y-2" disabled={disabled}>

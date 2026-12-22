@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
+  addStandingSchema,
   appointmentBulkDeleteSchema,
   appointmentScopeSchema,
   seriesPreviewQuerySchema,
@@ -54,6 +55,7 @@ import { clientExcluded, isExcludedInClockify } from '../lib/exclusions.ts';
 import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '../lib/gender-rule.ts';
 import { createStandingScope } from './standing-scope.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
+import { addStanding, autoSessionsOn, previewAddStanding, startBookedStanding } from '../lib/add-standing.ts';
 
 /**
  * Viewing one session, and editing it. Edits are written to Clockify first (it is the system of
@@ -682,6 +684,14 @@ export async function appointmentEditRoutes(
     scoped.preview(req, idParams.parse(req.params).id, seriesPreviewQuerySchema.parse(req.body)),
   );
 
+  // "Add to standing sessions": what it would do (checked, nothing saved), then doing it. Nothing is written to Clockify.
+  app.post('/api/appointments/:id/standing-preview', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) =>
+    previewAddStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body).endsOn),
+  );
+  app.post('/api/appointments/:id/standing', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) =>
+    addStanding(db, config, req, idParams.parse(req.params).id, addStandingSchema.parse(req.body).endsOn),
+  );
+
   app.post('/api/standing-sessions/made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => scoped.madeList(req, standingMadeQuerySchema.parse(req.body)));
   app.post('/api/standing-sessions/apply-made', { preHandler: requirePermission(db, 'schedule.plan') }, async (req) => {
     needClockify();
@@ -929,6 +939,7 @@ export async function appointmentEditRoutes(
       [config.clockify.workspaceIds],
     );
     const body: CreateOptions = {
+      autoSessionsOn: await autoSessionsOn(db),
       staff: rows.map((r) => ({ id: r.id, name: r.name, workspaceId: r.workspace_id, bookingStatus: r.booking_status, workSettings: r.work_settings })),
       workspaceIds: config.clockify.workspaceIds,
     };
@@ -1028,6 +1039,7 @@ export async function appointmentEditRoutes(
 
   app.post('/api/appointments', { preHandler: requirePermission(db, 'appointments.create') }, async (req) => {
     const c = appointmentCreateSchema.parse(req.body);
+    if (c.standing) await requirePermission(db, 'schedule.plan')(req);
     needBillable(req, c.billable);
     needStatusField(c.status);
     const billable = c.billable ?? true;
@@ -1084,8 +1096,10 @@ export async function appointmentEditRoutes(
     if (status && config.clockify.statusFieldId) customFields.push({ customFieldId: config.clockify.statusFieldId, value: status });
 
     const bulk = c.sessions.length > 1;
-    // A weekly series: every session booked here shares one series id, so a later edit can reach the others.
-    const seriesId = bulk ? randomUUID() : null;
+    // "Repeats weekly": a standing session per weekday, which these first sessions join.
+    const standing = c.standing ? await startBookedStanding(db, config, req, { ...c, standing: c.standing, workspaceId: ws, serviceName: task.name, location, room }) : null;
+    // Several sessions without a standing session share one series id, so a later edit can reach the others.
+    const seriesId = bulk && !standing ? randomUUID() : null;
     const results: AppointmentCreateResult['results'] = c.sessions.map((s) => ({ start: s.start, status: 'failed' as const }));
     const fail = async (i: number, status: 'skipped' | 'failed', code: string, message: string) => {
       results[i] = { start: c.sessions[i]!.start, status, code, message };
@@ -1130,9 +1144,15 @@ export async function appointmentEditRoutes(
           room,
           customFields,
           status,
-          ...(seriesId ? { onCreated: (created: ApiEntry) => linkBooked(db, ws, created.id, seriesId, req.auth!.user.id) } : {}),
-          auditMetadata: bulk ? { bulk: true, seriesId } : undefined,
+          ...(standing
+            ? { onCreated: (created: ApiEntry) => standing.join(created.id, spans[i]!.date) }
+            : seriesId
+              ? { onCreated: (created: ApiEntry) => linkBooked(db, ws, created.id, seriesId, req.auth!.user.id) }
+              : {}),
+          auditMetadata: bulk ? { bulk: true, ...(standing ? { standing: true } : { seriesId }) } : undefined,
         });
+        // Already booked at that time: it becomes one of the standing session's appointments.
+        if (res.status === 'duplicate' && standing) await standing.join(res.entry.clockifyId, spans[i]!.date);
         if (res.status === 'duplicate') return fail(i, 'skipped', 'duplicate', res.message);
         if (res.status === 'failed') return fail(i, 'failed', res.code, res.message);
         results[i] = { start: c.sessions[i]!.start, status: 'created', id: res.id };
@@ -1141,6 +1161,8 @@ export async function appointmentEditRoutes(
 
     const count = (s: (typeof results)[number]['status']) => results.filter((r) => r.status === s).length;
     const body: AppointmentCreateResult = { results, created: count('created'), skipped: count('skipped'), failed: count('failed') };
+    // Nothing booked, joined or possibly booked: take the standing sessions back.
+    if (standing && !body.created && !results.some((r) => r.code === 'duplicate' || r.code === 'unconfirmed')) await standing.undo();
     if (bulk) {
       await writeAudit(db, {
         ...auditContext(req),
@@ -1148,7 +1170,7 @@ export async function appointmentEditRoutes(
         outcome: body.created ? 'success' : 'failure',
         entityType: 'staff',
         entityId: staff.id,
-        metadata: { requested: c.sessions.length, created: body.created, skipped: body.skipped, failed: body.failed, seriesId },
+        metadata: { requested: c.sessions.length, created: body.created, skipped: body.skipped, failed: body.failed, ...(standing ? { standingSessions: standing.ids.length } : { seriesId }) },
       });
     }
     // Unconfirmed ones may exist in Clockify: the sync brings them in either way.

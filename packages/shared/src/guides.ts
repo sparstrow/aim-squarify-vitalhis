@@ -776,14 +776,14 @@ export const GUIDES: Guide[] = [
     prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from standing sessions.' }],
     steps: [
       {
-        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which events to change (see “Change or delete a recurring series” for the dialog and the check under it).',
-        shot: { src: 'recurring-dialog.png', caption: 'This event, This and following events, All events, or Choose events.' },
+        text: 'Open the session, click Edit and make the change: day, time, length, service, location, room, status or therapist. Click Save. For a session made from a standing session the app asks which events to change (see “Repeat a session every week, and change or delete the series” for the dialog and the check under it).',
+        shot: { src: 'recurring-dialog.png', caption: 'This event, This and following events, All events, or Selected appointments.' },
       },
       {
         text: 'This event changes just this one: right for a one-off cancellation or a day off. This and following events changes every later session already made and the client’s standing session from this date, so the weeks not made yet follow too: right when a therapist leaves or a time changes for good. All events also reaches the earlier ones still to come, and changes the standing session from today.',
       },
       {
-        text: 'Choose events lists the sessions still to come; tick the ones to change (for example the weeks a therapist is away). The standing session stays as it is.',
+        text: 'Selected appointments lists the dates still to come; tick the ones to change (for example the weeks a therapist is away), and the same change is made to each. The standing session stays as it is.',
         shot: { src: 'recurring-choose.png', caption: 'Two sessions ticked.' },
       },
       {
@@ -805,18 +805,30 @@ export const GUIDES: Guide[] = [
   {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
-    title: 'Change or delete a recurring series',
+    title: 'Repeat a session every week, and change or delete the series',
     summary:
-      'Sessions booked with “Repeats weekly”, and sessions made from a standing session, are one recurring series. They show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, or all events, and checks the sessions it reaches before you save.',
-    who: 'Anyone who can edit or delete sessions. A series made from a standing session also needs Plan schedules.',
-    prereqs: [{ text: 'The series must be booked with “Repeats weekly” in New session (or made from a standing session). Sessions booked one by one aren’t linked.' }],
+      'A weekly session is a standing session: the app books it for the coming weeks and keeps adding more. Its sessions show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, all events, or the appointments you select, and checks the sessions it reaches before you save.',
+    who: 'Scheduling team, admins and owners (Plan schedules, with the right to book, edit or delete sessions)',
+    prereqs: [{ guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for the later weeks to be booked by themselves.' }],
     steps: [
+      {
+        text: 'To book a weekly session, open New session, fill it in and switch on Repeats weekly. Pick the days, and whether it keeps going or ends. Each day becomes a standing session; the first weeks are booked now and Make sessions ahead adds the rest.',
+        shot: { src: 'repeat-weekly.png', caption: 'Repeats weekly in New session.' },
+      },
+      {
+        text: 'To make a session you already have repeat, open it and click Add to standing sessions. The button is there on every client session that isn’t part of one yet.',
+        shot: { src: 'add-standing-button.png', caption: 'A one-off session.' },
+      },
+      {
+        text: 'Check what will repeat, which booked appointments join it and what to look at in the coming weeks. Add an Until date if it should stop. Then click Add.',
+        shot: { src: 'add-standing-dialog.png', caption: 'The confirmation, with one thing to check.' },
+      },
       {
         text: 'Find the series on Appointments: a small repeat symbol after the client’s name means the session is part of a recurring series. Hover it to see what it means.',
         shot: { src: 'recurring-table.png', caption: 'The repeat symbol after the client’s name.' },
       },
       {
-        text: 'Open a session. The details say “Part of a recurring series”.',
+        text: 'Open a session. The details say “Part of a standing session”.',
         shot: { src: 'recurring-details.png', caption: 'The session details of one occurrence.' },
       },
       {
@@ -824,8 +836,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-phone.png', caption: 'A session of a series on a phone.' },
       },
       {
-        text: 'Click Edit, make the change (for example a new start time) and click Save changes. The app asks “Edit recurring appointment”: This event (only this occurrence, the default), This and following events, All events, or Choose events.',
-        shot: { src: 'recurring-dialog.png', caption: 'This and following events: 7 sessions will be changed.' },
+        text: 'Click Edit, make the change (for example a new start time) and click Save changes. The app asks “Edit recurring appointment”: This event (only this occurrence, the default), This and following events, All events, or Selected appointments.',
+        shot: { src: 'recurring-dialog.png', caption: 'This and following events: the dialog says how many sessions will be changed.' },
       },
       {
         text: 'Under the choices the app says how many sessions will be changed and calls out the risky ones: inside the notice hours (a late change for the family), locked in Clockify, or on a day the clinic is closed (those two are refused). Click Continue to save, or Cancel to go back to the form.',
@@ -836,7 +848,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'recurring-delete.png', caption: 'Deleting this and the following events.' },
       },
       {
-        text: 'Choose events lists the occurrences still to come; tick the ones to change or delete.',
+        text: 'Selected appointments lists the dates still to come; tick the ones to change or delete. The same change (time, therapist, room…) is made to each.',
         shot: { src: 'recurring-choose.png', caption: 'Two occurrences ticked.' },
       },
     ],
@@ -846,7 +858,12 @@ export const GUIDES: Guide[] = [
       { when: 'One session can’t be changed in Clockify', shows: 'The others still change; the message says how many failed and why, for example “6 sessions changed, 1 failed: locked in Clockify.”' },
       { when: 'You change the therapist', shows: 'Each session is created again for the new therapist and the old one deleted; it stays in the series. It needs the rights to book and delete sessions.' },
       { when: 'You move the session to another client', shows: 'No question: only this session changes.' },
-      { when: 'The series was made from a standing session', shows: 'This and following events also changes the standing session from this date, All events from today, so the weeks not made yet follow. You need Plan schedules to see the question.' },
+      { when: 'You leave a date out when booking', shows: 'It stays out: the weekly job never makes it.' },
+      { when: 'The client already has that standing session', shows: 'The appointment joins it; no second one is made.' },
+      { when: 'Make sessions ahead is switched off', shows: 'The form and the pop-up warn that later weeks won’t be booked until it is switched on.' },
+      { when: 'The client doesn’t take the service, or a rule forbids the therapist', shows: 'The pop-up says why, and nothing is added.' },
+      { when: 'You can’t plan schedules', shows: 'You can book and change single sessions, but not repeat them or add them to standing sessions.' },
+      { when: 'You change a series', shows: 'This and following events also changes the standing session from this date, All events from today, so the weeks not made yet follow. You need Plan schedules to see the question.' },
     ],
   },
   {

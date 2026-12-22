@@ -139,11 +139,15 @@ export async function fillWeek(
 ): Promise<FillCounts> {
   const closedDays = await loadClosedDays(tx, week.weekStart, addDaysIso(week.weekStart, 6));
   const params: unknown[] = [week.weekStart, config.timeZone, config.clockify.workspaceIds, ...(source === 'draft' ? [opts.copyFrom] : [])];
-  let only = '';
+  // A session joined to its standing session outside any week, or a date left out when it was booked
+  // (lib/add-standing.ts): that week has it already.
+  const only = [
+    `NOT EXISTS (SELECT 1 FROM draft_sessions l WHERE l.week_id IS NULL AND l.standing_session_id = cand.standing_session_id AND l.on_date BETWEEN $1::date AND $1::date + 6)`,
+  ];
   if (opts.topUp) {
     params.push(week.id);
     // A standing session falls on one day a week, so one row of it in the week (of any state) is enough.
-    only = `WHERE NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid AND x.standing_session_id = cand.standing_session_id)`;
+    only.push(`NOT EXISTS (SELECT 1 FROM draft_sessions x WHERE x.week_id = $${params.length}::uuid AND x.standing_session_id = cand.standing_session_id)`);
   }
   const { rows: cands } = await tx.query<{
     standing_session_id: string | null;
@@ -183,7 +187,7 @@ export async function fillWeek(
                WHERE h.client_id = cand.client_id AND h.service_id = cand.service_id AND h.deleted_at IS NULL
                  AND (h.on_hold OR cand.on_date > h.ended_on)
             ) AS away
-       FROM cand ${only}`,
+       FROM cand WHERE ${only.join(' AND ')}`,
     params,
   );
   const counts: FillCounts = { created: 0, linked: 0, away: 0, closed: 0 };

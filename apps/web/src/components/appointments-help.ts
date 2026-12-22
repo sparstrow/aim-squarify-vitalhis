@@ -78,17 +78,22 @@ export const APPOINTMENTS_HELP = {
   },
   recurring: {
     title: 'Recurring series',
-    body: 'The repeat symbol after a client’s name means the session is one of a weekly series: booked with “Repeats weekly”, or made from the client’s standing session.',
-    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, or all events of the series. Sessions that already happened are never changed that way.',
+    body: 'The repeat symbol after a client’s name means the session repeats every week: it is part of the client’s standing session.',
+    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, all events, or the dates you select. Sessions that already happened are never changed that way.',
+  },
+  addStanding: {
+    title: 'Add to standing sessions',
+    body: 'Makes this appointment repeat every week as one of the client’s standing sessions. You see what will happen and confirm first.',
+    note: 'Appointments already booked at the same weekly time join it. The weekly job books the weeks after that.',
   },
   repeatDays: {
     title: 'Repeats weekly: days',
-    body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',
-    note: 'Weekly only, up to 104 sessions and never more than two years ahead.',
+    body: 'Each day becomes a standing session for the client, from the date above. The first weeks are listed below and booked now; any one can be left out, for example a holiday.',
+    note: 'Make sessions ahead books the later weeks. The client must have the service on their profile.',
   },
   repeatEnds: {
     title: 'How the series ends',
-    body: 'End the series after a set number of sessions, or on a last day. The list below shows exactly which sessions will be booked.',
+    body: 'Keep going until someone ends the standing session, or stop after a set number of sessions or on a last day.',
   },
   sessionList: {
     title: 'Sessions to book',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BULK_EDIT_MAX, SERIES_KINDS } from './appointments.ts';
+import { draftWarningSchema, standingWarningSchema } from './schedule.ts';
 
 /**
  * Changing a session that is one of a recurring series: made from a standing session (by the "Make
@@ -139,3 +140,39 @@ export const standingApplyMadeSchema = z.object({
   entryIds: z.array(z.string().uuid()).min(1).max(BULK_EDIT_MAX),
 });
 export type StandingApplyMade = z.input<typeof standingApplyMadeSchema>;
+
+// ─── "Add to standing sessions": an appointment that isn't part of one ───
+
+/** `POST /api/appointments/:id/standing-preview` and `POST /api/appointments/:id/standing`. */
+export const addStandingSchema = z.object({
+  /** Last date it repeats (YYYY-MM-DD), or null to keep going. Not used when the standing session already exists. */
+  endsOn: z.iso.date().nullable(),
+});
+export type AddStanding = z.input<typeof addStandingSchema>;
+
+export const addStandingPreviewSchema = z.object({
+  serviceName: z.string(),
+  staffName: z.string(),
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int(),
+  start: z.string(),
+  minutes: z.number().int(),
+  location: z.string().nullable(),
+  room: z.string().nullable(),
+  startsOn: z.string(),
+  endsOn: z.string().nullable(),
+  /** The client already has this standing session: the appointments join it and nothing new is made. */
+  existing: z.boolean(),
+  /** Appointments already booked at this weekly time that become part of it (this one included). */
+  joined: z.array(z.object({ id: z.string().uuid(), date: z.string(), isThis: z.boolean() })),
+  /** The standing session's own checks. */
+  warnings: z.array(standingWarningSchema),
+  /** Dates in the weeks "Make sessions ahead" looks at that have no appointment yet, each checked against what is booked. */
+  upcoming: z.array(z.object({ date: z.string(), warnings: z.array(draftWarningSchema) })),
+  /** The "Make sessions ahead" job is switched on. */
+  autoSessionsOn: z.boolean(),
+});
+export type AddStandingPreview = z.infer<typeof addStandingPreviewSchema>;
+
+export const addStandingResultSchema = z.object({ standingSessionId: z.string().uuid(), existing: z.boolean(), joined: z.number().int() });
+export type AddStandingResult = z.infer<typeof addStandingResultSchema>;

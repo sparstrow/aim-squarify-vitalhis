@@ -129,6 +129,20 @@ export async function updateStandingSession(
   return true;
 }
 
+/** Add a standing session to a client (inside a transaction that locked the client). Refuses a service the client doesn't take and a therapist who can't be booked. */
+export async function createStandingSession(tx: DbClient, req: FastifyRequest, client: AgreedClient, input: Input, auditExtra: Record<string, unknown> = {}): Promise<string> {
+  if (!(await clientTakes(tx, client.id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
+  await checkStaff(tx, client, input.staffId, null);
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
+    [client.id, ...values(input), req.auth!.user.id],
+  );
+  const id = rows[0]!.id;
+  await audit(req, tx, 'client.standing_session_created', client.id, { standingSessionId: id, serviceId: input.serviceId, staffId: input.staffId, ...auditExtra });
+  return id;
+}
+
 /** Soft-delete one standing session of a client (inside a transaction). */
 export async function deleteStandingSession(tx: DbClient, req: FastifyRequest, clientId: string, standingId: string, auditExtra: Record<string, unknown> = {}) {
   const { rowCount } = await tx.query(
@@ -147,18 +161,7 @@ export async function standingSessionRoutes(app: FastifyInstance, { config, db }
     const input = standingSessionInputSchema.parse(req.body);
     const result = await withTransaction(db, async (tx) => {
       const client = await findClient(tx, config, id, true);
-      if (!(await clientTakes(tx, id, input.serviceId))) throw new HttpError(400, 'service_not_taken', 'Pick one of the services this client takes.');
-      await checkStaff(tx, client, input.staffId, null);
-      const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, location, room, starts_on, ends_on, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5::time, $6, $7, $8, $9, $10, $11, $11) RETURNING id`,
-        [id, ...values(input), req.auth!.user.id],
-      );
-      await audit(req, tx, 'client.standing_session_created', id, {
-        standingSessionId: rows[0]!.id,
-        serviceId: input.serviceId,
-        staffId: input.staffId,
-      });
+      await createStandingSession(tx, req, client, input);
       return loadSchedule(tx, config, client);
     });
     return reply.code(201).send(result);
