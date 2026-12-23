@@ -397,7 +397,7 @@ describe('weekly goals and when a client can come', () => {
     await use('change_client_availability', { clientId, add: [{ weekday: 4, start: '09:00', end: '12:00' }] });
     expect(await use('change_client_availability', { clientId, change: [{ availabilityId: w.id, endsOn: dayAt(90) }] })).toMatchObject({
       saved: false,
-      warnings: ['Standing sessions that would be outside when the client can come: 1'],
+      warnings: ['Recurring sessions that would be outside when the client can come: 1'],
     });
   });
 });
@@ -484,7 +484,7 @@ describe('therapists’ hours', () => {
     expect(await use('add_standing_session', { clientId, serviceId: service, staffId, weekday, start: '10:00', minutes: 60, startsOn: dayAt(1) })).toEqual({ saved: true });
     expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(30), hours: week('12:00', '18:00') })).toMatchObject({
       saved: true,
-      warnings: ['Standing sessions outside the new hours: 1'],
+      warnings: ['Recurring sessions outside the new hours: 1'],
     });
     const { rows } = await t.db.query(`SELECT ends_on FROM standing_sessions WHERE deleted_at IS NULL`);
     expect(rows).toEqual([{ ends_on: null }]);

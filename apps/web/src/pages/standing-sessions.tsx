@@ -595,7 +595,7 @@ export function StandingSessionsPage() {
   // On phones, day and time come first among a card's details.
   const cardColumns = [...frozen.ordered].sort((a, b) => Number(b.key === 'day' || b.key === 'time') - Number(a.key === 'day' || a.key === 'time'));
 
-  const rowLabel = (s: StandingListRow) => `${dayName(s.weekday)} ${standingTimeText(s)} standing session`;
+  const rowLabel = (s: StandingListRow) => `${dayName(s.weekday)} ${standingTimeText(s)} recurring session`;
 
   const renderDataRow = (s: StandingListRow) => {
     const isSelected = selected.has(s.id);
@@ -654,13 +654,13 @@ export function StandingSessionsPage() {
 
   const addButton = (
     <Button size="sm" onClick={() => setForm({ row: null })}>
-      <Plus aria-hidden="true" /> New standing session
+      <Plus aria-hidden="true" /> New recurring session
     </Button>
   );
 
   return (
     <>
-      <PageHeader title="Standing sessions" help={STANDING_HELP.page} description="The regular weekly sessions each client is normally booked for." actions={addButton} />
+      <PageHeader title="Weekly recurring sessions" help={STANDING_HELP.page} description="The regular weekly sessions each client is normally booked for." actions={addButton} />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -681,7 +681,7 @@ export function StandingSessionsPage() {
           <div className="flex w-full items-center gap-1 md:contents">
           <div className="relative min-w-0 flex-1 md:w-52 md:flex-none">
             <Label htmlFor="standing-search" className="sr-only">
-              Search standing sessions
+              Search recurring sessions
             </Label>
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
@@ -720,7 +720,7 @@ export function StandingSessionsPage() {
             onDraftChange={setDraftFilter}
             previewCount={previewQuery.data?.summary.count ?? null}
             previewLoading={previewQuery.isFetching}
-            resultNoun="standing sessions"
+            resultNoun="recurring sessions"
             triggerBadgeCount={advancedBadgeCount}
           />
 
@@ -808,7 +808,7 @@ export function StandingSessionsPage() {
               groupByLabels={GROUP_BY_LABELS}
               tabLabels={TAB_LABELS}
               defaultColumnCount={prefs.defaultColumns.length}
-              fallbackLabel="Current standing sessions"
+              fallbackLabel="Current recurring sessions"
               open={viewsOpen}
               onOpenChange={setViewsOpen}
             />
@@ -847,7 +847,7 @@ export function StandingSessionsPage() {
         />
 
         {picked.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected standing sessions">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-primary/[0.05] px-3 py-1.5" role="toolbar" aria-label="Selected recurring sessions">
             <span className="text-xs font-medium tabular-nums" aria-live="polite">
               {picked.length.toLocaleString()} selected
             </span>
@@ -871,7 +871,7 @@ export function StandingSessionsPage() {
           hasAnyFilter ? (
             <EmptyState
               icon={<Repeat />}
-              title="No standing sessions found"
+              title="No recurring sessions found"
               action={
                 <Button variant="outline" size="sm" onClick={clearAllFilters}>
                   <X aria-hidden="true" /> Clear filters
@@ -882,14 +882,14 @@ export function StandingSessionsPage() {
             </EmptyState>
           ) : tab === 'to_check' ? (
             <EmptyState icon={<Check />} title="Nothing to check">
-              No current standing session has a warning.
+              No current recurring session has a warning.
             </EmptyState>
           ) : tab === 'ended' ? (
             <EmptyState icon={<Repeat />} title="None have ended">
-              Standing sessions past their Until date show here.
+              Recurring sessions past their Until date show here.
             </EmptyState>
           ) : (
-            <EmptyState icon={<Repeat />} title={tab === 'all' ? 'No standing sessions yet' : 'No current standing sessions'} action={addButton}>
+            <EmptyState icon={<Repeat />} title={tab === 'all' ? 'No recurring sessions yet' : 'No current recurring sessions'} action={addButton}>
               Add how each client is normally booked, one weekly session at a time.
             </EmptyState>
           )
@@ -899,7 +899,7 @@ export function StandingSessionsPage() {
             <Card ref={tableCardRef} className="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden py-0 max-md:self-start">
               {phone ? (
                 <RowCards
-                  label="Standing sessions"
+                  label="Recurring sessions"
                   rows={rows}
                   loading={query.isPending}
                   groups={renderedGroups?.map((g) => ({
@@ -934,7 +934,7 @@ export function StandingSessionsPage() {
                       className="z-30 h-auto bg-muted px-2.5 py-0"
                     >
                       <Checkbox
-                        aria-label="Select all standing sessions on this page"
+                        aria-label="Select all recurring sessions on this page"
                         checked={allPicked ? true : picked.length ? 'indeterminate' : false}
                         onCheckedChange={toggleSelectAll}
                         disabled={!rows.length || query.isPlaceholderData}
@@ -1021,7 +1021,7 @@ export function StandingSessionsPage() {
                   page={page}
                   pageSize={pageSize}
                   total={summary.count}
-                  noun={['standing session', 'standing sessions']}
+                  noun={['recurring session', 'recurring sessions']}
                   summaryText={`${formatHours(summary.minutes * 60)} a week`}
                   onPage={setPage}
                   onPageSize={setPageSize}
@@ -1063,9 +1063,9 @@ export function StandingSessionsPage() {
         <ExportDialog
           open={exportOpen}
           onOpenChange={setExportOpen}
-          title="Export standing sessions"
-          subtitle={savedViews.find((v) => v.id === activeViewId)?.name ?? `${TAB_LABELS[tab]} standing sessions`}
-          noun={['standing session', 'standing sessions']}
+          title="Export recurring sessions"
+          subtitle={savedViews.find((v) => v.id === activeViewId)?.name ?? `${TAB_LABELS[tab]} recurring sessions`}
+          noun={['recurring session', 'recurring sessions']}
           scopes={exportScopes}
           columns={exportColumns}
           filenamePrefix="standing-sessions"

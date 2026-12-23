@@ -90,7 +90,7 @@ async function withSessions(q: DbClient, staff: CaseloadStaff, today: string, ti
      SELECT client_id AS "clientId", client_name AS "clientName", care_status AS "careStatus", service_id AS "serviceId", service_name AS "serviceName",
             array_agg(DISTINCT ($3::date - 1 - d) / 7) FILTER (WHERE type IS DISTINCT FROM 'coverage' AND d < $3::date AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}) AS weeks,
             coalesce(bool_or(type IS DISTINCT FROM 'coverage' AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}), false) AS own,
-            -- Marked Standing in Clockify with no standing session here. A linked one is read from its standing session, which may have ended.
+            -- Marked Standing in Clockify with no recurring session here. A linked one is read from its recurring session, which may have ended.
             coalesce(bool_or(type = 'standing' AND NOT linked AND d >= $3::date - ${REGULAR_WEEKS_OF * 7}), false) AS typed_standing,
             to_char(max(d) FILTER (WHERE d < $3::date), 'YYYY-MM-DD') AS last_on, to_char(min(d) FILTER (WHERE d >= $3::date AND NOT cancelled), 'YYYY-MM-DD') AS next_on,
             count(*) FILTER (WHERE type = 'coverage' AND NOT cancelled AND start_at < now())::int AS covers,
@@ -162,7 +162,7 @@ async function checkItems(q: DbClient, staff: CaseloadStaff, from: string, today
   if (items.some((i) => i.toStaffId === staff.id)) throw new HttpError(400, 'same_therapist', 'Pick someone else to take over.');
   const { rows } = await q.query<{ i: number; listed: boolean; offers: boolean; excluded: boolean; gender: boolean; leaves: boolean }>(
     `SELECT u.i::int AS i,
-            -- Listed from that day, or seen by them (a standing session or sessions lately) without being listed.
+            -- Listed from that day, or seen by them (a recurring session or sessions lately) without being listed.
             (EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service AND (k.ends_on IS NULL OR k.ends_on >= $3::date))
              OR (NOT EXISTS (SELECT 1 FROM ${ROWS_FROM} AND k.client_id = u.client AND k.service_id = u.service)
                  AND EXISTS (SELECT 1 FROM clients c JOIN client_services cs ON cs.client_id = c.id AND cs.service_id = u.service AND cs.deleted_at IS NULL JOIN services sv ON sv.id = u.service

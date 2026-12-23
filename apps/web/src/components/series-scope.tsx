@@ -58,8 +58,8 @@ export function showScopeResult(r: ScopeResult, verb: 'changed' | 'deleted') {
 }
 
 export const MARK_TEXT: Record<SeriesKind, string> = {
-  booked: 'Part of a recurring series',
-  standing: 'Repeats every week (standing session)',
+  booked: 'Part of a weekly series booked together',
+  standing: 'Repeats every week (recurring session)',
 };
 
 /** The small muted repeat symbol after a client's name, with what it means on hover or focus. */
@@ -178,18 +178,18 @@ export function ScopePicker({
     return { later: self ? others.filter((s) => at(s) > at(self)).length : 0, upcoming: others.length };
   }, [series]);
   const options: { value: EditScope; label: string; note: string }[] = [
-    { value: 'one', label: 'This event', note: standing ? 'Only this occurrence. The client’s standing session stays as it is.' : 'Only this occurrence.' },
+    { value: 'one', label: 'This event', note: standing ? 'Only this occurrence. The client’s recurring session stays as it is.' : 'Only this occurrence.' },
     {
       value: 'following',
       label: 'This and following events',
-      note: `This occurrence and every one after it${later ? `: ${later} more session${later === 1 ? '' : 's'}` : ''}.${standing ? (mode === 'delete' ? ' The standing session ends here.' : ' The standing session changes from this date.') : ''}`,
+      note: `This occurrence and every one after it${later ? `: ${later} more session${later === 1 ? '' : 's'}` : ''}.${standing ? (mode === 'delete' ? ' The recurring session ends here.' : ' The recurring session changes from this date.') : ''}`,
     },
     {
       value: 'all',
       label: 'All events',
-      note: `Every occurrence in the series that hasn’t happened yet${upcoming ? `: ${upcoming} more session${upcoming === 1 ? '' : 's'}` : ''}.${standing ? (mode === 'delete' ? ' The standing session ends today.' : ' The standing session changes from today.') : ''}`,
+      note: `Every occurrence in the series that hasn’t happened yet${upcoming ? `: ${upcoming} more session${upcoming === 1 ? '' : 's'}` : ''}.${standing ? (mode === 'delete' ? ' The recurring session ends today.' : ' The recurring session changes from today.') : ''}`,
     },
-    { value: 'chosen', label: 'Selected appointments', note: `Pick the dates to ${mode === 'delete' ? 'delete' : 'change'}.${standing ? ' The standing session stays as it is.' : ''}` },
+    { value: 'chosen', label: 'Selected appointments', note: `Pick the dates to ${mode === 'delete' ? 'delete' : 'change'}.${standing ? ' The recurring session stays as it is.' : ''}` },
   ];
   return (
     <fieldset className="space-y-2" disabled={disabled}>

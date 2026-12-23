@@ -4,10 +4,10 @@
 Clinic-wide rule: **a male therapist isn't booked with a female client.** A switch on [Settings](../settings/README.md) → Scheduling rules (**No male therapists for female clients**), **on by default**.
 
 - **Gender** (Female, Male or Not set) is set by hand on the client's profile, the staff profile's Overview tab, or for many clients at once in the Clients list's bulk edit. It is never guessed from a name. **Not set = not checked.** Settings counts the people not set and links to them; both lists have a Gender filter.
-- **New pairs are refused**, like the avoid list: booking, editing a session, the therapist assistant, standing sessions, drafts, proposals, programs, *Make sessions ahead*, publishing a draft.
-- **Existing sessions stay and are flagged** "Male therapist with a female client": appointments (details and *Has warnings*), calendar outline, drafts, standing sessions, programs. A draft or standing session with the pair isn't published or made until its therapist is changed.
+- **New pairs are refused**, like the avoid list: booking, editing a session, the therapist assistant, recurring sessions, drafts, proposals, programs, *Make sessions ahead*, publishing a draft.
+- **Existing sessions stay and are flagged** "Male therapist with a female client": appointments (details and *Has warnings*), calendar outline, drafts, recurring sessions, programs. A draft or recurring session with the pair isn't published or made until its therapist is changed.
 - **Easier scheduling:** with a female client picked, the booking form moves male therapists to a disabled group at the end; the Slot Finder puts them under *Can't*; proposals never suggest them.
-- **Pop-up before saving:** turning the rule on, setting a therapist to male or a client to female lists the sessions ahead it affects (booked, with those inside the notice hours called out, drafts, standing, programs) and who they're for. Booked sessions can be **kept** or **deleted from Clockify**; the list is checked again before deleting. There is no "cancel" choice: the cancellation statuses mean the *client* cancelled, which would count towards fees.
+- **Pop-up before saving:** turning the rule on, setting a therapist to male or a client to female lists the sessions ahead it affects (booked, with those inside the notice hours called out, drafts, recurring, programs) and who they're for. Booked sessions can be **kept** or **deleted from Clockify**; the list is checked again before deleting. There is no "cancel" choice: the cancellation statuses mean the *client* cancelled, which would count towards fees.
 - Switching the rule off stops the checks; genders are kept.
 
 States: the selects show a saving state and errors as toasts; without the edit permission the gender is read-only.
@@ -27,7 +27,7 @@ States: the selects show a saving state and errors as toasts; without the edit p
 | `POST /api/gender-rule/for-client` `{ projectId }` | `appointments.create` or `appointments.edit` | The therapists the booking form greys out for this client (ids). |
 | `POST /api/clients/bulk-update` `{ gender }` | `clients.edit` | Many clients at once; the result has `flagged`. |
 
-A refused pair is `409 gender_rule` on every booking, standing, draft, proposal and program route. Deleting booked sessions uses the existing `POST /api/appointments/bulk-delete`.
+A refused pair is `409 gender_rule` on every booking, recurring, draft, proposal and program route. Deleting booked sessions uses the existing `POST /api/appointments/bulk-delete`.
 
 ## Access & audit
 - A client's gender is PHI: only returned by routes that need `clients.read`. The booking form gets therapist ids, not the gender.

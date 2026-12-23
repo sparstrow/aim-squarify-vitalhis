@@ -3,38 +3,38 @@
 ## Overview
 Some services belong to one person: a client's **ABA Supervision** is done by their supervisor and nobody else. That is the therapist listed on the service with **Only them** ([client-flags](../client-flags/README.md)). This feature adds what happens when that person changes:
 
-- **Staff profile → Clients tab:** everyone the therapist has a standing session with, has seen in the last 12 weeks, or is listed for, in four groups (below), with who takes over and from when. A service filter shows one service; the **Services** tab links here with its number of regular clients.
+- **Staff profile → Clients tab:** everyone the therapist has a recurring session with, has seen in the last 12 weeks, or is listed for, in four groups (below), with who takes over and from when. A service filter shows one service; the **Services** tab links here with its number of regular clients.
 - **Switch clients:** tick clients, pick the day the new therapist starts, and one therapist for all or one each. The current therapist stays on until the day before. Opened from a last day it starts the day after it.
-- **Entering a last day** says how many clients need someone else (regular, or only them), and how many have no standing session and should be checked, and offers the switch after saving.
+- **Entering a last day** says how many clients need someone else (regular, or only them), and how many have no recurring session and should be checked, and offers the switch after saving.
 - **Ending or removing a service** on the Services tab names its regular clients once saved, and offers the switch from the day after.
 - **When a therapist has left** (inactive, or past their last day) and nobody is set to take over, the client's **Overview** shows a red issue naming the service, who left and when, with **Choose who takes over**. It is also in **Missing info** on the Clients table as *Replacement therapist*.
 
 | Group | Who | Needs a switch |
 |---|---|---|
-| Regular clients | A standing session with this therapist | Yes |
-| No standing session | Sessions in the last 4 weeks or ahead that weren't [coverage](../session-type/README.md), or Only them | Check: add a standing session, or switch them |
+| Regular clients | A recurring session with this therapist | Yes |
+| No recurring session | Sessions in the last 4 weeks or ahead that weren't [coverage](../session-type/README.md), or Only them | Check: add a recurring session, or switch them |
 | Coverage only | Only stood in for someone else; shows how often, the hours, for whom and the last date | No |
 | Listed, no recent sessions | On the client's services, nothing in the last 4 weeks or ahead | Check |
 
 - **Not listed** marks a client the therapist isn't on the services of. Switching them lists the new therapist.
 - A cancelled session still counts as the client's time, but not as coverage given.
-- **Setting:** Settings, Scheduling rules, *Regular without a standing session* (`regular_weeks`, 0–4, **off by default**). On, a client seen in at least that many of the last 4 weeks is regular too. Weeks with a clinic closure aren't held against them.
+- **Setting:** Settings, Scheduling rules, *Regular without a recurring session* (`regular_weeks`, 0–4, **off by default**). On, a client seen in at least that many of the last 4 weeks is regular too. Weeks with a clinic closure aren't held against them.
 
 | Situation | Shows |
 |---|---|
-| A session with the old therapist after the switch day, or with the new one before it | "Client keeps their therapist" on the standing, draft or booked session |
+| A session with the old therapist after the switch day, or with the new one before it | "Client keeps their therapist" on the recurring, draft or booked session |
 | A switch is planned but its day hasn't come | No issue on the client; both names with their dates on the service |
 | The one taking over has left too | The issue again, naming them |
 | The new therapist is on the avoid list, breaks the gender rule, or leaves before the day | Named beside the client; nothing is saved until someone else is picked |
 | Client stopped service, service ended, or the therapist is listed without Only them | No issue |
 
 ### Sessions still planned with the old therapist
-The pop-up lists them per client (booked, how many are inside the notice hours, standing, in drafts) and asks:
+The pop-up lists them per client (booked, how many are inside the notice hours, recurring, in drafts) and asks:
 
-| Choice | Standing and draft sessions | Booked sessions |
+| Choice | Recurring and draft sessions | Booked sessions |
 |---|---|---|
 | Give them to the new therapist (default) | Move, same day and time, and are checked like any other | Stay, flagged |
-| Remove them | Standing sessions end the day before; drafts are removed | Deleted, in Clockify too (needs `appointments.delete`; otherwise they stay, flagged) |
+| Remove them | Recurring sessions end the day before; drafts are removed | Deleted, in Clockify too (needs `appointments.delete`; otherwise they stay, flagged) |
 | Leave them | Stay, flagged | Stay, flagged |
 
 The list is made again when saving, so sessions booked in the meantime are included.

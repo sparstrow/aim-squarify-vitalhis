@@ -4,23 +4,23 @@ import type { HelpMap } from '@/components/help/types';
 export const CASELOAD_HELP = {
   clients: {
     title: 'Clients',
-    body: 'Everyone this therapist has a standing session with, has seen lately, or is listed for on the client’s services. They’re grouped by who would need someone else if this therapist left.',
+    body: 'Everyone this therapist has a recurring session with, has seen lately, or is listed for on the client’s services. They’re grouped by who would need someone else if this therapist left.',
     note: 'Clients who stopped service, and services that have ended, are left out. Not listed means the therapist isn’t on the client’s services: switching the client lists the new one.',
   },
   regular: {
     title: 'Regular clients',
-    body: 'They have a standing session with this therapist. When the setting Regular without a standing session is on (Settings, Scheduling rules), clients seen in enough of the last 4 weeks count too, even without a standing session.',
+    body: 'They have a recurring session with this therapist. When the setting Regular without a recurring session is on (Settings, Scheduling rules), clients seen in enough of the last 4 weeks count too, even without a recurring session.',
     note: 'Coverage never makes a client regular.',
   },
   noStanding: {
-    title: 'No standing session',
-    body: 'They had sessions together in the last 4 weeks, or have some ahead, that weren’t coverage, but there’s no standing session. If it’s a weekly session, add it to the client’s standing sessions and they move to Regular clients.',
+    title: 'No recurring session',
+    body: 'They had sessions together in the last 4 weeks, or have some ahead, that weren’t coverage, but there’s no recurring session. If it’s a weekly session, add it to the client’s recurring sessions and they move to Regular clients.',
     note: 'A cancelled session counts: the time is still theirs. Clients marked Only them are here too, even if they were only covered.',
   },
   coverage: {
     title: 'Coverage only',
     body: 'Every session with them lately was coverage: this therapist stood in for someone else. The count and hours leave out cancelled sessions.',
-    note: 'A session is coverage when its Session type says so, or when it belongs to another therapist’s standing session.',
+    note: 'A session is coverage when its Session type says so, or when it belongs to another therapist’s recurring session.',
   },
   idle: {
     title: 'Listed, no recent sessions',

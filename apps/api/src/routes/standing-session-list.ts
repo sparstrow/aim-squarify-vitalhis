@@ -324,12 +324,12 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
     if (body.scope === 'all') {
       rows = (await match(db, config, body.query, all)).filter((s) => inTab(s, body.query.tab));
       if (rows.length > EXPORT_MAX_ROWS) {
-        throw new HttpError(400, 'export_too_large', `More than ${EXPORT_MAX_ROWS.toLocaleString()} standing sessions match. Narrow your filters and try again.`);
+        throw new HttpError(400, 'export_too_large', `More than ${EXPORT_MAX_ROWS.toLocaleString()} recurring sessions match. Narrow your filters and try again.`);
       }
     } else {
       rows = [...new Set(body.ids)].flatMap((id) => all.get(id) ?? []);
     }
-    const buffer = await buildWorkbook('Standing sessions', exportColumns(body.columns), rows);
+    const buffer = await buildWorkbook('Recurring sessions', exportColumns(body.columns), rows);
     // Audit before sending (fail closed).
     await audit(req, 'standing_sessions.exported', {
       count: rows.length,
@@ -347,7 +347,7 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
       try {
         const done = await withTransaction(db, async (tx) => {
           const { rows } = await tx.query<{ client_id: string }>(`SELECT client_id FROM standing_sessions WHERE id = $1 AND deleted_at IS NULL`, [id]);
-          if (!rows[0]) throw new HttpError(404, 'not_found', 'This standing session no longer exists.');
+          if (!rows[0]) throw new HttpError(404, 'not_found', 'This recurring session no longer exists.');
           return change(tx, await findClient(tx, config, rows[0].client_id, true), id);
         });
         results.push({ id, status: done ? 'done' : 'unchanged' });

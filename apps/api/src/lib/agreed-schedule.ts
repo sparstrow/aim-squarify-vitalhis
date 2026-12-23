@@ -18,6 +18,7 @@ import {
   type ClientGoal,
   type StandingSession,
   type StandingWarning,
+  clashingSessions,
   pairing,
   type DyadSetting,
   type DyadSide,
@@ -243,6 +244,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const settings = await loadClinicSettings(q);
   const travelGap = settings.travelGapMinutes;
   const checks = availabilityChecks(settings);
+  const groupAccounts = new Set(settings.groupStaffIds);
   const placed = (travelGap > 0 || rows.some((r) => r.one_location)) && rows.length
     ? (
         await q.query<{ id: string; staff_id: string; weekday: number; start: number; minutes: number; location: string; starts_on: string; ends_on: string | null }>(
@@ -310,13 +312,14 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const side = (client: string, dyad: DyadSetting | null, service: string, dyadService: boolean, start: number, minutes: number, location: string | null, from: string, to: string | null): DyadSide => ({
         client, dyad, assistant: isAssistantService(service, rules), service, dyadService, start, end: start + minutes, location, from, to,
       });
+      const sameTime = clashingSessions(groupAccounts.has(r.staff_id), r.client_id, r.therapist_others, (o) => o.client);
       const pair = pairing(
         side(r.client_id, r.dyad, r.service_name, r.dyad_allowed, toMin(r.start), r.minutes, r.location, r.starts_on, r.ends_on),
-        r.therapist_others.map((o) => side(o.client, o.dyad, o.service, o.dyadAllowed, o.start, o.minutes, o.location, o.from, o.to)),
+        sameTime.map((o) => side(o.client, o.dyad, o.service, o.dyadAllowed, o.start, o.minutes, o.location, o.from, o.to)),
       );
       if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
       else if (pair) {
-        warnings.push({ kind: 'therapist_clash', count: r.therapist_others.length });
+        warnings.push({ kind: 'therapist_clash', count: sameTime.length });
         if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
       }
       warnings.push(...(grouped.get(r.id) ?? []));

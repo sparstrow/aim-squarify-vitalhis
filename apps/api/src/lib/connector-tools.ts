@@ -293,7 +293,7 @@ async function plannedReasons({ db, config }: ToolContext, clientId: string, sid
   return [
     live > 0 && `Booked sessions ${where}: ${live}`,
     drafts.rows[0]!.n > 0 && `Draft sessions ${where}: ${drafts.rows[0]!.n}`,
-    standing.rows[0]!.n > 0 && `Standing sessions still running ${where}: ${standing.rows[0]!.n}`,
+    standing.rows[0]!.n > 0 && `Recurring sessions still running ${where}: ${standing.rows[0]!.n}`,
   ].filter((x): x is string => !!x);
 }
 
@@ -394,7 +394,7 @@ async function outsideReasons({ db, config }: ToolContext, schedule: AgreedSched
   return [
     live > 0 && `Booked sessions that would be outside when the client can come: ${live}`,
     draft > 0 && `Draft sessions that would be outside when the client can come: ${draft}`,
-    standing > 0 && `Standing sessions that would be outside when the client can come: ${standing}`,
+    standing > 0 && `Recurring sessions that would be outside when the client can come: ${standing}`,
   ].filter((x): x is string => !!x);
 }
 
@@ -413,7 +413,7 @@ const pageOf = (make: (id: string) => string) => (ctx: ToolContext, a: { id: str
 
 const VIEWS = {
   client_profile: { about: 'everything on a client’s profile, with their rates', of: 'client', get: pageOf((x) => `/api/clients/${x}`) },
-  client_schedule: { about: 'a client’s weekly goals, standing sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
+  client_schedule: { about: 'a client’s weekly goals, recurring sessions, availability and time off', of: 'client', get: pageOf((x) => `/api/clients/${x}/agreed-schedule`) },
   client_proposal: { about: 'a client’s proposed schedule', of: 'client', get: pageOf((x) => `/api/clients/${x}/proposal`) },
   client_warnings: { about: 'a client’s upcoming sessions with something to check', of: 'client', get: (ctx, a) => call(ctx, 'POST', '/api/appointments/warnings/upcoming', { clientId: a.id }) },
   therapist_profile: { about: 'a therapist’s profile', of: 'therapist', get: pageOf((x) => `/api/staff/${x}`) },
@@ -461,7 +461,7 @@ const standingInput = {
 };
 
 const typeInput = {
-  sessionType: z.enum(PICKABLE_SESSION_TYPES).nullable().optional().describe('one_time, coverage (for another therapist) or null = not set. Standing comes from a standing session, so it can’t be picked.'),
+  sessionType: z.enum(PICKABLE_SESSION_TYPES).nullable().optional().describe('one_time, coverage (for another therapist) or null = not set. Recurring comes from a weekly recurring session, so it can’t be picked.'),
   coveringForStaffId: id.nullable().optional().describe('Coverage only: the therapist who is covered; null = not known'),
 };
 const typeChange = (a: { sessionType?: (typeof PICKABLE_SESSION_TYPES)[number] | null; coveringForStaffId?: string | null }) => ({
@@ -973,8 +973,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   }),
   tool({
     name: 'find_standing_sessions',
-    title: 'Find standing sessions',
-    description: 'Weekly standing sessions, with their warnings. Search narrows by client, therapist or service name.',
+    title: 'Find recurring sessions',
+    description: 'Weekly recurring sessions, with their warnings. Search narrows by client, therapist or service name.',
     needs: PLAN,
     readOnly: true,
     input: z.object({ search: z.string().trim().min(1).max(100).optional(), which: z.enum(['current', 'to_check', 'ended', 'all']).optional(), page: z.number().int().min(1).optional() }),
@@ -985,7 +985,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   }),
   tool({
     name: 'add_standing_session',
-    title: 'Add a standing session',
+    title: 'Add a recurring session',
     description:
       'Adds a session that repeats every week to a client’s agreed schedule. The clinic’s automatic job can then book it week after week. Look at client_schedule first. Show the person exactly what will be saved and get their yes first. If there is any warning, nothing is saved.',
     needs: PLAN,
@@ -998,9 +998,9 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   }),
   tool({
     name: 'change_standing_session',
-    title: 'Change or stop a standing session',
+    title: 'Change or stop a recurring session',
     description:
-      'Changes a weekly standing session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved.',
+      'Changes a weekly recurring session, or stops it by setting endsOn. Send only what changes. Show the person the change and get their yes first. If sessions were already made from it that the change affects, or there is any warning, nothing is saved.',
     needs: PLAN,
     readOnly: false,
     input: z.object({ clientId: id, standingSessionId: id, ...z.object(standingInput).partial().shape }),
@@ -1009,7 +1009,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       if (!given.length) throw new ToolError('Say what to change.');
       const schedule = await call<AgreedSchedule>(ctx, 'GET', `/api/clients/${clientId}/agreed-schedule`);
       const now = schedule.standing.find((s) => s.id === standingSessionId);
-      if (!now) throw new ToolError('This standing session no longer exists. Look at the client’s schedule again.');
+      if (!now) throw new ToolError('This recurring session no longer exists. Look at the client’s schedule again.');
       // Ending it sooner can't cause a new warning, so an old one doesn't stand in the way.
       const endsSooner = given.length === 1 && !!changes.endsOn && (!now.endsOn || changes.endsOn <= now.endsOn);
       const today = clinicToday(ctx.config.timeZone);
@@ -1175,7 +1175,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         return [
           p.booked > 0 && `Booked sessions of this service then: ${p.booked}`,
           p.drafts > 0 && `Draft sessions of this service then: ${p.drafts}`,
-          p.standing > 0 && `Standing sessions of this service still running: ${p.standing}`,
+          p.standing > 0 && `Recurring sessions of this service still running: ${p.standing}`,
         ].filter((x): x is string => !!x);
       };
       const today = clinicToday(ctx.config.timeZone);
@@ -1271,7 +1271,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const warnings = [
         left.booked > 0 && `Booked sessions for a service they wouldn’t offer then: ${left.booked}`,
         left.drafts > 0 && `Draft sessions for a service they wouldn’t offer then: ${left.drafts}`,
-        left.standing > 0 && `Standing sessions for a service they wouldn’t offer then: ${left.standing}`,
+        left.standing > 0 && `Recurring sessions for a service they wouldn’t offer then: ${left.standing}`,
       ].filter((x): x is string => !!x);
       if (warnings.length) return heldBack(warnings);
       const saved = await call<StaffMember>(ctx, 'PUT', url, { services });

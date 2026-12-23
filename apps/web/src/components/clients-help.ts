@@ -44,7 +44,7 @@ export const CLIENTS_HELP = {
   },
   noticeBeforeChange: {
     title: 'Give notice before a change',
-    body: 'The family wants to hear first. Moving a session, changing a standing session or looking for cover reminds you to tell them.',
+    body: 'The family wants to hear first. Moving a session, changing a recurring session or looking for cover reminds you to tell them.',
   },
   keepTherapist: {
     title: 'Only them',
@@ -53,7 +53,7 @@ export const CLIENTS_HELP = {
   },
   sessionDays: {
     title: 'Session days',
-    body: 'How this client’s therapies should fall across the week. Standing sessions and week drafts warn when they don’t, and Recommend schedule tries fitting times first.',
+    body: 'How this client’s therapies should fall across the week. Recurring sessions and week drafts warn when they don’t, and Recommend schedule tries fitting times first.',
     options: [
       { value: 'unset', label: 'Not set', desc: 'Nothing is checked.' },
       { value: 'stack', label: 'Stack on the same day', desc: 'Each OT or speech session is next to another of their sessions.' },
@@ -78,7 +78,7 @@ export const CLIENTS_HELP = {
   },
   startDate: {
     title: 'Start date',
-    body: 'The day this client starts service. Standing sessions start from it, and sessions made ahead automatically never come before it.',
+    body: 'The day this client starts service. Recurring sessions start from it, and sessions made ahead automatically never come before it.',
     note: 'It can’t be after the last day. Sessions already booked in Clockify are not changed.',
   },
   missing: {

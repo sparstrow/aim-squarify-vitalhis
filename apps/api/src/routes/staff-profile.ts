@@ -26,6 +26,7 @@ import {
   type WorkSetting,
   timeOffInputSchema,
   isAssistantService,
+  clashingSessions,
   pairing,
   type DyadRefusal,
   type BookingStatus,
@@ -621,16 +622,17 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
     }
     const staffId = rows[0].staff_id;
     // Their other sessions at the new time (this one left out).
-    const { rows: overlap } = await db.query<OverlapRow>(
+    const { rows: sameTime } = await db.query<OverlapRow>(
       `SELECT start_at, end_at, clockify_project_id, task_name, location FROM clockify_time_entries
         WHERE workspace_id = $1 AND clockify_user_id = $2 AND id <> $3 AND deleted_in_source_at IS NULL
           AND start_at < $5 AND coalesce(end_at, start_at) > $4`,
       [rows[0].workspace_id, rows[0].clockify_user_id, q.appointmentId, q.start, q.end],
     );
-    const booked = rows[0].clockify_user_id ? overlap.length : 0;
     const span = localSpan(new Date(q.start), new Date(q.end), config.timeZone);
     // The form's client when it sent one (it may have changed the client), else the session's own.
     const projectId = q.projectId !== undefined ? q.projectId : rows[0].clockify_project_id;
+    const overlap = clashingSessions(!!staffId && settings.groupStaffIds.includes(staffId), projectId, sameTime, (r) => r.clockify_project_id);
+    const booked = rows[0].clockify_user_id ? overlap.length : 0;
     const [clientAway] = await clientAwayAtSpans(db, rows[0].workspace_id, projectId, [span]);
     const [serviceHold] = await serviceHoldAtDates(db, rows[0].workspace_id, projectId, q.service ?? rows[0].task_name, [span.date]);
     const location = q.location !== undefined ? q.location : rows[0].location;
@@ -770,7 +772,8 @@ export async function staffProfileRoutes(app: FastifyInstance, { config, db }: {
       q.location,
       config.timeZone,
     );
-    const overlaps = q.sessions.map((_, i) => booked.rows.filter((r) => r.i === i + 1));
+    const group = settings.groupStaffIds.includes(q.staffId);
+    const overlaps = q.sessions.map((_, i) => clashingSessions(group, q.projectId, booked.rows.filter((r) => r.i === i + 1), (r) => r.clockify_project_id));
     const service = q.service ?? null;
     const dyad = await dyadAtSpans(
       db,

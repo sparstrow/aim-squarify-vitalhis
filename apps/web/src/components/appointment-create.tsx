@@ -809,7 +809,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
               </span>
               <span className="flex-1">
                 <span className="block text-sm font-medium">Repeats weekly</span>
-                <span className="block text-xs text-muted-foreground">{canRepeat ? 'Makes a standing session for each day you pick' : 'Needs the “Plan schedules” permission'}</span>
+                <span className="block text-xs text-muted-foreground">{canRepeat ? 'Makes a recurring session for each day you pick' : 'Needs the “Plan schedules” permission'}</span>
               </span>
               <Switch
                 id={`${ids}-repeat`}
@@ -952,7 +952,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
           {typesOn && (
             <div className="space-y-1.5">
               <SessionTypeField type={sessionType.type} coveringFor={sessionType.coveringFor} therapists={lists.data!.therapists} therapistId={form.staffId || null} onChange={(picked) => set({ picked })} disabled={locked} />
-              {!form.picked && sessionType.type === 'coverage' && <p className="text-xs text-muted-foreground">This client has a standing session with them then.</p>}
+              {!form.picked && sessionType.type === 'coverage' && <p className="text-xs text-muted-foreground">This client has a recurring session with them then.</p>}
             </div>
           )}
 

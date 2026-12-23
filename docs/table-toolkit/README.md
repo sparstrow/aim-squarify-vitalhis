@@ -12,7 +12,7 @@ Toolbar controls (left to right):
 ## Every column sorts and filters
 - Each column header is a `SortHeader` (`components/data-table/sort-header.tsx`): the name sorts, and the ⓘ sits beside the button.
 - The **Filter** menu lists every field. Text fields ask what they **contain**, date and number fields ask **from** / **to** (`range.ts`), and set values are ticked from a list with counts.
-- The same applies on Standing sessions, Staff, Notes, the audit log and a location's rooms. Notes and the audit log filter and sort on the server; Staff, Services and rooms in the browser. The Roles & access grid is a permission matrix and has neither.
+- The same applies on Recurring sessions, Staff, Notes, the audit log and a location's rooms. Notes and the audit log filter and sort on the server; Staff, Services and rooms in the browser. The Roles & access grid is a permission matrix and has neither.
 - Searches and filter values always travel in a POST body, never in a URL.
 
 ## Data model (`apps/api/migrations/0007_table_views.sql`)

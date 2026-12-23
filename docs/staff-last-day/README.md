@@ -9,7 +9,7 @@ When a therapist is leaving, entering their **Last day** (staff profile → Edit
 4. **Inactive is always Not bookable.** A database trigger (migration 0045) sets `booking_status = 'not_bookable'` whenever a staff member is inactive, whatever made them inactive (this job, the Staff page, an import). In Edit details the Booking field is locked while they are inactive. Set back to active, they stay Not bookable until someone changes it.
 5. **Owner accounts are never turned off** by a date, so the clinic can't lose its last owner. The staff record still goes inactive.
 
-6. **Clients to hand over.** If clients have a standing session with this therapist, or only them for a service, the form says how many before saving (and how many without a standing session to check), and the pop-up offers **Switch clients**. See [caseload](../caseload/README.md).
+6. **Clients to hand over.** If clients have a recurring session with this therapist, or only them for a service, the form says how many before saving (and how many without a recurring session to check), and the pop-up offers **Switch clients**. See [caseload](../caseload/README.md).
 
 **Notification settings** (Settings page → **Notifications**): switches for which notifications owners and admins get, grouped by module. Today one module, **Therapists**, with one switch, **A therapist's last day has passed** (on by default). Off stops the notification only: the change itself still happens and is audited.
 

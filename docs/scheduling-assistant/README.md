@@ -1,6 +1,6 @@
 # Scheduling assistant
 
-Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can also be built and published ahead of time by a scheduled job: [auto-sessions](../auto-sessions/README.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (standing weekly sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
+Plan: [scheduling-assistant-plan.md](../scheduling-assistant-plan.md). Weeks can also be built and published ahead of time by a scheduled job: [auto-sessions](../auto-sessions/README.md). Built so far: step 1 (permissions), step 2 (client goals), step 3 (weekly recurring sessions), step 4 (therapist weekly hours goal), step 5 (weekly drafts in the week views), step 6 (checks on draft sessions) and step 7 (review and publish). v1 is complete.
 
 ## Overview
 Each client has an **agreed schedule**: the weekly goal per service, as settled with the family when they start. A goal is:
@@ -9,12 +9,12 @@ Each client has an **agreed schedule**: the weekly goal per service, as settled 
 - dates: **From**, and optionally **Until**;
 - a short note for the team. Never clinical details.
 
-Alongside the goals, each client has **standing weekly sessions**: how the agreement is normally booked, one row per weekly session:
+Alongside the goals, each client has **weekly recurring sessions**: how the agreement is normally booked, one row per weekly session:
 - service, therapist, weekday, start time (clinic time) and length;
 - location and room (optional, as Clockify values, picked like in the booking form);
 - dates: **From**, and optionally **Until**.
 
-Each week's draft is built from them (step 5). Goals and standing sessions are kept in VitalHIS only; Clockify isn't changed.
+Each week's draft is built from them (step 5). Goals and recurring sessions are kept in VitalHIS only; Clockify isn't changed.
 
 **Where it shows**
 - **Client view** (`/calendar/clients`), with `schedule.plan`:
@@ -27,26 +27,26 @@ Each week's draft is built from them (step 5). Goals and standing sessions are k
   - **Add goal** shows a form with a live summary ("6 h a week · 2 h sessions (3 a week)").
   - **Renewals:** adding a goal for a service that already has an ongoing one from an earlier date ends the old one the day before. The form says so ("The current ABA goal … will end on Feb 28").
   - **Remove** is for goals entered by mistake. To stop a goal, set an end date instead.
-- **Standing sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
-  - One card per standing session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended standing sessions**.
-  - Each current goal shows what its standing sessions add up to: "✓ Standing sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the standing sessions that apply in the week the goal is in effect from today.
-  - **Checks**, run on each standing session's next date: the therapist's hours and location (as in booking), before their first day, starts before the client's start date, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another standing session of the therapist at that time (any client), and another standing session of this client with someone else at that time. If the next date fits but the therapist's hours change later and it no longer does, it says from which date. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
+- **Recurring sessions** (in the same panel, under the goals, and on the client profile's **Agreed schedule** tab):
+  - One card per recurring session ("Tue 11:00 AM – 1:00 PM · 2 h, ABA Direct - Clinic with Aashiqui"), with edit and remove; ended ones behind **Show ended recurring sessions**.
+  - Each current goal shows what its recurring sessions add up to: "✓ Recurring sessions give 6 of 6 h", "4 of 6 h" when short, amber "(over)", and "not all 2 h" when lengths differ. It counts the recurring sessions that apply in the week the goal is in effect from today.
+  - **Checks**, run on each recurring session's next date: the therapist's hours and location (as in booking), before their first day, starts before the client's start date, runs past their last day, not taking sessions, takes no new clients (and has had no session with this client), another recurring session of the therapist at that time (any client), and another recurring session of this client with someone else at that time. If the next date fits but the therapist's hours change later and it no longer does, it says from which date. Problems show in amber with a "N to check" badge on the section; "No hours set to check against" is a muted note. Warnings never block a save.
   - The form: service, therapist (only those who offer the picked service, with Show all therapists for anyone else; those not taking sessions are listed last), day, start, length (defaults to the goal's agreed length), location and room (room space shown for the next date), from and until.
   - **Remove** is for mistakes; to stop one, set an end date.
-- **Clients page details pane and client profile Overview:** "N standing sessions a week", with the "to check" badge.
+- **Clients page details pane and client profile Overview:** "N recurring sessions a week", with the "to check" badge.
 - **Clients page details pane:** an **Agreed schedule** section lists the current goals, with **Edit** (or **Add goal**) opening the same panel.
 
 **Therapist weekly hours goal (step 4)**
 - **Min** and **max hours a week** per therapist, on the staff profile **Overview** (a **Weekly hours goal** card with its own Edit dialog, `staff.edit`; `PUT /api/staff/:id/week-hours`). The card also shows this week's booked hours against it. Stored on `staff` (`min_week_hours`, `max_week_hours`); not PHI. See [staff-profile](../staff-profile/README.md).
 - **Staff view, Week:** under each name, "Goal 20–30 h" with a tick inside the range, grey "under" and amber "over". Details in [calendar](../calendar/README.md). Shown to everyone who sees that row (a therapist sees their own).
-- A guide only: booking and standing sessions are never blocked by it. In draft mode, draft sessions count toward it too.
+- A guide only: booking and recurring sessions are never blocked by it. In draft mode, draft sessions count toward it too.
 
 **Weekly drafts (step 5)**
 A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS until it's published to Clockify. Only with `schedule.plan`; therapists never see drafts.
 - **Draft switch** in the Staff and Client week views (toolbar; remembered in the browser as a display choice, no data). When it's on, a **Draft week** bar shows under the toolbar.
 - **On a profile:** the Schedule tab of a client or staff profile has the same switch (`ScheduleCalendar` with `staffId` / `clientId`). Day and Week add that person's draft sessions (filtered in the browser from the same `GET /api/schedule/weeks/:weekStart`), with the same sheet to add, change and remove them; Month and Agenda show Clockify only. The bar counts only their sessions and leaves out **Mark ready**, **Back to draft**, **Publish** and **Discard**, which affect the whole clinic's week: those are in the Calendar's Staff and Client views (**Whole clinic’s draft** goes there). **New draft** is offered, and says it's for everyone.
 - **New draft** for the week shown, starting from:
-  - **standing sessions** (the default): each standing session in effect on its day that week;
+  - **recurring sessions** (the default): each recurring session in effect on its day that week;
     A client only gets a session on a day they are receiving service: not before their **start date**, not after their **last day**, and not while their care status is **On hold** or **Discharged**. The same rules apply when the "Make sessions ahead" job builds weeks ([auto-sessions](../auto-sessions/README.md)); the other sources are not filtered this way.
   - **a copy of last week in Clockify**: last week's client sessions a week later, start rounded to 5 minutes and length to whole 5 minutes; non-client work (no client service) and sessions past midnight are left out;
     One-time sessions are left out of either copy, and coverage goes back to the therapist who was covered ([session type](../session-type/README.md));
@@ -57,9 +57,9 @@ A **draft week** (Monday–Sunday) is the plan for one week, kept in VitalHIS un
 - Clicking a draft session opens the **Draft session** sheet (instead of the session details): service, therapist, day (within the week), start, length, location and room (same room picker as booking). **Add session** opens it empty, with a client picker.
 - **Just this week / From now on** on every change and on **Remove**:
   - *Just this week* changes only the draft.
-  - *From now on* (only for a draft made from a standing session) also changes the standing session from that day. If the standing session starts on or after that day, it's changed in place (or deleted on remove); otherwise it ends the day before and a new one starts on that day. Earlier weeks keep the old one.
+  - *From now on* (only for a draft made from a recurring session) also changes the recurring session from that day. If the recurring session starts on or after that day, it's changed in place (or deleted on remove); otherwise it ends the day before and a new one starts on that day. Earlier weeks keep the old one.
 - **Counts:** goal ticks under each client, the therapists' hours and weekly hours goal, and the week summary ("· 2 drafts") count draft sessions together with those in Clockify.
-- **Discard draft** throws the draft and its sessions away (soft delete); standing sessions and Clockify aren't changed.
+- **Discard draft** throws the draft and its sessions away (soft delete); recurring sessions and Clockify aren't changed.
 - States: loading skeleton in the bar, "No draft for this week yet", error with retry. Without `schedule.plan` the switch isn't shown.
 
 **Checks on draft sessions (step 6)**
@@ -120,18 +120,18 @@ One client's goals for a service may not overlap in dates. This is checked in th
 | `starts_on`, `ends_on` | Inclusive; `ends_on` null = ongoing. |
 | `created_by`, `updated_by`, `created_at`, `updated_at`, `deleted_at` | Soft delete. |
 
-Standing sessions may overlap: overlaps are warnings, not errors.
+Recurring sessions may overlap: overlaps are warnings, not errors.
 
 `0024_schedule_permissions.sql` grants the new permissions (see Access).
 
 ## API
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | The client's services taken, all live goals and standing sessions (each with `checkedOn` and `warnings`), the therapists that can be picked, and the client's Clockify project id (for the room picker). Audited `client.goals_viewed` (goal and standing session counts). |
+| `GET /api/clients/:id/agreed-schedule` | `schedule.plan` | The client's services taken, all live goals and recurring sessions (each with `checkedOn` and `warnings`), the therapists that can be picked, and the client's Clockify project id (for the room picker). Audited `client.goals_viewed` (goal and recurring session counts). |
 | `POST /api/clients/:id/goals` | `schedule.plan` | Add a goal (201). It ends an earlier ongoing goal for the same service the day before. The errors are listed below. |
 | `PUT /api/clients/:id/goals/:goalId` | `schedule.plan` | Change a goal. A service no longer taken may stay on the goal it was on. Overlaps give 409. |
 | `DELETE /api/clients/:id/goals/:goalId` | `schedule.plan` | Soft delete. |
-| `POST /api/clients/:id/standing-sessions` | `schedule.plan` | Add a standing session (201). `400 service_not_taken`, `400 staff_not_found`. |
+| `POST /api/clients/:id/standing-sessions` | `schedule.plan` | Add a recurring session (201). `400 service_not_taken`, `400 staff_not_found`. |
 | `PUT /api/clients/:id/standing-sessions/:standingId` | `schedule.plan` | Change one. A service no longer taken or an inactive therapist may stay as it was. |
 | `DELETE /api/clients/:id/standing-sessions/:standingId` | `schedule.plan` | Soft delete. |
 | `POST /api/schedule/goals/week` `{ weekStart }` | `schedule.plan` | Every client's goals overlapping that week (weekStart + 6 days). |
@@ -141,8 +141,8 @@ Standing sessions may overlap: overlaps are warnings, not errors.
 | `POST /api/schedule/weeks` `{ weekStart, source, copyFrom? }` | `schedule.plan` | Start a draft (201, with `linked`: candidates already in Clockify). `409 week_exists`; `404 no_week` when the draft to copy is missing; `copyFrom` required for `draft`. |
 | `DELETE /api/schedule/weeks/:weekStart` | `schedule.plan` | Discard (soft delete of the week and its sessions). |
 | `POST /api/schedule/weeks/:weekStart/sessions` | `schedule.plan` | Add a draft session (201). `400 date_outside_week`, `400 service_not_taken`, `400 staff_not_found`. |
-| `PUT /api/schedule/weeks/:weekStart/sessions/:sessionId` | `schedule.plan` | Change one, with `scope` `week` or `from_now`. `400 not_standing` for `from_now` on a session not made from a standing session. |
-| `DELETE /api/schedule/weeks/:weekStart/sessions/:sessionId?scope=` | `schedule.plan` | Remove one; `from_now` also ends (or deletes) the standing session. |
+| `PUT /api/schedule/weeks/:weekStart/sessions/:sessionId` | `schedule.plan` | Change one, with `scope` `week` or `from_now`. `400 not_standing` for `from_now` on a session not made from a recurring session. |
+| `DELETE /api/schedule/weeks/:weekStart/sessions/:sessionId?scope=` | `schedule.plan` | Remove one; `from_now` also ends (or deletes) the recurring session. |
 | `POST /api/schedule/weeks/:weekStart/ready` | `schedule.plan` | Draft → ready. Audited `schedule.week_ready` (session and to-check counts). |
 | `POST /api/schedule/weeks/:weekStart/reopen` | `schedule.plan` | Ready → draft. Audited `schedule.week_reopened`. |
 | `POST /api/schedule/weeks/:weekStart/publish` | `schedule.publish` | Creates the ready (or published) week's unpublished sessions in Clockify. Returns the week plus `created`, `matched`, `failed` and `errors` (by code). `409 publish_running`, `409 not_configured` without Clockify. |
@@ -159,16 +159,16 @@ Writes return the refreshed agreed schedule. Shared schemas and the progress log
 
 ## Access & audit
 - New permissions, in a **Scheduling** group on Roles & access:
-  - `schedule.plan`: agreed schedules now; standing sessions and drafts later. It requires see sessions, see clients and see staff.
+  - `schedule.plan`: agreed schedules now; recurring sessions and drafts later. It requires see sessions, see clients and see staff.
   - `schedule.publish`: publishing a week to Clockify. It requires `schedule.plan` and booking.
 - By default they go to Owner, Admin and **Scheduler**. Scheduler is now described as "Front desk and scheduling coordinator". Accountants and therapists don't get them; therapists never see goals or drafts.
 - Audit events hold ids and counts only. The note is never in the audit log.
-  - `client.goals_viewed` (goal and standing session counts),
+  - `client.goals_viewed` (goal and recurring session counts),
   - `client.goal_created` (goal id, service id, how many goals it ended),
   - `client.goal_updated` (goal id, changed field names; `replacedBy: 'new_goal'` when ended by a renewal),
   - `client.goal_deleted`,
   - `schedule.week_goals_viewed` (week, goal and client counts),
-  - `client.standing_session_created` (standing session, service and staff ids),
+  - `client.standing_session_created` (recurring session, service and staff ids),
   - `client.standing_session_updated` (id, changed field names),
   - `client.standing_session_deleted`.
   - `schedule.week_viewed` (week, session count, how many to check), `schedule.week_created` (week, source, session and linked counts), `schedule.week_discarded`,
@@ -176,7 +176,7 @@ Writes return the refreshed agreed schedule. Shared schemas and the progress log
   - `schedule.week_ready` (week, session and to-check counts), `schedule.week_reopened`, `schedule.week_published` (week, created, matched and failed counts; failure only when nothing was published and something failed). Each session created writes `appointment.created` on the new session (with the week and draft session id), in the same transaction as our copy.
 
 ## Notes
-- Tests: `apps/api/test/draft-weeks.test.ts` covers every warning kind (hours, location, time off including time off added later, double-booking in drafts and Clockify, room space, booking status, the no-hours note and the to-check count), and access, Monday-only weeks, building from standing sessions with a Clockify match linked, copying last week (rounding, non-client work left out) and a draft, discard, add with validation, week-only moves, the from-now split and removal both ways. `apps/api/test/standing-sessions.test.ts` covers access, validation, every warning kind, clashes across clients, edit and soft delete, audit metadata, and the goal tally. `apps/api/test/client-goals.test.ts` covers access, validation, renewals, overlaps, the week list, the audit events and the progress logic; `apps/api/test/roles.test.ts` covers the defaults.
+- Tests: `apps/api/test/draft-weeks.test.ts` covers every warning kind (hours, location, time off including time off added later, double-booking in drafts and Clockify, room space, booking status, the no-hours note and the to-check count), and access, Monday-only weeks, building from recurring sessions with a Clockify match linked, copying last week (rounding, non-client work left out) and a draft, discard, add with validation, week-only moves, the from-now split and removal both ways. `apps/api/test/standing-sessions.test.ts` covers access, validation, every warning kind, clashes across clients, edit and soft delete, audit metadata, and the goal tally. `apps/api/test/client-goals.test.ts` covers access, validation, renewals, overlaps, the week list, the audit events and the progress logic; `apps/api/test/roles.test.ts` covers the defaults.
 - Goal **shape preferences** ("2 h × 3 or 1 h × 6") and **client time off** are planned for the client preferences feature after the assistant.
 - *From now on* doesn't change drafts already made for later weeks; discard and restart those if needed.
 - Client time off and preferences are a later feature.

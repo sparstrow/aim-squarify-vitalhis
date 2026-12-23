@@ -222,7 +222,7 @@ function HoldDialog({
               {p.drafts > 0 && <li>{plural(p.drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
               {p.standing > 0 && (
                 <li>
-                  {plural(p.standing, 'standing session', 'standing sessions')} {p.standing === 1 ? 'carries' : 'carry'} on (ended on {day(value)} if you cancel or delete)
+                  {plural(p.standing, 'recurring session', 'recurring sessions')} {p.standing === 1 ? 'carries' : 'carry'} on (ended on {day(value)} if you cancel or delete)
                 </li>
               )}
             </ul>
@@ -264,7 +264,7 @@ function HoldDialog({
               </div>
             )}
             {p.booked > 0 && !p.canDeleteBooked && !canCancel && <p className="text-xs text-muted-foreground">You can’t cancel or delete booked sessions. Ask someone who can, or do it from the calendar.</p>}
-            {(p.drafts > 0 || p.standing > 0) && !p.canPlan && <p className="text-xs text-muted-foreground">Drafts and standing sessions need schedule access.</p>}
+            {(p.drafts > 0 || p.standing > 0) && !p.canPlan && <p className="text-xs text-muted-foreground">Drafts and recurring sessions need schedule access.</p>}
           </div>
         )}
         <DialogFooter>

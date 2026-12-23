@@ -496,7 +496,7 @@ function StartDateDialog({ c, onClose }: { c: ClientDetail; onClose: () => void 
         >
           <DialogHeader>
             <DialogTitle>Start date</DialogTitle>
-            <DialogDescription>Standing sessions start from it, and sessions made ahead automatically never come before it.</DialogDescription>
+            <DialogDescription>Recurring sessions start from it, and sessions made ahead automatically never come before it.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor={`sdd-${c.id}`}>Start date of therapy</Label>

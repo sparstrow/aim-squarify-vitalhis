@@ -17,13 +17,13 @@ export const SCHEDULE_HELP = {
     note: 'To change a goal from a date (a renewal), add a new goal from that date: the old one ends the day before.',
   },
   standingSessions: {
-    title: 'Standing sessions',
+    title: 'Weekly recurring sessions',
     body: 'The regular weekly sessions that deliver the goal: day, time, therapist, length and place. Each week’s draft will start from these, so a week only needs fixing for time off and cancellations.',
-    note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other standing sessions. Problems are warnings; they never stop a save.',
+    note: 'Each one is checked on its next date against the therapist’s hours, location, last day, booking status and other recurring sessions. Problems are warnings; they never stop a save.',
   },
   tally: {
-    title: 'Standing sessions vs. goal',
-    body: 'What the standing sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
+    title: 'Recurring sessions vs. goal',
+    body: 'What the recurring sessions for this service add up to in a normal week, compared with the goal. ✓ means they meet it; “4 of 6 h” means more sessions are needed; amber means over.',
   },
   draftMode: {
     title: 'Draft',
@@ -32,7 +32,7 @@ export const SCHEDULE_HELP = {
   },
   draftWeek: {
     title: 'Draft week',
-    body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the standing sessions, then fix the week for time off, cancellations and make-ups.',
+    body: 'A plan for this week (Monday to Sunday), kept in VitalHIS until it’s published to Clockify. Start it from the recurring sessions, then fix the week for time off, cancellations and make-ups.',
     note: 'Goal ticks and therapists’ hours count draft sessions together with those already in Clockify.',
   },
   draftWeekPerson: {
@@ -42,9 +42,9 @@ export const SCHEDULE_HELP = {
   },
   newDraft: {
     title: 'New draft',
-    body: 'Where the week’s draft starts from. Usually the standing sessions; you can also copy last week’s sessions from Clockify, copy another draft, or start empty.',
+    body: 'Where the week’s draft starts from. Usually the recurring sessions; you can also copy last week’s sessions from Clockify, copy another draft, or start empty.',
     options: [
-      { value: 'standing', label: 'From standing sessions', desc: 'Each client’s regular weekly sessions in effect that week.' },
+      { value: 'standing', label: 'From recurring sessions', desc: 'Each client’s regular weekly sessions in effect that week.' },
       { value: 'last_week', label: 'Copy of last week', desc: 'Last week’s client sessions in Clockify, moved a week later.' },
       { value: 'draft', label: 'Copy of an earlier draft', desc: 'Another draft week’s sessions, on the same days and times.' },
       { value: 'empty', label: 'Empty', desc: 'Nothing to start with.' },
@@ -76,7 +76,7 @@ export const SCHEDULE_HELP = {
   clientAvailability: {
     title: 'Client availability',
     body: 'The weekly times the family says the client can come, each with where (Clinic, In-home…) and, for clinic, which location. Optional dates cover things like "until school ends".',
-    note: 'Once set, booking, the session form, standing sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
+    note: 'Once set, booking, the session form, recurring sessions and drafts warn on a session outside these times. Recommend schedule only places sessions inside them.',
   },
   availabilitySetting: {
     title: 'Where',
@@ -93,11 +93,11 @@ export const SCHEDULE_HELP = {
   },
   serviceLocations: {
     title: 'Different locations per service',
-    body: 'For a client who has some services at one clinic and some at another. Switch it on under Services, then pick a location for each service (or No fixed location, for in-home or online). The location is filled in when booking it and on standing sessions, and picking another one gets a warning. Rates are not changed by it.',
+    body: 'For a client who has some services at one clinic and some at another. Switch it on under Services, then pick a location for each service (or No fixed location, for in-home or online). The location is filled in when booking it and on recurring sessions, and picking another one gets a warning. Rates are not changed by it.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',
-    body: 'Switch it on for any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a therapist assistant session at the same time, and standing sessions or appointments without one show a warning.',
+    body: 'Switch it on for any service where this client needs a therapist assistant alongside the therapist. Booking then offers to book a therapist assistant session at the same time, and recurring sessions or appointments without one show a warning.',
     note: 'Warnings never block saving or booking.',
   },
   preferredAssistants: {
@@ -129,12 +129,12 @@ export const SCHEDULE_HELP = {
     body: 'Whether the change is a one-off for this week, or the new normal.',
     options: [
       { value: 'week', label: 'Just this week', desc: 'Only the draft changes, for example cover for time off or a make-up session.' },
-      { value: 'from_now', label: 'From now on', desc: 'The client’s standing session changes too, from this day on. Earlier weeks keep the old one.' },
+      { value: 'from_now', label: 'From now on', desc: 'The client’s recurring session changes too, from this day on. Earlier weeks keep the old one.' },
     ],
     note: 'Drafts already made for later weeks aren’t changed.',
   },
   toCheck: {
     title: 'To check',
-    body: 'How many standing sessions have a warning, such as outside the therapist’s hours or clashing with another standing session. Open each card to see why.',
+    body: 'How many recurring sessions have a warning, such as outside the therapist’s hours or clashing with another recurring session. Open each card to see why.',
   },
 } satisfies HelpMap;

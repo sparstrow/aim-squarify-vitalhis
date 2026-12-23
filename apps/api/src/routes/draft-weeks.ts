@@ -312,14 +312,14 @@ export async function draftWeekRoutes(
    * One whose first date is on or after the change has no earlier weeks to keep.
    */
   async function findStanding(tx: DbClient, draft: DraftRow): Promise<{ id: string; starts_on: string; ends_on: string | null; first: string }> {
-    if (!draft.standing_session_id) throw new HttpError(400, 'not_standing', 'This session wasn’t made from a standing session, so it can only change for this week.');
+    if (!draft.standing_session_id) throw new HttpError(400, 'not_standing', 'This session wasn’t made from a recurring session, so it can only change for this week.');
     const { rows } = await tx.query<{ id: string; starts_on: string; ends_on: string | null; weekday: number }>(
       `SELECT id, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ends_on, 'YYYY-MM-DD') AS ends_on, weekday
          FROM standing_sessions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
       [draft.standing_session_id],
     );
     const r = rows[0];
-    if (!r) throw new HttpError(400, 'not_standing', 'Its standing session has been removed, so it can only change for this week.');
+    if (!r) throw new HttpError(400, 'not_standing', 'Its recurring session has been removed, so it can only change for this week.');
     return { id: r.id, starts_on: r.starts_on, ends_on: r.ends_on, first: nextWeekday(r.starts_on, r.weekday) };
   }
 

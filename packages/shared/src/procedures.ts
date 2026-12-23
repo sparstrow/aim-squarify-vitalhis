@@ -301,7 +301,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               '**Agreed schedule**, **Services**: click the pencil on the service and add them as its therapist.',
             ],
             schedule: [
-              'Add the client’s standing sessions with them.',
+              'Add the client’s recurring sessions with them.',
             ],
             next: 'new-session',
           },
@@ -340,7 +340,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Agree the new time with the family.',
               'Open the first session that doesn’t fit, edit it, and choose **This and following events**.',
             ],
-            app: 'The standing session changes too, so the coming weeks follow.',
+            app: 'The recurring session changes too, so the coming weeks follow.',
             next: 'regular',
           },
           {
@@ -434,7 +434,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'A red issue on **Overview** means nobody has taken over yet. Click **Choose who takes over**.',
             ],
             schedule: [
-              'Choose **Give them to the new therapist**: standing and draft sessions move.',
+              'Choose **Give them to the new therapist**: recurring and draft sessions move.',
               'Booked sessions stay and are flagged. Change the therapist on each from the calendar.',
             ],
             app: 'Booking changes to No new clients. The day after the last day they’re set to inactive and their app login is turned off.',
@@ -507,7 +507,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Change the day or time, save, and choose **This event**.',
             ],
-            app: 'It stays Standing and says where it moved from. The usual time is back the next week.',
+            app: 'It stays Recurring and says where it moved from. The usual time is back the next week.',
           },
           {
             when: 'Cancelled by mistake',
@@ -584,7 +584,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'If the whole client was on hold, set **Status** back to **Active**.',
             ],
             schedule: [
-              'Check that the standing sessions still suit them and the therapist.',
+              'Check that the recurring sessions still suit them and the therapist.',
             ],
             app: 'The app never resumes a service by itself.',
             next: 'regular',
@@ -623,7 +623,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             schedule: [
               'Sessions booked after that day are _not_ removed. Cancel or delete them.',
-              'Set an **Until** date on their standing sessions.',
+              'Set an **Until** date on their recurring sessions.',
             ],
             app: 'The day after, their status changes to Stopped service.',
           },
@@ -750,7 +750,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Set **Status** to **Active**.',
             ],
             schedule: [
-              'On **Standing sessions**, click **New standing session** and add each weekly session.',
+              'On **Weekly recurring sessions**, click **New recurring session** and add each weekly session.',
             ],
             app: 'The weekly job books the coming weeks, never before the start date.',
           },
@@ -762,7 +762,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'They say yes: click **Accept** and pick the start date. They want changes: **Record the reply**, then **Make version 2**.',
               'Set **Status** to **Active** once they accept.',
             ],
-            app: 'Therapists’ times are held while the family decides. Accepting makes the standing sessions.',
+            app: 'Therapists’ times are held while the family decides. Accepting makes the recurring sessions.',
           },
           {
             when: 'One visit only for now',
@@ -797,14 +797,14 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Choose **This event**.',
             ],
-            app: 'A new time stays Standing. Another therapist for one day becomes Coverage by itself.',
+            app: 'A new time stays Recurring. Another therapist for one day becomes Coverage by itself.',
           },
           {
             when: 'A few weeks',
             schedule: [
               'Choose **Selected appointments** and tick the dates.',
             ],
-            app: 'The standing session stays as it was.',
+            app: 'The recurring session stays as it was.',
           },
           {
             when: 'For good',
@@ -818,7 +818,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Choose **This and following events**.',
             ],
-            app: 'The standing session changes from that date, so later weeks follow.',
+            app: 'The recurring session changes from that date, so later weeks follow.',
           },
           {
             when: 'It’s stopping',
@@ -826,7 +826,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'If the whole service is ending, use **End** on the service instead.',
             ],
             schedule: [
-              'On **Standing sessions**, set the **Until** date to the last day it happens.',
+              'On **Weekly recurring sessions**, set the **Until** date to the last day it happens.',
               'Say yes when the app offers to change the sessions already made.',
             ],
             next: 'stop',
@@ -845,9 +845,9 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'Every week',
             schedule: [
               'Click **New session** and switch on **Repeats weekly**. Pick the days.',
-              'Already booked once? Open it and click **Add to standing sessions**.',
+              'Already booked once? Open it and click **Add to recurring sessions**.',
             ],
-            app: 'The type is Standing. The first weeks are booked now.',
+            app: 'The type is Recurring. The first weeks are booked now.',
           },
           {
             when: 'Just this once',
@@ -925,7 +925,7 @@ export const PROCEDURE_WEEKLY_CHECK: { title: string; text: string }[] = [
   { title: 'Time off', text: 'Clear the number in the sidebar: requests and new hours waiting for an answer.' },
   { title: 'Calendar', text: 'Look for amber dashed tiles. Each is a session whose therapist is away and nobody has decided yet.' },
   { title: 'Appointments', text: 'Turn on **Has warnings** and work down the list, soonest first.' },
-  { title: 'Standing sessions', text: 'Open **To check**. Fixing these here stops the same problem coming back every week.' },
+  { title: 'Weekly recurring sessions', text: 'Open **To check**. Fixing these here stops the same problem coming back every week.' },
   { title: 'Notifications', text: 'Services to confirm, paused services due back, and last days that have passed.' },
 ];
 
@@ -944,7 +944,7 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['service_not_offered', 'wrong_setting'], says: ['The therapist doesn’t offer this service', 'The therapist offers this service from…', 'Doesn’t do … sessions'], means: 'The service isn’t on the therapist’s list, is outside its first and last day, or is somewhere they don’t work, such as in home.', go: 'services' },
   { kinds: ['not_employed', 'last_day'], says: ['After their last day', 'Before they start', 'Runs past their last day'], means: 'The therapist has left by then, or hasn’t started yet.', go: 'leaving' },
   { kinds: ['not_bookable', 'new_client'], says: ['Not taking sessions', 'Takes no new clients'], means: 'The therapist’s **Booking** is set that way. Choose someone else, or change it if it’s out of date.', go: 'leaving' },
-  { kinds: ['staff_booked', 'therapist_clash', 'client_booked', 'client_clash'], says: ['Therapist already has a session then', 'Client already has a session then', 'Client has another standing session then'], means: 'Two sessions at the same time. Move or cancel one.', go: 'regular' },
+  { kinds: ['staff_booked', 'therapist_clash', 'client_booked', 'client_clash'], says: ['Therapist already has a session then', 'Client already has a session then', 'Client has another recurring session then'], means: 'Two sessions at the same time. Move or cancel one. If it’s a shared account for group programs, an owner or admin can add it to **Group program accounts** in Settings.', go: 'regular' },
   { kinds: ['dyad', 'dyad_refused'], says: ['Dyad: two clients with this therapist', 'Can’t be a dyad'], means: 'Two clients share the therapist then. It’s fine if both agreed to a dyad. If someone said no, move one.', go: 'regular' },
   { kinds: ['room_full'], says: ['The room is full then'], means: 'Pick another room or time for this session.', go: 'cancel' },
   { kinds: ['client_away'], says: ['Client away then'], means: 'The family told you they’re away.', go: 'client-away' },
@@ -954,8 +954,8 @@ export const PROCEDURE_WARNINGS = [
   { kinds: ['keep_therapist'], says: ['Client keeps their therapist: …'], means: 'Someone else is booked for a service set to **Only them**.', go: 'wishes' },
   { kinds: ['client_excluded'], says: ['Can’t be booked with this client'], means: 'The client and therapist are on each other’s avoid list.', go: 'wishes' },
   { kinds: ['gender_rule'], says: ['Male therapist with a female client'], means: 'The clinic’s gender rule. Give the session to someone else.', go: 'regular' },
-  { kinds: ['tell_family'], says: ['Moved from its standing session: tell the family first'], means: 'This family wants to hear before a change.', go: 'cancel' },
-  { kinds: ['needs_assistant'], says: ['add a standing therapist assistant session at the same time'], means: 'The client needs a therapist assistant for this service and none is planned.', go: 'new-session' },
+  { kinds: ['tell_family'], says: ['Moved from its recurring session: tell the family first'], means: 'This family wants to hear before a change.', go: 'cancel' },
+  { kinds: ['needs_assistant'], says: ['add a recurring therapist assistant session at the same time'], means: 'The client needs a therapist assistant for this service and none is planned.', go: 'new-session' },
   { kinds: ['sibling_apart', 'not_stacked', 'split_days'], says: ['Different pick-up from…', 'Not next to another of their sessions', 'On an ABA day: OT and speech go on another day', 'OT and speech aren’t in one visit'], means: 'It doesn’t match how the family wants their visits grouped. Move it if you can.', go: 'regular' },
   { kinds: ['clinic_closed'], says: ['Clinic closed: …'], means: 'The session is on a holiday.', go: 'holiday' },
 ] as const satisfies readonly { kinds: readonly ProcedureWarningKind[]; says: readonly string[]; means: string; go: string }[];

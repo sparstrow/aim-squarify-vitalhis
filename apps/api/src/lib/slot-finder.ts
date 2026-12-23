@@ -3,6 +3,7 @@ import {
   clientAwayAt,
   isAssistantService,
   notOffered,
+  clashingSessions,
   pairing,
   type DyadSetting,
   type DyadSide,
@@ -153,7 +154,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const slotHours = (endMin - startMin) / 60;
   const cover = !!q.cover;
   const rules = await loadNameRules(db);
-  const travelGap = (await loadClinicSettings(db)).travelGapMinutes;
+  const { travelGapMinutes: travelGap, groupStaffIds } = await loadClinicSettings(db);
+  const groupAccounts = new Set(groupStaffIds);
 
   const {
     rows: [service],
@@ -394,7 +396,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
           add({ kind: 'travel_gap', dates: [], travel: { location: travel.location, gap: travel.gap, needed: travel.needed, side: travel.side, ...(travel.oneLocation ? { oneLocation: true } : {}) } }, date);
         }
       }
-      const there = bookedOn(s, date);
+      const there = clashingSessions(groupAccounts.has(s.id), client?.id, bookedOn(s, date), (b) => b.clientId);
       if (date === dates[0]) bookings.set(s.id, there);
       if (there.length) {
         ok = false;
@@ -426,7 +428,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         if (!had) add({ kind: 'over_max', dates: [], weekHours: round1(booked + slotHours), max: s.max_week_hours }, date);
         else add(had, date);
       }
-      if (held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
+      if (!groupAccounts.has(s.id) && held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
         ok = false;
         add({ kind: 'on_hold', dates: [] }, date);
       }

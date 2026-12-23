@@ -441,14 +441,14 @@ describe('clients export', () => {
     const res = await exportClients({ scope: 'selected', columns: ['name', 'dyad', 'goal', 'standing', 'gender', 'availability', 'missing'], ids: [alphaId] });
     await t.db.query(`UPDATE clients SET dyad = NULL, gender = NULL WHERE id = $1`, [alphaId]);
     const [header, row] = parseXlsx(res.rawPayload).rows;
-    expect(header!.map((c) => c?.value)).toEqual(['Client', 'Dyad', 'Weekly goal', 'Standing sessions', 'Gender', 'Client availability', 'Missing information']);
+    expect(header!.map((c) => c?.value)).toEqual(['Client', 'Dyad', 'Weekly goal', 'Recurring sessions', 'Gender', 'Client availability', 'Missing information']);
     expect(row!.slice(1).map((c) => c?.value)).toEqual([
       'No, the parents said no',
       'Not set',
       'Not set',
       'Female',
       'Not set',
-      'Parent email, Weekly goal, Standing sessions, Client availability, Session days',
+      'Parent email, Weekly goal, Recurring sessions, Client availability, Session days',
     ]);
   });
 

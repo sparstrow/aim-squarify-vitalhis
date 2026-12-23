@@ -234,6 +234,6 @@ export async function hoursBreaks(...args: Parameters<typeof sessionsOutside>): 
   return [
     n.booked > 0 && `Booked sessions outside the new hours: ${n.booked}`,
     n.drafts > 0 && `Draft sessions outside the new hours: ${n.drafts}`,
-    n.standing > 0 && `Standing sessions outside the new hours: ${n.standing}`,
+    n.standing > 0 && `Recurring sessions outside the new hours: ${n.standing}`,
   ].filter((x): x is string => !!x);
 }

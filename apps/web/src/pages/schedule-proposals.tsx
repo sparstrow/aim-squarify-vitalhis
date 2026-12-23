@@ -96,7 +96,7 @@ export function ScheduleProposalsPage() {
           <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />
         ) : items.length === 0 ? (
           <EmptyState icon={<CalendarCheck2 />} title={filter === 'all' ? 'No new clients waiting' : 'None with this status'}>
-            {filter === 'all' ? 'A client shows here once they have a weekly goal and no standing sessions, or a proposal.' : 'Pick another status above.'}
+            {filter === 'all' ? 'A client shows here once they have a weekly goal and no recurring sessions, or a proposal.' : 'Pick another status above.'}
           </EmptyState>
         ) : (
           <ul className="divide-y">
@@ -112,7 +112,7 @@ export function ScheduleProposalsPage() {
                       <span className="block truncate text-sm font-medium">{i.clientName}</span>
                       <span className="block text-xs text-muted-foreground">
                         {i.status === 'needs_schedule'
-                          ? 'Has a weekly goal, no standing sessions yet'
+                          ? 'Has a weekly goal, no recurring sessions yet'
                           : [
                               i.version ? `Version ${i.version}` : null,
                               `${i.sessions} ${i.sessions === 1 ? 'session' : 'sessions'}`,

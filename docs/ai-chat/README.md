@@ -65,7 +65,7 @@ A question takes about two requests. The free plan allows 15 a minute for `gemin
 ## Notes
 - Dates and times are written out for the AI ("Tue, Dec 22, 2026", "4:30 PM") because models got weekdays wrong working them out.
 - Staff are found by Clockify name or full name.
-- For days to come, `find_sessions` sees booked sessions only and says drafts and standing sessions may be missing. Sick-day cover includes drafts, marked as not booked.
+- For days to come, `find_sessions` sees booked sessions only and says drafts and recurring sessions may be missing. Sick-day cover includes drafts, marked as not booked.
 - Tests: `apps/api/test/ai-chat.test.ts`, with a stand-in AI; they check what reaches it for each role.
 - Demo clinic: uses a stand-in AI (`apps/api/src/demo/ai.ts`) when no provider is set.
 - Try in the demo clinic: "Who is off next week?", "Who can do in-home ABA this Friday 4:30 to 6:30?", "How many hours is each therapist booked this week?", "How much did we bill last week?" as a Scheduler and as an Admin, "Cancel all sessions tomorrow".

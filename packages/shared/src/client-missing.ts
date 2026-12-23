@@ -28,7 +28,7 @@ export const CLIENT_MISSING_LABELS: Record<ClientMissing, string> = {
   gender: 'Gender',
   startDate: 'Start date',
   goal: 'Weekly goal',
-  standing: 'Standing sessions',
+  standing: 'Recurring sessions',
   serviceLocation: 'Service location',
   availability: 'Client availability',
   dyad: 'Dyad',

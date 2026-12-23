@@ -414,7 +414,7 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
               {options.data?.typesOn && (
                 <FieldBlock id={ids} field="type" on={form.on.type} onToggle={(on) => toggle('type', on)}>
                   <SessionTypeField type={form.type} coveringFor={form.coveringFor} therapists={options.data.therapists} therapistId={null} onChange={set} hideLabel />
-                  <p className="text-xs text-muted-foreground">Sessions of a standing session keep the type they have.</p>
+                  <p className="text-xs text-muted-foreground">Sessions of a recurring session keep the type they have.</p>
                 </FieldBlock>
               )}
 

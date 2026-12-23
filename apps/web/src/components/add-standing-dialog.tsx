@@ -50,7 +50,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
     mutationFn: () => api<AddStandingResult>(`/appointments/${id}/standing`, { method: 'POST', body }),
     onSuccess: (r) => {
       for (const queryKey of [['appointments'], ['calendar'], ['standing-sessions'], ['agreed-schedule'], ['clients']]) void queryClient.invalidateQueries({ queryKey });
-      toast.success(r.existing ? `Added to the standing session: ${plural(r.joined, 'appointment')}.` : `Standing session added with ${plural(r.joined, 'appointment')}.`);
+      toast.success(r.existing ? `Added to the recurring session: ${plural(r.joined, 'appointment')}.` : `Recurring session added with ${plural(r.joined, 'appointment')}.`);
       onClose();
     },
   });
@@ -68,9 +68,9 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <Repeat className="size-4" aria-hidden="true" />
           </span>
-          Add to standing sessions?
+          Add to recurring sessions?
         </DialogTitle>
-        <DialogDescription>{p?.existing ? 'The client already has this standing session, so the appointment joins it.' : 'This appointment will repeat every week at the same time.'}</DialogDescription>
+        <DialogDescription>{p?.existing ? 'The client already has this recurring session, so the appointment joins it.' : 'This appointment will repeat every week at the same time.'}</DialogDescription>
       </DialogHeader>
       <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1 text-sm">
         {add.error && (
@@ -83,7 +83,7 @@ function Body({ id, onClose }: { id: string; onClose: () => void }) {
         {refused ? (
           <Alert variant="destructive">
             <AlertTriangle aria-hidden="true" />
-            <AlertTitle>This can’t be a standing session yet</AlertTitle>
+            <AlertTitle>This can’t be a recurring session yet</AlertTitle>
             <AlertDescription>{refused}</AlertDescription>
           </Alert>
         ) : preview.isError ? (

@@ -45,7 +45,7 @@ const NAV: NavItem[] = [
   { to: '/chat', label: 'Team chat', icon: MessagesSquare, permission: 'chat.use' },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
-  { to: '/standing-sessions', label: 'Standing sessions', icon: Repeat, permission: 'schedule.plan' },
+  { to: '/standing-sessions', label: 'Weekly recurring sessions', icon: Repeat, permission: 'schedule.plan' },
   { to: '/programs', label: 'Programs & events', icon: Tent, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
   { to: '/cover', label: 'Sick-day cover', icon: UserRoundX, permission: 'schedule.plan' },

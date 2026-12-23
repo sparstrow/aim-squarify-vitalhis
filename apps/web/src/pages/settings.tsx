@@ -28,6 +28,7 @@ import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
 import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
+import { GroupAccountsCard } from '@/components/settings/group-accounts-card';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
@@ -69,7 +70,7 @@ export function SchedulingSettingsPage() {
   if (!allowed) return <NoAccess />;
   return (
     <div className="space-y-6">
-      <PageHeader title="Scheduling rules" description="Clinic-wide rules for booking, standing sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
+      <PageHeader title="Scheduling rules" description="Clinic-wide rules for booking, recurring sessions and drafts, for everyone." help={SETTINGS_HELP.page} />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -164,7 +165,7 @@ export function SchedulingSettingsPage() {
                 id="setting-auto-session-weeks"
                 label="Weeks of sessions ahead"
                 help={SETTINGS_HELP.autoSessionWeeks}
-                description="How many weeks ahead the Make sessions ahead job creates sessions from standing sessions."
+                description="How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions."
                 min={1}
                 max={12}
                 value={settings.data.autoSessionWeeks}
@@ -216,6 +217,7 @@ export function SchedulingSettingsPage() {
           )}
         </CardContent>
       </Card>
+      <GroupAccountsCard />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>
@@ -266,7 +268,7 @@ export function SchedulingSettingsPage() {
               <div className="mt-5 flex items-start justify-between gap-4 border-t pt-5 max-md:flex-col">
                 <div className="min-w-0 space-y-0.5">
                   <HelpTarget help={SETTINGS_HELP.regularWeeks}>
-                    <Label htmlFor="setting-regular-weeks">Regular without a standing session</Label>
+                    <Label htmlFor="setting-regular-weeks">Regular without a recurring session</Label>
                   </HelpTarget>
                   <p className="text-sm text-muted-foreground">
                     Also counts a client as a therapist’s regular client when they had a session in enough of the last {REGULAR_WEEKS_OF} weeks. Leave it off while many therapists are away.

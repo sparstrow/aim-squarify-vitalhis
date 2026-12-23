@@ -1,18 +1,18 @@
 # Make sessions ahead (auto sessions)
 
 ## Overview
-A scheduled job that keeps the next weeks planned: it creates sessions from each client's **standing sessions**, a few weeks ahead, and publishes them to Clockify, so nobody has to press New draft and Publish week by week. When it runs is set in **Scheduled jobs** (weekly, Sunday by default, plus a **Run now** button); this page is about what it does.
+A scheduled job that keeps the next weeks planned: it creates sessions from each client's **recurring sessions**, a few weeks ahead, and publishes them to Clockify, so nobody has to press New draft and Publish week by week. When it runs is set in **Scheduled jobs** (weekly, Sunday by default, plus a **Run now** button); this page is about what it does.
 
 How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Scheduling rules; 1 to 12, default 5). For each of the next N weeks, starting with the first Monday after today (clinic time):
-1. **No draft for the week:** it builds one from the standing sessions, exactly like New draft with *standing sessions* ([scheduling-assistant](../scheduling-assistant/README.md)), marks it as made by the job and publishes it. The week goes straight from draft to published.
-2. **The week already has a draft:** it tops it up with the standing sessions the week doesn't have yet (a standing session added or extended later). A standing session that already has a row in the week, even a removed one, is never added again, so a session someone removed stays removed and a changed one is left alone.
+1. **No draft for the week:** it builds one from the recurring sessions, exactly like New draft with *recurring sessions* ([scheduling-assistant](../scheduling-assistant/README.md)), marks it as made by the job and publishes it. The week goes straight from draft to published.
+2. **The week already has a draft:** it tops it up with the recurring sessions the week doesn't have yet (a recurring session added or extended later). A recurring session that already has a row in the week, even a removed one, is never added again, so a session someone removed stays removed and a changed one is left alone.
 3. **Publish:** weeks the job made, and weeks already published, get every unpublished session created in Clockify (warnings don't stop it, as with Publish week). A session already in Clockify with the same therapist, client and times is linked, not created twice. A failure leaves the session as a draft with its reason, and the next run tries again.
 4. **A week a person is planning** (status Draft, or Ready, not made by the job) is never published by the job. A draft is topped up; a ready week is left completely alone. Both count as "skipped".
 
 What is left out of the sessions it makes:
 - clinic holidays ([holidays](../holidays/README.md)) and the client's time off ([client-time-off](../client-time-off/README.md));
 - a session already in Clockify at the same time (for example from a weekly series);
-- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with standing sessions follows the same client rules.
+- clients before their **start date**, after their **last day**, or **On hold** or **Discharged**. The manual New draft with recurring sessions follows the same client rules.
 
 A session whose therapist is on **approved time off** is still made, but with the status "Therapist time off" and not billed, so someone decides who covers it ([sessions during time off](../therapist-time-off/README.md)). Setting **Mark sessions during time off**, on by default.
 
@@ -20,9 +20,9 @@ It is safe to run again: a second run on the same day adds and publishes nothing
 
 The result of a run: weeks looked at, new draft weeks, sessions added, published, linked, failed, published sessions with warnings now, weeks skipped, and whether Clockify was off.
 
-Weeks booked by **Repeats weekly**, joined by **Add to standing sessions**, or left out when booking already have a row for their standing session, so the job doesn't make them again ([recurring-appointments](../recurring-appointments/README.md)).
+Weeks booked by **Repeats weekly**, joined by **Add to recurring sessions**, or left out when booking already have a row for their recurring session, so the job doesn't make them again ([recurring-appointments](../recurring-appointments/README.md)).
 
-Sessions the job made stay linked to their standing session (`draft_sessions.standing_session_id` and `clockify_entry_id`), which is what lets them be changed together later: editing one in Appointments or a calendar can change the standing session from that date and every session already made from it ("This and following"), or only the ticked ones ([appointments](../appointments/README.md)); and editing a standing session can offer to change the sessions already made ([standing-sessions](../standing-sessions/README.md)).
+Sessions the job made stay linked to their recurring session (`draft_sessions.standing_session_id` and `clockify_entry_id`), which is what lets them be changed together later: editing one in Appointments or a calendar can change the recurring session from that date and every session already made from it ("This and following"), or only the ticked ones ([appointments](../appointments/README.md)); and editing a recurring session can offer to change the sessions already made ([standing-sessions](../standing-sessions/README.md)).
 
 ## Data model
 `apps/api/migrations/0068_auto_sessions.sql`:
@@ -42,9 +42,9 @@ Also for scoped changes: `GET /api/appointments/:id/series`, `PATCH` and `DELETE
 - Audit (ids and counts only, `via: 'job'`, actor = the user who pressed Run now, none for the schedule): `schedule.week_created` (week, source `standing`, counts), `schedule.week_topped_up` (week, added and left-out counts; written only when something was added), `schedule.week_published` (created, matched, failed) and `appointment.created` for each session created in Clockify. Changing the setting is `settings.updated`.
 
 ## Notes
-- When a standing session is split by "This and following", the draft rows of the old one on or after the split date (made, removed or not yet in Clockify) move to the new one. The top-up looks for a row of the standing session in the week, so it adds nothing next to them. Deleting "this and following" ends or removes the standing session, keeps the draft rows of the deleted sessions (with their Clockify ids, so the job never makes them again) and drops the drafts not in Clockify yet from that date.
+- When a recurring session is split by "This and following", the draft rows of the old one on or after the split date (made, removed or not yet in Clockify) move to the new one. The top-up looks for a row of the recurring session in the week, so it adds nothing next to them. Deleting "this and following" ends or removes the recurring session, keeps the draft rows of the deleted sessions (with their Clockify ids, so the job never makes them again) and drops the drafts not in Clockify yet from that date.
 - Help: the setting has an ⓘ ("Weeks of sessions ahead").
-- A standing session falls on one day a week, so "already in the week" is by standing session: moving a draft session to another day does not bring the standing day back.
+- A recurring session falls on one day a week, so "already in the week" is by recurring session: moving a draft session to another day does not bring the recurring day back.
 - A session already in Clockify when the job looks (for example from a weekly series) is kept in the week as a published row linked to that session, so if it is later deleted or cancelled in Clockify the job doesn't make it again. (A person's own New draft only leaves it out, as before.)
 - Sessions left out for time off or a holiday are not remembered: if the time off or holiday is removed later, the next run adds the session.
 - Tests: `apps/api/test/auto-sessions.test.ts` covers building and publishing N weeks with warnings counted, holidays and time off, start date, last day, on hold and discharged, a session already in Clockify, the second run changing nothing, top-up, a removed session staying removed, Clockify off, a person's draft week topped up but not published, a ready week untouched, and audit rows. `draft-weeks.test.ts` and `publish-weeks.test.ts` cover the shared routes.

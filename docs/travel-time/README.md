@@ -8,7 +8,7 @@ A session is flagged **"Only 20 min after a session at Mississauga: 45 min neede
 Where it shows:
 - **Booking form:** under the therapist, per time of a series ("amber" row, counted in the warnings).
 - **Session form:** an amber "Not much time to travel" alert (Save anyway still works).
-- **Draft weeks, standing sessions, session warnings** (`/api/appointments/warnings`): a `travel_gap` warning, counted as something to check.
+- **Draft weeks, recurring sessions, session warnings** (`/api/appointments/warnings`): a `travel_gap` warning, counted as something to check.
 - **Slot Finder and sick-day cover:** a therapist whose own session is too close to the slot at another location is *Almost fits* with the reason, instead of fitting.
 - **Staff profile → Availability:** when hours are at two or more locations, a note says how much travel time is needed and lists the days where hours at different locations are closer than that (e.g. "Tue: back to back at 12:00"). It is a note, not an error: hours can still be saved.
 
@@ -33,4 +33,4 @@ Workforce and location data only, no PHI: the checks return the other session's 
 
 ## Notes
 - Tests: `apps/api/test/session-warnings.test.ts` ("travel between locations") covers both sides, the same location, the setting (shorter, off, out of range) and the hours note logic.
-- The check looks at the therapist's other sessions in Clockify (and other drafts / standing sessions in those views), not at their weekly hours, so it works the same whether or not hours are set.
+- The check looks at the therapist's other sessions in Clockify (and other drafts / recurring sessions in those views), not at their weekly hours, so it works the same whether or not hours are set.

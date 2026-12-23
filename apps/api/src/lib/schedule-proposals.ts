@@ -394,6 +394,8 @@ export async function staffHeldAtSpans(
   spans: readonly { weekday: number; startMin: number; endMin: number }[],
 ): Promise<boolean[]> {
   if (!spans.length) return [];
+  // An account that holds group program clients can take another one then.
+  if ((await loadClinicSettings(q)).groupStaffIds.includes(staffId)) return spans.map(() => false);
   const { rows } = await q.query<{ weekday: number; start: string; end: string }>(
     `SELECT ps.weekday, to_char(ps.start_time, 'HH24:MI') AS start, to_char(ps.end_time, 'HH24:MI') AS end
        FROM schedule_proposal_sessions ps

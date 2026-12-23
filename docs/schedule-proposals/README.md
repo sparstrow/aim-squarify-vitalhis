@@ -8,7 +8,7 @@ Step 11 of the [scheduling plan](../scheduling-plan.md): taking a new client fro
 | 11a | The client's availability and preferred therapists | Built |
 | 11b | Recommend and adjust a weekly schedule | Built |
 | 11c | Propose, record changes, propose again | Built |
-| 11d | Accept: the schedule becomes standing sessions | Built |
+| 11d | Accept: the schedule becomes recurring sessions | Built |
 
 ### 11a: when the client can come
 On the client profile (**Availability** tab, and the services on **Agreed schedule**):
@@ -20,7 +20,7 @@ On the client profile (**Availability** tab, and the services on **Agreed schedu
 Once a client has at least one time in effect on a date, any session that date not inside a time on that weekday is flagged **Outside when the client can come**:
 
 - the booking form and the session form (a warning; saving still works);
-- standing sessions and draft-week sessions (a warning in their list of things to check);
+- recurring sessions and draft-week sessions (a warning in their list of things to check);
 - the Slot Finder, in the *About the client* note.
 
 The Slot Finder also lists the client's preferred therapists for the chosen service first among those who fit.
@@ -47,13 +47,13 @@ Deviations from the plan, kept small on purpose: sessions are moved by editing t
 - **Record the reply**: *Changes requested* (a note ≤ 1000 characters and ticks on the sessions they can't do) or *Declined* (the proposal ends). Accepting is step 11d.
 - **Make version N+1** (after changes requested): a drafting copy of the last version. Sessions they couldn't do stay red ("The family can't do this one") until changed; the last reply is shown above. Earlier versions stay read-only under **Earlier versions**, with their reply.
 - **Withdraw** ends a drafting or proposed proposal (holds released); a new one can then be started.
-- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no standing sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
+- **Schedule Proposals page** (sidebar, `schedule.plan`): every client's latest proposal by status, plus active clients with a weekly goal in effect and no recurring sessions (*Needs a schedule*). Filters by status; proposed rows show the hold date and days left, and **Hold ends soon** when two days or less remain. A row opens the client's **Proposal** tab.
 
 ### 11d: accept
-- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the standing sessions afterwards.
-- Accepting, in one transaction: a **standing session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
-- Nothing goes to Clockify at acceptance: weekly drafts include the standing sessions from the start week and publish them with the week.
-- The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have standing sessions).
+- **Accept** (on a proposed version) asks for a **start date** (today or later; defaults to the planning week). Every session is checked again over the same number of weeks from that date's Monday and the dialog lists what no longer fits. You can still accept (it asks first) and fix the recurring sessions afterwards.
+- Accepting, in one transaction: a **recurring session** per session (weekday, start, length, service, therapist, location; from the start date, no end), each audited as `client.standing_session_created` as if entered on the profile; the version gets `start_date` and status *Accepted*; the proposal is *Accepted* and its holds end. It's refused if any session has no therapist or a therapist is on the client's avoid list.
+- Nothing goes to Clockify at acceptance: weekly drafts include the recurring sessions from the start week and publish them with the week.
+- The Proposal then shows "Version N accepted" with the start date and **Start a new proposal**; the client leaves *Needs a schedule* (they now have recurring sessions).
 - Deviation: goals aren't changed by accepting. A proposal never edits goals (they're edited on the Agreed schedule tab), so there's nothing to copy back.
 
 Deviation: the plan's "notification before a hold ends" is the *Hold ends soon* badge on the page rather than a bell notification (the bell is owners/admins only and service reviews only).
@@ -108,7 +108,7 @@ A proposed version can't change: 409 `not_drafting`. With no open proposal, `GET
 The checks add:
 
 - `outsideAvailability` (boolean) to `POST /api/staff-availability/check` and to each result of `check-many`;
-- `{kind: 'outside_availability'}` to standing and draft warnings;
+- `{kind: 'outside_availability'}` to recurring and draft warnings;
 - `client.outside` (dates) and `candidate.preferred` to the Slot Finder result.
 
 ## Access & audit
@@ -130,10 +130,10 @@ The checks add:
 - The note is free text for the team; the form says never to write clinical details. It's never logged or put in audit metadata.
 
 ## Notes
-- Times are clinic-local (the configured time zone), like standing sessions.
+- Times are clinic-local (the configured time zone), like recurring sessions.
 - The check is per date: a time with dates only counts within them; on a date where no time is in effect, the client is treated as "not set".
 - Demo clinic: *Maya Singh (MS)* is a new client waiting for a schedule: goals for ABA (6 h, 2 h sessions) and Speech (1 × 1 h), clinic times Mon–Wed 3–7 PM and Fri 2–6 PM, and a preferred therapist. Existing demo databases get new migrations without a rebuild: `pnpm --filter @vitalhis/api demo:migrate`.
-- Since 11d the shared slot check also counts **other clients' standing sessions** as *Already booked* from their start date (before, only sessions synced from Clockify counted, so a recommended or accepted slot could clash with a standing session in an undrafted week). This applies to the Slot Finder, Recommend, proposal checks and Accept.
+- Since 11d the shared slot check also counts **other clients' recurring sessions** as *Already booked* from their start date (before, only sessions synced from Clockify counted, so a recommended or accepted slot could clash with a recurring session in an undrafted week). This applies to the Slot Finder, Recommend, proposal checks and Accept.
 - The Slot Finder's checking code lives in `apps/api/src/lib/slot-finder.ts` (`evaluateSlot`), shared by the Slot Finder route and Recommend.
 - Demo clinic: *Lily Chen (LC)* has an OT goal and nothing else, so she's listed as *Needs a schedule*.
 - Knowledge center: *Set when a client can come*, *Recommend a schedule for a new client*, *Propose and revise a schedule*, *Accept a schedule*.

@@ -14,7 +14,7 @@ export const PROCEDURES_HELP = {
   rules: { title: 'Rules for every situation', body: 'They apply whatever happened, and explain why the steps come in the order they do.' },
   warnings: {
     title: 'Warnings on a session',
-    body: 'The warnings a session or standing session can show, what each one means, and the situation that fixes it.',
+    body: 'The warnings a session or recurring session can show, what each one means, and the situation that fixes it.',
   },
   weekly: { title: 'Weekly check', body: 'A suggested routine that finds what was missed during the week. The app doesn’t track whether it was done.' },
   who: { title: 'Who can do this', body: 'The roles that can make these changes by default. Owners and admins can change what each role can do on Roles & access.' },

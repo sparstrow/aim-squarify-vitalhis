@@ -7,7 +7,7 @@ import { z } from 'zod';
  */
 export const SESSION_TYPES = ['standing', 'one_time', 'coverage'] as const;
 export type SessionType = (typeof SESSION_TYPES)[number];
-export const SESSION_TYPE_LABELS: Record<SessionType, string> = { standing: 'Standing', one_time: 'One-time', coverage: 'Coverage' };
+export const SESSION_TYPE_LABELS: Record<SessionType, string> = { standing: 'Recurring', one_time: 'One-time', coverage: 'Coverage' };
 export const SESSION_TYPE_NOT_SET = 'Not set';
 
 /** The types a person can pick. Standing comes from Add to standing sessions, so there is one behind it. */

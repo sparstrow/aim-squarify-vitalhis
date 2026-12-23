@@ -9,7 +9,7 @@ export const SETTINGS_HELP = {
   },
   page: {
     title: 'Scheduling rules',
-    body: 'Clinic-wide rules for booking, standing sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
+    body: 'Clinic-wide rules for booking, recurring sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
     note: 'Owners and admins can change them. Every change is in the audit log.',
   },
   features: {
@@ -18,7 +18,7 @@ export const SETTINGS_HELP = {
   },
   whereTheyWork: {
     title: 'Where they work',
-    body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
+    body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, recurring and draft sessions.',
     note: 'While off, settings already ticked are kept and come back when it’s switched on.',
   },
   siblingsTogether: {
@@ -28,8 +28,8 @@ export const SETTINGS_HELP = {
   },
   appointmentWarnings: {
     title: 'Appointment warnings',
-    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, standing sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
-    note: 'Double bookings, approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
+    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, recurring sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
+    note: 'Double bookings (except on Group program accounts), approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
   },
   checkHours: {
     title: 'Therapist’s hours',
@@ -52,6 +52,15 @@ export const SETTINGS_HELP = {
   warningWeeks: {
     title: 'Upcoming warnings: weeks ahead',
     body: 'How many weeks of appointments the Upcoming appointment warnings on client and staff profiles look through, starting today.',
+  },
+  groupAccounts: {
+    title: 'Group program accounts',
+    body: 'When clients of a group program are booked under one shared account (the therapist who runs it is booked separately), put that account here. Any number of clients can then be booked under it at the same time without a double-booking warning, in booking, calendars, drafts, recurring sessions and the Slot Finder.',
+    note: 'Only for shared accounts, not for a therapist who sees clients. The same client twice at one time is still flagged, and so is a client who is with someone else then.',
+  },
+  groupAccountRemove: {
+    title: 'Taking an account off',
+    body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and under To check on Weekly recurring sessions.',
   },
   timeWindows: {
     title: 'Limits and reminders',
@@ -81,12 +90,12 @@ export const SETTINGS_HELP = {
   },
   autoSessionWeeks: {
     title: 'Weeks of sessions ahead',
-    body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
+    body: 'How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions. It runs on the schedule set in Scheduled jobs.',
     note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
   },
   travelGapMinutes: {
     title: 'Travel time between locations',
-    body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, standing sessions and the Slot Finder.',
+    body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, recurring sessions and the Slot Finder.',
     note: 'Set 0 to turn the travel warning off. Warnings only; nothing is blocked.',
   },
   therapistAssistant: {
@@ -156,13 +165,13 @@ export const SETTINGS_HELP = {
     note: 'Off: they’re made as normal sessions with a warning. Time off still waiting for approval never marks anything; when it’s approved, a pop-up offers to.',
   },
   regularWeeks: {
-    title: 'Regular without a standing session',
-    body: 'On a therapist’s Clients tab, a client with a standing session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',
-    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only standing sessions count.',
+    title: 'Regular without a recurring session',
+    body: 'On a therapist’s Clients tab, a client with a recurring session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',
+    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only recurring sessions count.',
   },
   sessionTypeRules: {
     title: 'Session type',
-    body: 'Which option in Clockify’s Session Type field means Standing, One-time and Coverage. The app saves the first match and reads any of them.',
+    body: 'Which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. The app saves the first match and reads any of them.',
     note: 'Change these only if the options in Clockify are renamed. If none match, a type can’t be picked here.',
   },
   coverageTags: {

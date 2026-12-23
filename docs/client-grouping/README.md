@@ -25,7 +25,7 @@ The rules in detail (`packages/shared/src/grouping.ts`):
 ## Where it shows
 | Screen | What happens |
 |---|---|
-| Standing sessions | A check on the session: **Sibling apart**, **Not stacked** or **Day split**. Compares standing sessions that run on the same dates. |
+| Recurring sessions | A check on the session: **Sibling apart**, **Not stacked** or **Day split**. Compares recurring sessions that run on the same dates. |
 | Week draft | The same warnings on draft sessions, counting the week's drafts and the Clockify sessions that aren't cancelled. |
 | Sick-day cover | "… also comes that day" on a session when a sibling has a session that day, whether or not the sibling rule is on. |
 | Recommend schedule | Places each session so it ends at the sibling's pick-up (or back to back with one that does), and where the session days setting asks; then any free time, so it still recommends a week when nothing fits. |
@@ -43,7 +43,7 @@ Migration `0055_client_grouping.sql`: `clients.session_days` (`stack`, `split` o
 | `POST /api/clients/:id/siblings` | `clients.edit` | `{ siblingId }`. Joins the two families. `409 too_many_siblings` past 6. |
 | `DELETE /api/clients/:id/siblings/:siblingId` | `clients.edit` | Takes that sibling out. A family of one is cleared. |
 
-`GET /api/clients/:id` includes `grouping`. Standing sessions and drafts get the `sibling_apart`, `not_stacked` and `split_days` warnings; cover sessions include `siblingsThen`.
+`GET /api/clients/:id` includes `grouping`. Recurring sessions and drafts get the `sibling_apart`, `not_stacked` and `split_days` warnings; cover sessions include `siblingsThen`.
 
 ## Access & audit
 - A change writes `client.updated` with `{ changed: ['sessionDays'] }` or `{ changed: ['siblings'] }` for each client it affects: no names, not the values.

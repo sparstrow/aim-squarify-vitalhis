@@ -45,7 +45,7 @@ interface Row {
   ends_on: string | null;
 }
 
-const gone = () => new HttpError(404, 'not_found', 'This standing session no longer exists. Reload the page.');
+const gone = () => new HttpError(404, 'not_found', 'This recurring session no longer exists. Reload the page.');
 const values = (i: Input) => [i.serviceId, i.staffId, i.weekday, i.start, i.minutes, i.location, i.room, i.startsOn, i.endsOn];
 
 /** A therapist in the client's workspace. An inactive one may stay on the row it was already on. */

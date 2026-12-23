@@ -38,7 +38,7 @@ export const shortDate = (iso: string) =>
 
 export const standingOptionsQuery = { queryKey: [...standingListKey, 'options'], queryFn: () => api<StandingOptions>('/standing-sessions/options') };
 
-const plural = (n: number) => `${n} standing session${n === 1 ? '' : 's'}`;
+const plural = (n: number) => `${n} recurring session${n === 1 ? '' : 's'}`;
 
 /** After any change: the list, and each client's agreed schedule, are stale. */
 function useRefresh() {
@@ -68,7 +68,7 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
   const notes = row.warnings.filter(isWarningNote);
   return (
     <SidePane
-      label="Standing session details"
+      label="Recurring session details"
       icon={<Repeat />}
       title={row.clientName}
       description={`${dayName(row.weekday)}s, ${standingTimeText(row)}`}
@@ -128,7 +128,7 @@ export function StandingFormSheet({ target, onClose }: { target: { row: Standing
     <Sheet open={!!target} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="flex w-full flex-col gap-0 sm:max-w-md">
         <SheetHeader className="pr-12">
-          <SheetTitle className="truncate">{target?.row ? target.row.clientName : 'New standing session'}</SheetTitle>
+          <SheetTitle className="truncate">{target?.row ? target.row.clientName : 'New recurring session'}</SheetTitle>
           <SheetDescription>{target?.row ? 'Change this weekly session.' : 'One weekly session: pick the client first.'}</SheetDescription>
         </SheetHeader>
         {target && <FormBody key={target.row?.id ?? 'new'} row={target.row} onClose={onClose} />}
@@ -227,7 +227,7 @@ function Lines({ rows, ids, notes }: { rows: readonly StandingListRow[]; ids: re
         const r = byId.get(id);
         return (
           <li key={id} className="space-y-0.5 px-3 py-2 text-sm">
-            <p className="font-medium">{r ? `${dayName(r.weekday)} ${standingTimeText(r)}` : 'Standing session'}</p>
+            <p className="font-medium">{r ? `${dayName(r.weekday)} ${standingTimeText(r)}` : 'Recurring session'}</p>
             {r && (
               <p className="truncate text-xs text-muted-foreground">
                 {r.clientName} · {r.staffName}

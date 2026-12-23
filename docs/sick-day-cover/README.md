@@ -9,7 +9,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - **Also off:** the others with time off that day, approved or asked for.
 - **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
 - **Decided:** their sessions marked "Therapist time off" that are covered, moved, declined or cancelled by the clinic, and how.
-- How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
+- How many cancelled sessions were left out, and how many of their recurring sessions that weekday are neither booked nor drafted.
 
 **The sessions listed:**
 - Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
@@ -30,7 +30,7 @@ At most three of each are listed. They are suggestions: check with the therapist
 
 "Free" on the day differs from the Slot Finder, which looks at weeks ahead:
 - A **cancelled** session doesn't keep its therapist busy.
-- A **standing session** doesn't either when its client is away then or that day's session was cancelled.
+- A **recurring session** doesn't either when its client is away then or that day's session was cancelled.
 - A session in an **unpublished draft** does.
 - A slot **held for a proposal** doesn't: the proposal hasn't started.
 

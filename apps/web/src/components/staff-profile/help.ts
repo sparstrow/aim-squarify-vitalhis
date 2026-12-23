@@ -139,7 +139,7 @@ export const STAFF_HELP = {
   },
   hoursOutside: {
     title: 'Sessions outside these hours',
-    body: 'Sessions still to come that fit this person’s hours before, and won’t after you save. Saving changes only the hours. The sessions are listed under Upcoming appointment warnings, and standing sessions show the warning in the client’s agreed schedule.',
+    body: 'Sessions still to come that fit this person’s hours before, and won’t after you save. Saving changes only the hours. The sessions are listed under Upcoming appointment warnings, and recurring sessions show the warning in the client’s agreed schedule.',
     note: 'Sessions that were already outside their hours aren’t listed again.',
   },
   oneLocationPerDay: {
@@ -170,12 +170,12 @@ export const STAFF_HELP = {
   },
   serviceHandOver: {
     title: 'Clients who need someone else',
-    body: 'Clients with a standing session with this person for a service they’re stopping, or who have only them for it. Switch hands them to another therapist from the day after. Clients they only covered aren’t listed.',
+    body: 'Clients with a recurring session with this person for a service they’re stopping, or who have only them for it. Switch hands them to another therapist from the day after. Clients they only covered aren’t listed.',
     note: 'You can do it later from the Clients tab.',
   },
   servicesOutside: {
     title: 'Sessions for a service they won’t offer then',
-    body: 'Sessions still to come for a service this person offers now, and won’t on that day after you save. Saving changes only their services. The sessions are listed under Upcoming appointment warnings, and standing sessions show the warning in the client’s agreed schedule.',
+    body: 'Sessions still to come for a service this person offers now, and won’t on that day after you save. Saving changes only their services. The sessions are listed under Upcoming appointment warnings, and recurring sessions show the warning in the client’s agreed schedule.',
     note: 'Sessions already outside their services aren’t listed again.',
   },
   upcomingTimeOff: {

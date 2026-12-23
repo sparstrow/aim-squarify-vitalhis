@@ -9,6 +9,9 @@ import { WARNINGS_MAX_WEEKS } from './session-warnings.ts';
 /** The recent weeks looked at for a therapist's regular clients. */
 export const REGULAR_WEEKS_OF = 4;
 
+/** Most accounts the group program list can hold. */
+export const GROUP_ACCOUNTS_MAX = 20;
+
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
   /** "Where they work": the staff profile card and its setting checks in booking, calendars and drafts. */
@@ -60,6 +63,14 @@ export const clinicSettingsSchema = z.object({
   siblingsTogether: z.boolean(),
   /** A male therapist isn't booked with a female client (gender.ts). People with no gender set aren't checked. */
   genderRule: z.boolean(),
+  /**
+   * Accounts (our staff ids) that group program clients are booked under. Not one person: several
+   * clients at the same time isn't a double-booking (see clashingSessions).
+   */
+  groupStaffIds: z
+    .array(z.string().uuid())
+    .max(GROUP_ACCOUNTS_MAX)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'The same account is listed twice' }),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
   /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
@@ -79,3 +90,16 @@ export const availabilityChecks = (s: Pick<ClinicSettings, 'checkHours' | 'check
 /** Change one or more switches; left out = unchanged. nameRules and statusBilling are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;
+
+/** POST /api/settings/group-accounts/preview: what taking an account off the group program list would flag. */
+export const groupAccountPreviewRequestSchema = z.object({ staffId: z.string().uuid() }).strict();
+/** The account's sessions ahead that are at the same time as another client's. Counts only. */
+export const groupAccountImpactSchema = z.object({
+  /** Booked in Clockify, not cancelled, not started yet. */
+  booked: z.number().int(),
+  /** Draft sessions not published yet. */
+  drafts: z.number().int(),
+  /** Recurring sessions that haven't ended. */
+  standing: z.number().int(),
+});
+export type GroupAccountImpact = z.infer<typeof groupAccountImpactSchema>;

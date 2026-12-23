@@ -25,7 +25,7 @@ const ONLY_THEM = (
 
 const GROUPS: Record<CaseloadGroup, { title: string; text: string; help: HelpEntry }> = {
   regular: { title: 'Regular clients', text: 'These need someone else when this therapist leaves or stops.', help: CASELOAD_HELP.regular },
-  no_standing: { title: 'No standing session', text: 'They see each other, but it isn’t a standing session. Open the client to add one, or switch them too.', help: CASELOAD_HELP.noStanding },
+  no_standing: { title: 'No recurring session', text: 'They see each other, but it isn’t a recurring session. Open the client to add one, or switch them too.', help: CASELOAD_HELP.noStanding },
   coverage: { title: 'Coverage only', text: `Stood in for someone else in the last ${CASELOAD_WEEKS} weeks. No switch needed.`, help: CASELOAD_HELP.coverage },
   idle: { title: 'Listed, no recent sessions', text: 'On the client’s services, with nothing lately or ahead. Check whether they’re still theirs.', help: CASELOAD_HELP.idle },
 };
@@ -59,7 +59,7 @@ export function CaseloadTab({ member, service, onService }: { member: StaffMembe
   if (!all.length) {
     return (
       <EmptyState icon={<Users />} title="No clients yet">
-        {member.name} has no standing sessions, no client sessions in the last {CASELOAD_WEEKS} weeks, and isn’t on any client’s services. To add them to one, open the client’s Agreed schedule tab and click the pencil on a service.
+        {member.name} has no recurring sessions, no client sessions in the last {CASELOAD_WEEKS} weeks, and isn’t on any client’s services. To add them to one, open the client’s Agreed schedule tab and click the pencil on a service.
       </EmptyState>
     );
   }

@@ -333,9 +333,9 @@ export function CoverPage() {
             {result.cancelled > 0 && <p className="text-muted-foreground">{plural(result.cancelled, 'cancelled session isn’t', 'cancelled sessions aren’t')} listed.</p>}
             {result.standingNotBooked > 0 && (
               <p className="text-muted-foreground">
-                {plural(result.standingNotBooked, 'standing session', 'standing sessions')} of theirs on {weekdayFmt.format(asDate(result.date))}s {result.standingNotBooked === 1 ? 'isn’t' : 'aren’t'} booked or drafted for this day.{' '}
+                {plural(result.standingNotBooked, 'recurring session', 'recurring sessions')} of theirs on {weekdayFmt.format(asDate(result.date))}s {result.standingNotBooked === 1 ? 'isn’t' : 'aren’t'} booked or drafted for this day.{' '}
                 <Link to="/standing-sessions" className="underline underline-offset-4 hover:text-foreground">
-                  Standing sessions
+                  Recurring sessions
                 </Link>
               </p>
             )}
