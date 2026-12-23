@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, BookOpen, ImageOff, Search } from 'lucide-react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { ArrowLeft, BookOpen, ImageOff, Search, Workflow } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -52,6 +52,14 @@ export function KnowledgePage() {
         tabTitle={picked ? picked.title : undefined}
         description="How to use VitalHIS, step by step, and what the app shows you along the way."
         help={KNOWLEDGE_HELP.page}
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link to="/procedures">
+              <Workflow aria-hidden="true" />
+              Scheduling procedures
+            </Link>
+          </Button>
+        }
       />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         {showList && (

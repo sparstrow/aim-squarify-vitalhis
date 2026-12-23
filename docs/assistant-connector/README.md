@@ -12,6 +12,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 |---|---|---|
 | `find_clients`, `get_client` | clients.read | Search; care status, dates, services, contacts |
 | `list_therapists`, `list_locations` | staff.read / locations.read | Who (with their services, and each one's first and last day) and where |
+| `get_procedure` | – | What the clinic updates in a situation, from the [scheduling procedures](../procedures/README.md). Instructions only, no clinic data |
 | `get_booking_options` | clients.read, appointments.read | Services, tags, statuses and session types to pick (the route also needs create or edit) |
 | `find_sessions` | appointments.read | Sessions between two dates, 92 days at most, with their [type](../session-type/README.md), who was covered and what was decided for [time off](../therapist-time-off/README.md). Can list one type, or only the ones that need a decision |
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type and who is covered; one warning holds back all of them |

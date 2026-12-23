@@ -33,6 +33,7 @@ type NavPath =
   | '/locations'
   | '/notes'
   | '/chat'
+  | '/procedures'
   | '/knowledge';
 
 interface PageEntry {

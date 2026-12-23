@@ -105,13 +105,20 @@ describe('Ask VitalHIS', () => {
   it('gives a therapist only their own sessions, and no scheduling lookups', async () => {
     script.calls = [{ tool: 'find_sessions', input: week }, { tool: 'who_is_away', input: week }];
     await ask('staff');
-    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'who_is_away']);
+    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'what_to_update', 'who_is_away']);
     expect(seen()).toContain('"matching":1');
     expect(seen()).toContain('Tue, Mar 2, 2027');
     expect(seen()).toContain('10:00 AM');
     expect(seen()).toContain('Zed Client');
     expect(seen()).not.toContain('Yan Client');
     expect(seen()).not.toContain('Bob Baker');
+  });
+
+  it('answers what to do from the scheduling procedures, with a link to the page', async () => {
+    script.calls = [{ tool: 'what_to_update', input: { situation: 'sick' } }];
+    const res = await ask('staff');
+    expect(seen()).toContain('Sick-day cover');
+    expect(res.json().sources).toContainEqual({ label: 'A therapist calls in sick', to: '/procedures', situation: 'sick' });
   });
 
   it('refuses a lookup the person can’t use, even if the AI asks for it', async () => {

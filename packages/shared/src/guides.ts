@@ -686,6 +686,7 @@ export const GUIDES: Guide[] = [
       { when: 'It changes a therapist’s weekly hours limits, where they work, booking status or the day they joined', shows: 'It’s saved. Sessions already booked are kept, and Claude tells you how many are now flagged because of where they work, their booking status or a date before they joined.' },
       { when: 'It adds a weekly goal for a service that already has one', shows: 'The current goal ends the day before the new one starts. No sessions change.' },
       { when: 'You ask it to change a therapist on a booked session, a whole series, a therapist’s last day, profile or login, a price, a setting or a user, or to approve time off', shows: 'It can’t. Do it in the app.' },
+      { when: 'You tell it what happened, such as a family pausing', shows: 'It can look up the clinic’s Scheduling procedures to see what needs updating. It still asks before it saves anything.' },
       { when: 'You want time off removed', shows: 'Claude can change the dates but not remove it. Remove it in the app.' },
       { when: 'You want to know what it did', shows: 'Open the Audit log and look for the assistant’s account.' },
       { when: 'You want it to stop', shows: 'On Users, turn off the assistant’s account. It stops at once.' },
@@ -2113,7 +2114,7 @@ export const GUIDES: Guide[] = [
     area: 'Getting started',
     title: 'Ask VitalHIS a question',
     summary:
-      'Type a question in your own words and get an answer from the app: sessions, a therapist’s working hours, who is free, sick-day cover, who is away, or how to do something. It only tells you what you can already see, and it can’t change anything.',
+      'Type a question in your own words and get an answer from the app: sessions, a therapist’s working hours, who is free, sick-day cover, who is away, how to do something, or what to update when something happens. It only tells you what you can already see, and it can’t change anything.',
     who: 'Everyone, once an owner or admin turns it on',
     steps: [
       {
@@ -2132,6 +2133,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'You ask about dollar values without access to them', shows: 'It says your access doesn’t include them.' },
+      { when: 'You say what happened and ask what to do, such as “a therapist called in sick”', shows: 'The steps from Scheduling procedures, with a link to that situation.' },
       { when: 'You ask for someone’s availability', shows: 'The hours they can work each day and where, now and in later schedules, with a link to their profile. It never says why someone is off.' },
       { when: 'You’re a therapist', shows: 'It answers about your own sessions only.' },
       { when: 'You ask it to book, change or cancel something', shows: 'It says it can’t, and where in the app to do it.' },
@@ -2139,6 +2141,32 @@ export const GUIDES: Guide[] = [
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
       { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
       { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },
+    ],
+  },
+  {
+    id: 'scheduling-procedures',
+    area: 'Getting started',
+    title: 'Know what to update in each situation',
+    summary:
+      'Scheduling procedures is a tree of everything that can happen: a therapist is away, a family cancels, a client starts. Pick what happened, follow the branch, and it says what to update on the therapist’s profile, the client’s profile and the schedule, in order.',
+    who: 'Everyone',
+    steps: [
+      {
+        text: 'Open Scheduling procedures in the sidebar and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
+        shot: { src: 'procedures-tree.png', caption: 'The tree of situations.' },
+      },
+      {
+        text: 'Do the steps in the first box, then answer the question and follow that branch. Each box has the steps for the therapist’s profile, the client’s profile and the schedule.',
+        shot: { src: 'procedures-situation.png', caption: 'A situation: do the first box, then follow a branch.' },
+      },
+      { text: 'If a branch ends with Next, click it to carry on with what comes after. The links under See the screens open the guides with screenshots.' },
+    ],
+    situations: [
+      { when: 'A box says No change', shows: 'Leave that profile or the schedule as it is.' },
+      { when: 'A box has a line starting The app', shows: 'What happens by itself, so you don’t need to do it.' },
+      { when: 'A session has a warning', shows: 'Find it under A warning shows on a session. The link beside it opens the situation that fixes it.' },
+      { when: 'You want to send a situation to someone', shows: 'Copy the address from the browser. It opens that situation for anyone who is signed in.' },
+      { when: 'The app changes', shows: 'The procedures are updated with it, so use the page rather than a printed copy.' },
     ],
   },
   {

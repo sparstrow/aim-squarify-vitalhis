@@ -7,6 +7,8 @@ import {
   BOOKING_STATUS_LABELS,
   can,
   GUIDES,
+  PROCEDURES,
+  procedureText,
   toMinutes,
   WEEKDAY_LABELS,
   WORK_SETTING_LABELS,
@@ -421,6 +423,17 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         source: { label: g.title, to: '/knowledge', guide: g.id },
         data: { title: g.title, summary: g.summary, who: g.who, steps: g.steps.map((s) => s.text), situations: g.situations },
       };
+    },
+  );
+
+  add(
+    'what_to_update',
+    `The clinic’s procedure for a scheduling situation: what to update on the therapist profile, the client profile and the schedule, for each way it can go. Situations: ${PROCEDURES.map((p) => `${p.id} (${p.title})`).join('; ')}.`,
+    z.object({ situation: z.string().describe('The situation’s id from the list') }),
+    async (i) => {
+      const p = PROCEDURES.find((x) => x.id === i.situation);
+      if (!p) throw new LookupError('There is no procedure with that id.');
+      return { source: { label: p.title, to: '/procedures', situation: p.id }, data: procedureText(p) };
     },
   );
 
