@@ -16,6 +16,7 @@ import { AskSettingsPage, CancellationsSettingsPage, HolidaysSettingsPage, NameR
 import { ScheduledJobsPage } from '@/pages/scheduled-jobs';
 import { SettingsIndex, SettingsLayout } from '@/components/settings/settings-layout';
 import { KnowledgePage } from '@/pages/knowledge';
+import { ProceduresPage } from '@/pages/procedures';
 import { SlotFinderPage } from '@/pages/slot-finder';
 import { CoverPage } from '@/pages/cover';
 import { ScheduleProposalsPage } from '@/pages/schedule-proposals';
@@ -176,6 +177,13 @@ const knowledgeRoute = createRoute({
   validateSearch: z.object({ guide: z.string().regex(/^[a-z0-9-]{1,40}$/).optional().catch(undefined) }),
   component: KnowledgePage,
 });
+const proceduresRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/procedures',
+  // A situation's id (e.g. "time-off"): never a name.
+  validateSearch: z.object({ situation: z.string().regex(/^[a-z0-9-]{1,40}$/).optional().catch(undefined) }),
+  component: ProceduresPage,
+});
 const slotFinderRoute = createRoute({ getParentRoute: () => appRoute, path: '/slot-finder', component: SlotFinderPage });
 // The therapist and day are picked on the page and travel in the POST body, never the URL.
 const coverRoute = createRoute({ getParentRoute: () => appRoute, path: '/cover', component: CoverPage, validateSearch: z.object({ staff: z.uuid().optional().catch(undefined), date: z.iso.date().optional().catch(undefined) }) });
@@ -197,7 +205,7 @@ const chatRoute = createRoute({
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

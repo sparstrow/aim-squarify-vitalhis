@@ -12,6 +12,7 @@ It can look up:
 | `who_is_free` | Who can take a slot (the Slot Finder's checks) | `schedule.plan` |
 | `sick_day_cover` | A therapist's sessions on a day and who could take them | `schedule.plan` |
 | `how_to` | Steps from a Knowledge center guide | – |
+| `what_to_update` | A [scheduling procedure](../procedures/README.md): what to update in a situation | – |
 
 Under each answer: links to the pages it used and when Clockify last synced, or "No clinic records were looked up for this answer". Answers are shown as plain text, so nothing in one can become a link, image or markup.
 

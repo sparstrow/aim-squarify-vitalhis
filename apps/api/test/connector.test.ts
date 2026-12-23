@@ -192,6 +192,13 @@ describe('connecting', () => {
     expect((await t.app.inject({ method: 'POST', url: '/api/clients/query', headers: { authorization: `Bearer ${key}` }, payload: {} })).statusCode).toBe(403);
   });
 
+  it('looks up a scheduling procedure', async () => {
+    const r = await use('get_procedure', { situation: 'pause' });
+    expect(r).toMatchObject({ title: 'A family pauses', question: 'What is on hold?' });
+    expect(r.answers[0]).toMatchObject({ answer: 'One service', therapistProfile: 'no change', clientProfile: [expect.stringContaining('Pause')] });
+    expect((await use('get_procedure', { situation: 'nope' })).error).toBeTruthy();
+  });
+
   it('answers the handshake', async () => {
     const r = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } })).json().result;
     expect(r.protocolVersion).toBe('2025-06-18');

@@ -3,6 +3,8 @@
 ## Overview
 `/knowledge` (sidebar and command palette, everyone signed in): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
 
+What to do in a scheduling situation, across several parts of the app, is on [Scheduling procedures](../procedures/README.md), which links to the guides.
+
 **Every feature adds or updates a guide** when it's built, with screenshots from the demo clinic.
 
 ## The demo clinic (screenshots)

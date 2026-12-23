@@ -31,6 +31,8 @@ import {
   keepTherapistText,
   notEnded,
   notOfferedText,
+  procedureText,
+  PROCEDURES,
   sessionSetting,
   staffWeekHoursUpdateSchema,
   standingMinutesInWeek,
@@ -544,6 +546,16 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const { locations } = await call<LocationsResponse>(ctx, 'GET', '/api/locations');
       return { locations: locations.map((l) => ({ location: l.clockifyValue, name: l.name, rooms: l.rooms.map((r) => ({ room: r.clockifyValue, name: r.name })) })) };
     },
+  }),
+  tool({
+    name: 'get_procedure',
+    title: 'Look up a scheduling procedure',
+    description: `The clinic’s procedure for a situation: what to update on the therapist profile, the client profile and the schedule, for each way it can go. Look it up before a change that touches more than one of them. Its buttons and tabs are the app’s, for the steps no tool covers. Situations: ${PROCEDURES.map((p) => `${p.id} (${p.title})`).join('; ')}.`,
+    // Instructions only, the same for everyone: no clinic data.
+    needs: [],
+    readOnly: true,
+    input: z.object({ situation: z.enum(PROCEDURES.map((p) => p.id) as [string, ...string[]]) }),
+    run: async (_ctx, { situation }) => procedureText(PROCEDURES.find((p) => p.id === situation)!),
   }),
   tool({
     name: 'get_booking_options',

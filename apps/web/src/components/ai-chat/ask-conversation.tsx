@@ -170,10 +170,10 @@ function Answer({ message, arrives, onNavigate }: { arrives: boolean; message: E
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
           {message.sources.map((s) => (
             <Link
-              key={`${s.to}${s.guide ?? ''}${s.staffId ?? ''}`}
+              key={`${s.to}${s.guide ?? ''}${s.situation ?? ''}${s.staffId ?? ''}`}
               to={s.to}
               params={s.staffId ? { staffId: s.staffId } : {}}
-              search={s.guide ? { guide: s.guide } : {}}
+              search={s.guide ? { guide: s.guide } : s.situation ? { situation: s.situation } : {}}
               onClick={onNavigate}
               className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
             >
