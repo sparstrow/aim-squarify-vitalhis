@@ -1334,7 +1334,7 @@ export const GUIDES: Guide[] = [
     area: 'Scheduling',
     title: 'Sort out sessions while a therapist is away',
     summary:
-      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. The tile then shows who has it, and changes by itself if the cover changes.',
+      'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. You can also record that the clinic cancelled it. The tile then shows who has it, and changes by itself if the cover changes.',
     who: 'Scheduling team, admins and owners (anyone who can edit and book appointments)',
     prereqs: [
       { text: 'Clockify’s Session Status field has the option “Therapist time off”. Without it, sessions can’t be marked.' },
@@ -1358,6 +1358,10 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'If the family would rather wait, choose Move it to another day and pick the new time with their own therapist. If they don’t want cover at all, choose The family doesn’t want cover: nothing is booked and there’s no fee.',
+      },
+      {
+        text: 'If the clinic had to cancel, choose The clinic cancelled it and click Save: nothing is booked and there’s no fee. To say why, add a note to the session.',
+        shot: { src: 'off-clinic-cancelled.png', caption: 'Recording that the clinic cancelled the session.' },
       },
       {
         text: 'To do a whole day at once, open Find cover on the time off. Sessions still to decide have a Decide button, and Decided lists the rest.',
@@ -1598,7 +1602,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'A request starts sooner than the clinic’s notice days', shows: 'A red “Short notice (5 days)” badge. It’s a reminder only: you can still approve it.' },
       { when: 'The therapist has sessions booked during the time off', shows: 'An amber “2 sessions booked then” badge. When you approve, a pop-up lists them and marks the ticked ones; nothing is moved or cancelled.' },
-      { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 declined”, and green once none are left.' },
+      { when: 'Some of them are decided', shows: '“2 sessions to decide, 3 covered, 1 not covered”, and green once none are left.' },
       { when: 'Nothing is waiting', shows: '“All caught up” in the Requests card, and no number in the sidebar or on the Team requests tab.' },
       { when: 'Someone already decided the request', shows: '“Someone already decided this request. Reload the page.” Nothing changes.' },
       { when: 'A therapist’s account isn’t linked to their name', shows: '“Your account isn’t linked to Clockify yet.” An owner or admin links it from the staff profile’s Access tab.' },

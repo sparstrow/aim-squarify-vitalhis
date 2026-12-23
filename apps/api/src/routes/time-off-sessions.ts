@@ -256,7 +256,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
           await writeAudit(tx, { ...auditContext(req), action: 'appointment.time_off_decided', outcome: 'success', entityType: 'clockify_time_entries', entityId: id, metadata: { action: d.action, ...metadata } });
         });
 
-      if (d.action === 'declined') await save({ action: 'declined' }, {});
+      if (d.action === 'declined' || d.action === 'clinic_cancelled') await save({ action: d.action }, {});
       else if (d.action === 'undecided') await save(null, {});
       else {
         const replacementId = await bookInPlace(req, row, d, settings);

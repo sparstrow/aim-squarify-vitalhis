@@ -105,10 +105,10 @@ function nextBlock(blocks: readonly { start: string; end: string }[]) {
 export const rangeText = (t: Pick<TimeOff, 'startsOn' | 'endsOn' | 'days' | 'hours'>) =>
   `${fmt(t.startsOn)}${t.endsOn !== t.startsOn ? ` – ${fmt(t.endsOn)}` : ''} · ${timeOffHoursText(t) ?? `${t.days} ${t.days === 1 ? 'day' : 'days'}`}`;
 
-/** "2 sessions to decide, 3 covered, 1 declined": sessions to move before (or because of) this time off. Not for declined ones. */
+/** "2 sessions to decide, 3 covered, 1 not covered": sessions to move before (or because of) this time off. Not for declined ones. */
 export function BookedSessionsBadge({ t }: { t: Pick<TimeOff, 'bookedSessions' | 'coveredSessions' | 'declinedSessions' | 'status'> }) {
   if (t.status === 'declined') return null;
-  const settled = [t.coveredSessions && `${t.coveredSessions} covered`, t.declinedSessions && `${t.declinedSessions} declined`].filter(Boolean).join(', ');
+  const settled = [t.coveredSessions && `${t.coveredSessions} covered`, t.declinedSessions && `${t.declinedSessions} not covered`].filter(Boolean).join(', ');
   if (!t.bookedSessions)
     return settled ? (
       <Badge variant="outline" className="border-transparent bg-success/15 px-1.5 py-0 text-[10px] font-medium text-success" title="Every session of theirs during this time off is decided.">

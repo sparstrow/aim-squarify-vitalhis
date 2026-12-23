@@ -8,7 +8,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 - The therapist's own time off recorded for the day, or a note that none is, with a link to their Time off tab (recording it keeps them off other people's lists).
 - **Also off:** the others with time off that day, approved or asked for.
 - **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
-- **Decided:** their sessions marked "Therapist time off" that are covered, moved or declined, and how.
+- **Decided:** their sessions marked "Therapist time off" that are covered, moved, declined or cancelled by the clinic, and how.
 - How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
 
 **The sessions listed:**

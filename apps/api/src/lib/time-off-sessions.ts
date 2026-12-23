@@ -34,12 +34,12 @@ const coverThenSql = (e: string, r: string, rules: NameRules) =>
 
 /** SQL text: what may have been decided for a marked entry, the one that counts first (state, fell, replacement id). */
 const outcomeSql = (e: string, rules: NameRules) => `SELECT o.state, o.fell, o.rid FROM (
-      SELECT CASE WHEN sd.action = 'declined' THEN 'declined'
+      SELECT CASE WHEN sd.action IN ('declined', 'clinic_cancelled') THEN sd.action
                   WHEN r.id IS NULL OR ${byTherapistSql('r', rules)} THEN 'undecided'
                   WHEN ${goneSql('r', rules)} THEN 'cancelled'
                   WHEN sd.action = 'move' THEN 'moved' ELSE 'covered' END AS state,
-             (sd.action <> 'declined' AND (r.id IS NULL OR ${byTherapistSql('r', rules)})) AS fell, r.id AS rid,
-             CASE WHEN sd.action = 'declined' THEN 2 WHEN r.id IS NULL OR ${byTherapistSql('r', rules)} THEN 3 WHEN ${goneSql('r', rules)} THEN 2 ELSE 0 END AS rank
+             (sd.action NOT IN ('declined', 'clinic_cancelled') AND (r.id IS NULL OR ${byTherapistSql('r', rules)})) AS fell, r.id AS rid,
+             CASE WHEN sd.action IN ('declined', 'clinic_cancelled') THEN 2 WHEN r.id IS NULL OR ${byTherapistSql('r', rules)} THEN 3 WHEN ${goneSql('r', rules)} THEN 2 ELSE 0 END AS rank
         FROM session_time_off_decisions sd
         LEFT JOIN clockify_time_entries r ON r.id = sd.replacement_id AND r.deleted_in_source_at IS NULL
        WHERE sd.entry_id = ${e}.id AND sd.deleted_at IS NULL
@@ -74,7 +74,7 @@ export async function loadTimeOffInfo(q: DbClient, ids: readonly string[], rules
   for (const m of marked) {
     const state = m.state ?? 'undecided';
     const by =
-      m.rid && m.r_start && m.r_end && state !== 'undecided' && state !== 'declined'
+      m.rid && m.r_start && m.r_end && state !== 'undecided' && state !== 'declined' && state !== 'clinic_cancelled'
         ? { id: m.rid, staffName: m.r_staff ?? '', startAt: m.r_start.toISOString(), endAt: m.r_end.toISOString(), sameTime: m.r_start.getTime() === m.start_at.getTime() }
         : null;
     out.set(m.id, { timeOff: { state, staffId: m.away, ...(by ? { by } : {}), ...(m.fell ? { fellThrough: true } : {}) } });
@@ -98,7 +98,7 @@ export async function loadTimeOffInfo(q: DbClient, ids: readonly string[], rules
 }
 
 /** Keep what was decided for a session (null = take it back). */
-export async function saveTimeOffDecision(q: DbClient, entryId: string, d: { action: 'cover' | 'move'; replacementId: string } | { action: 'declined' } | null, userId: string | null): Promise<void> {
+export async function saveTimeOffDecision(q: DbClient, entryId: string, d: { action: 'cover' | 'move'; replacementId: string } | { action: 'declined' | 'clinic_cancelled' } | null, userId: string | null): Promise<void> {
   if (!d) {
     await q.query(`UPDATE session_time_off_decisions SET deleted_at = now() WHERE entry_id = $1 AND deleted_at IS NULL`, [entryId]);
     return;
@@ -106,7 +106,7 @@ export async function saveTimeOffDecision(q: DbClient, entryId: string, d: { act
   await q.query(
     `INSERT INTO session_time_off_decisions (entry_id, action, replacement_id, decided_by) VALUES ($1, $2, $3, $4)
      ON CONFLICT (entry_id) DO UPDATE SET action = EXCLUDED.action, replacement_id = EXCLUDED.replacement_id, decided_by = EXCLUDED.decided_by, deleted_at = NULL`,
-    [entryId, d.action, d.action === 'declined' ? null : d.replacementId, userId],
+    [entryId, d.action, 'replacementId' in d ? d.replacementId : null, userId],
   );
 }
 

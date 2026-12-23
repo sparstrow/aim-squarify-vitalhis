@@ -789,12 +789,12 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'decide_time_off_session',
     title: 'Decide about a session its therapist is away for',
     description:
-      'For one session marked as therapist time off (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. undecided: takes back declined. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
+      'For one session marked as therapist time off (find_sessions with needsDecision, or find_cover). cover: another therapist takes it, at the same time or, with date and start, another one. move: their own therapist has it on another day. declined: the family doesn’t want cover, no fee. clinic_cancelled: the clinic cancelled it, not the family, no fee. undecided: takes back declined or clinic_cancelled. cover and move book a new session, as long as this one and with the same service, tags and billing; this one stays on the calendar. If the new session has any warning, nothing is saved. Show the person exactly what will be saved and get their yes first. To undo a cover or move, cancel the new session with change_session.',
     needs: EDIT,
     readOnly: false,
     input: z.object({
       sessionId: id,
-      decision: z.enum(['cover', 'move', 'declined', 'undecided']),
+      decision: z.enum(['cover', 'move', 'declined', 'clinic_cancelled', 'undecided']),
       staffId: id.optional().describe('cover: who takes it'),
       date: day.optional().describe('The new session’s day. Left out = the same day.'),
       start: clock.optional().describe('When the new session starts. Left out = the same time.'),
@@ -806,7 +806,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       if (!now.timeOff) throw new ToolError('This session isn’t marked as the therapist’s time off.');
       const url = `/api/appointments/${a.sessionId}/time-off`;
       const done = (d: AppointmentDetail) => ({ saved: true, session: shownSession(ctx.config, d) });
-      if (a.decision === 'declined' || a.decision === 'undecided') return done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision }));
+      if (a.decision === 'declined' || a.decision === 'clinic_cancelled' || a.decision === 'undecided') return done(await call<AppointmentDetail>(ctx, 'POST', url, { action: a.decision }));
 
       if (a.decision === 'cover' && !a.staffId) throw new ToolError('Send who covers it (staffId).');
       if (a.decision === 'move' && a.staffId) throw new ToolError('A move keeps their own therapist. For another therapist, use cover.');

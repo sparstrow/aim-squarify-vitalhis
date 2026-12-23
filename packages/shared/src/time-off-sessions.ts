@@ -8,9 +8,10 @@ import { z } from 'zod';
  * - `covered`: another therapist has it, at the same or another time (`by`);
  * - `moved`: it's with their own therapist at another time (`by`);
  * - `declined`: the family doesn't want cover;
+ * - `clinic_cancelled`: the clinic cancelled it (nobody free, a closed room…);
  * - `cancelled`: it was covered or moved, and the family cancelled that session.
  */
-export const TIME_OFF_STATES = ['undecided', 'covered', 'moved', 'declined', 'cancelled'] as const;
+export const TIME_OFF_STATES = ['undecided', 'covered', 'moved', 'declined', 'clinic_cancelled', 'cancelled'] as const;
 export type TimeOffState = (typeof TIME_OFF_STATES)[number];
 
 export const timeOffSessionSchema = z.object({
@@ -42,6 +43,7 @@ export const timeOffDecisionInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cover'), staffId: z.string().uuid(), ...when }).strict(),
   z.object({ action: z.literal('move'), ...when }).strict(),
   z.object({ action: z.literal('declined') }).strict(),
+  z.object({ action: z.literal('clinic_cancelled') }).strict(),
   /** Take the decision back. */
   z.object({ action: z.literal('undecided') }).strict(),
 ]);
