@@ -604,8 +604,8 @@ export async function chatRoutes(app: FastifyInstance, { config, db, push }: { c
 
   // ─── Sharing records ───
 
-  /** What the person can share: only what they can open themselves. */
-  app.post('/api/chats/records/search', use, async (req) => {
+  /** What the person can share, in a chat or with the AI: only what they can open themselves. */
+  app.post('/api/chats/records/search', { preHandler: requirePermission(db, ['chat.use', 'ai_chat.use']) }, async (req) => {
     const q = chatRecordSearchSchema.parse(req.body);
     await requirePermission(db, CHAT_RECORD_PERMISSION[q.type])(req);
     const like = likePattern(q.search);

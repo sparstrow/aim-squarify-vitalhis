@@ -137,13 +137,13 @@ export const chatMembersAddSchema = z.object({ userIds });
 export const chatMemberUpdateSchema = z.object({ isAdmin: z.boolean() });
 export const chatMuteSchema = z.object({ muted: z.boolean() });
 
-const recordRef = z.object({ type: z.enum(CHAT_RECORD_TYPES), id: z.uuid() });
-export type ChatRecordRef = z.infer<typeof recordRef>;
+export const chatRecordRefSchema = z.object({ type: z.enum(CHAT_RECORD_TYPES), id: z.uuid() });
+export type ChatRecordRef = z.infer<typeof chatRecordRefSchema>;
 
 export const chatSendSchema = z
   .object({
     body: z.string().trim().max(CHAT_BODY_MAX).default(''),
-    records: z.array(recordRef).max(CHAT_RECORDS_MAX).default([]),
+    records: z.array(chatRecordRefSchema).max(CHAT_RECORDS_MAX).default([]),
     mentions: z.array(z.uuid()).max(CHAT_MEMBERS_MAX).default([]),
     replyToId: z.uuid().nullable().default(null),
     /** Pass on this message, from any chat the person is in, instead of writing one. */
@@ -181,7 +181,7 @@ export const chatRecordResultsSchema = z.object({ records: z.array(chatRecordSch
 export type ChatRecordResults = z.infer<typeof chatRecordResultsSchema>;
 
 /** Before sending: who in the chat won't be able to open what's being shared. */
-export const chatShareCheckSchema = z.object({ records: z.array(recordRef).min(1).max(CHAT_RECORDS_MAX), chatId: z.uuid().optional(), userId: z.uuid().optional() }).refine((q) => !q.chatId !== !q.userId);
+export const chatShareCheckSchema = z.object({ records: z.array(chatRecordRefSchema).min(1).max(CHAT_RECORDS_MAX), chatId: z.uuid().optional(), userId: z.uuid().optional() }).refine((q) => !q.chatId !== !q.userId);
 export const chatShareCheckResultSchema = z.object({ cantOpen: z.array(chatPersonSchema) });
 export type ChatShareCheckResult = z.infer<typeof chatShareCheckResultSchema>;
 

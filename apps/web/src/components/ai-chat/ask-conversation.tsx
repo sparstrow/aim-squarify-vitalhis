@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from '@tanstack/react-router';
-import { ArrowUp, ExternalLink, RotateCcw, X } from 'lucide-react';
-import { AI_CHAT_MAX_QUESTION, can, type Permission } from '@vitalhis/shared';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ArrowUp, ExternalLink, Paperclip, RotateCcw, X } from 'lucide-react';
+import { AI_CHAT_MAX_QUESTION, can, CHAT_RECORDS_MAX, type ChatRecord, type Permission } from '@vitalhis/shared';
+import { RecordCard } from '@/components/chat/record-card';
+import { RecordPicker, useShareTypes } from '@/components/chat/record-picker';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useAsk, type AskAbout, type AskMessage } from '@/lib/ai-chat';
+import { useOpenClientProfile } from '@/lib/client-profile';
 import { formatRelative } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
@@ -25,17 +28,38 @@ function aboutExamples(granted: readonly Permission[]): string[] {
   return [...(sees ? ['Does this fit the schedule?', 'Which sessions does this affect?'] : []), ...(can(granted, 'schedule.plan') ? ['Who could take this?'] : []), 'How do I do this in VitalHIS?'];
 }
 
+/** The same for one shared record. Only what the AI can look up for this person. */
+function recordExamples(granted: readonly Permission[], r: ChatRecord): string[] {
+  const all = can(granted, 'appointments.read');
+  const plans = can(granted, 'schedule.plan');
+  if (r.type === 'appointment') return [...(plans ? ['Who else could take this session?'] : []), ...(all ? ['What else does this client have booked this week?', 'What else does this therapist have that day?'] : ['When do I see this client next?', 'What else do I have that day?'])];
+  if (r.type === 'client') return all ? ['What sessions do they have this week?', 'Which therapists have they seen this month?'] : [];
+  return ['What are their working hours?', ...(all ? ['What sessions do they have this week?', 'Do they have time off coming up?'] : [])];
+}
+
 const ARRIVE = 'animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)';
 const wrote = 'max-w-[85%] rounded-2xl rounded-br-md px-3 py-2 text-sm chat-bubble-mine';
 
 /** The conversation with the AI and its question box, for the sidebar panel and Team chat. */
-export function AskConversation({ onNavigate, autoFocus }: { /** A link in an answer was followed. */ onNavigate?: () => void; autoFocus?: boolean }) {
+export function AskConversation({
+  onNavigate,
+  onOpenAppointment,
+}: {
+  /** A link in an answer, or a shared client or staff member, was opened. */
+  onNavigate?: () => void;
+  /** Where a shared appointment can open beside the conversation. */
+  onOpenAppointment?: (id: string) => void;
+}) {
   const { data: session } = useSession();
   const ask = useAsk();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const { messages, about, pending, error, blocked, remaining } = ask;
+  const canShare = useShareTypes().length > 0;
+  const [picking, setPicking] = useState(false);
+  const navigate = useNavigate();
+  const openClient = useOpenClientProfile();
+  const { messages, about, records, pending, error, blocked, remaining } = ask;
   // What was already said doesn't slide in again when this is opened.
   const [before] = useState(messages.length);
   const started = useRef(false);
@@ -47,7 +71,7 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [messages, pending, error, about]);
+  }, [messages, pending, error, about, records]);
   useEffect(() => {
     if (about) box.current?.focus();
   }, [about]);
@@ -57,7 +81,16 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
     if (ask.send(text)) setText('');
   };
   const granted = session?.user.permissions ?? [];
-  const ideas = about ? aboutExamples(granted) : messages.length === 0 ? examples(granted) : [];
+  const ideas = about ? aboutExamples(granted) : records.length ? (records.length === 1 ? recordExamples(granted, records[0]!) : []) : messages.length === 0 ? examples(granted) : [];
+
+  const openRecord = (r: ChatRecord) => {
+    if (r.type === 'appointment') onOpenAppointment?.(r.id);
+    else {
+      if (r.type === 'client') openClient(r.id);
+      else void navigate({ to: '/staff/$staffId', params: { staffId: r.id } });
+      onNavigate?.();
+    }
+  };
 
   return (
     <>
@@ -67,13 +100,23 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
             m.role === 'user' ? (
               <div key={i} className="flex flex-col items-end gap-1">
                 {m.about && <About about={m.about} />}
-                <p className={cn(wrote, '[overflow-wrap:anywhere] whitespace-pre-wrap', i >= before && ARRIVE)}>
-                  <span className="sr-only">You asked: </span>
-                  {m.text}
-                </p>
+                {m.records?.map((r) => (
+                  <RecordCard
+                    key={`${r.type}:${r.id}`}
+                    record={r}
+                    onOpen={r.type !== 'appointment' || onOpenAppointment ? openRecord : undefined}
+                    className={cn('w-80 max-w-[85%]', i >= before && ARRIVE)}
+                  />
+                ))}
+                {m.text && (
+                  <p className={cn(wrote, '[overflow-wrap:anywhere] whitespace-pre-wrap', i >= before && ARRIVE)}>
+                    <span className="sr-only">You asked: </span>
+                    {m.text}
+                  </p>
+                )}
               </div>
             ) : (
-              <Answer key={i} message={m} onNavigate={onNavigate} arrives={i >= before} />
+              <Answer key={i} message={m} onNavigate={onNavigate} arrives={i >= before} shared={messages.slice(0, i).some((x) => x.role === 'user' && x.records)} />
             ),
           )}
           {pending && (
@@ -98,7 +141,7 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
           )}
           {ideas.length > 0 && !pending && (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">{about ? 'Ask about this message:' : 'Try one of these, or ask your own:'}</p>
+              <p className="text-sm text-muted-foreground">{about ? 'Ask about this message:' : records.length ? 'Ask about what you’re sharing:' : 'Try one of these, or ask your own:'}</p>
               <div className="flex flex-wrap gap-2">
                 {ideas.map((q) => (
                   <Button key={q} variant="outline" className="h-auto max-w-full shrink justify-start rounded-2xl py-2 text-left font-normal whitespace-normal" disabled={blocked} onClick={() => ask.send(q)}>
@@ -124,7 +167,36 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
             <p className="text-xs text-muted-foreground">This message goes to the AI service with your question.</p>
           </div>
         )}
-        <div className="flex items-end gap-2">
+        {records.length > 0 && (
+          <div className="space-y-1">
+            <div className="max-h-48 space-y-2 overflow-y-auto">
+              {records.map((r) => (
+                <RecordCard
+                  key={`${r.type}:${r.id}`}
+                  record={r}
+                  className="max-w-md animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)"
+                  onRemove={() => ask.setRecords((list) => list.filter((x) => x !== r))}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">What you share goes to the AI service with your question.</p>
+          </div>
+        )}
+        <div className="@container flex items-end gap-2">
+          {canShare && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 shrink-0 @max-lg:w-10 @max-lg:px-0"
+              onClick={() => setPicking(true)}
+              disabled={records.length >= CHAT_RECORDS_MAX}
+              aria-label="Share an appointment, client or staff member"
+              title="Share an appointment, client or staff member"
+            >
+              <Paperclip aria-hidden="true" />
+              <span className="@max-lg:hidden">Share</span>
+            </Button>
+          )}
           <Textarea
             ref={box}
             value={text}
@@ -134,12 +206,11 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
             }}
             maxLength={AI_CHAT_MAX_QUESTION}
             rows={1}
-            className="field-sizing-content max-h-40 min-h-10 resize-none py-2"
-            placeholder={about ? 'Your question about it' : 'Ask about sessions, hours, cover…'}
+            className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none py-2"
+            placeholder={about || records.length ? 'Your question about it' : 'Ask about sessions, hours, cover…'}
             aria-label="Your question"
-            autoFocus={autoFocus}
           />
-          <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-transform duration-(--dur-fast) active:scale-95" aria-label="Ask" disabled={blocked || !text.trim()}>
+          <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-transform duration-(--dur-fast) active:scale-95" aria-label="Ask" disabled={blocked || (!text.trim() && !records.length)}>
             <ArrowUp />
           </Button>
         </div>
@@ -148,6 +219,15 @@ export function AskConversation({ onNavigate, autoFocus }: { /** A link in an an
           {remaining > 0 && remaining <= 10 && ` ${remaining} ${remaining === 1 ? 'question' : 'questions'} left today.`}
         </p>
       </form>
+      <RecordPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onPick={(r) => {
+          ask.setRecords((list) => (list.some((x) => x.type === r.type && x.id === r.id) ? list : [...list, r]));
+          setPicking(false);
+          requestAnimationFrame(() => box.current?.focus());
+        }}
+      />
     </>
   );
 }
@@ -161,7 +241,7 @@ function About({ about, className = 'max-w-[85%]' }: { about: AskAbout; classNam
   );
 }
 
-function Answer({ message, arrives, onNavigate }: { arrives: boolean; message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
+function Answer({ message, arrives, shared, onNavigate }: { arrives: boolean; /** Something was shared before it, which it may come from. */ shared: boolean; message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
   return (
     <div className={cn('max-w-[92%] space-y-1.5', arrives && ARRIVE)}>
       {/* Plain text on purpose: nothing in an answer can become a link, image or markup. */}
@@ -183,7 +263,7 @@ function Answer({ message, arrives, onNavigate }: { arrives: boolean; message: E
           {message.syncedAt && <span>Clockify synced {formatRelative(message.syncedAt)}</span>}
         </div>
       ) : (
-        <p className="px-1 text-xs text-muted-foreground">No clinic records were looked up for this answer.</p>
+        <p className="px-1 text-xs text-muted-foreground">{shared ? 'Only what you shared was used: nothing else was looked up.' : 'No clinic records were looked up for this answer.'}</p>
       )}
     </div>
   );

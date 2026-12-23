@@ -2163,6 +2163,10 @@ export const GUIDES: Guide[] = [
         text: 'Read the answer, then click the link under it to check the page it came from. AI can be wrong, so check before you act on it.',
         shot: { src: 'ask-answer.png', caption: 'An answer, with a link to the page it used.' },
       },
+      {
+        text: 'To ask about one exact appointment, client or staff member, click Share (the paperclip) beside the question box, pick it, then choose a question or type your own. You can share up to 10 with a question.',
+        shot: { src: 'chat-ai-share.png', caption: 'A shared appointment, with questions to start from.' },
+      },
       { text: 'Ask a follow-up, such as “Who could cover that morning?”. It remembers the conversation until you sign out or reload the page.' },
     ],
     situations: [
@@ -2170,6 +2174,9 @@ export const GUIDES: Guide[] = [
       { when: 'You say what happened and ask what to do, such as “a therapist called in sick”', shows: 'The steps from Scheduling procedures, with a link to that situation.' },
       { when: 'You ask for someone’s availability', shows: 'The hours they can work each day and where, now and in later schedules, with a link to their profile. It never says why someone is off.' },
       { when: 'You’re a therapist', shows: 'It answers about your own sessions only.' },
+      { when: 'You share something and press Enter without a question', shows: 'It says what you shared and asks what you’d like to know.' },
+      { when: 'What you shared was changed or deleted since', shows: 'The next answer uses it as it is now.' },
+      { when: 'You ask about a client’s services, availability or notes', shows: 'It can’t look those up. For a client, it knows the name, the status and the booked sessions, so open their profile for the rest.' },
       { when: 'You ask it to book, change or cancel something', shows: 'It says it can’t, and where in the app to do it.' },
       { when: 'You ask about a week that isn’t booked yet', shows: 'It gives the booked sessions and says to check the Calendar’s draft week for the rest.' },
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
@@ -2245,6 +2252,10 @@ export const GUIDES: Guide[] = [
       {
         text: 'To pass a message on, choose Forward and pick one or more chats or people. It’s marked Forwarded and doesn’t say who wrote it. A card goes along only if you can open it.',
         shot: { src: 'chat-forward.png', caption: 'Forwarding a message to two chats.' },
+      },
+      {
+        text: 'To ask VitalHIS AI about one exact appointment, client or staff member, click Share (the paperclip) in its chat and pick it, as in any other chat. What you share goes to the AI service with your question.',
+        shot: { src: 'chat-ai-share.png', caption: 'An appointment shared with VitalHIS AI.' },
       },
       {
         text: 'To ask about a message, choose Ask VitalHIS AI in its menu, then pick a question or type your own. The message goes to the AI service with your question.',

@@ -17,7 +17,7 @@ export function AiAvatar({ className }: { className?: string }) {
 }
 
 /** VitalHIS AI as a chat of its own, pinned at the top of the list. Only the person sees it, and it isn't stored. */
-export function AiChatView({ onBack }: { onBack: () => void }) {
+export function AiChatView({ onBack, onOpenAppointment }: { onBack: () => void; onOpenAppointment: (id: string) => void }) {
   useTabTitle('VitalHIS AI');
   const { messages, clear } = useAsk();
   return (
@@ -43,7 +43,7 @@ export function AiChatView({ onBack }: { onBack: () => void }) {
         )}
       </header>
       <div className="chat-canvas flex min-h-0 flex-1 flex-col">
-        <AskConversation />
+        <AskConversation onOpenAppointment={onOpenAppointment} />
       </div>
     </>
   );
