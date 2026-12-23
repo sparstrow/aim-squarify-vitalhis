@@ -18,6 +18,8 @@ export function outcomeText(t: TimeOffSession, at: string): string {
       return t.by ? `Moved to ${whenText(t.by.startAt, at)}` : 'Moved to another day';
     case 'declined':
       return 'Family declined cover';
+    case 'clinic_cancelled':
+      return 'Cancelled by the clinic';
     case 'cancelled':
       return 'Family cancelled the cover';
     default:
@@ -25,7 +27,7 @@ export function outcomeText(t: TimeOffSession, at: string): string {
   }
 }
 /** One word or two, for a small tile. */
-export const OUTCOME_SHORT: Record<TimeOffSession['state'], string> = { undecided: 'Decide', covered: 'Covered', moved: 'Moved', declined: 'Declined', cancelled: 'Cancelled' };
+export const OUTCOME_SHORT: Record<TimeOffSession['state'], string> = { undecided: 'Decide', covered: 'Covered', moved: 'Moved', declined: 'Declined', clinic_cancelled: 'Cancelled', cancelled: 'Cancelled' };
 
 /** "For Ann, was Tue, 9:00 AM" on the session booked in its place. */
 export const insteadText = (i: InsteadOf, at: string) =>

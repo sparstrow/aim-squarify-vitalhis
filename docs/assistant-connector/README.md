@@ -17,7 +17,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `add_sessions` | appointments.create | 1 to 20 sessions, with their type and who is covered; one warning holds back all of them |
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered |
 | `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
-| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, or back to undecided |
+| `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided |
 | `update_client` | clients.edit | Care status, start date, last day, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
 | `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
@@ -38,7 +38,7 @@ Proposals, programs and draft weeks can be looked at but have no tool to change 
 
 What holds a save back:
 - **New session, or a new time, service or location:** closed day, therapist's hours, time off, first or last day, double booking (not an agreed dyad), client away or can't come, service on hold or ended, travel time, time held for a proposal, clients to avoid, gender rule, kept therapist, setting, no new clients; for a change, also a family that wants notice. A full room is refused by the route itself.
-- **Cover or a move for a therapist who is away:** the same as a new time, checked for the therapist who takes it. Declined and undecided have nothing to check.
+- **Cover or a move for a therapist who is away:** the same as a new time, checked for the therapist who takes it. Declined, cancelled by the clinic and undecided have nothing to check.
 - **Status, tags, room, billable or type only:** not held back, so a session with an old warning can still be cancelled.
 - **Standing session:** any warning the agreed schedule shows (notes don't count). The save and the check are one transaction: `POST`/`PUT …/standing-sessions?onlyIfClear=true` answers `409 has_warnings` and saves nothing. A change is also held back when booked or draft sessions were already made from it, or the family wants notice. Ending one sooner only checks sessions after the new end date.
 - **When a client can come:** booked, draft or standing sessions ahead that fit the times now and wouldn't after the whole change. Ones already outside, and cancelled ones, don't count. Not checked when the clinic setting for client availability is off.

@@ -4,12 +4,12 @@ import type { HelpMap } from '@/components/help/types';
 export const TIME_OFF_SESSIONS_HELP = {
   outcome: {
     title: 'Therapist time off',
-    body: 'The therapist is away then, so this session isn’t happening with them and isn’t billed. It stays on their calendar to show what was decided: covered by someone else, moved to another day, or not covered because the family didn’t want it.',
+    body: 'The therapist is away then, so this session isn’t happening with them and isn’t billed. It stays on their calendar to show what was decided: covered by someone else, moved to another day, or not covered because the family didn’t want it or the clinic cancelled it.',
     note: 'It follows the session booked in its place. If that one is moved or given to someone else, this changes too. If its therapist can’t come, a new decision is needed.',
   },
   decide: {
     title: 'Decide what happens',
-    body: 'Ask the family, then record the answer here. Covering or moving books the new session in Clockify, as long as this one and for the same service, and links the two.',
+    body: 'Ask the family, then record the answer here. If the clinic had to cancel, pick The clinic cancelled it. Covering or moving books the new session in Clockify, as long as this one and for the same service, and links the two.',
     note: 'Cover is saved as Coverage for the therapist who is away. A session moved to another day is saved as One-time.',
   },
   whoCovers: {
