@@ -68,7 +68,7 @@ export const COVER_HELP = {
   },
   decided: {
     title: 'Decided',
-    body: 'Their sessions that day marked “Therapist time off” with a decision made: covered, moved to another day, or not covered because the family didn’t want it.',
+    body: 'Their sessions that day marked “Therapist time off” with a decision made: covered, moved to another day, or not covered because the family didn’t want it or the clinic cancelled it.',
   },
   outsideTimeOff: {
     title: 'Outside their time off',

@@ -168,7 +168,7 @@ const timeOffCoveredSql = (timeZone: string, rules: NameRules) =>
       OR (e.clockify_user_id IS DISTINCT FROM st.clockify_user_id AND NOT ${cancelledSql('e', rules)} AND ${coveredStaffSql('e')} = st.id AND NOT ${inPlaceSql('e', rules)}))`,
   );
 /** Their sessions during time off `t` the family doesn't want covered, or cancelled after it was. */
-const timeOffDeclinedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, `e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('declined', 'cancelled')`);
+const timeOffDeclinedSql = (timeZone: string, rules: NameRules) => duringTimeOffSql(timeZone, `e.clockify_user_id = st.clockify_user_id AND ${timeOffStateSql('e', rules)} IN ('declined', 'clinic_cancelled', 'cancelled')`);
 /** The first day from today on that they still have a session booked during time off `t`, or null. */
 const timeOffNextBookedSql = (timeZone: string, rules: NameRules) =>
   duringTimeOffSql(timeZone, `${stillToSort(rules)} AND e.start_at >= now()`, `to_char(min(e.start_at AT TIME ZONE ${sqlLiteral(timeZone)}), 'YYYY-MM-DD')`, 'NULL');

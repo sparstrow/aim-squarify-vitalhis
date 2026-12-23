@@ -232,6 +232,19 @@ describe('deciding', () => {
     expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Ann });
   });
 
+  it('keeps that the clinic cancelled, with no fee and no warning, and takes it back', async () => {
+    const { id } = await marked();
+    expect((await decide(id, { action: 'clinic_cancelled' })).statusCode).toBe(200);
+    expect(await state(id)).toEqual({ state: 'clinic_cancelled', staffId: staff.Ann });
+    expect((await clockify(id)).billable).toBe(false);
+    const w = (await send('GET', `/api/appointments/${id}/warnings`)).json() as SessionWarnings;
+    expect(w.warnings.map((x) => x.kind)).not.toContain('time_off_undecided');
+    const audit = await t.db.query(`SELECT metadata FROM audit_log WHERE action = 'appointment.time_off_decided' AND entity_id = $1`, [id]);
+    expect(audit.rows).toEqual([{ metadata: { action: 'clinic_cancelled' } }]);
+    await decide(id, { action: 'undecided' });
+    expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Ann });
+  });
+
   it('refuses a session that isn’t marked, and a therapist covering for themselves', async () => {
     const plain = await book(day(1), '09:00');
     expect((await decide(plain, { action: 'declined' })).json()).toMatchObject({ error: { code: 'not_time_off' } });
@@ -319,12 +332,13 @@ describe('where it shows', () => {
     await apply(ids.slice(0, 3));
     await decide(ids[0]!, { action: 'cover', staffId: staff.Ben, ...(await inPlace(day(2), '09:00')) });
     await decide(ids[1]!, { action: 'declined' });
+    await decide(ids[2]!, { action: 'clinic_cancelled' });
     const list = ((await send('GET', `/api/staff/${staff.Ann}/time-off`)).json() as { timeOff: TimeOff[] }).timeOff.find((x) => x.id === off)!;
-    expect([list.bookedSessions, list.coveredSessions, list.declinedSessions, list.nextBookedOn]).toEqual([2, 1, 1, W]);
+    expect([list.bookedSessions, list.coveredSessions, list.declinedSessions, list.nextBookedOn]).toEqual([1, 1, 2, W]);
 
     const cover = (await send('POST', '/api/cover', { staffId: staff.Ann, date: W })).json() as CoverResult;
-    expect(cover.sessions.map((s) => [s.start, s.undecided])).toEqual([['11:00', true], ['12:00', false]]);
-    expect(cover.decided.map((s) => [s.start, s.timeOff.state])).toEqual([['09:00', 'covered'], ['10:00', 'declined']]);
+    expect(cover.sessions.map((s) => [s.start, s.undecided])).toEqual([['12:00', false]]);
+    expect(cover.decided.map((s) => [s.start, s.timeOff.state])).toEqual([['09:00', 'covered'], ['10:00', 'declined'], ['11:00', 'clinic_cancelled']]);
     expect([cover.covered.length, cover.cancelled]).toEqual([0, 0]);
   });
 
@@ -449,6 +463,7 @@ describe('through the assistant’s connector', () => {
     // Another time that same day is still in the time off.
     expect(await use('decide_time_off_session', { sessionId: id, decision: 'move', start: '15:00' })).toMatchObject({ heldBack: true, warnings: ['The therapist is on time off'] });
     expect(await use('decide_time_off_session', { sessionId: id, decision: 'declined' })).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'declined' } } });
+    expect(await use('decide_time_off_session', { sessionId: id, decision: 'clinic_cancelled' })).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'clinic_cancelled' } } });
     expect(await use('decide_time_off_session', { sessionId: id, decision: 'undecided' })).toMatchObject({ session: { therapistTimeOff: { decision: 'undecided' } } });
     const r = await use('decide_time_off_session', { sessionId: id, decision: 'move', date: day(2), start: '15:00' });
     expect(r).toMatchObject({ saved: true, session: { therapistTimeOff: { decision: 'moved', newSession: { therapist: 'Ann', date: day(2), start: '15:00' } } } });

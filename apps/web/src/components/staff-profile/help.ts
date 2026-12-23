@@ -205,7 +205,7 @@ export const STAFF_HELP = {
   },
   bookedSessions: {
     title: 'Sessions booked then',
-    body: 'How many of this person’s sessions in Clockify fall during this time off (only inside the time blocks, for part of a day), and what was decided for them: “2 sessions to decide, 3 covered, 1 declined”. Find cover lists who could take each one still to decide.',
+    body: 'How many of this person’s sessions in Clockify fall during this time off (only inside the time blocks, for part of a day), and what was decided for them: “2 sessions to decide, 3 covered, 1 not covered”. Not covered means the family didn’t want cover, or the session was cancelled. Find cover lists who could take each one still to decide.',
     note: 'Not shown on declined time off.',
   },
   awayNow: {

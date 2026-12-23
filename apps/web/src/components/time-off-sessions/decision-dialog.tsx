@@ -59,7 +59,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
   const canPlan = useCan('schedule.plan');
   const was = new Date(a.startAt);
   const length = a.endAt ? Date.parse(a.endAt) - was.getTime() : 0;
-  const decided = a.timeOff?.state === 'declined' || a.timeOff?.state === 'cancelled';
+  const decided = a.timeOff?.state === 'declined' || a.timeOff?.state === 'clinic_cancelled' || a.timeOff?.state === 'cancelled';
   const [action, setAction] = useState<Action>(canBook ? 'cover' : 'declined');
   const [staffId, setStaffId] = useState('');
   const [date, setDate] = useState(toInputDate(was));
@@ -110,7 +110,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
     onSuccess: (saved) => {
       queryClient.setQueryData(['appointments', 'detail', a.id], saved);
       void queryClient.invalidateQueries({ predicate: (q) => !(q.queryKey[0] === 'appointments' && q.queryKey[1] === 'detail' && q.queryKey[2] === a.id) });
-      toast.success(action === 'cover' ? 'Cover booked' : action === 'move' ? 'Session moved' : action === 'declined' ? 'Saved: the family declined cover' : 'Back to undecided');
+      toast.success(action === 'cover' ? 'Cover booked' : action === 'move' ? 'Session moved' : action === 'declined' ? 'Saved: the family declined cover' : action === 'clinic_cancelled' ? 'Saved: cancelled by the clinic' : 'Back to undecided');
       onClose();
     },
   });
@@ -124,6 +124,7 @@ function DecisionForm({ a, onClose }: { a: AppointmentDetail; onClose: () => voi
         ]
       : []),
     { value: 'declined', label: 'The family doesn’t want cover', hint: 'The session is cancelled for that day, with no fee.' },
+    { value: 'clinic_cancelled', label: 'The clinic cancelled it', hint: 'No new session and no fee. Say why in the session’s notes.' },
     ...(decided ? [{ value: 'undecided' as const, label: 'Not decided yet', hint: 'Takes back what was decided.' }] : []),
   ];
   const { location, room } = place;
