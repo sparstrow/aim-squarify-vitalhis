@@ -86,7 +86,7 @@ function pick<T extends { name: string; aka?: string | null }>(items: readonly T
  * Writes every day as "Tue, Dec 22, 2026" and every time as "4:30 PM". Models get weekdays wrong when
  * they work them out from a date, so they are only ever given ones to copy.
  */
-function readable(value: unknown): unknown {
+export function readable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(readable);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, readable(v)]));
   if (typeof value !== 'string') return value;

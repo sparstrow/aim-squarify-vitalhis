@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CHAT_RECORDS_MAX, chatRecordRefSchema } from './chat.ts';
 
 /**
  * Ask VitalHIS: a read-only AI chat. The server looks things up as the signed-in person, so an
@@ -38,11 +39,15 @@ export const aiChatAskSchema = z
           z
             .object({
               role: z.literal('user'),
-              text: z.string().trim().min(1).max(AI_CHAT_MAX_QUESTION),
+              /** Empty only when something is shared: then it says what that is. */
+              text: z.string().trim().max(AI_CHAT_MAX_QUESTION),
               /** A Team chat message the person chose to ask about, as they see it. */
               about: z.string().trim().min(1).max(AI_CHAT_MAX_ABOUT).optional(),
+              /** Appointments, clients and staff shared with the question. Ids only: the server reads them as this person. */
+              records: z.array(chatRecordRefSchema).min(1).max(CHAT_RECORDS_MAX).optional(),
             })
-            .strict(),
+            .strict()
+            .refine((m) => m.text !== '' || !!m.records, { path: ['text'] }),
           z.object({ role: z.literal('assistant'), text: z.string().min(1).max(MAX_ANSWER) }).strict(),
         ]),
       )

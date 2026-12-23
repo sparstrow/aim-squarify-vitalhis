@@ -79,7 +79,7 @@ function Chat() {
         {chat ? (
           <Conversation chatId={chat} at={at ?? null} onJump={(seq) => open(chat, seq)} onBack={() => open(undefined)} onSearch={() => setWithin(chat)} onLeft={() => open(undefined)} onOpenRecord={openRecord} onAsk={canAsk ? askAbout : undefined} />
         ) : asking ? (
-          <AiChatView onBack={() => open(undefined)} />
+          <AiChatView onBack={() => open(undefined)} onOpenAppointment={setSession} />
         ) : (
           <NothingOpen onNew={() => setStarting(true)} />
         )}

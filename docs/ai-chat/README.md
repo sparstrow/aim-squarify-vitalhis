@@ -1,7 +1,7 @@
 # Ask VitalHIS (AI chat)
 
 ## Overview
-A chat panel (sidebar; top bar on a phone) that answers staff questions from the app, so people don't have to ask whoever holds the schedule in their head. It is also pinned at the top of Team chat as **VitalHIS AI** (only when Ask VitalHIS is on, set up, and the role may use it), sharing its conversation with the sidebar panel. From any Team chat message menu, staff can choose **Ask VitalHIS AI** to ask about that message; the message shows above the question with the note *"This message goes to the AI service with your question."* It only reads, and only what the person could already see. **Off by default**: an owner or admin turns it on in Settings once an AI provider is set up on the server.
+A chat panel (sidebar; top bar on a phone) that answers staff questions from the app, so people don't have to ask whoever holds the schedule in their head. It is also pinned at the top of Team chat as **VitalHIS AI** (only when Ask VitalHIS is on, set up, and the role may use it), sharing its conversation with the sidebar panel. From any Team chat message menu, staff can choose **Ask VitalHIS AI** to ask about that message; the message shows above the question with the note *"This message goes to the AI service with your question."* The **Share** button (paperclip) beside the question box, in Team chat and in the sidebar panel, adds up to 10 appointments, clients or staff to a question with Team chat's own picker; they show as cards, with questions to start from, and can be sent without typing anything. It only reads, and only what the person could already see. **Off by default**: an owner or admin turns it on in Settings once an AI provider is set up on the server.
 
 It can look up:
 | Lookup | Answers | Needs |
@@ -23,6 +23,8 @@ States: example questions when empty, "Looking it up…", an error with Try agai
 ## How access is kept
 Each lookup calls one of the app's own read-only routes (the `ReadRoute` list in `apps/api/src/lib/ai-lookups.ts`) **with the person's own session**. So the permission check, own-sessions scope, dollar-value rule and audit event are the page's own, not a copy. The AI never gets data the person can't see, so no wording of a question can get it out. It has no database access and no route that changes anything.
 
+**Shared records** are read on the server for each question with Team chat's `resolveRecords`, as the person asking: the same permissions, own-sessions scope and billing rule as a card. One they can't open, or that was removed, reaches the AI only as "not available". Records shared earlier in the conversation are read again each time, so an answer uses them as they are now. What the AI gets is what the card shows: a session's client, time, service, therapist, place and status; a client's name and status; a staff member's name and job title. It has no lookup for the rest of a client's profile.
+
 ## Data model
 - `clinic_settings.ai_chat` (migration 0058), default `false`.
 - Permission `ai_chat.use`, given to every role by 0058; change it on Roles & access.
@@ -32,7 +34,8 @@ Each lookup calls one of the app's own read-only routes (the `ReadRoute` list in
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/ai-chat` | `ai_chat.use` | `{ enabled, configured, provider, remaining }` |
-| `POST /api/ai-chat` | `ai_chat.use` | `{ messages: [{ role, text, about? }] }` → `{ answer, sources, syncedAt, remaining }`. User messages from Team chat may carry `about` (the message asked about, max 6000), put into the prompt between marker lines as data. |
+| `POST /api/ai-chat` | `ai_chat.use` | `{ messages: [{ role, text, about?, records? }] }` → `{ answer, sources, syncedAt, remaining }`. User messages from Team chat may carry `about` (the message asked about, max 6000), put into the prompt between marker lines as data. `records` (max 10, `{ type, id }`) are what was shared: ids only. |
+| `POST /api/chats/records/search` | `chat.use` or `ai_chat.use`, and the record's own permission | Team chat's picker, also used here |
 
 Provider problems come back as `502` with `ai_key`, `ai_model`, `ai_busy` or `ai_failed`, never with the provider's own message (it can quote the request).
 
@@ -59,8 +62,8 @@ Ten questions each through this route, on the demo clinic, with a **free-plan** 
 A question takes about two requests. The free plan allows 15 a minute for `gemini-3.5-flash-lite`, counted per Google project and not per key, and Google may use and have people read what's sent on it: never use it for real clients. Don't spread the load over several projects or keys: Google's API terms don't allow getting around its limits. Turn on billing instead.
 
 ## Access & audit
-- **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data. When someone asks about a Team chat message, the chosen message's text, its cards' details as that person sees them, and the message it replies to go to the provider; nothing else from Team chat does.
-- `ai_chat.asked` is written before anything is sent (with `fromTeamChat: true` when `about` is present); `ai_chat.answered` after, with the provider, lookup names, steps, tokens, and a code on failure. Never the question, answer, message text, or names. Each lookup also writes the page's usual event.
+- **Questions, client names and sessions leave the clinic's systems for the provider.** Don't turn it on for real clients without a signed health-privacy agreement with them, on a plan that doesn't train on or keep the data. When someone asks about a Team chat message, the chosen message's text, its cards' details as that person sees them, and the message it replies to go to the provider; nothing else from Team chat does. For shared records, what the card shows goes too.
+- `ai_chat.asked` is written before anything is sent (with `fromTeamChat: true` when `about` is present, and `records`: the types and ids shared); `ai_chat.answered` after, with the provider, lookup names, steps, tokens, and a code on failure. Never the question, answer, message text, or names. Each lookup also writes the page's usual event.
 
 ## Notes
 - Dates and times are written out for the AI ("Tue, Dec 22, 2026", "4:30 PM") because models got weekdays wrong working them out.
