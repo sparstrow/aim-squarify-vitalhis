@@ -134,7 +134,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             schedule: [
               'Look at **Dyad options**, then **Almost fits**.',
-              'Still nobody: offer the family another day, or no cover.',
+              'Still nobody: offer the family another day. If that doesn’t work either, record that the clinic cancelled it.',
             ],
             next: 'decide',
           },
@@ -142,7 +142,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             when: 'The client keeps their therapist (Only them)',
             schedule: [
               'Only the therapists kept for that service are suggested.',
-              'If none can come, tell the family. Then move the session or record no cover.',
+              'If none can come, tell the family. Then move the session, or record that the family doesn’t want cover or the clinic cancelled it.',
             ],
             next: 'decide',
           },
@@ -164,7 +164,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             'Click the amber tile on the calendar, then **Decide**.',
           ],
         },
-        question: 'What does the family want?',
+        question: 'What was decided?',
         branches: [
           {
             when: 'Someone else, same time',
@@ -194,11 +194,20 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             app: 'The new session’s type is One-time, so it isn’t repeated the next week.',
           },
           {
-            when: 'No cover',
+            when: 'The family doesn’t want cover',
             schedule: [
               'Choose **The family doesn’t want cover** and save.',
             ],
             tile: { text: 'Family declined cover', tone: 'closed' },
+            app: 'Nothing is booked and there’s no fee.',
+          },
+          {
+            when: 'The clinic has to cancel',
+            schedule: [
+              'Tell the family. Choose **The clinic cancelled it** and click **Save**.',
+              'Add a note to the session saying why. No health details about the therapist.',
+            ],
+            tile: { text: 'Cancelled by the clinic', tone: 'closed' },
             app: 'Nothing is booked and there’s no fee.',
           },
         ],
