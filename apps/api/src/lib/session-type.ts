@@ -50,7 +50,7 @@ export async function loadSessionTypes(q: DbClient, ids: readonly string[], rule
     moved: boolean | null;
   }>(
     `SELECT t.id, t.type, cs.id AS covered_id, cs.name AS covered_name, l.weekday IS NOT NULL AS linked, l.weekday, l.start,
-            -- The standing session may have changed since a past session: then where it was isn't known.
+            -- The recurring session may have changed since a past session: then where it was isn't known.
             (l.weekday IS NOT NULL AND t.start_at > l.updated_at AND (extract(isodow FROM t.local) <> l.weekday OR to_char(t.local, 'HH24:MI') <> l.start)) AS moved
        FROM (SELECT e.id, e.start_at, e.start_at AT TIME ZONE $2 AS local, e.clockify_id, ${sessionTypeSql('e', rules)} AS type, ${coveredStaffSql('e')} AS covered
                FROM clockify_time_entries e WHERE e.id = ANY($1::uuid[])) t

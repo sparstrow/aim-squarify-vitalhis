@@ -93,7 +93,7 @@ function AgreedScheduleSheet({ client, defaultFrom, onClose }: { client: { id: s
           </span>
           <div className="min-w-0">
             <SheetTitle className="truncate">{client?.name ?? 'Agreed schedule'}</SheetTitle>
-            <SheetDescription>Agreed schedule: the weekly goal per service, and the standing sessions that book it.</SheetDescription>
+            <SheetDescription>Agreed schedule: the weekly goal per service, and the recurring sessions that book it.</SheetDescription>
           </div>
         </SheetHeader>
         {client && <AgreedScheduleBody key={client.id} clientId={client.id} defaultFrom={defaultFrom} />}
@@ -107,8 +107,8 @@ type Editing = { mode: 'add' } | { mode: 'edit'; goal: ClientGoal } | { mode: 'a
 const FORM_TITLES: Record<NonNullable<Editing>['mode'], string> = {
   add: 'Add a weekly goal',
   edit: 'Change the weekly goal',
-  'add-standing': 'Add a standing session',
-  'edit-standing': 'Change the standing session',
+  'add-standing': 'Add a recurring session',
+  'edit-standing': 'Change the recurring session',
 };
 
 /**
@@ -142,7 +142,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
     onSuccess: (next, removed) => {
       saveAgreedSchedule(queryClient, clientId, next);
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
-      toast.success('Standing session removed');
+      toast.success('Recurring session removed');
       // Sessions already made from it stay in Clockify unless the person deletes them too.
       if (canDeleteMade && removed) madePrompt.ask({ standingSessionIds: [removed.id], from: today(), mode: 'delete' });
     },
@@ -246,7 +246,7 @@ export function AgreedScheduleBody({ clientId, defaultFrom, part, top }: { clien
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${clientId}-standing`} className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <Repeat className="size-4 text-primary" aria-hidden="true" />
-          <HelpTarget help={SCHEDULE_HELP.standingSessions}>Standing sessions</HelpTarget>
+          <HelpTarget help={SCHEDULE_HELP.standingSessions}>Recurring sessions</HelpTarget>
           <StandingWarningsBadge standing={data.standing} />
         </h3>
         <Button variant="outline" size="sm" className="h-7" data-fill="standing" onClick={() => setEditing({ mode: 'add-standing' })} disabled={noServices}>

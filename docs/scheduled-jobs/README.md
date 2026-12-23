@@ -5,13 +5,13 @@
 
 | Job id | Name | What it does | Schedule kind | Default |
 |---|---|---|---|---|
-| `auto_sessions` | Make sessions ahead | Creates each client's sessions in Clockify for the coming weeks from their standing sessions (`lib/auto-sessions.ts`) | weekly | Sunday 01:00, **off** |
+| `auto_sessions` | Make sessions ahead | Creates each client's sessions in Clockify for the coming weeks from their recurring sessions (`lib/auto-sessions.ts`) | weekly | Sunday 01:00, **off** |
 | `clockify_sync` | Clockify sync | Reads sessions, clients and staff from Clockify | every 5/15/30/60 min | every 15 min, on |
 | `last_days` | Last days | Staff and clients past their last day: set inactive, accounts off, notify | daily | 00:05, on |
 
 Schedules are **presets**, never free-text cron: `{kind:'every', minutes}`, `{kind:'daily', time:'HH:MM'}` (5-minute steps), `{kind:'weekly', weekday 1..7 (ISO), time}`. Times are in the clinic time zone (`CLINIC_TIME_ZONE`). Which kind each job allows is fixed in `packages/shared/src/jobs.ts`, which also holds the job names and descriptions and the one preset → cron function (`scheduleToCron`).
 
-Confirmations: turning **Last days** off ("staff and clients past their last day keep their access and status until it runs again") and turning **Make sessions ahead** on ("check the Standing sessions page first") each ask first.
+Confirmations: turning **Last days** off ("staff and clients past their last day keep their access and status until it runs again") and turning **Make sessions ahead** on ("check the Recurring sessions page first") each ask first.
 
 States: loading skeleton, error with retry, no-access. ⓘ help on the title, each job, the schedule, the switch, Run now and Recent runs (`apps/web/src/pages/scheduled-jobs.help.ts`).
 

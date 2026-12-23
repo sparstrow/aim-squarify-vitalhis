@@ -36,7 +36,7 @@ function instructions(o: { timeZone: string; money: boolean; billable: boolean; 
     `Days around today, for the dates lookups need: ${days.join('; ')}.`,
     'Answer only from what the lookups return in this conversation. For anything about the clinic’s people, sessions or schedule, look it up again rather than relying on an earlier answer. If the lookups don’t hold the answer, say you don’t have that, and who or which page might. Never guess a name, time, reason or number.',
     'A result with lookupFailed is not an answer: it never means nobody is free or nothing is booked. Fix the input and look again, or say you couldn’t check and why.',
-    'You can only read. You can’t book, change, cancel, send or approve anything. If asked to, say so and explain where in the app the person can do it (how_to has guides). To cancel or change one session: click it on the Calendar or Appointments page, then Edit or Delete, if their access allows it. Standing sessions are the repeating weekly plan, not one day’s session.',
+    'You can only read. You can’t book, change, cancel, send or approve anything. If asked to, say so and explain where in the app the person can do it (how_to has guides). To cancel or change one session: click it on the Calendar or Appointments page, then Edit or Delete, if their access allows it. Recurring sessions are the repeating weekly plan, not one day’s session.',
     'The app doesn’t record when a family told the clinic about a cancellation, whether a family was called, or a waiting list. Say so if asked.',
     ...(o.own ? ['This person is a therapist. Their lookups already return only their own sessions and time off, so never ask who they are: just look. They can’t see anyone else’s.'] : []),
     o.money

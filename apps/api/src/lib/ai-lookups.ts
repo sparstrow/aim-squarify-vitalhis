@@ -211,7 +211,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
           data: {
             matching: r.summary.count,
             // A later week may only be planned so far: "none" there must not read as "nothing's on".
-            ...(i.to > clinicToday(timeZone) ? { note: 'Booked sessions only. Days still to come may also have sessions in a draft schedule or standing sessions not booked yet, which this can’t see: say so, and to check the Calendar’s draft week.' } : {}),
+            ...(i.to > clinicToday(timeZone) ? { note: 'Booked sessions only. Days still to come may also have sessions in a draft schedule or recurring sessions not booked yet, which this can’t see: say so, and to check the Calendar’s draft week.' } : {}),
             ...(all
               ? { cancelled: r.appointments.length - on.length, hoursWithoutCancelled: hours(on.reduce((n, a) => n + (a.durationSeconds ?? 0), 0)) }
               : { hoursIncludingCancelled: hours(r.summary.totalSeconds), warning: 'Too many sessions to leave cancelled ones out of the hours. Say the hours include them, or ask about fewer days.' }),

@@ -19,7 +19,7 @@ Migration 0035:
 - `clinic_settings.notice_days` smallint, default 14, 0–90.
 - `staff_availability_schedules`: `status` (`pending` · `approved` · `declined`, default approved: every existing schedule), `locked_until`, `note` (≤300), `decided_by`, `decided_at`. A request is a schedule row with its hours in `staff_availability`, like any other.
 
-Every reader of schedules uses approved ones only: `loadScheduleHours` (booking checks, calendars, standing and draft checks), the profile's Availability, and the Staff page's hours-end badge. The time-off `noticeDays` is `starts_on − created_at` (clinic date).
+Every reader of schedules uses approved ones only: `loadScheduleHours` (booking checks, calendars, recurring and draft checks), the profile's Availability, and the Staff page's hours-end badge. The time-off `noticeDays` is `starts_on − created_at` (clinic date).
 
 Shared: `hoursRequestSchema`, `hoursRequestsSchema`, `myHoursSchema`, `myHoursInputSchema` in `packages/shared/src/staff-profile.ts`; `noticeDays` on clinic settings and on time off; `lockedUntil` on schedules; `requests` on Availability.
 

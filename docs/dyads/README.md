@@ -9,7 +9,7 @@ Two sessions on one therapist are a dyad only when the clients are different, bo
 
 | Where | Dyad | Refused |
 |---|---|---|
-| Standing sessions, agreed schedule | a "Dyad" note, not counted under To check | "Therapist double-booked" plus "Can't be a dyad" |
+| Recurring sessions, agreed schedule | a "Dyad" note, not counted under To check | "Therapist double-booked" plus "Can't be a dyad" |
 | Week drafts | a "Dyad" note | the same, on the draft session |
 | Booking and editing a session | a "Dyad" note instead of "Already has a session then" | the warning plus who said no |
 | Schedule proposals | "Dyad" on the session, not "Already booked then" | "Already booked then" |

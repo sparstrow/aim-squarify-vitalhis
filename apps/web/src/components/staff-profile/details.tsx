@@ -353,12 +353,12 @@ function LastDayDone({ staffId, name, effects, lastDay, bookingTo, onClose }: { 
           )}
           {n > 0 && (
             <li>
-              <strong>{n === 1 ? '1 client needs' : `${n} clients need`}</strong> someone else: they have a standing session with them, or only them for a service. {effects.setInactive ? 'Clients with only them show' : 'Once they’ve left, clients with only them show'} an issue on their Overview until someone is chosen.
+              <strong>{n === 1 ? '1 client needs' : `${n} clients need`}</strong> someone else: they have a recurring session with them, or only them for a service. {effects.setInactive ? 'Clients with only them show' : 'Once they’ve left, clients with only them show'} an issue on their Overview until someone is chosen.
             </li>
           )}
           {check > 0 && (
             <li>
-              <strong>{check === 1 ? '1 more client sees' : `${check} more clients see`}</strong> them without a standing session. Check {check === 1 ? 'it' : 'them'} on the Clients tab. Clients they only covered aren’t counted.
+              <strong>{check === 1 ? '1 more client sees' : `${check} more clients see`}</strong> them without a recurring session. Check {check === 1 ? 'it' : 'them'} on the Clients tab. Clients they only covered aren’t counted.
             </li>
           )}
         </ul>

@@ -8,9 +8,9 @@ The services a therapist offers are **kept by hand**, each with an optional **fi
 - **Sessions never change the list.** The Clockify sync used to add a service after a single session, so one cover made someone an in-home therapist. Now a session for a service that isn't on the list, or is outside its dates, opens a **notification**: **Add to their services** or **Ignore, one-off**. Clients' services are still added from sessions.
 - **Regular clients:** each service says how many regular clients the person has for it, linked to the [Clients tab](../caseload/README.md) (Plan schedules). After a service is ended or removed, those clients are named and can be switched from the day after.
 - **Coverage** never opens the "booked for a service they don't offer" notification ([session type](../session-type/README.md)).
-- **Pickers** (booking, session form, drafts, standing sessions, caseload switch) list what's offered on the session's date. **Show all** still lists the rest, for coverage. The Slot Finder says "Doesn't offer this service", or on which days when it's only some of them.
-- **Warnings, never a refusal:** "The therapist doesn't offer this service", "… offers this service from Jan 15, 2027", "… until Jun 30, 2027". On booking and the session form, the appointments table and Upcoming appointment warnings, drafts and programs, and standing sessions (also when one runs past the last day).
-- **Before saving a change** that leaves sessions out, a pop-up lists the standing, booked and draft sessions: **Go back** or **Save anyway**. Nothing is moved or cancelled.
+- **Pickers** (booking, session form, drafts, recurring sessions, caseload switch) list what's offered on the session's date. **Show all** still lists the rest, for coverage. The Slot Finder says "Doesn't offer this service", or on which days when it's only some of them.
+- **Warnings, never a refusal:** "The therapist doesn't offer this service", "… offers this service from Jan 15, 2027", "… until Jun 30, 2027". On booking and the session form, the appointments table and Upcoming appointment warnings, drafts and programs, and recurring sessions (also when one runs past the last day).
+- **Before saving a change** that leaves sessions out, a pop-up lists the recurring, booked and draft sessions: **Go back** or **Save anyway**. Nothing is moved or cancelled.
 
 Not checked: fees (Settings, name rules), internal time, and therapists whose services were **never** entered. Once someone has had a list, an empty one means they offer nothing.
 
@@ -30,7 +30,7 @@ The rule is `notOffered` in `packages/shared/src/offered-services.ts`; the serve
 | GET | `/api/appointments/edit-options/services` | booking or editing | Takes `date`: `staffOffers` holds what the therapist offers that day (today when left out). |
 | POST | `/api/staff-availability/check`, `/check-many` | as before | Return `notOffered` for the session's day, or `null`. |
 
-Pickers get `serviceIds` plus `serviceDates` (only the services that have a date) from the agreed schedule, the standing sessions options and the caseload.
+Pickers get `serviceIds` plus `serviceDates` (only the services that have a date) from the agreed schedule, the recurring sessions options and the caseload.
 
 ## Access & audit
 - Therapists' services are workforce data. The preview names clients, so it's audited: `staff.services_previewed` with counts only.

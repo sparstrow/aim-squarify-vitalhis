@@ -502,7 +502,7 @@ function usesPricing(q: z.output<typeof clientsQuerySchema>): boolean {
 }
 
 const plans = (req: FastifyRequest) => can(req.auth!.user.permissions, 'schedule.plan');
-const planOnly = () => new HttpError(403, 'plan_only', 'Weekly goals, standing sessions and availability need schedule planning access.');
+const planOnly = () => new HttpError(403, 'plan_only', 'Weekly goals, recurring sessions and availability need schedule planning access.');
 const PLAN_FIELDS: ReadonlySet<string> = new Set(CLIENT_PLAN_FIELDS);
 
 /** Whether a request filters or sorts by what only schedule.plan may see. */
@@ -595,7 +595,7 @@ function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: b
         cols.push({ header: 'Weekly goal', width: 36, cell: (r) => textCell(r.goals?.map(goalShort).join(', ') || NOT_SET) });
         break;
       case 'standing':
-        cols.push({ header: 'Standing sessions', width: 18, cell: (r) => textCell(r.standing_count ? `${r.standing_count} a week` : NOT_SET) });
+        cols.push({ header: 'Recurring sessions', width: 18, cell: (r) => textCell(r.standing_count ? `${r.standing_count} a week` : NOT_SET) });
         break;
       case 'gender':
         cols.push({ header: 'Gender', width: 12, cell: (r) => textCell(r.gender ? GENDER_LABELS[r.gender] : NOT_SET) });

@@ -4,12 +4,12 @@ import type { HelpMap } from '@/components/help/types';
 export const EXCLUSIONS_HELP = {
   clientsToAvoid: {
     title: 'Clients to avoid',
-    body: 'Clients this therapist must never be booked with. Booking, standing sessions, draft sessions and publishing refuse the pair, and the calendar outlines any session already booked.',
+    body: 'Clients this therapist must never be booked with. Booking, recurring sessions, draft sessions and publishing refuse the pair, and the calendar outlines any session already booked.',
     note: 'The same list shows as “Therapists to avoid” on each client’s profile. The reason and note are shown only here: booking just says “Can’t be booked with this client”.',
   },
   therapistsToAvoid: {
     title: 'Therapists to avoid',
-    body: 'Therapists this client must never be booked with (for example at the family’s request). Booking, standing sessions, draft sessions and publishing refuse the pair.',
+    body: 'Therapists this client must never be booked with (for example at the family’s request). Booking, recurring sessions, draft sessions and publishing refuse the pair.',
     note: 'The same list shows as “Clients to avoid” on each therapist’s profile.',
   },
   reason: {

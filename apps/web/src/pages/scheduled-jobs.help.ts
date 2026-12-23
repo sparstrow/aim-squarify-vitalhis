@@ -9,8 +9,8 @@ export const JOBS_HELP = {
   },
   autoSessions: {
     title: 'Make sessions ahead',
-    body: 'Creates each client’s sessions in Clockify for the coming weeks from their standing sessions, so nobody has to build the weeks by hand. Sessions with warnings are still created; you can review them from the result.',
-    note: 'Check the Standing sessions page before switching it on. Off to begin with.',
+    body: 'Creates each client’s sessions in Clockify for the coming weeks from their recurring sessions, so nobody has to build the weeks by hand. Sessions with warnings are still created; you can review them from the result.',
+    note: 'Check the Weekly recurring sessions page before switching it on. Off to begin with.',
   },
   clockifySync: {
     title: 'Clockify sync',

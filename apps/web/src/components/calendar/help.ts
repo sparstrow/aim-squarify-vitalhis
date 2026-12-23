@@ -48,8 +48,8 @@ export const CALENDAR_HELP = {
   },
   repeats: {
     title: 'Repeats weekly',
-    body: 'The repeat symbol in the corner of a session means it is part of a standing session, so it happens every week.',
-    note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to standing sessions.',
+    body: 'The repeat symbol in the corner of a session means it is part of a recurring session, so it happens every week.',
+    note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to recurring sessions.',
   },
   unavailable: {
     title: 'Unavailable',

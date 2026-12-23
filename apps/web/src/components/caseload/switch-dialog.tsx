@@ -213,7 +213,7 @@ function SwitchForm({ data, rows, startFrom, onClose }: { data: Caseload; rows: 
                   </li>
                 )}
                 {drafts > 0 && <li>{plural(drafts, 'session', 'sessions')} in drafts that aren’t published</li>}
-                {standing > 0 && <li>{plural(standing, 'standing session', 'standing sessions')}</li>}
+                {standing > 0 && <li>{plural(standing, 'recurring session', 'recurring sessions')}</li>}
               </ul>
               <fieldset className="space-y-1.5" disabled={save.isPending}>
                 <legend className="mb-1">What should happen to them?</legend>
@@ -226,9 +226,9 @@ function SwitchForm({ data, rows, startFrom, onClose }: { data: Caseload; rows: 
               </fieldset>
               <p className="text-xs text-muted-foreground">
                 {sessions === 'move'
-                  ? `Standing and draft sessions move and are checked against the new therapist’s hours.${booked ? ' Booked sessions stay with the current therapist and are flagged: change the therapist on each from the calendar.' : ''}`
+                  ? `Recurring and draft sessions move and are checked against the new therapist’s hours.${booked ? ' Booked sessions stay with the current therapist and are flagged: change the therapist on each from the calendar.' : ''}`
                   : sessions === 'delete'
-                    ? `Standing sessions end the day before.${booked && !p.canDeleteBooked ? ' You can’t delete booked sessions, so they stay and are flagged.' : booked ? ' Booked sessions are deleted in Clockify too.' : ''}`
+                    ? `Recurring sessions end the day before.${booked && !p.canDeleteBooked ? ' You can’t delete booked sessions, so they stay and are flagged.' : booked ? ' Booked sessions are deleted in Clockify too.' : ''}`
                     : 'They stay with the current therapist and are flagged “Not the client’s therapist”.'}
               </p>
             </div>

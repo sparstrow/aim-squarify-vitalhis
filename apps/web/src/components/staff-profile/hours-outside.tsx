@@ -24,11 +24,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export const outsideTotal = (o: HoursOutside) => o.booked + o.drafts + o.standing;
 /** "2 standing sessions, 5 booked sessions" */
 export const outsideText = (o: HoursOutside) =>
-  [o.standing && plural(o.standing, 'standing session'), o.booked && plural(o.booked, 'booked session'), o.drafts && plural(o.drafts, 'draft session')].filter(Boolean).join(', ');
+  [o.standing && plural(o.standing, 'recurring session'), o.booked && plural(o.booked, 'booked session'), o.drafts && plural(o.drafts, 'draft session')].filter(Boolean).join(', ');
 
 const at = (iso: string) => new Date(`${iso}T00:00:00`);
 const GROUPS = [
-  ['standing', 'standing', 'Standing sessions'],
+  ['standing', 'standing', 'Recurring sessions'],
   ['booked', 'booked', 'Booked sessions'],
   ['draft', 'drafts', 'Draft sessions'],
 ] as const;

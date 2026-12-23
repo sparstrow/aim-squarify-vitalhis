@@ -264,7 +264,7 @@ export async function appointmentEditRoutes(
   async function pickedType(row: EntryRow, u: { type?: SessionType | null; coveringFor?: string | null }): Promise<Pick<Target, 'type' | 'coveringFor'>> {
     if (u.type === undefined && u.coveringFor === undefined) return {};
     if (await standingTherapist(db, row.clockify_id)) {
-      throw new HttpError(409, 'type_fixed', 'This session belongs to a standing session, so its type can’t be changed. Change its therapist to record coverage.');
+      throw new HttpError(409, 'type_fixed', 'This session belongs to a recurring session, so its type can’t be changed. Change its therapist to record coverage.');
     }
     const type = u.type !== undefined ? u.type : ((await loadSessionTypes(db, [row.id], await loadNameRules(db), config.timeZone)).get(row.id)?.type ?? null);
     if (type !== 'coverage') {

@@ -604,14 +604,14 @@ export function createStandingScope(kit: EditKit) {
         ...(ch.room !== undefined ? { room: ch.room } : {}),
       };
       if (ch.service && !patch.serviceId) {
-        throw new HttpError(400, 'service_unknown', 'The standing session needs a service the clinic knows. Change this session only.');
+        throw new HttpError(400, 'service_unknown', 'The recurring session needs a service the clinic knows. Change this session only.');
       }
       if (patchedFields(patch).length) {
         // "All events" changes it from today; "following" from this session's date (or its new one, if earlier).
         const from = a.scope === 'all' ? clinicToday(tz) : newSpan.date < oldDate ? newSpan.date : oldDate;
         standingChange = await withTransaction(db, async (tx) => {
           const st = await loadStandingRow(tx, standing.id, true);
-          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
+          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The recurring session was removed. Reload the page.');
           const out = await changeStandingFrom(tx, req, st, from, patch, extra);
           await followStanding(tx, userId, st.id, out.standingId, from, patch);
           return out.kind;
@@ -696,7 +696,7 @@ export function createStandingScope(kit: EditKit) {
         const from = scope === 'all' ? clinicToday(tz) : date;
         const txOut = await withTransaction(db, async (tx) => {
           const st = await loadStandingRow(tx, s.standing.id, true);
-          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
+          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The recurring session was removed. Reload the page.');
           const kind = await endStandingFrom(tx, req, st, from, extra);
           return { kind, dropped: await dropDraftsFrom(tx, userId, st.id, from) };
         });
@@ -800,10 +800,10 @@ export function createStandingScope(kit: EditKit) {
     await runAll(sorted, false, async (entry) => {
       await count(req, tally, async () => {
         const link = await standingOfEntry(db, entry.clockify_id);
-        if (!link) throw new HttpError(400, 'not_standing', 'This session isn’t made from a standing session.');
+        if (!link) throw new HttpError(400, 'not_standing', 'This session isn’t made from a recurring session.');
         if (body.mode === 'delete') return delOne(req, entry, extra);
         const st = await loadStandingRow(db, link.standingId);
-        if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'Its standing session was removed.');
+        if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'Its recurring session was removed.');
         return changeMade(
           req,
           entry,

@@ -3,7 +3,7 @@ import type { HelpMap } from '@/components/help/types';
 /** ⓘ help for the Standing sessions page. */
 export const STANDING_HELP = {
   page: {
-    title: 'Standing sessions',
+    title: 'Weekly recurring sessions',
     body: 'Every client’s regular weekly sessions: the day, time, therapist and place they’re normally booked. Each week’s draft starts from these.',
     note: 'Kept in VitalHIS only; nothing is booked in Clockify from this page.',
   },
@@ -20,21 +20,21 @@ export const STANDING_HELP = {
   from: { title: 'From', body: 'The first date the weekly session applies.' },
   until: { title: 'Until', body: 'The last date it applies. “Ongoing” means no end date.' },
   newOne: {
-    title: 'New standing session',
-    body: 'Pick the client, then their weekly day, time, therapist and place. One standing session is one day of the week.',
+    title: 'New recurring session',
+    body: 'Pick the client, then their weekly day, time, therapist and place. One recurring session is one day of the week.',
   },
-  export: { title: 'Export', body: 'Download these standing sessions as an Excel file with the columns shown. Each download is in the audit log.' },
+  export: { title: 'Export', body: 'Download these recurring sessions as an Excel file with the columns shown. Each download is in the audit log.' },
   bulkStaff: {
     title: 'Therapist',
-    body: 'Moves every selected standing session to this therapist. Ones they can’t take with that client are left as they are. Only therapists who offer every selected session’s service are listed; press Show all therapists at the bottom of the list to pick someone else.',
+    body: 'Moves every selected recurring session to this therapist. Ones they can’t take with that client are left as they are. Only therapists who offer every selected session’s service are listed; press Show all therapists at the bottom of the list to pick someone else.',
   },
-  bulkPlace: { title: 'Location and room', body: 'Sets both on every selected standing session. Leaving them empty clears them.' },
+  bulkPlace: { title: 'Location and room', body: 'Sets both on every selected recurring session. Leaving them empty clears them.' },
   bulkEnds: {
     title: 'Until',
-    body: 'The last date the selected standing sessions apply. Use it to stop them from a date; leave it empty to make them ongoing.',
+    body: 'The last date the selected recurring sessions apply. Use it to stop them from a date; leave it empty to make them ongoing.',
   },
   remove: {
     title: 'Remove',
-    body: 'Takes away a standing session entered by mistake. If the schedule just changed, set an Until date instead, so the record of it stays.',
+    body: 'Takes away a recurring session entered by mistake. If the schedule just changed, set an Until date instead, so the record of it stays.',
   },
 } satisfies HelpMap;

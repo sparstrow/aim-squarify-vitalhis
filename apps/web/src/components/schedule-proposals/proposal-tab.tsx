@@ -1081,7 +1081,7 @@ function AcceptedState({
       <div className="mr-auto min-w-0 text-sm">
         <p className="font-medium">Version {last.version} accepted</p>
         <p className="text-muted-foreground">
-          Its sessions are standing sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Agreed schedule tab. Weekly drafts include them from then on.
+          Its sessions are recurring sessions{last.startDate ? ` from ${dateText(last.startDate)}` : ''}: see the Agreed schedule tab. Weekly drafts include them from then on.
         </p>
       </div>
       <Button variant="outline" size="sm" onClick={onStart} disabled={starting}>
@@ -1123,7 +1123,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
   const bad = sessions.filter((s) => sessionIssues(s, checkWeeks).length).length;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (bad && !window.confirm(`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. Accept anyway? You can change standing sessions afterwards.`)) return;
+    if (bad && !window.confirm(`${bad} ${bad === 1 ? 'session no longer fits' : 'sessions no longer fit'}. Accept anyway? You can change recurring sessions afterwards.`)) return;
     accept.mutate();
   };
   return (
@@ -1131,7 +1131,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Accept version {proposal.version.number}</DialogTitle>
-          <DialogDescription>Its sessions become the client’s standing sessions from the start date. Nothing goes to Clockify now.</DialogDescription>
+          <DialogDescription>Its sessions become the client’s recurring sessions from the start date. Nothing goes to Clockify now.</DialogDescription>
         </DialogHeader>
         <form id={formId} onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
@@ -1186,7 +1186,7 @@ function AcceptDialog({ proposal, onClose }: { proposal: ScheduleProposal; onClo
           </Button>
           <Button type="submit" form={formId} disabled={!valid || accept.isPending || !check.data}>
             {accept.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-            Accept and make standing sessions
+            Accept and make recurring sessions
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -7,7 +7,7 @@ Some clients need a therapist assistant alongside certain services. The assistan
 - **Who can assist:** active staff who have Therapy Assistance on their services, or had a session of it in the last 180 days. Preferred assistants come first. Anyone on the client's avoid list is left out.
 - **Booking:** picking the client and a switched-on service shows **Needs a therapist assistant**. **Also book the assistant** (ticked) saves two sessions from one form. With billing access, both charges and the total are shown. Unticked, only the therapist is booked.
 - **If the assistant booking fails:** the therapist sessions stay booked, the form says which assistant sessions are missing and never sends the therapist ones again. Booking the same session again skips the therapist (already booked) and books the assistant.
-- **Warnings (never blocking):** standing sessions with no assistant session covering them, and booked sessions on the Appointments table and session details (from the day the service was switched on). Calendars don't show it yet.
+- **Warnings (never blocking):** recurring sessions with no assistant session covering them, and booked sessions on the Appointments table and session details (from the day the service was switched on). Calendars don't show it yet.
 - **Coverage:** **Settings → Therapist assistant attends** is **Whole session**, the only choice for now.
 
 A session is *covered* when another staff member has a Therapy Assistance session for the same client that starts no later and ends no earlier. An assistant's session alongside a therapist's is not treated as a double booking for the client.

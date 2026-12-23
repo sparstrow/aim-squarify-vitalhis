@@ -88,7 +88,7 @@ export function GenderImpactDialog({
             {p.drafts > 0 && <li>{plural(p.drafts, 'draft session')}: not published until the therapist is changed</li>}
             {p.standing > 0 && (
               <li>
-                {plural(p.standing, 'standing session')}: {p.standing === 1 ? 'makes' : 'make'} no new sessions until the therapist is changed
+                {plural(p.standing, 'recurring session')}: {p.standing === 1 ? 'makes' : 'make'} no new sessions until the therapist is changed
               </li>
             )}
             {p.programs > 0 && <li>{plural(p.programs, 'program session')} not booked yet: can’t be booked until the therapist is changed</li>}

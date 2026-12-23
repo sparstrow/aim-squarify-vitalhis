@@ -38,7 +38,7 @@ export interface JobDefinition {
 export const JOBS: Record<JobId, JobDefinition> = {
   auto_sessions: {
     name: 'Make sessions ahead',
-    description: 'Creates each client’s sessions in Clockify for the coming weeks from their standing sessions.',
+    description: 'Creates each client’s sessions in Clockify for the coming weeks from their recurring sessions.',
     kinds: ['weekly'],
     defaultEnabled: false,
     defaultSchedule: { kind: 'weekly', weekday: 7, time: '01:00' },

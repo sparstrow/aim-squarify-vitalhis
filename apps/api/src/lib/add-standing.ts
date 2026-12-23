@@ -81,7 +81,7 @@ async function sameStanding(q: DbClient, clientId: string, i: Pick<Input, 'servi
 function parseInput(input: z.input<typeof standingSessionInputSchema>): Input {
   const r = standingSessionInputSchema.safeParse(input);
   // The issue messages are fixed texts, never the values.
-  if (!r.success) throw new HttpError(400, 'cant_repeat', 'This can’t be a standing session: it must start and end on the same day, in 5-minute steps, and end after it starts.');
+  if (!r.success) throw new HttpError(400, 'cant_repeat', 'This can’t be a recurring session: it must start and end on the same day, in 5-minute steps, and end after it starts.');
   return r.data;
 }
 
@@ -121,11 +121,11 @@ async function plan(tx: DbClient, config: Config, entryId: string, endsOn: strin
   if (!e.client_id || !e.staff_id || !e.task_name) throw new HttpError(400, 'not_client_session', 'Only a session with a client, a therapist and a service can repeat.');
   const settings = await loadClinicSettings(tx);
   const cancelled = (r: Entry) => isCancelledSession(r.task_name, r.tags ?? [], settings.nameRules, r.session_status);
-  if (cancelled(e)) throw new HttpError(409, 'cancelled', 'This session is cancelled, so it can’t become a standing session.');
+  if (cancelled(e)) throw new HttpError(409, 'cancelled', 'This session is cancelled, so it can’t become a recurring session.');
 
   // The client's row is locked: two people adding the same session make one standing session.
   const client = await findClient(tx, config, e.client_id, true);
-  if (e.linked) throw new HttpError(409, 'already_standing', 'This session is already part of a standing session. Reload the page.');
+  if (e.linked) throw new HttpError(409, 'already_standing', 'This session is already part of a recurring session. Reload the page.');
   const serviceId = await serviceByName(tx, e.workspace_id, e.task_name);
   if (!serviceId || !(await clientTakes(tx, client.id, serviceId))) {
     throw new HttpError(400, 'service_not_taken', 'This service isn’t one the client takes. Add it to the client’s services first.');
@@ -362,7 +362,7 @@ export async function startBookedStanding(
     for (const weekday of weekdays) {
       input = parseInput({ serviceId, staffId: c.staffId, weekday, start, minutes, location: c.location, room: c.location ? c.room : null, startsOn, endsOn });
       if (await sameStanding(tx, client.id, input, startsOn, endsOn)) {
-        throw new HttpError(409, 'already_standing', 'This client already has this standing session. Change it on Standing sessions, or book a single session.');
+        throw new HttpError(409, 'already_standing', 'This client already has this recurring session. Change it on Recurring sessions, or book a single session.');
       }
       byDay.set(weekday, await createStandingSession(tx, req, client, input, { via: 'booking' }));
     }

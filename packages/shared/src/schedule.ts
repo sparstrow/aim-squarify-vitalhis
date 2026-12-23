@@ -508,7 +508,7 @@ export function standingMinutesInWeek(
 export const DRAFT_SOURCES = ['standing', 'last_week', 'draft', 'empty'] as const;
 export type DraftSource = (typeof DRAFT_SOURCES)[number];
 export const DRAFT_SOURCE_LABELS: Record<DraftSource, string> = {
-  standing: 'From standing sessions',
+  standing: 'From recurring sessions',
   last_week: 'Copy of last week in Clockify',
   draft: 'Copy of an earlier draft',
   empty: 'Empty',

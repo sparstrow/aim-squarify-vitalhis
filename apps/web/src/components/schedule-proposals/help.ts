@@ -5,7 +5,7 @@ export const PROPOSAL_HELP = {
   page: {
     title: 'Schedule Proposals',
     body: 'Every new client’s weekly schedule, from waiting for one to accepted. Click a client to open their Proposal tab.',
-    note: 'A client is listed as Needs a schedule once they have a weekly goal and no standing sessions.',
+    note: 'A client is listed as Needs a schedule once they have a weekly goal and no recurring sessions.',
   },
   statuses: {
     title: 'Statuses',
@@ -35,11 +35,11 @@ export const PROPOSAL_HELP = {
   },
   startDate: {
     title: 'Start date',
-    body: 'The first day the accepted schedule applies. Its sessions become standing sessions from that day, and weekly drafts include them from that week.',
+    body: 'The first day the accepted schedule applies. Its sessions become recurring sessions from that day, and weekly drafts include them from that week.',
   },
   acceptCheck: {
     title: 'Checked again',
-    body: 'Every session is checked again for the weeks from the start date (how many is in Settings → Scheduling rules), because time off, hours or bookings may have changed since it was proposed. You can still accept, and fix standing sessions afterwards.',
+    body: 'Every session is checked again for the weeks from the start date (how many is in Settings → Scheduling rules), because time off, hours or bookings may have changed since it was proposed. You can still accept, and fix recurring sessions afterwards.',
   },
   history: {
     title: 'Earlier versions',
@@ -48,7 +48,7 @@ export const PROPOSAL_HELP = {
   proposal: {
     title: 'Proposal',
     body: 'A weekly schedule to offer a new client’s family: which days and times, which service and which therapist. Build it here, then propose it to the family.',
-    note: 'Kept in VitalHIS only. Nothing is booked or sent to Clockify until the family accepts it and it becomes their standing sessions.',
+    note: 'Kept in VitalHIS only. Nothing is booked or sent to Clockify until the family accepts it and it becomes their recurring sessions.',
   },
   version: {
     title: 'Version and week',

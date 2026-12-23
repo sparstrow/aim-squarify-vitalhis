@@ -88,7 +88,7 @@ export function draftWarningText(w: DraftWarning): string {
     case 'keep_therapist':
       return keepTherapistText(w.names);
     case 'tell_family':
-      return 'Moved from its standing session: tell the family first';
+      return 'Moved from its recurring session: tell the family first';
     case 'sibling_apart':
     case 'not_stacked':
     case 'split_days':
@@ -480,7 +480,7 @@ export function DraftBar({
           <DialogHeader>
             <DialogTitle>Discard this draft?</DialogTitle>
             <DialogDescription>
-              The {weekLabel(weekStart)} draft and its {count(data?.sessions.length ?? 0, 'session', 'sessions')} are thrown away. Standing sessions and
+              The {weekLabel(weekStart)} draft and its {count(data?.sessions.length ?? 0, 'session', 'sessions')} are thrown away. Recurring sessions and
               Clockify aren’t changed.
             </DialogDescription>
           </DialogHeader>
@@ -505,7 +505,7 @@ export function DraftBar({
 }
 
 const SOURCE_TEXT: Record<DraftSource, string> = {
-  standing: 'Each client’s standing weekly sessions in effect that week.',
+  standing: 'Each client’s weekly recurring sessions in effect that week.',
   last_week: 'Last week’s client sessions in Clockify, a week later.',
   draft: 'The sessions of another draft week, on the same days and times.',
   empty: 'Start with nothing and add sessions by hand.',
@@ -725,11 +725,11 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
       s
         ? api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s.id}`, { method: 'PUT', body: { ...fields, scope } satisfies DraftSessionUpdate })
         : api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions`, { method: 'POST', body: { clientId, ...fields } satisfies DraftSessionCreate }),
-    onSuccess: (next) => done(next, s ? (scope === 'from_now' ? 'Saved, and the standing session changed from now on' : 'Saved for this week') : 'Draft session added'),
+    onSuccess: (next) => done(next, s ? (scope === 'from_now' ? 'Saved, and the recurring session changed from now on' : 'Saved for this week') : 'Draft session added'),
   });
   const remove = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s!.id}?scope=${scope}`, { method: 'DELETE' }),
-    onSuccess: (next) => done(next, scope === 'from_now' ? 'Removed, and the standing session stopped from now on' : 'Removed from this week'),
+    onSuccess: (next) => done(next, scope === 'from_now' ? 'Removed, and the recurring session stopped from now on' : 'Removed from this week'),
   });
   const busy = save.isPending || remove.isPending;
   const onSubmit = (e: FormEvent) => {
@@ -952,10 +952,10 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                         <span className="block font-medium">{v === 'week' ? 'Just this week' : 'From now on'}</span>
                         <span className="block text-xs text-muted-foreground">
                           {v === 'week'
-                            ? 'Only this draft changes. The standing session stays as it is.'
+                            ? 'Only this draft changes. The recurring session stays as it is.'
                             : off
-                              ? 'Not made from a standing session, so there is nothing to change from now on.'
-                              : `Also changes the client’s standing session from ${dayLabel(s.date)} on.`}
+                              ? 'Not made from a recurring session, so there is nothing to change from now on.'
+                              : `Also changes the client’s recurring session from ${dayLabel(s.date)} on.`}
                         </span>
                       </span>
                     </label>
@@ -983,7 +983,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             className="text-destructive hover:text-destructive"
             disabled={busy}
             onClick={() => {
-              if (scope === 'from_now' && !window.confirm(`Also stop ${s.clientName}’s standing session from ${dayLabel(s.date)} on?`)) return;
+              if (scope === 'from_now' && !window.confirm(`Also stop ${s.clientName}’s recurring session from ${dayLabel(s.date)} on?`)) return;
               remove.mutate();
             }}
           >

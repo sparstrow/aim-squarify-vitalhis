@@ -24,10 +24,10 @@
 ### Scheduling rules
 Under **Features**:
 - **No male therapists for female clients** (on by default): new pairs are refused and existing ones flagged. Shows how many sessions break it and who has no gender set; turning it on lists the affected sessions first. See [gender-rule](../gender-rule/README.md).
-- **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, standing and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
-- **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, standing and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
+- **Where they work** (off by default): the Where they work card on staff profiles, and every setting warning that goes with it (booking form, session form, calendar outline, recurring and draft sessions, the therapist picker order). While it's off the card is hidden and nothing is checked. Settings already ticked on profiles are kept, and come back when it's switched on. See [where-they-work](../where-they-work/README.md).
+- **Keep siblings together** (on by default): linked siblings should be picked up at the same time. While it's off, recurring and draft sessions aren't flagged for it and Recommend schedule ignores it; the links are kept. Sick-day cover still says when a sibling comes that day. See [client-grouping](../client-grouping/README.md).
 
-Under **Appointment warnings** (migration 0078; these used to be fixed in code): which checks give a warning, everywhere warnings show (booking, the session form, calendars, drafts, standing sessions, programs, the upcoming warnings on profiles). All on by default:
+Under **Appointment warnings** (migration 0078; these used to be fixed in code): which checks give a warning, everywhere warnings show (booking, the session form, calendars, drafts, recurring sessions, programs, the upcoming warnings on profiles). All on by default:
 
 | Setting | Key | What it checks |
 |---|---|---|
@@ -41,7 +41,7 @@ The switches change warnings only: the Slot Finder, sick-day cover and Recommend
 
 **Mark sessions during time off** (`markTimeOffSessions`, migration 0089, on): sessions made during approved time off get the "Therapist time off" status ([sessions during time off](../therapist-time-off/README.md)).
 
-Under **Limits and reminders** (migration 0078): **Goal tolerance** (`goalToleranceMinutes`, 0–60, 5), **Proposal check weeks** (`proposalCheckWeeks`, 1–12, 4), **Paused service reminder** (`resumeReminderDays`, 1–60, 7), **Leaving soon** (`leavingSoonDays`, 1–180, 30) and **Hours end soon** (`hoursEndSoonDays`, 1–180, 21). **Regular without a standing session** (`regularWeeks`, 0–4 of the last 4 weeks, 0 = off, migration 0088): see [caseload](../caseload/README.md).
+Under **Limits and reminders** (migration 0078): **Goal tolerance** (`goalToleranceMinutes`, 0–60, 5), **Proposal check weeks** (`proposalCheckWeeks`, 1–12, 4), **Paused service reminder** (`resumeReminderDays`, 1–60, 7), **Leaving soon** (`leavingSoonDays`, 1–180, 30) and **Hours end soon** (`hoursEndSoonDays`, 1–180, 21). **Regular without a recurring session** (`regularWeeks`, 0–4 of the last 4 weeks, 0 = off, migration 0088): see [caseload](../caseload/README.md).
 
 Also on this page: **Notice days**, **Proposal hold days** and how therapist assistants attend.
 

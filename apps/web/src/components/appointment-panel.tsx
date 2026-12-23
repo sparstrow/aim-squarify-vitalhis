@@ -782,7 +782,7 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
                 <span className="text-sm font-medium">Session type</span>
               </HelpTarget>
               <SessionTypeBadge t={a} />
-              {form.staffId && <p className="text-xs text-muted-foreground">Changing only this event makes it coverage for the therapist who has the standing session.</p>}
+              {form.staffId && <p className="text-xs text-muted-foreground">Changing only this event makes it coverage for the therapist who has the recurring session.</p>}
             </div>
           )
         )}
@@ -936,8 +936,8 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
           {a.recurring && (
             <p className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground">
               <Repeat className="size-3.5" aria-hidden="true" />
-              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Part of a recurring series">
-                {a.recurring === 'standing' ? 'Part of a standing session' : 'Part of a recurring series'}
+              <HelpTarget help={APPOINTMENTS_HELP.recurring} label="Repeats every week">
+                {a.recurring === 'standing' ? 'Part of a weekly recurring session' : 'Part of a weekly series booked together'}
               </HelpTarget>
             </p>
           )}
@@ -946,7 +946,7 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
               <HelpTarget help={APPOINTMENTS_HELP.addStanding}>
                 <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
                   <Repeat aria-hidden="true" />
-                  Add to standing sessions
+                  Add to recurring sessions
                 </Button>
               </HelpTarget>
               <AddStandingDialog id={a.id} open={adding} onClose={() => setAdding(false)} />

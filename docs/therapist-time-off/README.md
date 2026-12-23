@@ -66,7 +66,7 @@ Sessions carry `timeOff` and `insteadOf` in the calendar, the appointments list 
 ## Notes
 - The assistant can list the sessions that need a decision, look for cover and decide (`find_sessions`, `find_cover`, `decide_time_off_session` in the [assistant connector](../assistant-connector/README.md)). A cover or move with a warning is held back.
 - The status stays in Clockify's own totals: the away therapist's hours still appear there, non-billable.
-- "This and following" on a standing session leaves marked sessions alone, like cancelled ones.
+- "This and following" on a recurring session leaves marked sessions alone, like cancelled ones.
 - Not built: cancelling the cover automatically when a session is put back.
 - Knowledge center: *Sort out sessions while a therapist is away* (`therapist-time-off`).
 - Tests: `apps/api/test/time-off-sessions.test.ts`.
