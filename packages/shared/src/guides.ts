@@ -871,7 +871,7 @@ export const GUIDES: Guide[] = [
       { when: 'Nothing is wrong', shows: '“Nothing to check in the next 4 weeks.”' },
       { when: 'There are more than five', shows: 'The first five, then Show all.' },
       { when: 'A check is switched off', shows: 'That warning goes everywhere: booking, calendars, drafts, recurring sessions and this list. The Slot Finder still looks for therapists who work then.' },
-      { when: 'A double booking, approved time off, a last day, a paused service, a full room or a holiday', shows: 'Always checked. These can’t be switched off here.' },
+      { when: 'A double booking, approved time off, a last day, a paused service, a full room or a holiday', shows: 'Always checked. These can’t be switched off here. Only the accounts under Group program accounts may have several clients at once.' },
       { when: 'You can’t plan schedules', shows: 'The list isn’t on the profile.' },
     ],
   },
@@ -1462,6 +1462,35 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'group-program-accounts',
+    area: 'Scheduling',
+    title: 'Book group program clients under one account',
+    summary:
+      'In a group program the clients are often booked under one shared account, and the therapist who runs it is booked separately. Put that account on the Group program accounts list and any number of clients can be booked under it at the same time without a double-booking warning.',
+    who: 'Owners and admins for the list; the scheduling team for the sessions',
+    steps: [
+      {
+        text: 'Go to Settings → Configuration → Scheduling rules and find Group program accounts. Under Add an account, pick the shared account from the staff list. It’s saved straight away, for everyone.',
+        shot: { src: 'group-accounts-settings.png', caption: 'The shared account is on the list.' },
+      },
+      {
+        text: 'Add each client’s session as usual, with the shared account as the therapist: a weekly recurring session, a draft or a booking. They can all be at the same time.',
+        shot: { src: 'group-accounts-standing.png', caption: 'Three clients in one Monday group, none of them double-booked.' },
+      },
+      {
+        text: 'To take an account off, click the bin beside it. If it has sessions at the same time as each other, the app says how many first. Nothing is cancelled: they’re just checked like any therapist’s again.',
+        shot: { src: 'group-accounts-remove.png', caption: 'What taking the account off affects.' },
+      },
+    ],
+    situations: [
+      { when: 'Several clients are booked under an account on the list at the same time', shows: 'No double-booking warning and no dyad note: in booking, calendars, drafts, recurring sessions, programs and the Slot Finder.' },
+      { when: 'The same client is booked twice at the same time under that account', shows: 'The double-booked warning: that’s still a mistake.' },
+      { when: 'A group client is with another therapist at the same time', shows: '“Client already has a session then”, as usual.' },
+      { when: 'The account has no weekly hours', shows: '“No hours set to check against”. It’s only a note, or add hours on the account’s profile.' },
+      { when: 'A therapist who sees clients has two at once', shows: 'The usual check. Keep therapists off this list, and see Set who can be in a dyad.' },
+    ],
+  },
+  {
     id: 'dyads',
     area: 'Scheduling',
     title: 'Set who can be in a dyad',
@@ -1492,6 +1521,7 @@ export const GUIDES: Guide[] = [
       { when: 'Either client is marked No', shows: 'The double-booked warning, plus “Can’t be a dyad” and who said no. You can still save.' },
       { when: 'Either client is Not set', shows: 'The usual double-booked warning.' },
       { when: 'The sessions are in a service that doesn’t allow dyads (such as Speech, OT, Supervision or a group program), or are different services', shows: 'The usual double-booked warning.' },
+      { when: 'The clients are in a group program, booked under a shared account', shows: 'No warning once the account is on the group list. See Book group program clients under one account.' },
       { when: 'The sessions only partly overlap, or are at different places', shows: 'The double-booked warning.' },
       { when: 'A third client is added at the same time', shows: 'The double-booked warning: a dyad is two clients.' },
       { when: 'You look for who can take a client and a therapist is booked with a client who could share in that service', shows: '“Could be a dyad with …” in the Slot Finder and the proposal’s therapist list. There’s no setting on the therapist: decide each time.' },

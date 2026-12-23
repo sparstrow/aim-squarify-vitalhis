@@ -29,7 +29,7 @@ export const SETTINGS_HELP = {
   appointmentWarnings: {
     title: 'Appointment warnings',
     body: 'Which checks give a warning, in booking, the session form, calendars, drafts, recurring sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
-    note: 'Double bookings, approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
+    note: 'Double bookings (except on Group program accounts), approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
   },
   checkHours: {
     title: 'Therapist’s hours',
@@ -52,6 +52,15 @@ export const SETTINGS_HELP = {
   warningWeeks: {
     title: 'Upcoming warnings: weeks ahead',
     body: 'How many weeks of appointments the Upcoming appointment warnings on client and staff profiles look through, starting today.',
+  },
+  groupAccounts: {
+    title: 'Group program accounts',
+    body: 'When clients of a group program are booked under one shared account (the therapist who runs it is booked separately), put that account here. Any number of clients can then be booked under it at the same time without a double-booking warning, in booking, calendars, drafts, recurring sessions and the Slot Finder.',
+    note: 'Only for shared accounts, not for a therapist who sees clients. The same client twice at one time is still flagged, and so is a client who is with someone else then.',
+  },
+  groupAccountRemove: {
+    title: 'Taking an account off',
+    body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and under To check on Weekly recurring sessions.',
   },
   timeWindows: {
     title: 'Limits and reminders',

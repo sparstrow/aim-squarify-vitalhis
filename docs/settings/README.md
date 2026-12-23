@@ -37,7 +37,9 @@ Under **Appointment warnings** (migration 0078; these used to be fixed in code):
 | When the client can come | `checkClientAvailability` | outside the client's times |
 | Upcoming warnings: weeks ahead | `warningWeeks` (1–12, default 4) | how far the profile card looks |
 
-The switches change warnings only: the Slot Finder, sick-day cover and Recommend schedule still use hours and client times to look for people. Double bookings, approved time off, first and last days, paused or ended services, full rooms and closed days are facts, not policy, and are always checked.
+Under **Group program accounts** (`groupStaffIds`, up to 20 of our staff ids, migration 0094): shared accounts that group program clients are booked under, while the therapist who runs the program is booked separately. Such an account isn't one person, so several clients at the same time isn't a double-booking (or a dyad) anywhere: booking, the session form, calendars, drafts, recurring sessions, programs, the Slot Finder and slots held by a proposal. The same client twice under it is still flagged, and so is a client who is with someone else then. The rule is `clashingSessions()` in `packages/shared/src/dyad.ts`. The migration puts the clinic's own shared account on the list; elsewhere it starts empty. Taking an account off first shows how many sessions ahead share a time with another client's (`lib/group-accounts.ts`); nothing is cancelled.
+
+The switches change warnings only: the Slot Finder, sick-day cover and Recommend schedule still use hours and client times to look for people. Double bookings (except on group program accounts), approved time off, first and last days, paused or ended services, full rooms and closed days are facts, not policy, and are always checked.
 
 **Mark sessions during time off** (`markTimeOffSessions`, migration 0089, on): sessions made during approved time off get the "Therapist time off" status ([sessions during time off](../therapist-time-off/README.md)).
 
@@ -66,7 +68,7 @@ Which notifications owners and admins get, grouped by module (today **Therapists
 States: loading skeleton, error with retry, no-access for roles without Settings access (`settings.access`) and the page's own permission. A change shows a toast and refreshes what depends on it.
 
 ## Data model
-`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together`, `gender_rule` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063), plus `updated_at` and `updated_by`.
+`clinic_settings` (migration 0032): a single row (`id boolean PRIMARY KEY CHECK (id)`), one column per setting (the switches are `where_they_work`, `siblings_together`, `gender_rule` and `ai_chat`; `name_rules` is a jsonb object, migration 0061; `status_billing` is a jsonb object, migration 0063; `group_staff_ids` is a `uuid[]`, migration 0094), plus `updated_at` and `updated_by`.
 
 Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/src/clinic-settings.ts`).
 
@@ -74,15 +76,16 @@ Shared: `clinicSettingsSchema`, `clinicSettingsUpdateSchema` (`packages/shared/s
 | Route | Permission | Does |
 |---|---|---|
 | `GET /api/settings` | signed in | `{ whereTheyWork, siblingsTogether, noticeDays, … }`. The app reads it to hide what's off. |
-| `PUT /api/settings` | `users.manage` + `settings.access` | Change one or more switches; unknown keys are `400`. Returns the settings. |
+| `PUT /api/settings` | `users.manage` + `settings.access` | Change one or more switches; unknown keys are `400`, and so is an account that isn't on the staff list. Returns the settings. |
+| `POST /api/settings/group-accounts/preview` | `users.manage` + `settings.access` | `{ staffId }` → `{ booked, drafts, standing }`: that account's sessions ahead at the same time as another client's. |
 
 The server applies the switches itself, not just the UI: with Where they work off, every query that reads a therapist's settings for a check sees none (`workSettingsSql` in `apps/api/src/lib/clinic-settings.ts`).
 
 ## Access & audit
 - **The whole Settings area is for Owners and Admins only**: every page and every route behind it needs the `settings.access` permission ("Settings access") in addition to the page's own permission (`users.manage`, `audit.read`, `locations.edit`). Admin (no billing) never has it. The sidebar entry and all `/settings/*` pages are hidden or show the no-access state without it. `GET /api/settings` and holiday reads stay open to what they were, because other pages read them.
-- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing.
+- Not PHI. Each change writes `settings.updated` with the switch names and new values (`{ changed: ['whereTheyWork'], whereTheyWork: false }`); for name rules and the cancellation policy only the key name (`{ changed: ['nameRules'] }`, `{ changed: ['statusBilling'] }`). Saving the same values writes nothing. Taking a group program account off adds the counts of its sessions at the same time (`sameTime`), counted again on save; looking at them first writes `settings.group_account_previewed` with the counts.
 
 ## Notes
-- Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit).
+- Tests: `apps/api/test/clinic-settings.test.ts` (access, validation, checks off then on, saved settings kept, audit); `group-accounts.test.ts` (the list, and each place that checks for a double-booking).
 - Add a switch only when a feature needs one: a column in a new migration, a key in the schema, a row on the right settings page.
-- Knowledge guide: "Find your way around Settings" (`find-settings`).
+- Knowledge guides: "Find your way around Settings" (`find-settings`), "Book group program clients under one account" (`group-program-accounts`).

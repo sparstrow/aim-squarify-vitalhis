@@ -190,7 +190,8 @@ export async function checkProgram(
       staffEntries = rows;
     }
 
-    const checks = availabilityChecks(await loadClinicSettings(q));
+    const settings = await loadClinicSettings(q);
+    const checks = availabilityChecks(settings);
     for (const r of staffRows) {
       const day = dayById.get(r.day_id)!;
       const warnings: ProgramWarning[] = [];
@@ -209,7 +210,8 @@ export async function checkProgram(
       if (closed) warnings.push({ kind: 'clinic_closed', name: closed.name });
       if (r.booking_status === 'not_bookable') warnings.push({ kind: 'not_bookable' });
 
-      if (r.clockify_user_id) {
+      // An account that holds group program clients isn't one person: its other sessions don't matter.
+      if (r.clockify_user_id && !settings.groupStaffIds.includes(r.staff_id)) {
         const s = day.start_at.getTime();
         const e = day.end_at.getTime();
         const overlapCount = staffEntries.filter(

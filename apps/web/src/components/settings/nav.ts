@@ -76,7 +76,7 @@ export const SETTINGS_AREAS: SettingsArea[] = [
             label: 'Scheduling rules',
             icon: CalendarCog,
             permission: 'users.manage',
-            keywords: 'where they work siblings together notice days proposal hold days weeks of sessions ahead therapist assistant attends appointment warnings checks therapist hours work location pending time off client availability upcoming warnings goal tolerance proposal check weeks return reminder leaving soon hours end',
+            keywords: 'where they work siblings together notice days proposal hold days weeks of sessions ahead therapist assistant attends appointment warnings checks therapist hours work location pending time off client availability upcoming warnings group program accounts double booking goal tolerance proposal check weeks return reminder leaving soon hours end',
           },
           {
             to: '/settings/holidays',

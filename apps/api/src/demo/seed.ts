@@ -85,6 +85,7 @@ const SERVICES: [string, string | null, 'client' | 'internal', number][] = [
   ['Occupational Therapy - Clinic', 'OT', 'client', 15000],
   ['Assessment - OT', 'OT', 'client', 18000],
   ['Therapy Assistance', null, 'client', 4500],
+  ['Social Skills Group', 'ABA', 'client', 4000],
   ['Admin Hours', null, 'internal', 0],
 ];
 const svc: Record<string, string> = {};
@@ -157,6 +158,8 @@ const STAFF: StaffSeed[] = [
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
   // Mornings only, so sick-day cover has one session with someone free and one without.
   { name: 'Tess Nolan', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('08:30', '13:00', 'Main Clinic'), startedYearsAgo: 1 },
+  // Not a person: the shared account group program clients are booked under (Settings: Group program accounts).
+  { name: 'Group Programs', title: 'Shared account', location: 'Main Clinic', services: ['Social Skills Group'], settings: ['clinic'], hours: null, week: clinicDays('15:00', '18:00', 'Main Clinic', [1]), startedYearsAgo: 1 },
   // Two more supervisors: one to hand clients to, and one who has left with clients still theirs.
   { name: 'Marcus Bell', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 2 },
   { name: 'Dana Whitfield', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), lastDay: addDays(today, -4), startedYearsAgo: 4 },
@@ -258,6 +261,10 @@ const STANDING: Standing[] = [
   ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
   // Fridays Mason shares Leo with Hana: a dyad.
   ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
+  // Mondays: three clients at once in the social skills group, under the shared account.
+  ['AT', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
+  ['KB', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
+  ['MR', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
 ];
 const clientServices = new Set<string>();
 const addClientService = async (c: string, s: string) => {
@@ -265,6 +272,7 @@ const addClientService = async (c: string, s: string) => {
   clientServices.add(`${c}|${s}`);
   await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [C(c).id, svc[s], ownerId]);
 };
+await q(`UPDATE clinic_settings SET group_staff_ids = ARRAY[$1::uuid] WHERE id RETURNING id::text AS id`, [staff['Group Programs']!.id]);
 const startsOn = addDays(lastMonday, -56);
 for (const [c, s, st, days, start, minutes, l, room] of STANDING) {
   await addClientService(c, s);

@@ -28,6 +28,7 @@ import { AI_CHAT_HELP } from '@/components/ai-chat/help';
 import { SETTINGS_HELP } from '@/components/settings/help';
 import { GenderRuleSetting } from '@/components/gender/rule-setting';
 import { CancellationsCards } from '@/components/settings/cancellations-cards';
+import { GroupAccountsCard } from '@/components/settings/group-accounts-card';
 import { HolidaysCard } from '@/components/settings/holidays-card';
 import { NameRulesCard } from '@/components/settings/name-rules-card';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
@@ -216,6 +217,7 @@ export function SchedulingSettingsPage() {
           )}
         </CardContent>
       </Card>
+      <GroupAccountsCard />
       <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>

@@ -1,4 +1,4 @@
-import { availabilityChecks, availabilityConflict, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, clashingSessions, clientAvailableAt, clientAwayAt, closedAt, countConcurrent, isAssistantService, isFeeService, notOffered, pairing, sessionSetting, settingMismatch, travelGapConflict, type WorkSetting, type BookingStatus, type DraftWarning, type TimeOffStatus, type TimedEntry, type DyadSide } from '@vitalhis/shared';
 import type { DbClient } from '../db/pool.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 import { loadLocations, norm } from '../routes/locations.ts';
@@ -128,6 +128,7 @@ export async function checkDrafts(
   const settings = await loadClinicSettings(q);
   const travelGap = settings.travelGapMinutes;
   const checks = availabilityChecks(settings);
+  const groupAccounts = new Set(settings.groupStaffIds);
   const staffIds = [...new Set(drafts.map((d) => d.staffId))];
   const dates = drafts.map((d) => d.date).sort();
   const from = new Date(Math.min(...drafts.map((d) => d.startAt.getTime())));
@@ -273,8 +274,11 @@ export async function checkDrafts(
     // Sessions already in Clockify are among `entries`; only real drafts are "others".
     const others = drafts.filter((o) => o.id !== d.id && !o.entryId && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
     const live = entries.filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
-    const mineDrafts = others.filter((o) => o.staffId === d.staffId);
-    const mineClockify = d.clockifyUserId ? live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId) : [];
+    const group = groupAccounts.has(d.staffId);
+    const mineDrafts = clashingSessions(group, d.clientId, others.filter((o) => o.staffId === d.staffId), (o) => o.clientId);
+    const mineClockify = d.clockifyUserId
+      ? clashingSessions(group, d.projectId, live.filter((x) => x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId), (x) => x.clockify_project_id)
+      : [];
     const pair = pairing(draftSide(d), [...mineDrafts.map(draftSide), ...mineClockify.map(entrySide)]);
     if (pair?.kind === 'dyad') warnings.push({ kind: 'dyad' });
     else if (pair) {

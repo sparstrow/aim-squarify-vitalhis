@@ -43,6 +43,14 @@ export interface DyadSide {
   to?: string | null;
 }
 
+/**
+ * The therapist's overlapping sessions that can be a double-booking for this client. An account that
+ * holds group program clients (clinic setting groupStaffIds) isn't one person, so there only the same
+ * client twice counts; for everyone else, all of them do.
+ */
+export const clashingSessions = <T>(groupAccount: boolean, client: string | null | undefined, others: readonly T[], clientOf: (o: T) => string | null): T[] =>
+  groupAccount ? others.filter((o) => !!client && clientOf(o) === client) : [...others];
+
 export type Pairing = { kind: 'dyad' } | { kind: 'clash'; refused: DyadRefusal[] };
 
 const together = (a: DyadSide, b: DyadSide) =>
