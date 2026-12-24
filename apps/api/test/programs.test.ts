@@ -458,6 +458,7 @@ describe('programs & events (step 1)', () => {
       staffCount: 2,
       clientCount: 2,
       bookedState: 'none',
+      weekly: null,
     });
 
     // Other program -> 404.

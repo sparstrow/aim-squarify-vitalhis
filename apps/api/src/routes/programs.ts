@@ -3,7 +3,10 @@ import { z } from 'zod';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   can,
-  closedAt,
+  canAll,
+  isProgramWarningNote,
+  programClientLeaveSchema,
+  programWeeklyChangeSchema,
   programBookSchema,
   programInputSchema,
   programPatchSchema,
@@ -18,27 +21,34 @@ import {
   type ProgramDetailClient,
   type ProgramListResponse,
   type ProgramOptions,
+  type ProgramWarning,
+  type ProgramWeekly,
+  type ProgramWeeklyPreview,
+  type ProgramWeeklyResult,
 } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { ownSessionsUserId, seesBillable } from '../auth/scope.ts';
-import { ClockifyError, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
+import type { ClockifyClient } from '../clockify/client.ts';
 import type { Jobs } from '../jobs/index.ts';
-import { bookSession } from '../lib/book-session.ts';
-import { localSpan } from '../lib/clinic-time.ts';
+import { autoSessionsOn } from '../lib/add-standing.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
+import { loadClinicSettings, loadStatusBilling } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
-import { clientExcluded, excludedSql, isExcluded } from '../lib/exclusions.ts';
-import { genderBlocked, genderBlockedSql, isGenderBlocked } from '../lib/gender-rule.ts';
-import { loadClosedDays } from '../lib/holidays.ts';
+import { clientExcluded, isExcluded } from '../lib/exclusions.ts';
+import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
+import { bookingRunning, bookProgram, isBookedSql, LIVE_BOOKING_CLAIM_SQL, programNotFound, weeklyDaysFrom } from '../lib/program-booking.ts';
 import { checkProgram } from '../lib/program-checks.ts';
-import { fetchStatusOptions } from '../lib/session-status.ts';
+import { addComingDates, changeWeekly, loadWeekly, rehearseWeeklyEdit, skippedDates, tryOut, type WeeklyEdit, type WeeklyProgram } from '../lib/program-weeks.ts';
+import { isoWeekday } from '../lib/standing-scope.ts';
 
 /**
  * Programs & events (step 1): camps and multi-day group programs. Each day has therapists (one
  * Clockify entry per therapist per day on a shared project) and clients, marked per program as
- * prepaid, regular session, or null (not chosen yet). Booking to Clockify is step 2.
+ * prepaid, regular session, or null (not chosen yet). Booking to Clockify is in lib/program-booking.ts,
+ * programs that repeat every week in lib/program-weeks.ts.
  *
  * PHI: every read and write is audited with ids and counts only (never names or labels). Callers
  * without `billing.status` never receive or set client billing fields; therapists with only
@@ -48,18 +58,18 @@ import { fetchStatusOptions } from '../lib/session-status.ts';
 
 const idParams = z.object({ id: z.string().uuid() });
 const clientIdParams = z.object({ clientId: z.string().uuid() });
+const programClientParams = z.object({ id: z.string().uuid(), clientId: z.string().uuid() });
+const detailQuery = z.object({ earlier: z.enum(['true', 'false']).optional() });
 
-const notFound = () => new HttpError(404, 'not_found', 'This program no longer exists. Reload the page.');
 const badChoice = (msg = 'Pick one of the active choices from the list.') => new HttpError(400, 'bad_choice', msg);
 const billingOnly = () => new HttpError(403, 'billing_only', 'Your access doesn’t include whether sessions are billable.');
 const bookedError = (msg: string) => new HttpError(409, 'booked', msg);
-const bookingRunning = () => new HttpError(409, 'booking_running', 'This program is being booked already. Wait a moment, then reload.');
 
 const BOOKED_DAY_MSG = 'This day is already booked. Delete its session first.';
 const BOOKED_PROGRAM_MSG = 'This program is already booked. Delete its session first.';
-const LIVE_BOOKING_CLAIM_SQL = `(booking_at IS NOT NULL AND booking_at >= now() - interval '10 minutes')`;
-const BOOK_CONCURRENCY = 4;
 const RESYNC_DELAY_SECONDS = 20;
+/** Earlier dates of a weekly program shown at once, newest first. */
+const EARLIER_DAYS_MAX = 60;
 
 interface ProgramHeaderRow {
   id: string;
@@ -130,9 +140,18 @@ interface ProgramClientRow {
   client_id: string;
   name: string;
   billing: ProgramBilling | null;
+  staff_id: string | null;
+  service_id: string | null;
+  service_name: string | null;
+  left_on: string | null;
 }
 
 interface SummaryRow {
+  weekday: number | null;
+  weekly_start: string;
+  weekly_minutes: number;
+  weekly_ends_on: string | null;
+  lead_name: string;
   id: string;
   name: string;
   first_date: string | null;
@@ -161,18 +180,18 @@ const ownDaySql = (param: number) => `(
 )`;
 
 /**
- * Shared SQL predicate for whether a program row is booked in Clockify: `clockify_entry_id` is set
- * and our mirror does NOT have a matching row marked `deleted_in_source_at`. A row whose mirror
- * hasn't synced (or failed to mirror) still counts as booked so a retry never bills twice.
+ * SQL condition: program client `pc` is on the list. In a weekly program someone who left stays on it
+ * while a date from $`from` on still has them. $`today`: the clinic's date; null for a program on set dates.
  */
-export const isBookedSql = (entryIdCol: string, wsCol: string) =>
-  `(${entryIdCol} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM clockify_time_entries _te WHERE _te.workspace_id = ${wsCol} AND _te.clockify_id = ${entryIdCol} AND _te.deleted_in_source_at IS NOT NULL))`;
+const onListSql = (today: number, from: number) => `(pc.left_on IS NULL OR pc.left_on > $${today}::date OR EXISTS (
+  SELECT 1 FROM program_day_clients _l JOIN program_days _d ON _d.id = _l.day_id AND _d.deleted_at IS NULL
+   WHERE _l.program_client_id = pc.id AND _l.deleted_at IS NULL AND _d.on_date >= $${from}::date))`;
 
-const syncedSinceErrorSql = (wsCol: string, errorAtCol: string) =>
-  `EXISTS (SELECT 1 FROM clockify_sync_runs _sr WHERE _sr.workspace_id = ${wsCol} AND _sr.status = 'succeeded' AND _sr.started_at > ${errorAtCol})`;
-
-/** Load a program detail tailored to the caller's permissions and scope. Throws 404 if missing or outside scope. */
-async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, programId: string): Promise<ProgramDetail> {
+/**
+ * Load a program detail tailored to the caller's permissions and scope. Throws 404 if missing or outside
+ * scope. A weekly program has its dates from this week on; `earlier` reads the ones before (nothing to check there).
+ */
+async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, programId: string, earlier = false): Promise<ProgramDetail> {
   const ownUserId = ownSessionsUserId(req);
   const isOwnOnly = ownUserId !== null;
   const canSeeBilling = !isOwnOnly && seesBillable(req);
@@ -192,24 +211,27 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
     [programId],
   );
   const prog = progRows[0];
-  if (!prog) throw notFound();
+  if (!prog) throw programNotFound();
 
+  const pattern = await loadWeekly(q, programId);
+  const daysFrom = pattern ? weeklyDaysFrom(config.timeZone) : null;
+  const ownDays = `d.program_id = $1 AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR ${ownDaySql(2)})`;
+  const past = earlier && daysFrom !== null;
   const { rows: dayRows } = await q.query<DayRow>(
     `SELECT d.id, to_char(d.on_date, 'YYYY-MM-DD') AS on_date, left(d.start_time::text, 5) AS start_time, d.minutes, d.label
        FROM program_days d
-      WHERE d.program_id = $1 AND d.deleted_at IS NULL
-        AND ($2::uuid IS NULL OR ${ownDaySql(2)})
-      ORDER BY d.on_date, d.start_time, d.id`,
-    [programId, ownUserId],
+      WHERE ${ownDays} AND ($3::date IS NULL OR d.on_date ${past ? '<' : '>='} $3::date)
+      ORDER BY d.on_date${past ? ' DESC' : ''}, d.start_time, d.id${past ? ` LIMIT ${EARLIER_DAYS_MAX}` : ''}`,
+    [programId, ownUserId, daysFrom],
   );
-  if (isOwnOnly && dayRows.length === 0) throw notFound();
+  if (isOwnOnly && dayRows.length === 0) throw programNotFound();
 
   const dayIds = dayRows.map((d) => d.id);
   const staffByDay = new Map<string, ProgramDayStaff[]>();
   const clientsByDay = new Map<string, ProgramDayClient[]>();
   const checks =
-    canEdit && !isOwnOnly && dayIds.length > 0
-      ? await checkProgram(q, config.clockify.workspaceIds, config.timeZone, programId, prog.location, canSeeBilling)
+    canEdit && !isOwnOnly && !past && dayIds.length > 0
+      ? await checkProgram(q, config.clockify.workspaceIds, config.timeZone, programId, prog.location, canSeeBilling, { from: daysFrom })
       : null;
 
   if (dayIds.length > 0) {
@@ -303,14 +325,41 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
     clients = rows.map((r) => ({ clientId: r.client_id, name: r.name }));
   } else {
     const { rows } = await q.query<ProgramClientRow>(
-      `SELECT pc.id, pc.client_id, c.name, pc.billing
+      `SELECT pc.id, pc.client_id, c.name, pc.billing, pc.staff_id, pc.service_id, sv.name AS service_name, to_char(pc.left_on, 'YYYY-MM-DD') AS left_on
          FROM program_clients pc
          JOIN clients c ON c.id = pc.client_id
-        WHERE pc.program_id = $1 AND pc.deleted_at IS NULL
+         LEFT JOIN services sv ON sv.id = pc.service_id
+        WHERE pc.program_id = $1 AND pc.deleted_at IS NULL AND ${onListSql(2, 3)}
         ORDER BY lower(c.name), pc.client_id`,
-      [programId],
+      [programId, clinicToday(config.timeZone), daysFrom],
     );
-    clients = rows.map((r) => (canSeeBilling ? { clientId: r.client_id, name: r.name, billing: r.billing } : { clientId: r.client_id, name: r.name }));
+    clients = rows.map((r) => ({
+      clientId: r.client_id,
+      name: r.name,
+      ...(canSeeBilling ? { billing: r.billing, ...(pattern ? { staffId: r.staff_id, serviceId: r.service_id, serviceName: r.service_name } : {}) } : {}),
+      ...(pattern ? { leftOn: r.left_on } : {}),
+    }));
+  }
+
+  let weekly: ProgramWeekly | null = null;
+  if (pattern) {
+    const { rows } = await q.query<{ name: string; active: boolean; earlier: number }>(
+      `SELECT st.name, st.active AND st.deleted_at IS NULL AS active, (SELECT count(*)::int FROM program_days d WHERE ${ownDays} AND d.on_date < $3::date) AS earlier
+         FROM staff st WHERE st.id = $4`,
+      [programId, ownUserId, daysFrom, pattern.leadStaffId],
+    );
+    weekly = {
+      weekday: pattern.weekday,
+      start: pattern.start,
+      minutes: pattern.minutes,
+      startsOn: pattern.startsOn,
+      endsOn: pattern.endsOn,
+      lead: { staffId: pattern.leadStaffId, name: rows[0]!.name, active: rows[0]!.active },
+      daysFrom: daysFrom!,
+      earlierDays: rows[0]!.earlier,
+      ...(await skippedDates(q, config, pattern)),
+      ...(canEdit ? { jobOn: await autoSessionsOn(q), bookWeekly: pattern.bookWeekly } : {}),
+    };
   }
 
   return {
@@ -326,6 +375,7 @@ async function loadDetail(q: DbClient, config: Config, req: FastifyRequest, prog
         : { id: prog.clockify_tag_id ?? '', name: prog.clockify_tag_name ?? '' },
     location: prog.location,
     room: prog.room,
+    weekly,
     clients,
     days: dayRows.map((d) => ({
       id: d.id,
@@ -352,7 +402,7 @@ export async function programRoutes(
   const audit = (
     req: FastifyRequest,
     q: DbClient,
-    action: 'programs.viewed' | 'program.viewed' | 'program.options_viewed' | 'program.created' | 'program.updated' | 'program.deleted' | 'program.booked',
+    action: 'programs.viewed' | 'program.viewed' | 'program.options_viewed' | 'program.created' | 'program.updated' | 'program.deleted' | 'program.weekly_previewed',
     entityId: string | null,
     metadata: Record<string, unknown>,
     entityType = 'programs',
@@ -371,31 +421,43 @@ export async function programRoutes(
     if (!rowCount) throw badChoice();
   }
 
-  async function hasBookedStaff(q: DbClient, programId: string): Promise<boolean> {
+  async function assertActiveStaff(q: DbClient, staffId: string) {
+    const { rowCount } = await q.query(`SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND active AND workspace_id = ANY($2::text[])`, [staffId, ws]);
+    if (!rowCount) throw badChoice();
+  }
+
+  const queueSync = async (req: FastifyRequest, after: string) => {
+    if (!jobs) return;
+    await jobs.requestClockifySync(req.auth!.user.id, { delaySeconds: RESYNC_DELAY_SECONDS }).catch((err: Error) => {
+      req.log.warn({ err: { message: err.message } }, `clockify: could not queue a sync after ${after}`);
+    });
+  };
+
+  async function hasBookedStaff(q: DbClient, programId: string, from: string | null = null): Promise<boolean> {
     const { rowCount } = await q.query(
       `SELECT 1
          FROM program_days d
          JOIN program_day_staff pds ON pds.day_id = d.id AND pds.deleted_at IS NULL
          JOIN staff st ON st.id = pds.staff_id
-        WHERE d.program_id = $1 AND d.deleted_at IS NULL
+        WHERE d.program_id = $1 AND d.deleted_at IS NULL AND ($2::date IS NULL OR d.on_date >= $2::date)
           AND ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')}
         LIMIT 1`,
-      [programId],
+      [programId, from],
     );
     return !!rowCount;
   }
 
-  async function hasBookedClient(q: DbClient, programId: string): Promise<boolean> {
+  async function hasBookedClient(q: DbClient, programId: string, from: string | null = null): Promise<boolean> {
     const { rowCount } = await q.query(
       `SELECT 1
          FROM program_days d
          JOIN program_day_clients pdc ON pdc.day_id = d.id AND pdc.deleted_at IS NULL
          JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
          JOIN clients c ON c.id = pc.client_id
-        WHERE d.program_id = $1 AND d.deleted_at IS NULL
+        WHERE d.program_id = $1 AND d.deleted_at IS NULL AND ($2::date IS NULL OR d.on_date >= $2::date)
           AND ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')}
         LIMIT 1`,
-      [programId],
+      [programId, from],
     );
     return !!rowCount;
   }
@@ -411,7 +473,7 @@ export async function programRoutes(
          SELECT d.id, d.program_id, d.on_date
            FROM program_days d
            JOIN programs p ON p.id = d.program_id AND p.deleted_at IS NULL
-          WHERE d.deleted_at IS NULL
+          WHERE d.deleted_at IS NULL AND (p.weekday IS NULL OR d.on_date >= $2::date)
             AND ($1::uuid IS NULL OR ${ownDaySql(1)})
        ),
        day_agg AS (
@@ -444,10 +506,10 @@ export async function programRoutes(
           GROUP BY vd.program_id
        ),
        roster_agg AS (
-         SELECT program_id, count(*)::int AS roster_count
-           FROM program_clients
-          WHERE deleted_at IS NULL
-          GROUP BY program_id
+         SELECT pc.program_id, count(*)::int AS roster_count
+           FROM program_clients pc
+          WHERE pc.deleted_at IS NULL AND (pc.left_on IS NULL OR pc.left_on > $3::date)
+          GROUP BY pc.program_id
        )
        SELECT p.id, p.name,
               da.first_date, da.last_date,
@@ -457,16 +519,19 @@ export async function programRoutes(
               coalesce(sa.staff_slots, 0) AS staff_slots,
               coalesce(sa.staff_booked, 0) AS staff_booked,
               coalesce(cda.client_session_slots, 0) AS client_session_slots,
-              coalesce(cda.client_session_booked, 0) AS client_session_booked
+              coalesce(cda.client_session_booked, 0) AS client_session_booked,
+              p.weekday::int AS weekday, left(p.weekly_start::text, 5) AS weekly_start, p.weekly_minutes,
+              to_char(p.weekly_ends_on, 'YYYY-MM-DD') AS weekly_ends_on, ls.name AS lead_name
          FROM programs p
+         LEFT JOIN staff ls ON ls.id = p.lead_staff_id
          LEFT JOIN day_agg da ON da.program_id = p.id
          LEFT JOIN staff_agg sa ON sa.program_id = p.id
          LEFT JOIN client_day_agg cda ON cda.program_id = p.id
          LEFT JOIN roster_agg ra ON ra.program_id = p.id
         WHERE p.deleted_at IS NULL
           AND ($1::uuid IS NULL OR da.day_count > 0)
-        ORDER BY da.first_date DESC NULLS FIRST, p.created_at DESC, lower(p.name)`,
-      [ownUserId],
+        ORDER BY p.weekday IS NOT NULL AND (p.weekly_ends_on IS NULL OR p.weekly_ends_on >= $3::date) DESC, da.first_date DESC NULLS FIRST, p.created_at DESC, lower(p.name)`,
+      [ownUserId, weeklyDaysFrom(config.timeZone), clinicToday(config.timeZone)],
     );
 
     const programs = rows.map((r) => {
@@ -482,6 +547,7 @@ export async function programRoutes(
         staffCount: r.staff_count,
         clientCount: r.client_count,
         bookedState,
+        weekly: r.weekday === null ? null : { weekday: r.weekday, start: r.weekly_start, minutes: r.weekly_minutes, endsOn: r.weekly_ends_on, leadName: r.lead_name },
       };
     });
 
@@ -503,6 +569,7 @@ export async function programRoutes(
         ORDER BY lower(name), id`,
       [ws],
     );
+    const groupAccounts = new Set((await loadClinicSettings(db)).groupStaffIds);
     const services = await db.query<{ id: string; name: string }>(
       `SELECT id, name FROM services
         WHERE active AND workspace_id = ANY($1::text[])
@@ -535,7 +602,7 @@ export async function programRoutes(
     return {
       clients: clients.rows,
       projects: clients.rows,
-      staff: staff.rows,
+      staff: staff.rows.map((r) => ({ ...r, group: groupAccounts.has(r.id) })),
       services: services.rows,
       locations: locations.rows,
     };
@@ -561,8 +628,10 @@ export async function programRoutes(
   /** One program's detail. */
   app.get('/api/programs/:id', { preHandler: read }, async (req): Promise<ProgramDetail> => {
     const { id } = idParams.parse(req.params);
-    const detail = await loadDetail(db, config, req, id);
+    const earlier = detailQuery.parse(req.query).earlier === 'true';
+    const detail = await loadDetail(db, config, req, id, earlier);
     await audit(req, db, 'program.viewed', id, {
+      ...(earlier ? { earlier } : {}),
       days: detail.days.length,
       clients: detail.clients.length,
       ownOnly: ownSessionsUserId(req) !== null,
@@ -576,11 +645,24 @@ export async function programRoutes(
     const detail = await withTransaction(db, async (tx) => {
       if (input.clientId) await assertValidClient(tx, input.clientId);
       if (input.serviceId) await assertValidService(tx, input.serviceId);
+      const w = input.weekly;
+      if (w) await assertActiveStaff(tx, w.leadStaffId);
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+        `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, created_by, updated_by,
+                               weekday, weekly_start, weekly_minutes, weekly_starts_on, weekly_ends_on, lead_staff_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10::time, $11, $12, $13, $14)
          RETURNING id`,
-        [input.name, input.clientId, input.serviceId, input.tagId, input.tagName, input.location, input.room, req.auth!.user.id],
+        [
+          input.name,
+          input.clientId,
+          input.serviceId,
+          input.tagId,
+          input.tagName,
+          input.location,
+          input.room,
+          req.auth!.user.id,
+          ...(w ? [w.weekday, w.start, w.minutes, w.startsOn, w.endsOn, w.leadStaffId] : [null, null, null, null, null, null]),
+        ],
       );
       const programId = rows[0]!.id;
       await audit(req, tx, 'program.created', programId, {
@@ -589,7 +671,10 @@ export async function programRoutes(
         hasTag: input.tagId !== null || input.tagName !== null,
         hasLocation: input.location !== null,
         hasRoom: input.room !== null,
+        weekly: w !== null,
       });
+      const pattern = await loadWeekly(tx, programId);
+      if (pattern) await addComingDates(tx, config, pattern, auditContext(req));
       return loadDetail(tx, config, req, programId);
     });
     return reply.code(201).send(detail);
@@ -616,7 +701,7 @@ export async function programRoutes(
         [id],
       );
       const before = rows[0];
-      if (!before) throw notFound();
+      if (!before) throw programNotFound();
       if (before.booking_running) throw bookingRunning();
 
       const next = {
@@ -642,11 +727,13 @@ export async function programRoutes(
         .filter(([, c]) => c)
         .map(([k]) => k);
 
+      // A weekly program's earlier dates keep the details they had: only the coming ones count.
+      const from = (await loadWeekly(tx, id)) ? clinicToday(config.timeZone) : null;
       if (changed.some((k) => k !== 'name')) {
-        if (await hasBookedStaff(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
+        if (await hasBookedStaff(tx, id, from)) throw bookedError(BOOKED_PROGRAM_MSG);
       }
       if (changed.some((k) => k === 'location' || k === 'room')) {
-        if (await hasBookedClient(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
+        if (await hasBookedClient(tx, id, from)) throw bookedError(BOOKED_PROGRAM_MSG);
       }
 
       if (input.clientId !== undefined && input.clientId !== null && input.clientId !== before.client_id) {
@@ -678,9 +765,13 @@ export async function programRoutes(
         `SELECT ${LIVE_BOOKING_CLAIM_SQL} AS booking_running FROM programs WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
         [id],
       );
-      if (!rows[0]) throw notFound();
+      if (!rows[0]) throw programNotFound();
       if (rows[0].booking_running) throw bookingRunning();
 
+      const weekly = await loadWeekly(tx, id);
+      if (weekly && ((await hasBookedStaff(tx, id)) || (await hasBookedClient(tx, id)))) {
+        throw bookedError('This group has booked sessions, so it can’t be deleted. Set its last date instead.');
+      }
       if (await hasBookedStaff(tx, id)) throw bookedError(BOOKED_PROGRAM_MSG);
       if (await hasBookedClient(tx, id)) {
         throw bookedError(canBill ? 'This program has a booked client session. Delete its session first.' : BOOKED_PROGRAM_MSG);
@@ -719,7 +810,7 @@ export async function programRoutes(
 
     if (!canBill) {
       const sentBilling =
-        input.clients.some((c) => c.billing !== undefined) ||
+        input.clients.some((c) => c.billing !== undefined || c.staffId !== undefined || c.serviceId !== undefined) ||
         input.days.some((d) => d.clients.some((c) => c.staffId !== undefined || c.serviceId !== undefined));
       if (sentBilling) throw billingOnly();
     }
@@ -732,22 +823,36 @@ export async function programRoutes(
         [id],
       );
       const prog = progRows[0];
-      if (!prog) throw notFound();
+      if (!prog) throw programNotFound();
       if (prog.booking_running) throw bookingRunning();
       if (prog.version !== input.version) {
         throw new HttpError(409, 'changed', 'Someone else changed this program. Reload the page and try again.');
       }
 
-      const { rows: existingClients } = await tx.query<{ id: string; client_id: string; billing: ProgramBilling | null }>(
-        `SELECT id, client_id, billing FROM program_clients WHERE program_id = $1 AND deleted_at IS NULL`,
-        [id],
+      // A weekly program is saved from the date its page starts at. What came before is history: never read, never changed.
+      const weekly = await loadWeekly(tx, id);
+      const today = clinicToday(config.timeZone);
+      const from = weekly ? (input.daysFrom ?? weeklyDaysFrom(config.timeZone)) : null;
+      if (from !== null && input.days.some((d) => d.date < from)) throw badChoice('Earlier dates can’t be changed here.');
+
+      const { rows: existingClients } = await tx.query<{
+        id: string;
+        client_id: string;
+        billing: ProgramBilling | null;
+        staff_id: string | null;
+        service_id: string | null;
+        on_list: boolean;
+      }>(
+        `SELECT pc.id, pc.client_id, pc.billing, pc.staff_id, pc.service_id, ${onListSql(2, 3)} AS on_list
+           FROM program_clients pc WHERE pc.program_id = $1 AND pc.deleted_at IS NULL`,
+        [id, today, from],
       );
       const existingClientByClientId = new Map(existingClients.map((c) => [c.client_id, c]));
 
       const { rows: existingDays } = await tx.query<DayRow>(
         `SELECT id, to_char(on_date, 'YYYY-MM-DD') AS on_date, left(start_time::text, 5) AS start_time, minutes, label
-           FROM program_days WHERE program_id = $1 AND deleted_at IS NULL`,
-        [id],
+           FROM program_days WHERE program_id = $1 AND deleted_at IS NULL AND ($2::date IS NULL OR on_date >= $2::date)`,
+        [id, from],
       );
       const existingDayById = new Map(existingDays.map((d) => [d.id, d]));
       const existingDayByDate = new Map(existingDays.map((d) => [d.on_date, d]));
@@ -853,6 +958,21 @@ export async function programRoutes(
         effectiveBilling.set(c.clientId, c.billing === undefined ? (prev?.billing ?? null) : c.billing);
       }
 
+      // Weekly programs: what each new date of a regular session client starts with (no therapist: the lead).
+      const eachWeek = new Map(
+        input.clients.map((c) => {
+          const prev = existingClientByClientId.get(c.clientId);
+          const session = weekly !== null && effectiveBilling.get(c.clientId) === 'session';
+          return [
+            c.clientId,
+            {
+              staffId: session ? (c.staffId === undefined ? (prev?.staff_id ?? null) : c.staffId) : null,
+              serviceId: session ? (c.serviceId === undefined ? (prev?.service_id ?? null) : c.serviceId) : null,
+            },
+          ] as const;
+        }),
+      );
+
       // Effective staffId / serviceId per (dayIndex, clientId); non-session clients always store null.
       const resolvedDayClients = dayMatches.map(({ inputDay, existing }) => {
         const prevMap = existing ? existingClientByDay.get(existing.id) : undefined;
@@ -949,6 +1069,10 @@ export async function programRoutes(
 
       const allStaffIds = new Set<string>();
       const allServiceIds = new Set<string>();
+      for (const w of eachWeek.values()) {
+        if (w.staffId) allStaffIds.add(w.staffId);
+        if (w.serviceId) allServiceIds.add(w.serviceId);
+      }
       for (let i = 0; i < dayMatches.length; i++) {
         for (const sid of dayMatches[i]!.inputDay.staffIds) allStaffIds.add(sid);
         for (const rdc of resolvedDayClients[i]!) {
@@ -965,6 +1089,9 @@ export async function programRoutes(
           [[...allStaffIds], ws],
         );
         const byId = new Map(rows.map((r) => [r.id, r]));
+        for (const [cid, w] of eachWeek) {
+          if (w.staffId && !byId.get(w.staffId)?.active && existingClientByClientId.get(cid)?.staff_id !== w.staffId) throw badChoice();
+        }
         for (let i = 0; i < dayMatches.length; i++) {
           const existing = dayMatches[i]!.existing;
           const prevStaff = existing ? existingStaffByDay.get(existing.id) : undefined;
@@ -988,6 +1115,9 @@ export async function programRoutes(
           [[...allServiceIds], ws],
         );
         const byId = new Map(rows.map((r) => [r.id, r]));
+        for (const [cid, w] of eachWeek) {
+          if (w.serviceId && !byId.get(w.serviceId)?.active && existingClientByClientId.get(cid)?.service_id !== w.serviceId) throw badChoice();
+        }
         for (let i = 0; i < dayMatches.length; i++) {
           for (const rdc of resolvedDayClients[i]!) {
             for (const svId of [rdc.serviceId, rdc.input.serviceId]) {
@@ -1013,6 +1143,16 @@ export async function programRoutes(
         }
       }
 
+      // The same for who each new date starts with: a new pair is refused.
+      if (weekly) {
+        for (const [cid, w] of eachWeek) {
+          if (effectiveBilling.get(cid) !== 'session') continue;
+          const prev = existingClientByClientId.get(cid);
+          if (prev?.on_list && prev.billing === 'session' && prev.staff_id === w.staffId) continue;
+          await assertPairAllowed(tx, w.staffId ?? weekly.leadStaffId, cid);
+        }
+      }
+
       // ─── Apply diffs ───
       const userId = req.auth!.user.id;
 
@@ -1035,8 +1175,11 @@ export async function programRoutes(
 
       // 2. Soft-delete removed program clients (and any day_client rows still pointing to them).
       const nextRosterSet = new Set(input.clients.map((c) => c.clientId));
-      const removedProgramClientIds = existingClients.filter((c) => !nextRosterSet.has(c.client_id)).map((c) => c.id);
-      if (removedProgramClientIds.length > 0) {
+      const removedProgramClientIds = existingClients.filter((c) => c.on_list && !nextRosterSet.has(c.client_id)).map((c) => c.id);
+      if (weekly && removedProgramClientIds.length > 0) {
+        // They stay on the dates they came. The coming ones are changed with their days, below.
+        await tx.query(`UPDATE program_clients SET left_on = $2::date, updated_by = $3 WHERE id = ANY($1::uuid[])`, [removedProgramClientIds, today, userId]);
+      } else if (removedProgramClientIds.length > 0) {
         await tx.query(
           `UPDATE program_day_clients SET deleted_at = now(), updated_by = $2 WHERE program_client_id = ANY($1::uuid[]) AND deleted_at IS NULL`,
           [removedProgramClientIds, userId],
@@ -1053,17 +1196,26 @@ export async function programRoutes(
       for (const c of input.clients) {
         const billing = effectiveBilling.get(c.clientId) ?? null;
         const prev = existingClientByClientId.get(c.clientId);
+        const { staffId, serviceId } = eachWeek.get(c.clientId)!;
         if (prev) {
           programClientIdByClientId.set(c.clientId, prev.id);
-          if (prev.billing !== billing) {
-            billingChangedClientIds.add(c.clientId);
-            await tx.query(`UPDATE program_clients SET billing = $2, updated_by = $3 WHERE id = $1`, [prev.id, billing, userId]);
+          if (prev.billing !== billing) billingChangedClientIds.add(c.clientId);
+          if (prev.billing !== billing || prev.staff_id !== staffId || prev.service_id !== serviceId || !prev.on_list) {
+            // Someone who left and is added again is back in the group.
+            await tx.query(`UPDATE program_clients SET billing = $2, staff_id = $3, service_id = $4, left_on = CASE WHEN $5 THEN left_on END, updated_by = $6 WHERE id = $1`, [
+              prev.id,
+              billing,
+              staffId,
+              serviceId,
+              prev.on_list,
+              userId,
+            ]);
           }
         } else {
           const { rows } = await tx.query<{ id: string }>(
-            `INSERT INTO program_clients (program_id, client_id, billing, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $4) RETURNING id`,
-            [id, c.clientId, billing, userId],
+            `INSERT INTO program_clients (program_id, client_id, billing, staff_id, service_id, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`,
+            [id, c.clientId, billing, staffId, serviceId, userId],
           );
           programClientIdByClientId.set(c.clientId, rows[0]!.id);
         }
@@ -1093,9 +1245,10 @@ export async function programRoutes(
           }
         } else {
           const { rows } = await tx.query<{ id: string }>(
-            `INSERT INTO program_days (program_id, on_date, start_time, minutes, label, created_by, updated_by)
-             VALUES ($1, $2, $3::time, $4, $5, $6, $6) RETURNING id`,
-            [id, inputDay.date, inputDay.start, inputDay.minutes, inputDay.label, userId],
+            `INSERT INTO program_days (program_id, on_date, start_time, minutes, label, created_by, updated_by, weekly_on)
+             VALUES ($1, $2, $3::time, $4, $5, $6, $6, $7::date) RETURNING id`,
+            // On the group's own weekday (a date put back) it's one of the weekly ones, and follows its changes.
+            [id, inputDay.date, inputDay.start, inputDay.minutes, inputDay.label, userId, weekly && isoWeekday(inputDay.date) === weekly.weekday ? inputDay.date : null],
           );
           dayId = rows[0]!.id;
         }
@@ -1177,353 +1330,136 @@ export async function programRoutes(
     });
   });
 
-  interface BookStaffRow {
-    id: string;
-    day_id: string;
-    staff_id: string;
-    old_clockify_entry_id: string | null;
-    book_error: string | null;
-    synced_since_error: boolean;
-    start_at: Date;
-    end_at: Date;
-    workspace_id: string;
-    clockify_user_id: string;
-    staff_name: string;
-    project_workspace_id: string;
-    project_id: string;
-    service_name: string;
-    excluded: boolean;
-    gender_rule: boolean;
+  // ─── Programs that repeat every week ───
+
+  /** Refuses a therapist who can't be booked with a client (clients to avoid, the gender rule). */
+  async function assertPairAllowed(q: DbClient, staffId: string, clientId: string) {
+    if (await isExcluded(q, staffId, clientId)) throw clientExcluded();
+    if (await isGenderBlocked(q, staffId, clientId)) throw genderBlocked();
   }
 
-  interface BookClientRow extends BookStaffRow {
-    client_id: string;
-    billing: ProgramBilling | null;
+  /** Whether this person may delete booked sessions and book them again. */
+  const canReplace = (req: FastifyRequest) => clockify !== null && canAll(req.auth!.user.permissions, ['appointments.delete', 'schedule.publish', 'billing.status']);
+
+  /** The checks before an edit, on the locked program: its version, and the choices in it. */
+  const checkEdit = (req: FastifyRequest, version: string, edit: WeeklyEdit) => async (tx: DbClient, p: WeeklyProgram) => {
+    if (p.version !== version) throw new HttpError(409, 'changed', 'Someone else changed this program. Reload the page and try again.');
+    if (edit.kind === 'leave') {
+      const { rowCount } = await tx.query(`SELECT 1 FROM program_clients WHERE program_id = $1 AND client_id = $2 AND deleted_at IS NULL`, [p.id, edit.clientId]);
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This client isn’t in the group any more. Reload the page.');
+      return;
+    }
+    if (edit.next.leadStaffId === p.leadStaffId) return;
+    await assertActiveStaff(tx, edit.next.leadStaffId);
+    const { rows } = await tx.query<{ client_id: string }>(
+      `SELECT client_id FROM program_clients WHERE program_id = $1 AND deleted_at IS NULL AND billing = 'session' AND staff_id IS NULL AND (left_on IS NULL OR left_on > $2::date)`,
+      [p.id, clinicToday(config.timeZone)],
+    );
+    for (const r of rows) await assertPairAllowed(tx, edit.next.leadStaffId, r.client_id);
+  };
+
+  const patternEdit = (body: unknown) => {
+    const { version, booked, ...next } = programWeeklyChangeSchema.parse(body);
+    return { version, booked, edit: { kind: 'pattern', next } satisfies WeeklyEdit };
+  };
+  const leaveEdit = (clientId: string, body: unknown) => {
+    const { version, booked, from } = programClientLeaveSchema.parse(body);
+    // Dates that are over are never changed.
+    const today = clinicToday(config.timeZone);
+    return { version, booked, edit: { kind: 'leave', clientId, from: from !== null && from < today ? today : from } satisfies WeeklyEdit };
+  };
+
+  /** What an edit does to the coming dates: tried out in a transaction that is undone, so the warnings are the real ones. */
+  async function previewEdit(req: FastifyRequest, id: string, version: string, edit: WeeklyEdit): Promise<ProgramWeeklyPreview> {
+    const canBill = seesBillable(req);
+    const { noticeHours } = await loadStatusBilling(db);
+    const body = await tryOut(db, async (tx): Promise<ProgramWeeklyPreview> => {
+      const p = await loadWeekly(tx, id, true);
+      if (!p) throw new HttpError(409, 'not_weekly', 'This program doesn’t repeat every week.');
+      await checkEdit(req, version, edit)(tx, p);
+      const { changes, added, gone } = await rehearseWeeklyEdit(tx, config, p, edit, auditContext(req));
+      const location = edit.kind === 'pattern' ? edit.next.location : p.location;
+      const checks = edit.kind === 'pattern' && changes.length ? await checkProgram(tx, ws, config.timeZone, id, location, canBill, { from: clinicToday(config.timeZone), gone }) : null;
+      const names = new Map(
+        checks
+          ? (
+              await tx.query<{ id: string; name: string }>(
+                `SELECT st.id, st.name FROM staff st JOIN program_day_staff x ON x.staff_id = st.id JOIN program_days d ON d.id = x.day_id WHERE d.program_id = $1
+                 UNION SELECT c.id, c.name FROM clients c JOIN program_clients pc ON pc.client_id = c.id WHERE pc.program_id = $1`,
+                [id],
+              )
+            ).rows.map((r) => [r.id, r.name])
+          : [],
+      );
+      const warningsOf = (dayId: string) =>
+        [checks?.staffWarnings, checks?.clientWarnings].flatMap((m) =>
+          [...(m ?? new Map<string, ProgramWarning[]>())].flatMap(([key, list]) =>
+            key.startsWith(`${dayId}|`) ? list.filter((w) => !isProgramWarningNote(w)).map((warning) => ({ name: names.get(key.slice(dayId.length + 1)) ?? '', warning })) : [],
+          ),
+        );
+      return {
+        days: changes.map((c) => ({
+          date: c.day.date,
+          start: c.day.start,
+          minutes: c.day.minutes,
+          to: c.to,
+          booked: c.booked.length > 0,
+          sessions: canBill ? c.booked.length : null,
+          late: c.booked.length > 0 && c.day.start_at.getTime() - Date.now() < noticeHours * 3_600_000,
+          warnings: c.to ? warningsOf(c.day.id) : [],
+        })),
+        added,
+        noticeHours,
+        canReplace: canReplace(req),
+      };
+    });
+    await audit(req, db, 'program.weekly_previewed', id, { change: edit.kind, days: body.days.length, booked: body.days.filter((d) => d.booked).length, added: body.added.length });
+    return body;
   }
 
-  type BookTask = ({ kind: 'staff' } & BookStaffRow) | ({ kind: 'client' } & BookClientRow);
+  async function saveEdit(req: FastifyRequest, id: string, { version, booked, edit }: { version: string; booked?: 'replace' | 'keep'; edit: WeeklyEdit }): Promise<ProgramWeeklyResult> {
+    const { resync, ...done } = await changeWeekly({ db, config, api: canReplace(req) ? clockify : null }, id, edit, auditContext(req), { booked, check: checkEdit(req, version, edit) });
+    if (resync) await queueSync(req, 'changing a weekly program');
+    return { ...done, detail: await loadDetail(db, config, req, id) };
+  }
 
-  /**
-   * Book all unbooked rows of a program to Clockify (step 2):
-   * - program_day_staff -> billable entry on program's project + service + tag
-   * - program_day_clients (billing = 'session' ONLY) -> billable entry on client's project + service, NO tag
-   * - prepaid clients NEVER create, link or touch anything in Clockify.
-   */
+  /** Change the weekly pattern (day, time, lead, place, first and last date) from now on. */
+  app.post('/api/programs/:id/weekly/preview', { preHandler: plan }, async (req) => {
+    const { version, edit } = patternEdit(req.body);
+    return previewEdit(req, idParams.parse(req.params).id, version, edit);
+  });
+  app.put('/api/programs/:id/weekly', { preHandler: plan }, async (req) => saveEdit(req, idParams.parse(req.params).id, patternEdit(req.body)));
+
+  /** A client leaves the group from a date on (null: stays after all). */
+  app.post('/api/programs/:id/clients/:clientId/leave/preview', { preHandler: plan }, async (req) => {
+    const { id, clientId } = programClientParams.parse(req.params);
+    const { version, edit } = leaveEdit(clientId, req.body);
+    return previewEdit(req, id, version, edit);
+  });
+  app.post('/api/programs/:id/clients/:clientId/leave', { preHandler: plan }, async (req) => {
+    const { id, clientId } = programClientParams.parse(req.params);
+    return saveEdit(req, id, leaveEdit(clientId, req.body));
+  });
+
+  /** Add the coming dates now, without waiting for the job (for a clinic that has it switched off). */
+  app.post('/api/programs/:id/dates', { preHandler: plan }, async (req): Promise<ProgramDetail> => {
+    const { id } = idParams.parse(req.params);
+    return withTransaction(db, async (tx) => {
+      const p = await loadWeekly(tx, id, true);
+      if (!p) throw new HttpError(409, 'not_weekly', 'This program doesn’t repeat every week.');
+      if (p.bookingRunning) throw bookingRunning();
+      await addComingDates(tx, config, p, auditContext(req));
+      return loadDetail(tx, config, req, id);
+    });
+  });
+
+  /** Book all unbooked rows of a program to Clockify (lib/program-booking.ts). */
   app.post('/api/programs/:id/book', { preHandler: [publishPerm, billStatus] }, async (req): Promise<ProgramBookResult> => {
     const { id } = idParams.parse(req.params);
     const input = programBookSchema.parse(req.body);
     if (!clockify) throw new HttpError(409, 'not_configured', 'Clockify isn’t connected, so this program can’t be booked.');
-    const api = clockify;
-    const userId = req.auth!.user.id;
-
-    const prog = await withTransaction(db, async (tx) => {
-      const { rows } = await tx.query<{
-        id: string;
-        version: string;
-        client_id: string | null;
-        service_id: string | null;
-        clockify_tag_id: string | null;
-        clockify_tag_name: string | null;
-        location: string | null;
-        room: string | null;
-        booking_running: boolean;
-      }>(
-        `SELECT id,
-                to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version,
-                client_id, service_id, clockify_tag_id, clockify_tag_name, location, room,
-                ${LIVE_BOOKING_CLAIM_SQL} AS booking_running
-           FROM programs
-          WHERE id = $1 AND deleted_at IS NULL
-          FOR UPDATE`,
-        [id],
-      );
-      const p = rows[0];
-      if (!p) throw notFound();
-      if (p.booking_running) throw bookingRunning();
-      if (p.version !== input.version) {
-        throw new HttpError(409, 'changed', 'Someone else changed this program. Reload the page and try again.');
-      }
-
-      // Validate everything before writing anything (400, no names).
-      const { rows: dayCountRows } = await tx.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM program_days WHERE program_id = $1 AND deleted_at IS NULL`,
-        [id],
-      );
-      if (dayCountRows[0]!.n === 0) {
-        throw new HttpError(400, 'no_days', 'Add at least one day before booking.');
-      }
-
-      const { rowCount: unsetBilling } = await tx.query(
-        `SELECT 1 FROM program_clients WHERE program_id = $1 AND deleted_at IS NULL AND billing IS NULL LIMIT 1`,
-        [id],
-      );
-      if (unsetBilling) {
-        throw new HttpError(400, 'billing_not_set', 'Choose Prepaid or Regular session for every client before booking.');
-      }
-
-      const { rowCount: anyStaff } = await tx.query(
-        `SELECT 1 FROM program_day_staff pds
-           JOIN program_days d ON d.id = pds.day_id AND d.deleted_at IS NULL
-          WHERE d.program_id = $1 AND pds.deleted_at IS NULL
-          LIMIT 1`,
-        [id],
-      );
-      if (anyStaff && (!p.client_id || !p.service_id || !p.clockify_tag_id)) {
-        throw new HttpError(400, 'details_missing', 'Choose a project, service and tag before booking therapists.');
-      }
-
-      const { rowCount: incompleteSession } = await tx.query(
-        `SELECT 1 FROM program_day_clients pdc
-           JOIN program_days d ON d.id = pdc.day_id AND d.deleted_at IS NULL
-           JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
-          WHERE d.program_id = $1 AND pdc.deleted_at IS NULL
-            AND pc.billing = 'session'
-            AND (pdc.staff_id IS NULL OR pdc.service_id IS NULL)
-          LIMIT 1`,
-        [id],
-      );
-      if (incompleteSession) {
-        throw new HttpError(400, 'session_incomplete', 'Choose a therapist and service for every regular session before booking.');
-      }
-
-      const { rowCount: claimed } = await tx.query(
-        `UPDATE programs SET booking_at = now()
-          WHERE id = $1 AND (booking_at IS NULL OR booking_at < now() - interval '10 minutes')`,
-        [id],
-      );
-      if (!claimed) throw bookingRunning();
-      return p;
-    });
-
-    let created = 0;
-    let matched = 0;
-    const errors = new Map<string, number>();
-
-    try {
-      const customFields: EntryUpdate['customFields'] = [];
-      if (prog.location && config.clockify.locationFieldId) customFields.push({ customFieldId: config.clockify.locationFieldId, value: prog.location });
-      if (prog.room && config.clockify.roomFieldId) customFields.push({ customFieldId: config.clockify.roomFieldId, value: prog.room });
-
-      const staffRows =
-        prog.client_id && prog.service_id
-          ? (
-              await db.query<BookStaffRow>(
-                `SELECT pds.id, pds.day_id, pds.staff_id, pds.clockify_entry_id AS old_clockify_entry_id,
-                        pds.book_error, ${syncedSinceErrorSql('st.workspace_id', 'pds.book_error_at')} AS synced_since_error,
-                        (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
-                        ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-                        st.workspace_id, st.clockify_user_id, st.name AS staff_name,
-                        c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
-                        sv.name AS service_name,
-                        ${excludedSql('pds.staff_id', 'p.client_id')} AS excluded,
-                        ${genderBlockedSql('pds.staff_id', 'p.client_id')} AS gender_rule
-                   FROM program_day_staff pds
-                   JOIN program_days d ON d.id = pds.day_id AND d.deleted_at IS NULL
-                   JOIN programs p ON p.id = d.program_id AND p.deleted_at IS NULL
-                   JOIN staff st ON st.id = pds.staff_id
-                   JOIN clients c ON c.id = p.client_id
-                   JOIN services sv ON sv.id = p.service_id
-                  WHERE d.program_id = $1 AND pds.deleted_at IS NULL
-                    AND NOT ${isBookedSql('pds.clockify_entry_id', 'st.workspace_id')}
-                  ORDER BY d.on_date, d.start_time, pds.id`,
-                [id, config.timeZone],
-              )
-            ).rows
-          : [];
-
-      // Explicit SQL guard: only billing = 'session' clients are ever selected; prepaid clients never touch Clockify.
-      const clientRows = (
-        await db.query<BookClientRow>(
-          `SELECT pdc.id, pdc.day_id, pdc.staff_id, pc.client_id, pc.billing,
-                  pdc.clockify_entry_id AS old_clockify_entry_id,
-                  pdc.book_error, ${syncedSinceErrorSql('st.workspace_id', 'pdc.book_error_at')} AS synced_since_error,
-                  (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
-                  ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at,
-                  st.workspace_id, st.clockify_user_id, st.name AS staff_name,
-                  c.workspace_id AS project_workspace_id, c.clockify_project_id AS project_id,
-                  sv.name AS service_name,
-                  ${excludedSql('pdc.staff_id', 'pc.client_id')} AS excluded,
-                  ${genderBlockedSql('pdc.staff_id', 'pc.client_id')} AS gender_rule
-             FROM program_day_clients pdc
-             JOIN program_days d ON d.id = pdc.day_id AND d.deleted_at IS NULL
-             JOIN program_clients pc ON pc.id = pdc.program_client_id AND pc.deleted_at IS NULL
-             JOIN staff st ON st.id = pdc.staff_id
-             JOIN clients c ON c.id = pc.client_id
-             JOIN services sv ON sv.id = pdc.service_id
-            WHERE d.program_id = $1 AND pdc.deleted_at IS NULL
-              AND pc.billing = 'session'
-              AND NOT ${isBookedSql('pdc.clockify_entry_id', 'c.workspace_id')}
-            ORDER BY d.on_date, d.start_time, pdc.id`,
-          [id, config.timeZone],
-        )
-      ).rows;
-
-      const tasks: BookTask[] = [
-        ...staffRows.map((r) => ({ kind: 'staff' as const, ...r })),
-        ...clientRows.map((r) => ({ kind: 'client' as const, ...r })),
-      ];
-
-      const spans = new Map(tasks.map((t) => [t.id, localSpan(t.start_at, t.end_at, config.timeZone)]));
-      const dates = [...spans.values()].map((s) => s.date).sort();
-      const closedDays = dates.length ? await loadClosedDays(db, dates[0]!, dates[dates.length - 1]!) : [];
-
-      // New entries start with the status field's default; if it can't be read, the field is left out.
-      const defaultStatuses = new Map<string, Promise<string | null>>();
-      const defaultStatusOf = (w: string) => {
-        let p = defaultStatuses.get(w);
-        if (!p) {
-          p = fetchStatusOptions(api, w, config.clockify.statusFieldId)
-            .then((o) => o.defaultValue)
-            .catch(() => null);
-          defaultStatuses.set(w, p);
-        }
-        return p;
-      };
-
-      // Clockify's active project and task lists, fetched once per workspace / project for this run.
-      const projectLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-      const taskLists = new Map<string, Promise<{ id: string; name: string }[]>>();
-      const projectsOf = (w: string) => projectLists.get(w) ?? (projectLists.set(w, api.listProjects(w)), projectLists.get(w)!);
-      const tasksOf = (w: string, p: string) => taskLists.get(`${w}|${p}`) ?? (taskLists.set(`${w}|${p}`, api.listTasks(w, p)), taskLists.get(`${w}|${p}`)!);
-
-      const fail = async (t: BookTask, code: string) => {
-        errors.set(code, (errors.get(code) ?? 0) + 1);
-        await db.query(
-          t.kind === 'staff'
-            ? `UPDATE program_day_staff SET book_error = $2, book_error_at = now(), updated_by = $3 WHERE id = $1`
-            : `UPDATE program_day_clients SET book_error = $2, book_error_at = now(), updated_by = $3 WHERE id = $1`,
-          [t.id, code, userId],
-        );
-      };
-      const clearOldEntry = (t: BookTask) =>
-        db.query(
-          t.kind === 'staff'
-            ? `UPDATE program_day_staff SET clockify_entry_id = NULL, updated_by = $2 WHERE id = $1 AND clockify_entry_id = $3`
-            : `UPDATE program_day_clients SET clockify_entry_id = NULL, updated_by = $2 WHERE id = $1 AND clockify_entry_id = $3`,
-          [t.id, userId, t.old_clockify_entry_id],
-        );
-      const link = (t: BookTask, entryId: string) =>
-        db.query(
-          t.kind === 'staff'
-            ? `UPDATE program_day_staff SET clockify_entry_id = $2, book_error = NULL, book_error_at = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`
-            : `UPDATE program_day_clients SET clockify_entry_id = $2, book_error = NULL, book_error_at = NULL, updated_by = $3 WHERE id = $1 AND clockify_entry_id IS NULL`,
-          [t.id, entryId, userId],
-        );
-
-      const one = async (t: BookTask) => {
-        // Explicit code guard: prepaid clients NEVER create, link or touch anything in Clockify.
-        if (t.kind === 'client' && t.billing !== 'session') return;
-
-        // Clockify may have saved an unconfirmed entry: wait for a successful sync that started after it was marked.
-        if (t.book_error === 'unconfirmed' && !t.synced_since_error) {
-          errors.set('unconfirmed', (errors.get('unconfirmed') ?? 0) + 1);
-          return;
-        }
-
-        // If the previously linked entry was deleted in Clockify, clear it before booking again.
-        if (t.old_clockify_entry_id !== null) await clearOldEntry(t);
-
-        if (t.excluded) return fail(t, 'client_excluded');
-        if (t.gender_rule) return fail(t, 'gender_rule');
-        if (t.workspace_id !== t.project_workspace_id) return fail(t, 'client_not_in_clockify');
-
-        let project: { id: string; name: string } | undefined;
-        let clockifyTask: { id: string; name: string } | undefined;
-        try {
-          project = (await projectsOf(t.workspace_id)).find((p) => p.id === t.project_id);
-          if (project) clockifyTask = (await tasksOf(t.workspace_id, project.id)).find((tk) => tk.name === t.service_name);
-        } catch (err) {
-          if (!(err instanceof ClockifyError)) throw err;
-          return fail(t, 'clockify_failed');
-        }
-        if (!project) return fail(t, 'client_not_in_clockify');
-        if (!clockifyTask) return fail(t, 'service_not_on_project');
-
-        const status = await defaultStatusOf(t.workspace_id);
-        const res = await bookSession({
-          db,
-          api,
-          req,
-          workspaceId: t.workspace_id,
-          workspaceIds: ws,
-          staff: { clockifyUserId: t.clockify_user_id, name: t.staff_name },
-          project,
-          task: clockifyTask,
-          tags: t.kind === 'staff' && prog.clockify_tag_id ? [{ id: prog.clockify_tag_id, name: prog.clockify_tag_name ?? '' }] : [],
-          billable: true,
-          start: t.start_at,
-          end: t.end_at,
-          location: prog.location,
-          room: prog.room,
-          customFields:
-            status && config.clockify.statusFieldId ? [...customFields, { customFieldId: config.clockify.statusFieldId, value: status }] : customFields,
-          status,
-          closed: closedAt(closedDays, spans.get(t.id)!, prog.location),
-          checkRoom: false,
-          onCreated: async (createdEntry) => {
-            await link(t, createdEntry.id);
-          },
-          auditMetadata: {
-            programId: id,
-            programDayId: t.day_id,
-            ...(t.kind === 'staff' ? { programDayStaffId: t.id } : { programDayClientId: t.id }),
-          },
-        });
-
-        if (res.status === 'duplicate') {
-          try {
-            await link(t, res.entry.clockifyId);
-            matched++;
-          } catch (err) {
-            if ((err as { code?: string }).code !== '23505') throw err;
-            await fail(t, 'already_linked');
-          }
-          return;
-        }
-        if (res.status === 'failed') return fail(t, res.code);
-        created++;
-      };
-
-      const queue = [...tasks];
-      let firstErr: unknown;
-      let aborted = false;
-      await Promise.allSettled(
-        Array.from({ length: Math.min(BOOK_CONCURRENCY, queue.length) }, async () => {
-          while (!aborted) {
-            const t = queue.shift();
-            if (t === undefined) break;
-            try {
-              await one(t);
-            } catch (err) {
-              if (!aborted) {
-                aborted = true;
-                firstErr = err;
-              }
-              return;
-            }
-          }
-        }),
-      );
-      if (aborted) throw firstErr;
-    } finally {
-      await db.query(`UPDATE programs SET booking_at = NULL WHERE id = $1`, [id]);
-    }
-
-    const failed = [...errors.values()].reduce((a, b) => a + b, 0);
-    await writeAudit(db, {
-      ...auditContext(req),
-      action: 'program.booked',
-      outcome: created + matched > 0 || failed === 0 ? 'success' : 'failure',
-      entityType: 'programs',
-      entityId: id,
-      metadata: { created, matched, failed },
-    });
-    if ((created > 0 || errors.has('unconfirmed')) && jobs) {
-      await jobs.requestClockifySync(userId, { delaySeconds: RESYNC_DELAY_SECONDS }).catch((err: Error) => {
-        req.log.warn({ err: { message: err.message } }, 'clockify: could not queue a sync after booking a program');
-      });
-    }
-
+    const { created, matched, failed, errors } = await bookProgram({ db, config, api: clockify }, id, auditContext(req), { version: input.version });
+    if (created > 0 || errors.has('unconfirmed')) await queueSync(req, 'booking a program');
     const detail = await loadDetail(db, config, req, id);
     return { detail, created, matched, failed, errors: [...errors].map(([code, count]) => ({ code, count })) };
   });

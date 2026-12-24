@@ -1,9 +1,9 @@
-import type { FastifyRequest } from 'fastify';
 import type { ClosedDay } from '@vitalhis/shared';
 import { withTransaction, type Db } from '../db/pool.ts';
-import { auditContext, writeAudit } from '../audit/audit.ts';
+import { writeAudit } from '../audit/audit.ts';
 import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } from '../clockify/client.ts';
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
+import type { AuditCtx } from './auto-sessions.ts';
 import { norm, roomOccupancy } from '../routes/locations.ts';
 import { closedMessage } from './holidays.ts';
 import { saveCoverage } from './session-type.ts';
@@ -28,7 +28,8 @@ export type BookSessionResult =
 export interface BookSessionInput {
   db: Db;
   api: ClockifyClient;
-  req: FastifyRequest;
+  /** Who books it: `auditContext(req)`, or the job. */
+  ctx: AuditCtx;
   workspaceId: string;
   workspaceIds: readonly string[];
   staff: { clockifyUserId: string; name: string };
@@ -60,7 +61,7 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
   const {
     db,
     api,
-    req,
+    ctx,
     workspaceId,
     workspaceIds,
     staff,
@@ -154,9 +155,9 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       status,
       type,
     });
-    if (coveredStaffId) await saveCoverage(tx, newId, coveredStaffId, req.auth!.user.id);
+    if (coveredStaffId) await saveCoverage(tx, newId, coveredStaffId, ctx.actorUserId ?? null);
     await writeAudit(tx, {
-      ...auditContext(req),
+      ...ctx,
       action: 'appointment.created',
       outcome: 'success',
       entityType: 'clockify_time_entries',

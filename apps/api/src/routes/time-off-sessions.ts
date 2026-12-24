@@ -29,7 +29,8 @@ import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
 import { during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
-import { rawTags, type EntryRow, type Target } from './appointment-edit.ts';
+import { rawTags } from '../lib/clockify-entry.ts';
+import type { EntryRow, Target } from './appointment-edit.ts';
 
 /**
  * Sessions during a therapist's time off: marking them when time off is approved (and putting them
@@ -318,7 +319,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const res = await bookSession({
       db,
       api,
-      req,
+      ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: ws,
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
