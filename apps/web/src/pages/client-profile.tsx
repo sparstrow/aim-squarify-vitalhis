@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
 import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } from '@/components/upcoming-warnings';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan, useCanAny } from '@/lib/session';
-import { listState, useProfileList } from '@/lib/profile-list';
+import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows } from '@/components/profile-details';
@@ -74,12 +74,12 @@ export function ClientProfilePage() {
 
   useTabTitle(detail.data?.name ?? 'Client profile');
 
-  // Opened in a new tab from the calendar: swap the one-time token for the client, in history state.
+  // Opened in a new tab: swap the one-time token for the client and the list they came from, in history state.
   const token = search.open;
   useEffect(() => {
     if (!token) return;
     const id = clientId ?? takeClientHandoff(token);
-    void navigate({ to: '/clients/profile', search: search.tab ? { tab: search.tab } : {}, state: id ? { clientId: id } : {}, replace: true });
+    void navigate({ to: '/clients/profile', search: search.tab ? { tab: search.tab } : {}, state: id ? { clientId: id, ...listState(takeProfileList(token) ?? listKey) } : {}, replace: true });
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!allowed) return <NoAccess />;

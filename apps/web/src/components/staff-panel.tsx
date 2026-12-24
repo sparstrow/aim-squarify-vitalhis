@@ -207,7 +207,7 @@ function SessionList({ sessions, empty }: { sessions: StaffSession[]; empty: str
 }
 
 /** Beside the Staff table: status, services offered, app account, and the member's sessions. */
-export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { member: StaffMember; canEdit: boolean; onClose: () => void; onOpenProfile: () => void }) {
+export function StaffDetailsPane({ member, list, canEdit, onClose, onOpenProfile }: { member: StaffMember; list?: () => string[]; canEdit: boolean; onClose: () => void; onOpenProfile: () => void }) {
   const sessions = useQuery({
     queryKey: ['staff', 'sessions', member.id],
     queryFn: () => api<StaffSessionsResponse>(`/staff/${member.id}/sessions`),
@@ -245,7 +245,7 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
             <UserRound aria-hidden="true" />
             View profile
           </Button>
-          <OpenStaffProfile staffId={member.id} name={member.name} className="size-8 border" />
+          <OpenStaffProfile staffId={member.id} name={member.name} list={list} className="size-8 border" />
         </div>
         <div>
           <DetailRow icon={<ToggleRight />} label="Status">

@@ -72,9 +72,9 @@ A full page per client, like the staff profile. It opens from the Clients page (
 
 ### Previous and next on a profile
 Client and staff profiles have **Prev** / **Next** buttons (top bar on desktop, beside the name on phones; `components/profile-pager.tsx`). They open the previous or next person on the same tab, with a “3 of 14” count.
-- **Order:** the Clients or Staff list the profile was opened from, with its tab, search, filters, sort and grouping (every page of it). The order is fixed when the profile is opened, so an edit that takes a client out of the filter doesn't change where Next goes.
+- **Order:** the Clients or Staff list the profile was opened from, with its tab, search, filters, sort and grouping (every page of it). The order is fixed when the profile is opened, so an edit that takes a client out of the filter doesn't change where Next goes (the query is `static`: a save that refreshes everything, such as a gender, doesn't re-run it). It works the same from the new-tab icon beside a name: the list is handed over with the same one-time token as the client.
 - **Opened from anywhere else, or after a reload:** everyone active, by name; or everyone, when this person isn't active.
-- **Privacy:** the list (its filters can hold names) is kept in memory only (`lib/profile-list.ts`); the history entry holds a random key. Client ids stay out of the URL.
+- **Privacy:** the list (its filters can hold names) is kept in memory only, in each tab (`lib/profile-list.ts`); the history entry holds a random key. Client ids stay out of the URL.
 - On the Schedule tab the open week is kept too (a date in the history entry).
 - What's typed but not saved isn't carried to the next person.
 

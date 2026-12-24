@@ -128,7 +128,7 @@ const staffRoute = createRoute({
 const staffProfileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/staff/$staffId',
-  validateSearch: z.object({ tab: z.enum(STAFF_PROFILE_TABS).optional().catch(undefined) }),
+  validateSearch: z.object({ tab: z.enum(STAFF_PROFILE_TABS).optional().catch(undefined), open: z.uuid().optional().catch(undefined) }),
   component: StaffProfilePage,
 });
 // Calendar screens: no search params; the date and the selected session live in page state.

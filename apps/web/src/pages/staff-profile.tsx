@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { addDays, format } from 'date-fns';
@@ -56,7 +56,7 @@ import type { StaffProfileTab } from '@/lib/staff-profile';
 import { cn } from '@/lib/utils';
 import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
-import { listState, useProfileList } from '@/lib/profile-list';
+import { listState, takeProfileList, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
 import { ProfilePager } from '@/components/profile-pager';
 import { DetailRows, type ProfileFact } from '@/components/profile-details';
@@ -91,6 +91,13 @@ export function StaffProfilePage() {
   const member = useQuery({ ...staffMemberQuery(staffId), enabled: allowed, retry: (n, e) => !(e instanceof ApiRequestError && e.status === 404) && n < 2 });
 
   useTabTitle(member.data ? (member.data.fullName ?? member.data.name) : 'Staff profile');
+
+  // Opened in a new tab from the Staff list: swap the one-time token for that list, in history state.
+  const token = search.open;
+  useEffect(() => {
+    if (!token) return;
+    void navigate({ to: '/staff/$staffId', params: { staffId }, search: search.tab ? { tab: search.tab } : {}, state: listState(takeProfileList(token) ?? listKey), replace: true });
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!allowed) return <NoAccess />;
   if (member.isError) {

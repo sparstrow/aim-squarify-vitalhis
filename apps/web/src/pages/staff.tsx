@@ -520,8 +520,10 @@ export function StaffPage() {
     return out;
   }, [baseFiltered, tab, sort, prefs.groupBy, sortValueOf]);
 
+  /** The list on screen, for Previous / Next on a profile opened from it. */
+  const profileList = () => rows.map((r) => r.id);
   const openProfile = (id: string) =>
-    void navigate({ to: '/staff/$staffId', params: { staffId: id }, state: { listKey: rememberProfileList({ kind: 'staff', ids: rows.map((r) => r.id) }) } });
+    void navigate({ to: '/staff/$staffId', params: { staffId: id }, state: { listKey: rememberProfileList({ kind: 'staff', ids: profileList() }) } });
 
   const renderedGroups = useMemo(() => {
     if (prefs.groupBy === 'none') return null;
@@ -726,7 +728,7 @@ export function StaffPage() {
                 </span>
               )}
             </span>
-            <OpenStaffProfile staffId={s.id} name={s.name} className={PROFILE_BUTTON_IN_ROW} />
+            <OpenStaffProfile staffId={s.id} name={s.name} list={profileList} className={PROFILE_BUTTON_IN_ROW} />
             <HoursBadge member={s} />
             <StaffStatusBadges member={s} />
           </span>
@@ -884,7 +886,7 @@ export function StaffPage() {
       },
       footerRight,
       onOpen: () => openProfile(s.id),
-      newTab: <OpenStaffProfile staffId={s.id} name={s.name} />,
+      newTab: <OpenStaffProfile staffId={s.id} name={s.name} list={profileList} />,
     };
   };
 
@@ -1333,7 +1335,7 @@ export function StaffPage() {
                 {rows.length.toLocaleString()} of {data.staff.length.toLocaleString()} staff. Sessions and hours count the last {STAFF_RECENT_DAYS} days of synced sessions.
               </p>
             </Card>
-            {openMember && <StaffDetailsPane key={openMember.id} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openMember.id)} />}
+            {openMember && <StaffDetailsPane key={openMember.id} list={profileList} member={openMember} canEdit={canEdit} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openMember.id)} />}
           </div>
           )}
         </section>
