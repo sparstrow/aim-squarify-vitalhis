@@ -20,6 +20,7 @@ import { MonthGrid } from '@/components/calendar/schedule/month-grid';
 import { PhoneMore } from '@/components/phone-more';
 import { counted, SCHEDULE_VIEW_KEY, dayKey, isToday, matchesSearch, sessionEnd, sessionsByDay, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { setShownScheduleDay } from '@/lib/profile-list';
@@ -109,8 +110,11 @@ function staffColumns(day: Date, sessions: CalendarSession[], dayClosed: readonl
     label: c.name,
     header: (
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-xs font-medium text-foreground" title={c.name}>
-          {c.name}
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate text-xs font-medium text-foreground" title={c.name}>
+            {c.name}
+          </span>
+          {key !== 'unknown' && <OpenStaffProfile staffId={key} name={c.name} />}
         </span>
         <span className="text-[11px] text-muted-foreground tabular-nums">
           {c.sessions.length} {c.sessions.length === 1 ? 'session' : 'sessions'}

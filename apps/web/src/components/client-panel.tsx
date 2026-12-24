@@ -18,6 +18,7 @@ import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
 import { AgreedScheduleSection } from '@/components/schedule/agreed-schedule';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile } from '@/components/open-profile-button';
 import { ClientServicesSection } from '@/components/client-services';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { GenderValue } from '@/components/gender/gender-value';
@@ -380,6 +381,7 @@ function NameChips({ names, canEdit, busy, label, onRemove }: { names: Named[]; 
       {names.map((s) => (
         <li key={s.id} className="flex max-w-full items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2 text-sm">
           <span className="min-w-0 truncate">{s.name}</span>
+          <OpenClientProfile clientId={s.id} name={s.name} />
           {canEdit && (
             <Button variant="ghost" size="icon" className="size-6 shrink-0" aria-label={label(s.name)} disabled={busy} onClick={() => onRemove(s.id)}>
               <X aria-hidden="true" />
@@ -742,10 +744,13 @@ export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; 
         </div>
       ) : (
         <div className="space-y-5">
-          <Button variant="outline" size="sm" className="w-full" onClick={onOpenProfile}>
-            <UserRound aria-hidden="true" />
-            View profile
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={onOpenProfile}>
+              <UserRound aria-hidden="true" />
+              View profile
+            </Button>
+            <OpenClientProfile clientId={c.id} name={c.name} className="size-8 border" />
+          </div>
 
           <CareStatusSection c={c} />
 

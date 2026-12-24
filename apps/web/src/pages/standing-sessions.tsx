@@ -83,6 +83,7 @@ import {
 import { TablePagination, type PageSize } from '@/components/data-table/pagination';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import type { HelpEntry } from '@/components/help/types';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
@@ -222,8 +223,11 @@ function renderCell(column: string, s: StandingListRow) {
   switch (column) {
     case 'client':
       return (
-        <span className="block truncate font-medium" title={s.clientName}>
-          {s.clientName}
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate font-medium" title={s.clientName}>
+            {s.clientName}
+          </span>
+          <OpenClientProfile clientId={s.clientId} name={s.clientName} className={PROFILE_BUTTON_IN_ROW} />
         </span>
       );
     case 'day':
@@ -238,8 +242,11 @@ function renderCell(column: string, s: StandingListRow) {
       );
     case 'staff':
       return (
-        <span className="block truncate" title={s.staffName}>
-          {s.staffName}
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate" title={s.staffName}>
+            {s.staffName}
+          </span>
+          <OpenStaffProfile staffId={s.staffId} name={s.staffName} className={PROFILE_BUTTON_IN_ROW} />
         </span>
       );
     case 'location':

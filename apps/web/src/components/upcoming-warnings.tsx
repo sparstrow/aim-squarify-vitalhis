@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
@@ -23,6 +24,13 @@ const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2
 
 export type WarningsPerson = { kind: 'client' | 'staff'; id: string };
 
+/** Needs `schedule.plan`. */
+export const upcomingWarningsQuery = (person: WarningsPerson) => ({
+  // Under "appointments", so it is read again whenever a session changes.
+  queryKey: ['appointments', 'upcoming-warnings', person.kind, person.id],
+  queryFn: () => api<UpcomingWarnings>('/appointments/warnings/upcoming', { method: 'POST', body: person.kind === 'client' ? { clientId: person.id } : { staffId: person.id } }),
+});
+
 /**
  * A profile's Overview: their upcoming appointments with something to check, by the clinic's own
  * checks (Settings, Scheduling rules). Clicking one opens its details; Edit opens the form. Needs
@@ -32,11 +40,7 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
   const canEdit = useCan('appointments.edit');
   const [all, setAll] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const q = useQuery({
-    // Under "appointments", so it is read again whenever a session changes.
-    queryKey: ['appointments', 'upcoming-warnings', person.kind, person.id],
-    queryFn: () => api<UpcomingWarnings>('/appointments/warnings/upcoming', { method: 'POST', body: person.kind === 'client' ? { clientId: person.id } : { staffId: person.id } }),
-  });
+  const q = useQuery(upcomingWarningsQuery(person));
   const sessions = q.data?.sessions ?? [];
   const shown = all ? sessions : sessions.slice(0, FIRST_SHOWN);
   const ahead = q.data ? (q.data.weeks === 1 ? 'the next week' : `the next ${q.data.weeks} weeks`) : '';
@@ -99,6 +103,11 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
                         ))}
                       </span>
                     </button>
+                    {person.kind === 'client' ? (
+                      <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="mt-1.5 size-8" />
+                    ) : (
+                      <OpenClientProfile clientId={s.clientId} name={s.clientName} className="mt-1.5 size-8" />
+                    )}
                     {canEdit && (
                       <Button variant="ghost" size="sm" className="mt-1.5 mr-1.5 shrink-0" onClick={() => setEditingId(s.id)} aria-label={`Edit the appointment on ${when}`}>
                         <Pencil aria-hidden="true" />

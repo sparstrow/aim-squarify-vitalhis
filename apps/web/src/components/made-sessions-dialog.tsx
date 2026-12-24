@@ -60,6 +60,7 @@ export function MadeSessionsDialog({ target, onFinished }: { target: MadeTarget 
       showScopeResult(r, target!.mode === 'delete' ? 'deleted' : 'changed');
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail'] });
       onFinished();
     },
   });

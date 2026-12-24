@@ -7,7 +7,7 @@ Screen: **Staff** (`/staff`), with **Cards** (default) and **List** views switch
 
 **Details pane (List view):** click a row (or Enter on it) to open a pane beside the table, as on Clients: status, app account, services offered (multi-select with **Reset** / **Save services**), last and next session, hours in the last 30 days, the next 5 upcoming sessions and the 10 most recent (date, time, client, service). Esc or the close button shuts it. Users without `staff.edit` see it read-only.
 
-**Profile:** click a card in Cards view, double-click a row in List view, or press **View profile** in the pane, to open the full staff profile (`/staff/:id`) with Overview, Schedule, Availability, Services, Time off and Access tabs. See [staff-profile](../staff-profile/README.md).
+**Profile:** click a card in Cards view, double-click a row in List view, or press **View profile** in the pane, to open the full staff profile (`/staff/:id`) with Overview, Schedule, Availability, Services, Clients, Time off, Conversations and Access tabs. See [staff-profile](../staff-profile/README.md).
 
 ## Missing information
 What scheduling needs to know about a therapist and nobody has filled in, in one list like the one for [clients](../clients/README.md#missing-information): `STAFF_MISSING` and `staffMissing()` in `packages/shared/src/staff-missing.ts`. It's worked out from the staff record, so the page, the profile and the export use the same function.

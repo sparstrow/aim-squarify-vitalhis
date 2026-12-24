@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { UserX } from 'lucide-react';
 import type { ClientDetail, TherapistLeft } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/lib/session';
 import { CASELOAD_HELP } from './help';
@@ -23,6 +24,7 @@ export function TherapistLeftCard({ c }: { c: ClientDetail }) {
                 <HelpTarget help={CASELOAD_HELP.left}>
                   {x.serviceName}: {x.staffName} has left
                 </HelpTarget>
+                <OpenStaffProfile staffId={x.staffId} name={x.staffName} className="ml-1 align-middle" />
               </h3>
               <p className="text-sm text-muted-foreground">
                 {x.lastDay ? `Last day ${dayText(x.lastDay)}. ` : 'They’re set to inactive. '}

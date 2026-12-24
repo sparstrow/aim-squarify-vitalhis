@@ -169,6 +169,8 @@ export interface ProfileCardItem {
   footerLeft: ProfileCardFooterCell;
   footerRight?: ProfileCardFooterCell;
   onOpen: () => void;
+  /** Opens the same profile in a new tab. */
+  newTab?: ReactNode;
 }
 
 export interface ProfileCardGroup {
@@ -182,23 +184,25 @@ export interface ProfileCardGroup {
   items: ProfileCardItem[];
 }
 
+/** The new-tab button sits over the card, beside the avatar: a button can't hold another one. */
 function ProfileCard({ item }: { item: ProfileCardItem }) {
   return (
+    <div className="relative flex min-w-0 transition-transform duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-0.5 motion-reduce:hover:translate-y-0">
     <button
       type="button"
       onClick={item.onOpen}
       aria-label={`Open ${item.name} profile`}
       className={cn(
         'group flex w-full min-w-0 cursor-pointer flex-col rounded-xl border bg-card p-5 pb-4 text-left text-card-foreground shadow-sm',
-        'transition-[box-shadow,transform,border-color] duration-(--dur-fast) ease-(--ease-standard)',
-        'hover:-translate-y-0.5 hover:border-foreground/15 hover:shadow-md motion-reduce:hover:translate-y-0',
+        'transition-[box-shadow,border-color] duration-(--dur-fast) ease-(--ease-standard)',
+        'hover:border-foreground/15 hover:shadow-md',
         'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
       )}
     >
       <span className="mb-3 flex w-full items-start justify-between gap-2">
         <span
           aria-hidden="true"
-          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
+          className={cn('flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary', item.newTab && 'mr-7 pointer-coarse:mr-10')}
         >
           {getInitials(item.name)}
         </span>
@@ -253,6 +257,8 @@ function ProfileCard({ item }: { item: ProfileCardItem }) {
         )}
       </span>
     </button>
+    {item.newTab && <span className="absolute top-[1.875rem] left-[4.375rem] flex pointer-coarse:top-6">{item.newTab}</span>}
+    </div>
   );
 }
 

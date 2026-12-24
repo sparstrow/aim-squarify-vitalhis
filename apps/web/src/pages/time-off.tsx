@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/state
 import { SectionTabs } from '@/components/section-tabs';
 import { BackToWaitingButton, BookedSessionsBadge, DecisionButtons, FindCoverLink, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { HoursRequestsCard, MyHoursCard, ShortNoticeBadge } from '@/components/hours/hours';
 import { api } from '@/lib/api';
@@ -202,6 +203,7 @@ function RequestRow({ r, action }: { r: TimeOffRequest; action: ReactNode }) {
           <Link to="/staff/$staffId" params={{ staffId: r.staff.id }} search={{ tab: 'timeoff' }} className="font-medium hover:underline">
             {r.staff.name}
           </Link>
+          <OpenStaffProfile staffId={r.staff.id} name={r.staff.name} tab="timeoff" className="-ml-1" />
           <span className="text-muted-foreground">·</span>
           <span>{TIME_OFF_LABELS[r.kind]}</span>
           {r.status === 'declined' && <TimeOffStatusBadge status="declined" />}

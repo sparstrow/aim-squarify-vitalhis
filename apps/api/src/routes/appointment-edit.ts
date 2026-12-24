@@ -35,6 +35,7 @@ import {
   type StatusPreviewResponse,
   PICKABLE_SESSION_TYPES,
   type SessionType,
+  type SessionPeople,
   type SessionTypeInfo,
   type TimeOffInfo,
 } from '@vitalhis/shared';
@@ -65,6 +66,7 @@ import { createStandingScope } from './standing-scope.ts';
 import { markOff, timeOffSessionRoutes } from './time-off-sessions.ts';
 import { loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
+import { sessionPeople } from '../lib/session-people.ts';
 import { addStanding, autoSessionsOn, previewAddStanding, startBookedStanding } from '../lib/add-standing.ts';
 
 /**
@@ -283,7 +285,7 @@ export async function appointmentEditRoutes(
   /** Whether a session is part of a recurring series (for the symbol after the client's name). */
   const kindOf = async (id: string) => (await seriesKinds(db, [id])).get(id);
 
-  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind, typeInfo?: SessionTypeInfo & TimeOffInfo): AppointmentDetail => {
+  const toDetail = (req: FastifyRequest, r: EntryRow, rules: NameRules, assistantMissing = false, recurring?: SeriesKind, typeInfo?: SessionTypeInfo & TimeOffInfo & SessionPeople): AppointmentDetail => {
     const billable = seesBillable(req);
     const t = shownTags(req, rawTags(r.raw));
     return {
@@ -312,8 +314,9 @@ export async function appointmentEditRoutes(
       ...typeInfo,
     };
   };
-  /** Its type, and what it shows about its therapist's time off. */
-  const typeOf = async (id: string, rules: NameRules): Promise<SessionTypeInfo & TimeOffInfo> => ({
+  /** Its type, what it shows about its therapist's time off, and the profiles its names open. */
+  const typeOf = async (req: FastifyRequest, id: string, rules: NameRules): Promise<SessionTypeInfo & TimeOffInfo & SessionPeople> => ({
+    ...(await sessionPeople(db, req, [id])).get(id),
     ...(await loadSessionTypes(db, [id], rules, config.timeZone)).get(id),
     ...(await loadTimeOffInfo(db, [id], rules)).get(id),
   });
@@ -332,7 +335,7 @@ export async function appointmentEditRoutes(
       entityId: id,
       ...(ownUserId ? { metadata: { scope: 'own' } } : {}),
     });
-    return toDetail(req, row, rules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(row.id, rules));
+    return toDetail(req, row, rules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(req, row.id, rules));
   });
 
   // Client (project) names are PHI: this list is permission-checked and audited.
@@ -761,7 +764,7 @@ export async function appointmentEditRoutes(
     },
     detail: async (req, row, settings) => {
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [row.id]);
-      return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(row.id, settings.nameRules));
+      return toDetail(req, row, settings.nameRules, missingAssistant.has(row.id), await kindOf(row.id), await typeOf(req, row.id, settings.nameRules));
     },
   });
 
@@ -776,7 +779,7 @@ export async function appointmentEditRoutes(
     typeLabels,
     queueSync,
     detail: async (req, row, settings) =>
-      toDetail(req, row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [row.id])).has(row.id), await kindOf(row.id), await typeOf(row.id, settings.nameRules)),
+      toDetail(req, row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [row.id])).has(row.id), await kindOf(row.id), await typeOf(req, row.id, settings.nameRules)),
     alone: (key, fn) => clientQueue.run(key, fn),
   });
 
@@ -921,14 +924,14 @@ export async function appointmentEditRoutes(
       }
       const out = await scoped.recreate(req, row, { ...target, ...(await scoped.typeForNewTherapist(row, staff.id, u)) }, staff.id, {});
       await queueSync(req, RESYNC_DELAY_SECONDS);
-      const detail = toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id), await kindOf(out.row.id), await typeOf(out.row.id, settings.nameRules));
+      const detail = toDetail(req, out.row, settings.nameRules, (await missingAssistantIds(db, config.timeZone, [out.row.id])).has(out.row.id), await kindOf(out.row.id), await typeOf(req, out.row.id, settings.nameRules));
       return out.oldKept ? { ...detail, series: { changed: 1, unchanged: 0, failed: 1, errors: [{ code: 'old_not_deleted', count: 1 }] } } : detail;
     }
     try {
       const { status, row: saved } = await applyEditWithPolicy(req, row, { ...target, ...(await pickedType(row, u)) }, settings);
       if (status === 'updated') await queueSync(req, RESYNC_DELAY_SECONDS);
       const missingAssistant = await missingAssistantIds(db, config.timeZone, [saved.id]);
-      return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id), await typeOf(saved.id, settings.nameRules));
+      return toDetail(req, saved, settings.nameRules, missingAssistant.has(saved.id), await kindOf(saved.id), await typeOf(req, saved.id, settings.nameRules));
     } catch (err) {
       if (err instanceof HttpError && err.code === 'changed_in_clockify') await queueSync(req);
       throw err;

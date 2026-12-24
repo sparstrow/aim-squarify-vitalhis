@@ -70,6 +70,7 @@ import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -215,6 +216,7 @@ function SessionCard({ a }: { a: AppointmentDetail }) {
         <p className="min-w-0 text-lg leading-tight font-semibold break-words">
           {a.clientName ?? 'No client'}
           <RecurringMark kind={a.recurring} className="ml-1.5 align-[-1px]" />
+          <OpenClientProfile clientId={a.clientId} name={a.clientName ?? 'client'} className="ml-1.5 border align-[-6px] text-primary" />
         </p>
         {a.serviceName && (
           <Badge variant="outline" className="max-w-40 shrink-0 border-transparent bg-primary/10 text-primary" title={a.serviceName}>
@@ -518,6 +520,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       // Other sessions may have changed too: their details are stale.
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      // Its summary counts this week's sessions.
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       if (result) showScopeResult(result, 'changed');
       else toast.success('Saved to Clockify.');
@@ -971,7 +975,10 @@ export function AppointmentDetailsPane({ id, onClose, onEdit, onOpen }: { id: st
               {longDate.format(new Date(a.startAt))}
             </DetailRow>
             <DetailRow icon={<UserRound />} label="Staff">
-              {a.staffName ?? <NotSet />}
+              <span className="flex items-center gap-1">
+                {a.staffName ?? <NotSet />}
+                <OpenStaffProfile staffId={a.staffId} name={a.staffName ?? 'therapist'} className="ml-0.5 border text-primary" />
+              </span>
             </DetailRow>
             <DetailRow icon={<MapPin />} label="Location">
               {a.location ?? <NotSet />}

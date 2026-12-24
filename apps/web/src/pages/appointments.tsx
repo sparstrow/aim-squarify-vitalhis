@@ -116,6 +116,7 @@ import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { SessionTypeBadge } from '@/components/session-type';
 
@@ -1000,6 +1001,7 @@ export function AppointmentsPage() {
               {a.clientName ?? <span className="font-normal text-muted-foreground">No client</span>}
             </span>
             <RecurringMark kind={a.recurring} />
+            <OpenClientProfile clientId={a.clientId} name={a.clientName ?? 'client'} className={PROFILE_BUTTON_IN_ROW} />
           </span>
         );
       case 'date':
@@ -1023,8 +1025,11 @@ export function AppointmentsPage() {
         );
       case 'staff':
         return (
-          <span className="block truncate" title={a.staffName ?? undefined}>
-            {a.staffName ?? <span className="text-muted-foreground">—</span>}
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="truncate" title={a.staffName ?? undefined}>
+              {a.staffName ?? <span className="text-muted-foreground">—</span>}
+            </span>
+            <OpenStaffProfile staffId={a.staffId} name={a.staffName ?? 'therapist'} className={PROFILE_BUTTON_IN_ROW} />
           </span>
         );
       case 'location':

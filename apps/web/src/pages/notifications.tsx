@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StatusTabs } from '@/components/data-table';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { ADMIN_HELP } from '@/components/locations/help';
 import { formatDate, formatRelative, formatTime } from '@/lib/format';
 import {
@@ -104,6 +105,7 @@ function NotificationCard({ n, status }: { n: Notification; status: Notification
                   {n.subject.type === 'client' ? 'Client' : 'Staff'}: {n.subject.name}
                 </span>
               </Badge>
+              {n.subject.type === 'client' ? <OpenClientProfile clientId={n.subject.id} name={n.subject.name} className="-ml-1" /> : <OpenStaffProfile staffId={n.subject.id} name={n.subject.name} className="-ml-1" />}
             </div>
             <p className="text-sm text-muted-foreground">{d.problem}</p>
             <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs break-words text-muted-foreground">

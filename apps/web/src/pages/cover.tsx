@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Combobox } from '@/components/appointment-panel';
 import { COVER_HELP } from '@/components/cover/help';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { hours, problemText } from '@/components/slot-finder/problem-text';
 import { TimeOffDecisionDialog } from '@/components/time-off-sessions/decision-dialog';
 import { outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
@@ -41,6 +42,7 @@ function Candidate({ c, showProblems }: { c: SlotCandidate; showProblems?: boole
     <li className="space-y-1 px-4 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{c.name}</span>
+        <OpenStaffProfile staffId={c.staffId} name={c.name} className="-ml-1" />
         {c.jobTitle && <span className="text-sm text-muted-foreground">{c.jobTitle}</span>}
         {c.preferred && <Badge variant="secondary">Preferred</Badge>}
         {c.coveredBefore ? (
@@ -140,6 +142,7 @@ function SessionCard({ s }: { s: CoverSession }) {
               <span className="tabular-nums">{span(s)}</span> · {s.clientName}
             </HelpTarget>
           </CardTitle>
+          <OpenClientProfile clientId={s.clientId} name={s.clientName} className="-ml-1" />
           {s.source === 'draft' && (
             <HelpTarget help={COVER_HELP.draft}>
               <Badge variant="outline">Draft</Badge>

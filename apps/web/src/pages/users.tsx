@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RowCards, StatusTabs } from '@/components/data-table';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import type { HelpEntry } from '@/components/help/types';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { USERS_HELP } from '@/components/users/help';
@@ -122,15 +123,17 @@ export function UsersPage() {
       case 'staff':
         if (l.staff.length)
           return l.staff.map((s) => (
+            <span key={s.id} className="flex min-w-0 items-center gap-1">
             <Link
-              key={s.id}
               to="/staff/$staffId"
               params={{ staffId: s.id }}
               search={{ tab: 'access' }}
-              className="block w-fit max-w-full truncate text-primary underline-offset-4 hover:underline"
+              className="min-w-0 truncate text-primary underline-offset-4 hover:underline"
             >
               {s.name}
             </Link>
+            <OpenStaffProfile staffId={s.id} name={s.name} tab="access" />
+            </span>
           ));
         return l.role === 'staff' ? (
           <Link to="/staff" className="text-amber-700 underline underline-offset-4 dark:text-amber-400">

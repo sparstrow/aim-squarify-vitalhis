@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
@@ -147,6 +148,7 @@ export function HoursRequestRow({ r, showStaff = true, action }: { r: HoursReque
       <div className="min-w-0 flex-1 space-y-1 max-md:w-full">
         <p className="flex flex-wrap items-center gap-2 text-sm">
           {showStaff && <span className="font-medium">{r.staff.name}</span>}
+          {showStaff && <OpenStaffProfile staffId={r.staff.id} name={r.staff.name} tab="availability" className="-ml-1" />}
           {showStaff && <span className="text-muted-foreground">·</span>}
           <span className={cn(!showStaff && 'font-medium')}>{r.label ?? 'New hours'}</span>
           <span className="text-xs text-muted-foreground tabular-nums">{datesText(r)}</span>

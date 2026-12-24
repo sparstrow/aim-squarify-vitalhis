@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog, UserRound } from 'lucide-react';
+import { CalendarClock, CalendarDays, ChevronDown, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ROLE_LABELS,
@@ -12,10 +12,12 @@ import {
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DetailRow } from '@/components/appointment-panel';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SidePane } from '@/components/side-pane';
 import { ErrorState } from '@/components/states';
 import { AccessSection } from '@/components/staff-access';
@@ -66,9 +68,9 @@ export function SessionCell({ iso, empty }: { iso: string | null; empty: string 
   );
 }
 
-export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+function useSetActive(member: StaffMember) {
   const replaceMember = useReplaceMember();
-  const save = useMutation({
+  return useMutation({
     mutationFn: (active: boolean) => api<StaffMember>(`/staff/${member.id}`, { method: 'PATCH', body: { active } }),
     onSuccess: (updated) => {
       replaceMember(updated);
@@ -76,6 +78,38 @@ export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: 
     },
     onError: (err) => toast.error(err.message),
   });
+}
+
+/** Beside the name on a profile: the status badge, which opens a menu to change it. */
+export function StaffStatusMenu({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+  const save = useSetActive(member);
+  if (!canEdit) return <StatusBadge active={member.active} />;
+  const value = member.active ? 'active' : 'inactive';
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={save.isPending}
+          aria-label={`Status: ${STATUS_LABEL(member.active)}. Change it`}
+          className="flex shrink-0 items-center gap-0.5 rounded-full text-muted-foreground transition-colors duration-(--dur-fast) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:-my-1.5 pointer-coarse:min-h-9"
+        >
+          <StatusBadge active={member.active} />
+          {save.isPending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup value={value} onValueChange={(v) => v !== value && save.mutate(v === 'active')}>
+          <DropdownMenuRadioItem value="active">{STATUS_LABEL(true)}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="inactive">{STATUS_LABEL(false)}</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
+  const save = useSetActive(member);
   if (!canEdit) return <StatusBadge active={member.active} />;
   return (
     <Select value={member.active ? 'active' : 'inactive'} onValueChange={(v) => save.mutate(v === 'active')} disabled={save.isPending}>
@@ -206,10 +240,13 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
       }
     >
       <div className="space-y-5">
-        <Button variant="outline" size="sm" className="w-full" onClick={onOpenProfile}>
-          <UserRound aria-hidden="true" />
-          View profile
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={onOpenProfile}>
+            <UserRound aria-hidden="true" />
+            View profile
+          </Button>
+          <OpenStaffProfile staffId={member.id} name={member.name} className="size-8 border" />
+        </div>
         <div>
           <DetailRow icon={<ToggleRight />} label="Status">
             <StatusCell member={member} canEdit={canEdit} />

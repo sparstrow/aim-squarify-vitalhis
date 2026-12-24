@@ -71,6 +71,15 @@ export type AppointmentsQuery = z.input<typeof appointmentsQuerySchema>;
 export const SERIES_KINDS = ['standing', 'booked'] as const;
 export type SeriesKind = (typeof SERIES_KINDS)[number];
 
+/** The profiles behind a session's names. Each is left out for someone who can't open it, or when the name matches no profile. */
+export const sessionPeopleFields = {
+  /** Needs clients.read. */
+  clientId: z.string().uuid().optional(),
+  /** Needs staff.read. */
+  staffId: z.string().uuid().optional(),
+};
+export type SessionPeople = { clientId?: string; staffId?: string };
+
 export const appointmentSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string(),
@@ -93,6 +102,7 @@ export const appointmentSchema = z.object({
   assistantMissing: z.boolean().optional(),
   /** Part of a recurring series (left out when it isn't). */
   recurring: z.enum(SERIES_KINDS).optional(),
+  ...sessionPeopleFields,
   ...sessionTypeFields,
   ...timeOffFields,
 });

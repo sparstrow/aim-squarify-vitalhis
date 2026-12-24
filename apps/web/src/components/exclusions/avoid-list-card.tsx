@@ -23,9 +23,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Combobox } from '@/components/appointment-panel';
 import { ErrorState } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { api } from '@/lib/api';
 import { useCan, useCanAny } from '@/lib/session';
 import { EXCLUSIONS_HELP } from './help';
+
+/** Needs staff.read and clients.read. */
+export const avoidListQuery = (side: 'staff' | 'client', id: string) => ({
+  queryKey: ['exclusions', side, id],
+  queryFn: () => api<ExclusionList>(side === 'staff' ? `/staff/${id}/exclusions` : `/clients/${id}/exclusions`),
+});
 
 /**
  * Clients to avoid (staff profile) / Therapists to avoid (client profile): one list, read from
@@ -42,11 +49,7 @@ export function AvoidListCard({ side, id, name }: { side: 'staff' | 'client'; id
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Exclusion | null>(null);
   const [removing, setRemoving] = useState<Exclusion | null>(null);
-  const list = useQuery({
-    queryKey: ['exclusions', side, id],
-    queryFn: () => api<ExclusionList>(side === 'staff' ? `/staff/${id}/exclusions` : `/clients/${id}/exclusions`),
-    enabled: sees,
-  });
+  const list = useQuery({ ...avoidListQuery(side, id), enabled: sees });
   // Booking checks, pickers, calendars and drafts all read the list: refresh them.
   const refresh = () => void queryClient.invalidateQueries();
   if (!sees) return null;
@@ -82,6 +85,7 @@ export function AvoidListCard({ side, id, name }: { side: 'staff' | 'client'; id
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="min-w-0 truncate font-medium">{other(x)}</span>
+                    {side === 'staff' ? <OpenClientProfile clientId={x.clientId} name={x.clientName} /> : <OpenStaffProfile staffId={x.staffId} name={x.staffName} />}
                     <Badge variant="secondary" className="shrink-0">
                       {EXCLUSION_REASON_LABELS[x.reason]}
                     </Badge>

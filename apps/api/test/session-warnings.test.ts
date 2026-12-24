@@ -248,7 +248,7 @@ describe('upcoming warnings on a profile', () => {
     expect(ann.weeks).toBe(4);
     expect(ann.sessions.map((s) => s.id)).toEqual([ids.outside, ids.off, ids.dbl1, ids.dbl2]);
     expect(ann.checked).toBe(5);
-    expect(ann.sessions[0]).toMatchObject({ clientName: 'Client One', staffName: 'Ann', serviceName: 'OT - Clinic', location: 'Brampton', warnings: [{ kind: 'outside_hours' }] });
+    expect(ann.sessions[0]).toMatchObject({ clientId: await idOf('clients', 'Client One'), clientName: 'Client One', staffId: await idOf('staff', 'Ann'), staffName: 'Ann', serviceName: 'OT - Clinic', location: 'Brampton', warnings: [{ kind: 'outside_hours' }] });
     const one = (await upcoming({ clientId: await idOf('clients', 'Client One') })).json() as UpcomingWarnings;
     expect(one.sessions.map((s) => s.id)).toEqual([ids.outside, ids.off, ids.dbl1, ids.room1]);
   });

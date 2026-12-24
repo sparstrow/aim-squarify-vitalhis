@@ -4,7 +4,7 @@ Plan: [scheduling-plan.md](../scheduling-plan.md), step 8 (merged with the clien
 
 ## Overview
 A therapist and a client who must never be booked together. **One list**, shown and edited from both sides:
-- **Staff profile → Overview → Clients to avoid** (a therapist doesn't want to, or shouldn't, work with a client).
+- **Staff profile → Clients → Clients to avoid** (a therapist doesn't want to, or shouldn't, work with a client).
 - **Client profile → Preferences → Therapists to avoid** (for example the family asked for someone else).
 
 Each entry has a **reason category** (*Safety*, *Comfort*, *Family request* or *Other*) and an optional **note** (up to 1,000 characters) recording why and who asked, so staff don't have to search old emails. The pencil on each row changes both. The reason and note are shown only on these two cards; everywhere else it just says **"Can't be booked with this client"**.

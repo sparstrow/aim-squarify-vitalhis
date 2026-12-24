@@ -3,7 +3,7 @@
 ## Overview
 Clinic-wide rule: **a male therapist isn't booked with a female client.** A switch on [Settings](../settings/README.md) → Scheduling rules (**No male therapists for female clients**), **on by default**.
 
-- **Gender** (Female, Male or Not set) is set by hand on the client's profile, the staff profile's Overview tab, or for many clients at once in the Clients list's bulk edit. It is never guessed from a name. **Not set = not checked.** Settings counts the people not set and links to them; both lists have a Gender filter.
+- **Gender** (Female, Male or Not set) is set by hand on the client's profile, the top of the staff profile, or for many clients at once in the Clients list's bulk edit. It is never guessed from a name. **Not set = not checked.** Settings counts the people not set and links to them; both lists have a Gender filter.
 - **New pairs are refused**, like the avoid list: booking, editing a session, the therapist assistant, recurring sessions, drafts, proposals, programs, *Make sessions ahead*, publishing a draft.
 - **Existing sessions stay and are flagged** "Male therapist with a female client": appointments (details and *Has warnings*), calendar outline, drafts, recurring sessions, programs. A draft or recurring session with the pair isn't published or made until its therapist is changed.
 - **Easier scheduling:** with a female client picked, the booking form moves male therapists to a disabled group at the end; the Slot Finder puts them under *Can't*; proposals never suggest them.

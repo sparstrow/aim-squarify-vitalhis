@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Check, Copy, Plus, UserPlus, X } from 'lucide-react';
 import { PROGRAM_DAY_STAFF_MAX, type NamedOption, type ProgramDayStaff } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
+import { OpenStaffProfile, PROFILE_BUTTON_IN_BADGE } from '@/components/open-profile-button';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
@@ -248,6 +249,7 @@ export function TherapistsCell({
               )}
             >
               <span className="truncate">{name}</span>
+              <OpenStaffProfile staffId={staffId} name={name} className={PROFILE_BUTTON_IN_BADGE} />
               {booked ? (
                 <LockedHint locked reason={LOCKED_BOOKED_ROW_REASON}>
                   <BookedBadge className="px-1.5 py-0 text-[10.5px]" />

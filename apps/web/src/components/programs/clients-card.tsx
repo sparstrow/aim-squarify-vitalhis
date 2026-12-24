@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile } from '@/components/open-profile-button';
 import { cn } from '@/lib/utils';
 import { ClientSessionDays } from './client-session-days';
 import {
@@ -204,6 +205,7 @@ export function ClientsCard({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="font-medium break-words">{client.name}</span>
+                      <OpenClientProfile clientId={client.clientId} name={client.name} className="-ml-1" />
                       {hasBilling && client.billing === null && (
                         <Badge
                           variant="outline"

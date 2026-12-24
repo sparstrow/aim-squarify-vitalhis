@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -19,8 +19,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, what’s missing, then the notes.' },
+        text: 'Overview starts with the Summary: the profile in a few sentences. Click a line to open the tab it comes from. Under it, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
+        shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The recurring sessions are on the right. The amber number on the tab is how many recurring sessions need checking.',
@@ -42,7 +42,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
-      { when: 'Nothing needs a look and nothing is missing', shows: 'Only the notes on Overview.' },
+      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and only the notes follow.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
@@ -305,6 +305,90 @@ export const GUIDES: Guide[] = [
       { when: 'You export Roles & access with unsaved ticks', shows: 'The file holds what is saved; save first to include your changes.' },
       { when: 'You don’t have billing access', shows: 'Prices, rates and session amounts aren’t shown in the tables or included in the files.' },
       { when: 'There are no rows in the current view', shows: 'The Export button is off until you change or clear your filters.' },
+    ],
+  },
+  {
+    id: 'staff-profile',
+    area: 'Staff',
+    title: 'Find your way around a staff profile',
+    summary:
+      'A staff profile is laid out like a client’s: a short header and a row of tabs. The header says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
+    who: 'Anyone who can read staff (some tabs need more access)',
+    steps: [
+      {
+        text: 'Open Staff and tap a card, or in List view double-click a row. The card at the top has their status (click it to change it), job title, any badge such as No new clients, and the services they offer. The row under it has their locations, gender, time at the clinic, experience, app account, and first and last session. Edit details changes their name, job title, dates and booking.',
+        shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
+      },
+      {
+        text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
+        shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
+      },
+      {
+        text: 'Clients lists who they see, and Clients to avoid is on the same tab. Click Add to keep a client and this therapist apart: pick the client, a reason and a note.',
+        shot: { src: 'staff-profile-clients.png', caption: 'The Clients tab, with a client to avoid.' },
+      },
+      {
+        text: 'Conversations shows the chats you’re in where this person was shared. Click one to open it at that message, or Share in chat to send their profile to someone. The number on the tab is how many there are.',
+        shot: { src: 'staff-profile-conversations.png', caption: 'The Conversations tab.' },
+      },
+    ],
+    situations: [
+      { when: 'You can read clients but can’t plan schedules', shows: 'The Clients tab has only Clients to avoid.' },
+      { when: 'You can’t use Team chat', shows: 'No Conversations tab.' },
+      { when: 'You don’t manage accounts', shows: 'No Access tab.' },
+      { when: 'Nothing is missing', shows: 'No Missing information card.' },
+      { when: 'On a phone', shows: 'A shorter top with the name, status and badges. The rest of the top card, with Gender and Edit details, is on a Details tab.' },
+    ],
+  },
+  {
+    id: 'profile-summary',
+    area: 'Getting started',
+    title: 'Read a client’s or therapist’s profile in plain English',
+    summary:
+      'The Summary at the top of Overview says what’s on a profile in a few short sentences, so you don’t have to open every tab. The app writes it from what’s on the profile each time you open it. No AI is used, and nothing is sent anywhere.',
+    who: 'Anyone who can read clients or staff',
+    steps: [
+      {
+        text: 'Open a client’s profile. The Summary says who they are, their usual week, how this week compares with the hours agreed, what’s coming up, what needs a look, what to keep in mind, and the latest note.',
+        shot: { src: 'summary-client.png', caption: 'A client’s Summary.' },
+      },
+      {
+        text: 'Open a therapist’s profile for the same: their working hours, this week against their goal, regular clients, time off, and clients they must never be booked with.',
+        shot: { src: 'summary-staff.png', caption: 'A therapist’s Summary.' },
+      },
+      { text: 'Click a line with an arrow to open the tab it comes from, for example Usual week for the Agreed schedule. To change something, change it on that tab: the Summary follows.' },
+    ],
+    situations: [
+      { when: 'A line isn’t there', shows: 'There’s nothing to say about it, or your access doesn’t include it. For example, the usual week needs schedule planning access.' },
+      { when: 'Nothing needs a look', shows: '“Nothing right now.”' },
+      { when: 'A session this week was cancelled', shows: 'It’s counted in the week and said to be cancelled. If it was the next one, the Summary gives the next one that is going ahead.' },
+      { when: 'A note is long', shows: 'The latest note is shown as it was written. The Summary doesn’t shorten or explain notes.' },
+      { when: 'Part of the profile didn’t load', shows: 'A line at the bottom says so. Reload the page.' },
+    ],
+  },
+  {
+    id: 'profile-new-tab',
+    area: 'Getting started',
+    title: 'Open a client’s or therapist’s profile in a new tab',
+    summary:
+      'Wherever you see a client’s or therapist’s name, a small button beside it (a square with an arrow) opens their profile in a new browser tab. The page you were on stays as it was, so you don’t lose your place or type the name again.',
+    who: 'Anyone who can read clients or staff',
+    steps: [
+      {
+        text: 'On a calendar, click a session. In Appointment details, click the button beside the client’s name, or the one beside the therapist’s name under Staff.',
+        shot: { src: 'new-tab-session.png', caption: 'The button beside the client’s name in Appointment details.' },
+      },
+      {
+        text: 'In lists, the same button is beside each name: Appointments, Weekly recurring sessions, Clients, Staff, Notes, Time off, Slot Finder, Sick-day cover and Schedule Proposals. It also shows on profiles, such as a therapist’s Clients tab.',
+        shot: { src: 'new-tab-table.png', caption: 'The buttons on the Appointments page.' },
+      },
+      { text: 'When you’re done, close the new tab. You’re back where you were.' },
+    ],
+    situations: [
+      { when: 'You can’t open that kind of profile', shows: 'No button beside the name.' },
+      { when: 'The session isn’t for a client, such as admin hours', shows: 'No button for the client.' },
+      { when: 'The new tab says “Pick a client”', shows: 'The hand-off didn’t reach it, for example because the first tab was closed too soon. Click the button again.' },
+      { when: 'Nothing opens', shows: 'The browser may be blocking pop-ups. Allow them for VitalHIS and click again.' },
     ],
   },
   {
@@ -1439,7 +1523,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'gender-rule-setting.png', caption: 'The switch, the sessions to fix and the people still to fill in.' },
       },
       {
-        text: 'Set the gender on the client’s profile (at the top) or on the staff profile (Overview tab). For many clients at once, tick them in the Clients list and choose Edit, Gender.',
+        text: 'Set the gender on the client’s profile (at the top) or the staff profile (also at the top). For many clients at once, tick them in the Clients list and choose Edit, Gender.',
         shot: { src: 'gender-rule-client.png', caption: 'Gender at the top of the client’s profile.' },
       },
       {
@@ -2274,7 +2358,7 @@ export const GUIDES: Guide[] = [
         text: 'Use the buttons at the top of a conversation to search inside that chat or open info to see who is in it, mute it, leave a group, or (for group admins) rename the group, add or remove people, and make someone else an admin.',
       },
       {
-        text: 'On any appointment, client or staff pane, and on the Overview tab of a client or staff profile, look at Conversations to share that record in a chat or jump to the chats you are in where it was shared.',
+        text: 'On any appointment, client or staff pane, on the Overview tab of a client’s profile and on the Conversations tab of a staff profile, look at Conversations to share that record in a chat or jump to the chats you are in where it was shared.',
         shot: { src: 'chat-conversations.png', caption: 'Conversations in the appointment details.' },
       },
     ],
@@ -2309,7 +2393,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'phone-calendar.png', caption: 'Staff view for one day.' },
       },
       {
-        text: 'A client or staff profile starts with the name, status and the tabs. Tap Details for what a computer shows in the top card: parents, last day and services for a client; experience, locations and Edit details for staff. Swipe the row of tabs sideways to reach the rest.',
+        text: 'A client or staff profile starts with the name, status and the tabs. Tap Details for what a computer shows in the top card: parents, last day and services for a client; experience, locations, gender and Edit details for staff. Swipe the row of tabs sideways to reach the rest.',
         shot: { src: 'phone-details.png', caption: 'A client’s Details tab on a phone.' },
       },
     ],

@@ -310,6 +310,10 @@ export const clientDetailSchema = clientSchema.extend({
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),
   recentSessions: z.array(clientSessionSchema),
+  /** This week's sessions (Monday to Sunday, clinic time) that have an end, without the ones marked as their therapist's time off. */
+  thisWeek: z.array(z.object({ serviceName: z.string().nullable(), minutes: z.number().int(), cancelled: z.boolean() })),
+  /** The next session ahead that is going ahead: not cancelled, nor marked as the therapist's time off (`nextSessionAt` counts those too). */
+  nextGoingAheadAt: z.string().nullable(),
   /** The client's own task rates in Clockify, with the rate the comparison group charges (null if it doesn't price that service). */
   rates: z.array(clientRateSchema),
 });

@@ -48,7 +48,7 @@ const HANDOFF_TTL_MS = 60_000;
 const pending = new Map<string, string>();
 type HandoffWindow = Window & { [HANDOFF_KEY]?: (token: string) => string | undefined };
 
-export function openClientProfileInNewTab(clientId: string) {
+export function openClientProfileInNewTab(clientId: string, tab?: ClientProfileTab) {
   (window as HandoffWindow)[HANDOFF_KEY] = (token) => {
     const id = pending.get(token);
     pending.delete(token);
@@ -58,7 +58,7 @@ export function openClientProfileInNewTab(clientId: string) {
   pending.set(token, clientId);
   setTimeout(() => pending.delete(token), HANDOFF_TTL_MS);
   // Not noopener: the new tab needs its opener to fetch the id. Same origin only.
-  window.open(`/clients/profile?open=${token}`, '_blank');
+  window.open(`/clients/profile?open=${token}${tab && tab !== 'overview' ? `&tab=${tab}` : ''}`, '_blank');
 }
 
 /** In the new tab: the client behind a handoff token, or undefined (expired, used, opener closed). */

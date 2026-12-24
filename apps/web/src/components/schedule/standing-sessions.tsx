@@ -28,6 +28,7 @@ import {
   keepTherapistText,
   dyadRefusedText,
   isWarningNote,
+  standingToCheckCount,
   NOTICE_TEXT, groupingText,
   travelGapText,
 } from '@vitalhis/shared';
@@ -48,6 +49,7 @@ import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialo
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
 /**
@@ -239,6 +241,7 @@ function StandingCard({
           </p>
           <p className="text-sm">
             {s.serviceName} <span className="text-muted-foreground">with</span> {s.staffName}
+            <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="ml-1 align-middle" />
           </p>
           {place && <p className="text-xs text-muted-foreground">{place}</p>}
           {dates && <p className="text-xs text-muted-foreground">{dates}</p>}
@@ -589,7 +592,7 @@ export function StandingForm({
 
 /** Count of standing sessions with warnings, for a badge. */
 /** How many standing sessions have something to check (notes don't count). */
-export const standingToCheck = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
+export const standingToCheck = standingToCheckCount;
 
 export function StandingWarningsBadge({ standing }: { standing: readonly StandingSession[] }) {
   const n = standingToCheck(standing);

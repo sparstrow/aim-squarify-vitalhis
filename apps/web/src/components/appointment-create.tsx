@@ -408,6 +408,7 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
       const therapistRes = await api<AppointmentCreateResult>('/appointments', { method: 'POST', body: b });
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-availability'] });
       if (!alsoBookAssistant || !assistantStaffId || !assistantTask) {
         return { therapist: therapistRes };
