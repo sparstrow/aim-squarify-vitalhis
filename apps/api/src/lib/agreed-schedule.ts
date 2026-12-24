@@ -127,6 +127,7 @@ interface StandingRow {
   client_id: string;
   service_id: string;
   service_name: string;
+  discipline_id: string | null;
   dyad_allowed: boolean;
   staff_id: string;
   staff_name: string;
@@ -163,7 +164,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
   const today = clinicToday(config.timeZone);
   const rules = await loadNameRules(q);
   const { rows } = await q.query<StandingRow>(
-    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, sv.dyad_allowed, ss.staff_id, st.name AS staff_name,
+    `SELECT ss.id, ss.client_id, ss.service_id, sv.name AS service_name, sv.discipline_id, sv.dyad_allowed, ss.staff_id, st.name AS staff_name,
             ss.weekday, left(ss.start_time::text, 5) AS start, ss.minutes, ss.location, ss.room,
             to_char(ss.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(ss.ends_on, 'YYYY-MM-DD') AS ends_on,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS staff_starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day,
@@ -363,6 +364,7 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       clientId: r.client_id,
       serviceId: r.service_id,
       serviceName: r.service_name,
+      disciplineId: r.discipline_id,
       staffId: r.staff_id,
       staffName: r.staff_name,
       weekday: r.weekday,

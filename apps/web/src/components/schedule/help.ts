@@ -2,6 +2,15 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for the scheduling assistant (agreed schedule, goals, standing sessions). */
 export const SCHEDULE_HELP = {
+  personRecurring: {
+    title: 'Their usual week',
+    body: 'The recurring sessions that still have a date to come, and what they add up to in a week. Ones that start later are counted apart. Click one to see it, change it or remove it.',
+    note: 'Kept in VitalHIS only. What is actually booked on a date is under Booked sessions.',
+  },
+  therapistRecurring: {
+    title: 'Recurring sessions',
+    body: 'The weekly sessions this therapist is normally booked for, day by day, with anything to check. The Schedule tab shows the same ones as a calendar.',
+  },
   therapistByService: {
     title: 'Therapist',
     body: 'Once a service is picked, only the therapists who offer it are listed (their Services offered on the Staff page). To pick someone else, such as a cover therapist, press Show all therapists at the bottom of the list.',

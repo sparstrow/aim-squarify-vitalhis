@@ -174,7 +174,7 @@ type Query = z.output<typeof standingQuerySchema>;
 /** The matches of a query (search and filter) in its order, before the tab. */
 async function match(q: DbClient, config: Config, query: Query, all: Map<string, StandingListRow>): Promise<StandingListRow[]> {
   const search = query.search ? likePattern(query.search) : null;
-  const compiled = compileFilterTree(query.filter, { ...COLUMN_FIELDS, checks: { kind: 'custom', build: checksFilter(all) } }, 3);
+  const compiled = compileFilterTree(query.filter, { ...COLUMN_FIELDS, checks: { kind: 'custom', build: checksFilter(all) } }, 5);
   const order = [query.groupBy === 'none' ? null : GROUP_SQL[query.groupBy], sortSql(query.sort)].filter(Boolean).join(', ');
   const { rows } = await q.query<{ id: string }>(
     `SELECT ss.id FROM standing_sessions ss
@@ -183,9 +183,10 @@ async function match(q: DbClient, config: Config, query: Query, all: Map<string,
        JOIN staff st ON st.id = ss.staff_id
       WHERE ss.deleted_at IS NULL AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
         AND ($2::text IS NULL OR c.name ILIKE $2 OR sv.name ILIKE $2 OR st.name ILIKE $2)
+        AND ($3::uuid IS NULL OR ss.staff_id = $3) AND ($4::uuid IS NULL OR ss.client_id = $4)
         ${compiled.sql ? `AND ${compiled.sql}` : ''}
       ORDER BY ${order}`,
-    [config.clockify.workspaceIds, search, ...compiled.params],
+    [config.clockify.workspaceIds, search, query.staffId ?? null, query.clientId ?? null, ...compiled.params],
   );
   // A row added since `all` was loaded has no checks yet; it shows on the next load.
   const found = rows.flatMap((r) => all.get(r.id) ?? []);
@@ -216,6 +217,8 @@ const queryMetadata = (q: Query) => ({
   tab: q.tab,
   groupBy: q.groupBy,
   hasSearch: !!q.search,
+  ...(q.staffId ? { staffId: q.staffId } : {}),
+  ...(q.clientId ? { clientId: q.clientId } : {}),
   filterFields: filterFieldNames(q.filter),
   conditionCount: countFilterConditions(q.filter),
 });

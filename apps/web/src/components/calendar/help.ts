@@ -30,6 +30,10 @@ export const CALENDAR_HELP = {
     body: 'Narrows the clients to those whose weekly goal is not met (short of or over the hours agreed), or those with no goal set yet.',
     note: 'Only shown to people who can plan schedules.',
   },
+  showing: {
+    title: 'What the calendar shows',
+    body: 'Booked sessions are what is in Clockify on the dates shown. Recurring sessions are their usual week, one column per weekday with no dates.',
+  },
   weekSummary: {
     title: 'Totals for this range',
     body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. Sessions marked “Therapist time off” aren’t counted: the ones booked in their place are. It follows your search and filters.',

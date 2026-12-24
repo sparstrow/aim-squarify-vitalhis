@@ -5,7 +5,7 @@ import type { CalendarSession } from './calendar.ts';
 import type { ClientDetail } from './clients.ts';
 import type { Exclusion } from './exclusions.ts';
 import type { Note } from './notes.ts';
-import { goalProgress, goalsInWeek, serviceKey, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress } from './schedule.ts';
+import { goalProgress, goalsInWeek, serviceKey, recurringWeek, standingToCheckCount, type AgreedSchedule, type ClientGoal, type GoalProgress, type StandingSession } from './schedule.ts';
 import type { DraftWarning } from './schedule.ts';
 import type { UpcomingWarnings } from './session-warnings.ts';
 import { STAFF_MISSING_LABELS, type StaffMissing } from './staff-missing.ts';
@@ -20,7 +20,7 @@ import { notEnded, type StaffMember } from './staff.ts';
  */
 
 export type ClientSummaryTab = 'schedule' | 'agreed' | 'availability' | 'preferences' | 'services';
-export type StaffSummaryTab = 'schedule' | 'availability' | 'services' | 'clients' | 'timeoff';
+export type StaffSummaryTab = 'schedule' | 'recurring' | 'availability' | 'services' | 'clients' | 'timeoff';
 
 export interface SummaryLine<Tab extends string> {
   key: string;
@@ -293,6 +293,8 @@ export interface StaffSummaryInput {
   timeOff: readonly TimeOff[] | null;
   /** Theirs this week, Monday to Sunday. Null for someone who can't see sessions. */
   week: readonly Pick<CalendarSession, 'startAt' | 'endAt' | 'status' | 'timeOff'>[] | null;
+  /** Their recurring sessions. Null without schedule.plan. */
+  recurring: readonly StandingSession[] | null;
   /** Null without schedule.plan. */
   caseload: Pick<Caseload, 'rows'> | null;
   /** Null without schedule.plan. */
@@ -325,6 +327,18 @@ function hoursText(a: Availability, today: string, active: boolean): string | nu
       ? [...all.map((g) => `${daysText(g.map((b) => b.weekday))}, ${span(toMinutes(g[0]!.start), toMinutes(g[0]!.end))}, ${place(g[0]!.location)}.`), `That’s ${total}.`]
       : [`${daysText(now.blocks.map((b) => b.weekday))}, ${total}, ${listed(places)}. The times differ by day.`]),
     now.endsOn && `These hours end on ${dayText(now.endsOn, today)}${next ? `, and new ones start on ${dayText(next.startsOn!, today)}` : ''}.`,
+  );
+}
+
+/** The same counts as the Recurring sessions tab; the sessions themselves are listed there. */
+function staffUsualWeek(m: StaffMember, standing: readonly StandingSession[], today: string): string | null {
+  const w = recurringWeek(standing, today);
+  if (!w.current.length) return m.active ? 'No recurring sessions are entered.' : null;
+  return say(
+    w.running.length
+      ? `${plural(w.running.length, 'recurring session')} a week, ${num(Math.round((w.minutes / 60) * 10) / 10)} h in all, on ${daysText(w.running.map((s) => s.weekday))}.`
+      : 'No recurring sessions are running yet.',
+    w.later > 0 && `${w.later} more ${w.later === 1 ? 'starts' : 'start'} later.`,
   );
 }
 
@@ -365,7 +379,7 @@ function staffWeek(m: StaffMember, week: NonNullable<StaffSummaryInput['week']>,
   );
 }
 
-export function staffSummary({ member: m, availability, timeOff, week, caseload, warnings, avoid, notes, missing, today, timeZone, warningWords }: StaffSummaryInput): SummaryLine<StaffSummaryTab>[] {
+export function staffSummary({ member: m, availability, timeOff, week, recurring, caseload, warnings, avoid, notes, missing, today, timeZone, warningWords }: StaffSummaryInput): SummaryLine<StaffSummaryTab>[] {
   const names = (rows: Caseload['rows']) => [...new Map(rows.map((r) => [r.clientId, r.clientName])).values()];
   const regular = caseload ? names(caseload.rows.filter((r) => r.group === 'regular' && !r.endsOn)) : [];
   const leaving = caseload ? names(caseload.rows.filter((r) => r.endsOn)) : [];
@@ -374,9 +388,11 @@ export function staffSummary({ member: m, availability, timeOff, week, caseload,
   const undecided = ahead.reduce((n, t) => n + t.bookedSessions, 0);
   const review = m.services.filter((s) => s.needsReview).length;
   const requests = availability?.requests.length ?? 0;
+  const toCheck = recurring ? standingToCheckCount(recurringWeek(recurring, today).current) : 0;
   const look = say(
     orphans > 0 && `${plural(orphans, 'client still needs', 'clients still need')} someone else${m.lastDay! >= today ? ' before they leave' : ''}.`,
     warningsText(warnings, today, timeZone, warningWords),
+    toCheck > 0 && `${plural(toCheck, 'recurring session needs', 'recurring sessions need')} checking.`,
     undecided > 0 && `${plural(undecided, 'session')} during their time off still ${undecided === 1 ? 'needs' : 'need'} a decision.`,
     requests > 0 && 'New working hours are waiting for approval.',
     review > 0 && `${plural(review, 'service needs', 'services need')} review.`,
@@ -386,6 +402,7 @@ export function staffSummary({ member: m, availability, timeOff, week, caseload,
   return kept<StaffSummaryTab>([
     { key: 'about', label: 'Who they are', tab: 'services', text: staffAbout(m, today) },
     availability && { key: 'hours', label: 'Working hours', tab: 'availability', text: hoursText(availability, today, m.active) },
+    recurring && { key: 'plan', label: 'Usual week', tab: 'recurring', text: staffUsualWeek(m, recurring, today) },
     week && { key: 'week', label: 'This week', tab: 'schedule', text: staffWeek(m, week, today, timeZone) },
     caseload && {
       key: 'clients',

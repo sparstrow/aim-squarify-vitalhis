@@ -49,6 +49,7 @@ import { draftWarningText } from '@/components/schedule/draft-week';
 import { caseloadQuery } from '@/components/caseload/switch-dialog';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
+import { TherapistRecurringTab, personRecurringQuery } from '@/components/schedule/person-recurring';
 import { ApiRequestError, api } from '@/lib/api';
 import { isToday, useCalendar, weekStart } from '@/lib/calendar';
 import { formatDate } from '@/lib/format';
@@ -173,6 +174,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
     { id: 'overview', label: 'Overview' },
     ...(phone ? [{ id: 'details' as const, label: 'Details' }] : []),
     ...(seesSessions ? [{ id: 'schedule' as const, label: 'Schedule' }] : []),
+    ...(canPlan ? [{ id: 'recurring' as const, label: 'Recurring sessions' }] : []),
     { id: 'availability', label: 'Availability' },
     { id: 'services', label: 'Services', count: notEnded(member.services, todayIso()).length },
     // The caseload needs schedule.plan; the clients to avoid, only clients.read.
@@ -194,6 +196,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         {tab === 'overview' && <OverviewTab member={member} tabs={tabs.map((t) => t.id)} seesClients={seesClients} availabilityRead={availability} timeOffRead={timeOff} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
+        {tab === 'recurring' && <TherapistRecurringTab staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
         {tab === 'services' && (
           <ServicesTab
@@ -509,12 +512,13 @@ function OverviewTab({
   const warnings = useQuery({ ...upcomingWarningsQuery({ kind: 'staff', id: member.id }), enabled: canPlan });
   const avoid = useQuery({ ...avoidListQuery('staff', member.id), enabled: seesClients });
   const notes = useQuery(notesQuery('staff', member.id));
+  const recurring = useQuery({ ...personRecurringQuery({ staffId: member.id }), enabled: canPlan });
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
     <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
       <SummaryCard
-        reads={[availabilityRead, timeOffRead, week, caseload, warnings, avoid, notes, settings]}
+        reads={[availabilityRead, timeOffRead, week, recurring, caseload, warnings, avoid, notes, settings]}
         tabs={tabs}
         onTab={onTab}
         lines={() =>
@@ -523,6 +527,7 @@ function OverviewTab({
             availability: availability ?? null,
             timeOff: timeOff?.timeOff ?? null,
             week: seesSessions ? (week.data?.sessions ?? null) : null,
+            recurring: recurring.data?.rows ?? null,
             caseload: caseload.data ?? null,
             warnings: warnings.data ?? null,
             avoid: avoid.data?.exclusions ?? null,

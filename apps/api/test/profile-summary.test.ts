@@ -151,7 +151,7 @@ describe('staff summary', () => {
   const off = (x: Partial<TimeOff>) => ({ id: 't', kind: 'vacation', status: 'approved', startsOn: '2027-01-04', endsOn: '2027-01-08', days: 5, hours: [], bookedSessions: 0, ...x }) as TimeOff;
   const run = (x: Partial<StaffSummaryInput> = {}) =>
     staffSummary({
-      member, availability, timeOff: [], caseload: { rows: [row('c', 'Chloe Nguyen (CN)'), row('c', 'Chloe Nguyen (CN)', { serviceId: 'sup' }), row('k', 'Kai Bennett (KB)'), row('b', 'Ben Carter (BC)', { group: 'coverage' })] },
+      member, availability, timeOff: [], recurring: [], caseload: { rows: [row('c', 'Chloe Nguyen (CN)'), row('c', 'Chloe Nguyen (CN)', { serviceId: 'sup' }), row('k', 'Kai Bennett (KB)'), row('b', 'Ben Carter (BC)', { group: 'coverage' })] },
       week: [session('2026-12-21T18:00:00Z'), session('2026-12-22T18:00:00Z'), session('2026-12-23T18:00:00Z'), session('2026-12-24T18:00:00Z', { status: { label: 'Cancelled', kind: 'cancelled' } })],
       warnings: { weeks: 4, sessions: [] }, avoid: [], notes: [], missing: [], today: TODAY, timeZone: TZ, ...x,
     });
@@ -160,6 +160,7 @@ describe('staff summary', () => {
     expect(text(run())).toEqual({
       about: 'Nina Costa, Behaviour Therapist, has worked at the clinic since November 2025 and has 3 years of experience. They offer ABA Direct - Clinic. They take no new clients.',
       hours: 'Monday to Thursday, 12 PM to 6 PM, at West Clinic. That’s 24 h a week. These hours end on Thu, Dec 31, and new ones start on Mon, Jan 4, 2027.',
+      plan: 'No recurring sessions are entered.',
       week: '4 sessions, 12 h in all, under the goal of 20–30 h. 1 is today. 1 is cancelled.',
       clients: '2 regular clients: Chloe Nguyen (CN) and Kai Bennett (KB).',
       look: 'Nothing right now.',
@@ -167,8 +168,17 @@ describe('staff summary', () => {
     });
   });
 
+  it('counts their usual week, later ones apart and ended ones not at all', () => {
+    const rec = (weekday: number, x: Partial<StandingSession> = {}) => ({ id: `r${weekday}`, weekday, minutes: 90, startsOn: '2026-01-05', checkedOn: '2026-12-28', warnings: [], ...x }) as unknown as StandingSession;
+    const recurring = [rec(1), rec(2, { warnings: [{ kind: 'client_excluded' }] }), rec(3, { warnings: [{ kind: 'no_hours' }] }), rec(4, { startsOn: '2027-01-07' }), rec(5, { checkedOn: null, warnings: [{ kind: 'client_excluded' }] })];
+    const lines = run({ recurring });
+    expect(text(lines).plan).toBe('3 recurring sessions a week, 4.5 h in all, on Monday to Wednesday. 1 more starts later.');
+    expect(text(lines).look).toBe('1 recurring session needs checking.');
+    expect(lines.find((l) => l.key === 'plan')!.tab).toBe('recurring');
+  });
+
   it('leaves out what the reader can’t see', () => {
-    expect(run({ week: null, caseload: null, warnings: null, avoid: null, notes: null }).map((l) => l.key)).toEqual(['about', 'hours', 'mind']);
+    expect(run({ week: null, recurring: null, caseload: null, warnings: null, avoid: null, notes: null }).map((l) => l.key)).toEqual(['about', 'hours', 'mind']);
   });
 
   it('says when they are off, and what is still open', () => {

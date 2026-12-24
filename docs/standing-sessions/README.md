@@ -25,7 +25,22 @@ address, the tables and the audit codes still say `standing`; only the words peo
   ticked row's service. **Show all therapists** at the bottom of the list shows everyone (for a
   cover), and a therapist already on the session stays listed, marked "doesn't offer this service".
   Search works on whichever list is shown. Staff with no services offered appear only under Show all.
-- Table only; there is no calendar view here.
+- Table only; there is no calendar view here. One person's calendar is on their profile (below).
+
+### On a profile
+
+With `schedule.plan`, one person's recurring sessions also show on their profile. Both views read
+`POST /api/standing-sessions/query` with `staffId` or `clientId`, and a click opens this page's details
+pane, with Edit and Remove.
+
+- **Therapist profile, Recurring sessions tab:** day by day, with time, client, service, location, room,
+  From/Until and checks.
+- **Schedule tab, therapist and client profiles:** the *Booked sessions / Recurring sessions* dropdown.
+  Recurring sessions is a usual week: a column per weekday (the weekend only when used), no dates. A red
+  outline is something to check.
+
+Ended ones are left out. The total ("7 recurring sessions a week") counts those that have started; later
+ones are counted apart. A client's list stays on the Agreed schedule tab.
 
 Nothing on this page writes to Clockify.
 

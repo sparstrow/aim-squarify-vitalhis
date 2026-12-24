@@ -356,7 +356,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'summary-client.png', caption: 'A client’s Summary.' },
       },
       {
-        text: 'Open a therapist’s profile for the same: their working hours, this week against their goal, regular clients, time off, and clients they must never be booked with.',
+        text: 'Open a therapist’s profile for the same: their working hours, usual week, this week against their goal, regular clients, time off, and clients they must never be booked with.',
         shot: { src: 'summary-staff.png', caption: 'A therapist’s Summary.' },
       },
       { text: 'Click a line with an arrow to open the tab it comes from, for example Usual week for the Agreed schedule. To change something, change it on that tab: the Summary follows.' },
@@ -839,6 +839,34 @@ export const GUIDES: Guide[] = [
       { when: 'You send an invite to a different address', shows: 'That address becomes the saved email.' },
       { when: 'The role you pick can see something you can’t', shows: 'Send invite is greyed out and a line says why. Someone with that access has to send it.' },
       { when: 'The person already has an account', shows: 'The Access section shows the account instead: the saved email isn’t needed.' },
+    ],
+  },
+  {
+    id: 'profile-recurring',
+    area: 'Scheduling',
+    title: 'See a therapist’s or client’s usual week on their profile',
+    summary: 'See one person’s recurring sessions as a list or as a week calendar, without leaving their profile.',
+    who: 'Scheduling team, admins and owners (Plan schedules)',
+    prereqs: [{ guide: 'standing-sessions', text: 'Their recurring sessions are entered: those are what show here.' }],
+    steps: [
+      {
+        text: 'Open a therapist’s profile (Staff, then their name) and click Recurring sessions. Their weekly sessions are listed day by day, with anything to check.',
+        shot: { src: 'recurring-therapist-list.png', caption: 'A therapist’s recurring sessions.' },
+      },
+      {
+        text: 'For a calendar, open the Schedule tab, click Booked sessions and pick Recurring sessions. Each weekday is a column, with no dates.',
+        shot: { src: 'recurring-therapist-week.png', caption: 'The same therapist’s usual week. A red outline is something to check.' },
+      },
+      {
+        text: 'A client’s Schedule tab has the same choice. Their list of recurring sessions is on the Agreed schedule tab.',
+        shot: { src: 'recurring-client-week.png', caption: 'A client’s usual week.' },
+      },
+      { text: 'Click a session to see its details, then Edit or Remove it. To go back to what is booked, pick Booked sessions.' },
+    ],
+    situations: [
+      { when: 'A recurring session hasn’t started yet, or has an end date', shows: 'It shows with From or Until. The total counts the ones that start later apart.' },
+      { when: 'A recurring session has ended', shows: 'It isn’t shown. Find it on Weekly recurring sessions, under Ended.' },
+      { when: 'You can’t plan schedules', shows: 'There is no Recurring sessions tab and no choice on the Schedule tab.' },
     ],
   },
   {
