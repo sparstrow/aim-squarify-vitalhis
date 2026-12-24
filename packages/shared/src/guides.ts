@@ -2148,7 +2148,7 @@ export const GUIDES: Guide[] = [
     area: 'Getting started',
     title: 'Ask VitalHIS a question',
     summary:
-      'Type a question in your own words and get an answer from the app: sessions, a therapist’s working hours, who is free, sick-day cover, who is away, how to do something, or what to update when something happens. It only tells you what you can already see, and it can’t change anything.',
+      'Type a question in your own words and get an answer from the app: clients and what’s missing on their profile, staff, sessions, recurring sessions, time off, locations, who is free, how to do something, or what to update when something happens. It reads the pages your role can open and nothing else, and it can’t change anything.',
     who: 'Everyone, once an owner or admin turns it on',
     steps: [
       {
@@ -2167,18 +2167,24 @@ export const GUIDES: Guide[] = [
         text: 'To ask about one exact appointment, client or staff member, click Share (the paperclip) beside the question box, pick it, then choose a question or type your own. You can share up to 10 with a question.',
         shot: { src: 'chat-ai-share.png', caption: 'A shared appointment, with questions to start from.' },
       },
+      {
+        text: 'To find gaps, share a client or staff member and ask “Is any information missing?”, or ask “Which clients have missing information?” to check everyone at once. Click the link under the answer to open the profile and fill it in.',
+        shot: { src: 'ask-missing.png', caption: 'What’s missing for a client, with a link to the profile.' },
+      },
       { text: 'Ask a follow-up, such as “Who could cover that morning?”. It remembers the conversation until you sign out or reload the page.' },
     ],
     situations: [
       { when: 'You ask about dollar values without access to them', shows: 'It says your access doesn’t include them.' },
       { when: 'You say what happened and ask what to do, such as “a therapist called in sick”', shows: 'The steps from Scheduling procedures, with a link to that situation.' },
-      { when: 'You ask for someone’s availability', shows: 'The hours they can work each day and where, now and in later schedules, with a link to their profile. It never says why someone is off.' },
-      { when: 'You’re a therapist', shows: 'It answers about your own sessions only.' },
+      { when: 'You ask for someone’s availability', shows: 'The hours they can work each day and where, now and in later schedules, with a link to their profile.' },
+      { when: 'You’re a therapist', shows: 'It answers about your own sessions, working hours and time off only.' },
       { when: 'You share something and press Enter without a question', shows: 'It says what you shared and asks what you’d like to know.' },
       { when: 'What you shared was changed or deleted since', shows: 'The next answer uses it as it is now.' },
-      { when: 'You ask about a client’s services, availability or notes', shows: 'It can’t look those up. For a client, it knows the name, the status and the booked sessions, so open their profile for the rest.' },
+      { when: 'You ask about a client’s services, parents, goals, availability or notes', shows: 'What’s on their profile, if your role can open it, with a link to it.' },
+      { when: 'You ask about a page your role can’t open', shows: 'It says your access doesn’t include it.' },
+      { when: 'You ask what someone wrote in Team chat', shows: 'It can’t read Team chat. To ask about one message, choose Ask VitalHIS AI in that message’s menu.' },
       { when: 'You ask it to book, change or cancel something', shows: 'It says it can’t, and where in the app to do it.' },
-      { when: 'You ask about a week that isn’t booked yet', shows: 'It gives the booked sessions and says to check the Calendar’s draft week for the rest.' },
+      { when: 'You ask about a week that isn’t booked yet', shows: 'The booked sessions, and the draft week and recurring sessions if you plan schedules.' },
       { when: 'The app doesn’t have the answer, such as when a family called', shows: 'It says so.' },
       { when: 'You’ve asked all your questions for the day', shows: '“You’ve asked all your questions for today.” You can ask again tomorrow.' },
       { when: 'Ask VitalHIS isn’t in the sidebar', shows: 'It’s turned off, not set up yet, or your role can’t use it.' },

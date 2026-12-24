@@ -178,7 +178,7 @@ function ChatList({ selected, aiOpen, onOpen, onOpenAi, onNew }: { selected: str
                   <AiAvatar />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">VitalHIS AI</span>
-                    <span className="block truncate text-sm text-muted-foreground">Ask about sessions, hours or cover</span>
+                    <span className="block truncate text-sm text-muted-foreground">Ask about clients, staff or sessions</span>
                   </span>
                   <Pin className="size-3.5 shrink-0 text-muted-foreground" role="img" aria-label="Pinned" />
                 </Row>

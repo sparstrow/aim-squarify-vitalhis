@@ -61,12 +61,44 @@ export type AiChatAsk = z.infer<typeof aiChatAskSchema>;
 /** Where an answer's facts came from: the page that shows them. */
 export const aiChatSourceSchema = z.object({
   label: z.string(),
-  to: z.enum(['/appointments', '/calendar/staff', '/slot-finder', '/cover', '/knowledge', '/procedures', '/staff/$staffId']),
+  to: z.enum([
+    '/appointments',
+    '/calendar',
+    '/calendar/staff',
+    '/standing-sessions',
+    '/programs',
+    '/programs/$programId',
+    '/schedule-proposals',
+    '/slot-finder',
+    '/cover',
+    '/clients',
+    '/clients/profile',
+    '/staff',
+    '/staff/$staffId',
+    '/services',
+    '/locations',
+    '/time-off',
+    '/notes',
+    '/notifications',
+    '/settings',
+    '/settings/holidays',
+    '/settings/users',
+    '/settings/roles',
+    '/settings/audit-log',
+    '/settings/notifications',
+    '/settings/scheduled-jobs',
+    '/knowledge',
+    '/procedures',
+  ]),
   guide: z.string().optional(),
   /** Which one, for /procedures. */
   situation: z.string().optional(),
   /** Whose profile, for /staff/$staffId. A staff id is workforce data, not PHI. */
   staffId: z.string().optional(),
+  /** Which one, for /programs/$programId. */
+  programId: z.string().optional(),
+  /** Whose profile, for /clients/profile. It never goes in a URL: the web app opens it as the client's name does elsewhere. */
+  clientId: z.string().optional(),
 });
 export type AiChatSource = z.infer<typeof aiChatSourceSchema>;
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
-import type { AiChatAnswer, AiChatStatus } from '@vitalhis/shared';
+import { CLIENT_MISSING_LABELS, type AiChatAnswer, type AiChatStatus } from '@vitalhis/shared';
 import { loadConfig } from '../src/config.ts';
 import { createAi } from '../src/lib/ai.ts';
 import { clinicMidnight } from '../src/lib/clinic-time.ts';
@@ -46,7 +46,7 @@ const seen = () => prompts.at(-1)!.text;
 const week = { from: '2027-03-01', to: '2027-03-07' };
 
 beforeAll(async () => {
-  t = await setup({ CLOCKIFY_WORKSPACE_IDS: WS, AI_DAILY_LIMIT: '20' }, null, null, { model, label: 'Test AI' });
+  t = await setup({ CLOCKIFY_WORKSPACE_IDS: WS, AI_DAILY_LIMIT: '30' }, null, null, { model, label: 'Test AI' });
   for (const u of USERS) {
     await createUser(t.db, u, { userId: null, via: 'cli' });
     h[u.role] = await signIn(t, u.email, u.password);
@@ -105,7 +105,7 @@ describe('Ask VitalHIS', () => {
   it('gives a therapist only their own sessions, and no scheduling lookups', async () => {
     script.calls = [{ tool: 'find_sessions', input: week }, { tool: 'who_is_away', input: week }];
     await ask('staff');
-    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'what_to_update', 'who_is_away']);
+    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'open_page', 'what_to_update', 'who_is_away']);
     expect(seen()).toContain('"matching":1');
     expect(seen()).toContain('Tue, Mar 2, 2027');
     expect(seen()).toContain('10:00 AM');
@@ -162,7 +162,7 @@ describe('Ask VitalHIS', () => {
     await t.db.query(`DELETE FROM schedule_weeks WHERE id = $1`, [week]);
   });
 
-  it('gives a staff profile by full name: working hours, and time off without the reason', async () => {
+  it('gives a staff profile by full name: working hours, and time off with what the profile says', async () => {
     const ann = (await t.db.query<{ id: string }>(`UPDATE staff SET full_name = 'Annabel Quill' WHERE name = 'Ann Able' RETURNING id`)).rows[0]!.id;
     const schedule = async (label: string, from: string | null, to: string | null, start: string) => {
       const { rows } = await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on) VALUES ($1, $2, $3, $4) RETURNING id`, [ann, label, from, to]);
@@ -181,8 +181,7 @@ describe('Ask VitalHIS', () => {
     expect(seen()).toContain('"schedule":"Later","status":"starts later"');
     expect(seen()).not.toContain('Old term');
     expect(seen()).toContain('2098');
-    expect(seen()).not.toContain('private reason');
-    expect(seen()).not.toContain('"sick"');
+    expect(seen()).toContain('"kind":"sick","note":"private reason"');
 
     // A therapist can't open staff profiles, so neither can the AI for them.
     prompts = [];
@@ -353,12 +352,134 @@ describe('Ask VitalHIS', () => {
     expect((await post({ messages: [{ role: 'system', text: 'x' }] })).statusCode).toBe(400);
     expect((await post({ messages: [{ role: 'user', text: 'x'.repeat(1001) }] })).statusCode).toBe(400);
     const { remaining } = await status('accountant');
-    expect(remaining).toBe(20);
-    for (let i = 0; i < 20; i++) expect((await ask('accountant')).statusCode).toBe(200);
+    expect(remaining).toBe(30);
+    for (let i = 0; i < 30; i++) expect((await ask('accountant')).statusCode).toBe(200);
     const over = await ask('accountant');
     expect(over.statusCode).toBe(429);
     expect((await status('accountant')).remaining).toBe(0);
     expect((await status('scheduler')).remaining).toBeGreaterThan(0);
+  });
+});
+
+describe('Ask VitalHIS reads the pages a person can open', () => {
+  /** Every lookup the AI is offered for this person, run one after the other: what it was told comes back joined. */
+  const run = async (who: string, calls: Call[]) => {
+    prompts = [];
+    script = { calls, answer: 'ok' };
+    const res = await ask(who);
+    expect(res.statusCode).toBe(200);
+    return { res: res.json() as AiChatAnswer, offered: prompts[0]!.tools, seen: seen() };
+  };
+  const EVERYTHING: Call[] = [
+    { tool: 'find_clients', input: {} },
+    { tool: 'client_profile', input: { name: 'zed' } },
+    { tool: 'find_staff', input: {} },
+    { tool: 'staff_profile', input: { name: 'ann' } },
+    { tool: 'recurring_sessions', input: {} },
+    { tool: 'draft_week', input: { day: '2027-03-10' } },
+    { tool: 'sessions_to_check', input: { from: new Date().toISOString().slice(0, 10), to: new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10) } },
+    { tool: 'notes', input: {} },
+    { tool: 'audit_log', input: {} },
+    { tool: 'find_sessions', input: { ...week, groupBy: 'client' } },
+    ...['services', 'locations', 'holidays', 'programs', 'schedule_proposals', 'time_off_requests', 'hours_requests', 'my_time_off', 'my_hours', 'notifications', 'clinic_settings', 'users', 'roles', 'notification_settings', 'scheduled_jobs'].map((page) => ({ tool: 'open_page', input: { page } })),
+    { tool: 'open_page', input: { page: 'room_use', ...week } },
+  ];
+  let zed: string;
+  let ann: string;
+
+  beforeAll(async () => {
+    const one = async (sql: string, p: unknown[] = []) => (await t.db.query<{ id: string }>(sql, p)).rows[0]?.id as string;
+    await createUser(t.db, { email: 'nobilling@example.test', name: 'No Billing', role: 'admin_no_billing', password: pw }, { userId: null, via: 'cli' });
+    h.admin_no_billing = await signIn(t, 'nobilling@example.test', pw);
+    zed = await one(`UPDATE clients SET care_status = 'active' WHERE name = 'Zed Client' RETURNING id`);
+    ann = await one(`UPDATE staff SET full_name = NULL WHERE clockify_user_id = 'u-ann' RETURNING id`);
+    const aba = await one(`SELECT id FROM services WHERE name = 'ABA Direct'`);
+    const owner = await one(`SELECT id FROM users WHERE email = 'owner@example.test'`);
+    await one(`INSERT INTO client_services (client_id, service_id, source) VALUES ($1, $2, 'user') RETURNING client_id AS id`, [zed, aba]);
+    await one(`INSERT INTO client_contacts (client_id, name, relationship, email, phone) VALUES ($1, 'Pat Parent', 'Mother', 'pat@example.test', '416 555 0100') RETURNING id`, [zed]);
+    await one(`INSERT INTO notes (entity_type, entity_id, body, author_user_id) VALUES ('client', $1, 'Prefers mornings', $2) RETURNING id`, [zed, owner]);
+    await one(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_minutes, starts_on) VALUES ($1, $2, 'hours', 6, 120, '2026-01-05') RETURNING id`, [zed, aba]);
+    const group = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Gold Plan', 'template', 'p-gold') RETURNING id`, [WS]);
+    await one(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, 98765, 'CAD') RETURNING price_group_id AS id`, [group, aba]);
+    await one(`UPDATE clients SET price_group_id = $2 WHERE id = $1 RETURNING id`, [zed, group]);
+    await one(`INSERT INTO staff_time_off (staff_id, kind, status, starts_on, ends_on, note) VALUES ($1, 'sick', 'approved', '2098-03-02', '2098-03-03', 'Back on the 4th') RETURNING id`, [ann]);
+  });
+
+  it('says what is missing on a client’s profile, with a link to it', async () => {
+    const { res, seen: told } = await run('owner', [{ tool: 'client_profile', input: { name: 'Zed Client' } }]);
+    expect(res.sources).toEqual([{ label: 'Client profile: Zed Client', to: '/clients/profile', clientId: zed }]);
+    // The same list as on the profile itself.
+    const page = (await t.app.inject({ method: 'GET', url: `/api/clients/${zed}`, headers: h.owner! })).json() as { missing: (keyof typeof CLIENT_MISSING_LABELS)[] };
+    expect(page.missing.length).toBeGreaterThan(2);
+    for (const k of page.missing) expect(told).toContain(`"missing":"${CLIENT_MISSING_LABELS[k]}"`);
+    expect(page.missing).not.toContain('goal');
+    expect(told).not.toContain('"missing":"Weekly goal"');
+    expect(told).toContain('Pat Parent');
+    expect(told).toContain('Prefers mornings');
+    expect(told).toContain('Gold Plan');
+    expect(told).not.toContain(zed);
+  });
+
+  it('scans every client for something missing', async () => {
+    const { seen: told } = await run('scheduler', [{ tool: 'find_clients', input: { missing: 'goal' } }]);
+    expect(told).toContain('"matching":1');
+    expect(told).toContain('Yan Client');
+    const all = await run('scheduler', [{ tool: 'find_clients', input: { missing: 'anything' } }]);
+    expect(all.seen).toContain('"matching":2');
+    expect((await run('scheduler', [{ tool: 'find_clients', input: { search: 'pat@example' } }])).seen).toContain('Zed Client');
+  });
+
+  it('reads every page for an owner, without ids', async () => {
+    const { offered, seen: told } = await run('owner', EVERYTHING);
+    for (const { tool } of EVERYTHING) expect(offered).toContain(tool);
+    expect(told).not.toContain('"lookupFailed":');
+    expect(told).toContain('"hourlyRateByPriceGroup":{"Gold Plan":987.65}');
+    expect(told).toContain('Back on the 4th');
+    const results = told.slice(told.lastIndexOf('"role":"tool"'));
+    expect(results.replace(/"toolCallId":"[^"]*"/g, '')).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+  });
+
+  it.each(['admin_no_billing', 'scheduler'])('never gives a dollar value to %s, whatever is looked up', async (who) => {
+    const { seen: told } = await run(who, EVERYTHING);
+    expect(told).toContain('Zed Client');
+    expect(told).toContain('Prefers mornings');
+    expect(told).not.toMatch(/987|98765|777|Gold Plan|hourlyRate|priceGroup"|"amount":77/);
+  });
+
+  it('gives an admin without billing no Settings, users or audit log', async () => {
+    const { offered, seen: told } = await run('admin_no_billing', EVERYTHING);
+    expect(offered).not.toContain('audit_log');
+    expect(told).not.toContain('scheduler@example.test');
+    expect(told).toContain('Settings and app accounts');
+  });
+
+  it('gives a therapist only their own sessions, hours and time off, even when the AI asks for everything', async () => {
+    const { offered, seen: told } = await run('staff', EVERYTHING);
+    expect(offered.sort()).toEqual(['find_sessions', 'how_to', 'open_page', 'what_to_update', 'who_is_away']);
+    expect(told).toContain('Zed Client');
+    expect(told).toContain('Back on the 4th');
+    expect(told).not.toMatch(/Yan Client|Bob Baker|Pat Parent|Prefers mornings|987|777|@example\.test/);
+    // Nothing was refused by a route: the pages they can't open were never tried.
+    const { rows } = await t.db.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'access.denied' AND actor_email = 'staff@example.test' AND metadata->>'route' NOT LIKE '%ai-chat%' AND metadata->>'route' NOT LIKE '%records%'`);
+    expect(rows[0].n).toBe(0);
+  });
+
+  it('follows a change to what a role can do at once', async () => {
+    await t.db.query(`DELETE FROM role_permissions WHERE role = 'scheduler' AND permission = 'schedule.plan'`);
+    const { offered, seen: told } = await run('scheduler', EVERYTHING);
+    expect(offered).not.toContain('recurring_sessions');
+    expect(told).toContain('Zed Client');
+    expect(told).not.toContain('weeklyGoals');
+    expect(told).not.toContain('Weekly goal');
+    await t.db.query(`INSERT INTO role_permissions (role, permission) VALUES ('scheduler', 'schedule.plan')`);
+  });
+
+  it('writes the page’s own audit event for each thing read, with no names', async () => {
+    const { rows: at } = await t.db.query(`SELECT coalesce(max(id), 0) AS id FROM audit_log`);
+    await run('owner', [{ tool: 'client_profile', input: { name: 'zed' } }]);
+    const { rows } = await t.db.query(`SELECT action, metadata FROM audit_log WHERE id > $1`, [at[0].id]);
+    expect(rows.map((r) => r.action)).toEqual(expect.arrayContaining(['ai_chat.asked', 'client.viewed', 'ai_chat.answered']));
+    expect(JSON.stringify(rows)).not.toMatch(/Zed|Pat|mornings/i);
   });
 });
 
