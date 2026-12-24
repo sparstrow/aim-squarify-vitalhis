@@ -3,6 +3,7 @@ export * from './auth.ts';
 export * from './audit.ts';
 export * from './errors.ts';
 export * from './appointments.ts';
+export * from './age.ts';
 export * from './clients.ts';
 export * from './client-missing.ts';
 export * from './client-contacts.ts';

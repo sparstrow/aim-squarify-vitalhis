@@ -10,7 +10,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 ## Tools
 | Tool | Needs | Does |
 |---|---|---|
-| `find_clients`, `get_client` | clients.read | Search; care status, dates, services, contacts |
+| `find_clients`, `get_client` | clients.read | Search; care status, date of birth, age, dates, services, contacts |
 | `list_therapists`, `list_locations` | staff.read / locations.read | Who (with their services, and each one's first and last day) and where |
 | `get_procedure` | – | What the clinic updates in a situation, from the [scheduling procedures](../procedures/README.md). Instructions only, no clinic data |
 | `get_booking_options` | clients.read, appointments.read | Services, tags, statuses and session types to pick (the route also needs create or edit) |
@@ -19,7 +19,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `change_session` | appointments.edit | Time, service, place, tags, status, billable (billable needs billing.status), type and who is covered |
 | `find_cover` | schedule.plan | A therapist's sessions on one day and who could take each ([Sick-day cover](../sick-day-cover/README.md)); books nothing |
 | `decide_time_off_session` | appointments.edit (and appointments.create to cover or move) | One session marked as [therapist time off](../therapist-time-off/README.md): another therapist covers it, it moves to another day, the family declined, the clinic cancelled, or back to undecided |
-| `update_client` | clients.edit | Care status, start date, last day, notice before change |
+| `update_client` | clients.edit | Care status, start date, last day, date of birth, notice before change |
 | `save_client_contact` | clients.edit | Add or change a parent or contact |
 | `find_standing_sessions` | schedule.plan | Weekly sessions with their warnings |
 | `add_standing_session`, `change_standing_session` | schedule.plan | Add, change, or stop (with an end date) |

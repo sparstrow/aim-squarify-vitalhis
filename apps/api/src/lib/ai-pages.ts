@@ -19,6 +19,7 @@ import {
   staffMissing,
   BOOKING_STATUS_LABELS,
   WARNINGS_MAX_WEEKS,
+  ageText,
   type AgreedSchedule,
   type AiChatSource,
   type AuditFilterTree,
@@ -144,7 +145,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
 
     add(
       'client_profile',
-      `Everything on one client's profile: what information is missing, status, dates, gender, services, parents and contacts, notes, recent sessions${plan ? ', weekly goals, recurring sessions, when they can come, time off, therapists they prefer or keep, proposed schedule, and upcoming sessions with a warning' : ''}${can(granted, 'staff.read') ? ', therapists to avoid' : ''}${money ? ', price group and rates' : ''}. Use it for any question about one client. Needs only the name. For all their sessions between two dates, use find_sessions.`,
+      `Everything on one client's profile: what information is missing, status, dates, age, gender, services, parents and contacts, notes, recent sessions${plan ? ', weekly goals, recurring sessions, when they can come, time off, therapists they prefer or keep, proposed schedule, and upcoming sessions with a warning' : ''}${can(granted, 'staff.read') ? ', therapists to avoid' : ''}${money ? ', price group and rates' : ''}. Use it for any question about one client. Needs only the name. For all their sessions between two dates, use find_sessions.`,
       z.object({ name: z.string().trim().min(1).max(200).describe('The client’s name, or enough of it') }),
       async (i) => {
         // The route searches for one piece of text; the longest word narrows it, then every word has to match.
@@ -171,6 +172,8 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
               missingInformation: c.missing.length
                 ? { list: c.missing.map((k) => ({ missing: CLIENT_MISSING_LABELS[k], whyItMatters: CLIENT_MISSING_WHY[k] })), whereToFillIn: FILL_IN }
                 : 'Nothing is missing.',
+              // The age is enough for a question about the client; the date itself stays in the app.
+              age: ageText(c.dateOfBirth, now),
               startDate: c.startDate,
               lastDay: c.lastDay,
               gender: c.gender && GENDER_LABELS[c.gender],

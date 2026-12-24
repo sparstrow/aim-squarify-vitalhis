@@ -76,6 +76,11 @@ export const CLIENTS_HELP = {
       { value: 'no_clinician', label: 'No, a clinician said no', desc: 'Pairing them warns.' },
     ],
   },
+  dateOfBirth: {
+    title: 'Date of birth and age',
+    body: 'When this client was born, from their registration form, and how old they are today.',
+    note: 'Only the date is kept. The age is worked out from it, so it changes on their birthday by itself. Under two it shows in months.',
+  },
   startDate: {
     title: 'Start date',
     body: 'The day this client starts service. Recurring sessions start from it, and sessions made ahead automatically never come before it.',

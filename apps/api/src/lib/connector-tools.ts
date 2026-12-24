@@ -19,6 +19,7 @@ import {
   SESSION_TYPES,
   SESSION_TYPE_LABELS,
   WORK_SETTING_LABELS,
+  ageText,
   can,
   cancelledStatusNames,
   clientAvailabilityInputSchema,
@@ -500,7 +501,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'get_client',
     title: 'Look at a client',
-    description: 'One client’s care status, dates, services and parents or contacts.',
+    description: 'One client’s care status, date of birth, age, dates, services and parents or contacts.',
     needs: ['clients.read'],
     readOnly: true,
     input: z.object({ clientId: id }),
@@ -513,6 +514,8 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         clientId: c.id,
         name: c.name,
         careStatus: c.careStatus,
+        dateOfBirth: c.dateOfBirth,
+        age: ageText(c.dateOfBirth, clinicToday(ctx.config.timeZone)),
         startDate: c.startDate,
         lastDay: c.lastDay,
         noticeBeforeChange: c.flags.noticeBeforeChange,
@@ -844,7 +847,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
     name: 'update_client',
     title: 'Edit a client',
     description:
-      'Changes a client’s care status, start date, last day, or whether the family wants notice before a change. Send only what changes; null clears a date. Show the person the change and get their yes first. If sessions are still planned that the change affects, nothing is saved and they are counted.',
+      'Changes a client’s care status, start date, last day, date of birth, or whether the family wants notice before a change. Send only what changes; null clears a date. Show the person the change and get their yes first. If sessions are still planned that the change affects, nothing is saved and they are counted.',
     needs: ['clients.read', 'clients.edit'],
     readOnly: false,
     input: z.object({
@@ -852,9 +855,10 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       careStatus: z.enum(CARE_STATUSES).optional(),
       startDate: day.nullable().optional(),
       lastDay: day.nullable().optional(),
+      dateOfBirth: day.nullable().optional(),
       noticeBeforeChange: z.boolean().optional(),
     }),
-    run: async (ctx, { clientId, careStatus, startDate, lastDay, noticeBeforeChange }) => {
+    run: async (ctx, { clientId, careStatus, startDate, lastDay, dateOfBirth, noticeBeforeChange }) => {
       const now = await call<ClientDetail>(ctx, 'GET', `/api/clients/${clientId}`);
       const first = startDate === undefined ? now.startDate : startDate;
       const last = lastDay === undefined ? now.lastDay : lastDay;
@@ -875,6 +879,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       const end: (typeof steps)[number] | null = lastDay !== undefined ? ['lastDay', 'last-day', { lastDay }] : null;
       const endFirst = !!(startDate && now.lastDay && startDate > now.lastDay);
       for (const s of endFirst ? [end, start] : [start, end]) if (s) steps.push(s);
+      if (dateOfBirth !== undefined) steps.push(['dateOfBirth', 'date-of-birth', { dateOfBirth }]);
       if (noticeBeforeChange !== undefined) steps.push(['noticeBeforeChange', 'flags', { noticeBeforeChange }]);
       if (!steps.length) throw new ToolError('Say what to change.');
 

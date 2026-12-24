@@ -1,3 +1,4 @@
+import { ageText } from './age.ts';
 import { CLIENT_MISSING_LABELS, needsClientInfo } from './client-missing.ts';
 import { needsSwitch, type Caseload } from './caseload.ts';
 import type { CalendarSession } from './calendar.ts';
@@ -238,6 +239,7 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
       tab: servicesTab,
       text: say(
         `${c.name} ${STATUS_WORDS[c.careStatus]}${c.startDate ? (c.startDate > today ? `, starting ${dayText(c.startDate, today)}` : c.careStatus === 'active' ? ` since ${monthFmt.format(utc(c.startDate))}` : '') : ''}.`,
+        served && !!ageText(c.dateOfBirth, today) && `They are ${ageText(c.dateOfBirth, today)} old.`,
         c.lastDay && c.lastDay < today && `Their last day was ${dayText(c.lastDay, today)}.`,
         c.archived && 'They’re archived in Clockify.',
         running.length ? `They ${c.careStatus === 'discharged' ? 'took' : 'take'} ${listed(running.map((s) => s.name))}.` : served && !paused.length && 'No services are entered yet.',

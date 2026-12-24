@@ -282,6 +282,12 @@ describe('clients', () => {
     expect((await use('get_client', { clientId })).contacts).toEqual([{ ...c, email: 'pat@example.test' }]);
   });
 
+  it('reads and sets the date of birth, with the age', async () => {
+    expect(await use('get_client', { clientId })).toMatchObject({ dateOfBirth: null, age: null });
+    expect(await use('update_client', { clientId, dateOfBirth: '2000-01-01' })).toEqual({ saved: true, changed: ['dateOfBirth'] });
+    expect(await use('get_client', { clientId })).toMatchObject({ dateOfBirth: '2000-01-01', age: expect.stringMatching(/^\d+ years$/) });
+  });
+
   it('holds back a last day or a discharge while sessions are still booked', async () => {
     expect(await use('update_client', { clientId, lastDay: dayAt(5) })).toMatchObject({ saved: false, warnings: [`Booked sessions after ${dayAt(5)}: 1`] });
     expect(await use('update_client', { clientId, careStatus: 'discharged' })).toMatchObject({ saved: false, warnings: ['Booked sessions ahead: 1'] });
@@ -439,7 +445,7 @@ describe('services a client takes', () => {
 describe('therapists’ hours', () => {
   const weekday = new Date(`${SOON}T00:00:00Z`).getUTCDay() || 7;
   const week = (start: string, end: string) => [{ weekday, start, end }, { weekday: (weekday % 7) + 1, start: '09:00', end: '17:00' }];
-  const hours = async () => (await use('view', { what: 'therapist_hours', id: staffId })).schedules as { startsOn: string | null; endsOn: string | null; blocks: { start: string }[] }[];
+  const hours = async () => (await use('view', { what: 'therapist_hours', id: staffId })).schedules as { startsOn: string | null; endsOn: string | null; blocks: { weekday: number; start: string }[] }[];
   beforeEach(async () => {
     await t.db.query(`UPDATE standing_sessions SET deleted_at = now() WHERE deleted_at IS NULL`);
     await t.db.query(`DELETE FROM staff_availability`);
@@ -449,7 +455,7 @@ describe('therapists’ hours', () => {
   it('sets them from a day, keeps the earlier ones, and only for a while when asked', async () => {
     expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(0), hours: week('08:00', '18:00') })).toMatchObject({ saved: true });
     expect(await use('change_therapist_hours', { staffId, startsOn: dayAt(20), endsOn: dayAt(30), hours: week('10:00', '12:00') })).toMatchObject({ saved: true });
-    expect((await hours()).map((s) => [s.startsOn, s.endsOn, s.blocks[0]!.start])).toEqual([
+    expect((await hours()).map((s) => [s.startsOn, s.endsOn, s.blocks.find((b) => b.weekday === weekday)!.start])).toEqual([
       [dayAt(0), dayAt(19), '08:00'],
       [dayAt(20), dayAt(30), '10:00'],
       [dayAt(31), null, '08:00'],

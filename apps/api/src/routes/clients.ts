@@ -23,6 +23,8 @@ import {
   type ClientFlags,
   clientLastDayUpdateSchema,
   clientStartDateUpdateSchema,
+  clientDateOfBirthUpdateSchema,
+  ageText,
   clientPriceGroupUpdateSchema,
   clientServicesUpdateSchema,
   clientsExportSchema,
@@ -107,6 +109,7 @@ interface ClientRow {
   care_status: CareStatus;
   last_day: string | null;
   start_date: string | null;
+  date_of_birth: string | null;
   gender: Gender | null;
   services: LinkedService[];
   price_group: PriceGroupRef | null;
@@ -253,6 +256,7 @@ function clientFieldMap(timeZone: string, on: MissingOn, canPlan: boolean): SqlF
     dyad: enumField("coalesce(c.dyad, 'not_set')", [...DYAD_SETTINGS, 'not_set']),
     sessionDays: enumField("coalesce(c.session_days, 'not_set')", [...SESSION_DAYS, 'not_set']),
     startDate: { kind: 'date', expr: 'c.start_date' },
+    dateOfBirth: { kind: 'date', expr: 'c.date_of_birth' },
     goal: setField(hasGoalSql(today)),
     standing: setField(hasStandingSql(today)),
     availability: setField(hasAvailabilitySql(today)),
@@ -418,6 +422,11 @@ function sortSql(sort: ClientSort | undefined, canPlan: boolean, on: MissingOn):
       return `cardinality(${missingListSql(missingKeys(canPlan), on)}) ${dir}, lower(c.name) ASC, c.id ASC`;
     case 'gender':
       return `c.gender ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'dateOfBirth':
+      return `c.date_of_birth ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
+    case 'age':
+      // The youngest was born last.
+      return `c.date_of_birth ${dir === 'ASC' ? 'DESC' : 'ASC'} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'startDate':
       return `c.start_date ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'goal':
@@ -445,7 +454,7 @@ const SESS_LATERAL = `
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
 const clientColumns = (canPlan: boolean, on: MissingOn) => `
   c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
-  to_char(c.start_date, 'YYYY-MM-DD') AS start_date, c.gender,
+  to_char(c.start_date, 'YYYY-MM-DD') AS start_date, to_char(c.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, c.gender,
   ${linkedServicesJson('client', 'c.id')} AS services,
   (SELECT json_build_object('id', g.id, 'name', g.name, 'kind', g.kind) FROM price_groups g WHERE g.id = c.price_group_id) AS price_group,
   c.rate_match,
@@ -474,6 +483,7 @@ const toClient = (r: ClientRow) => ({
   careStatus: r.care_status,
   lastDay: r.last_day,
   startDate: r.start_date,
+  dateOfBirth: r.date_of_birth,
   gender: r.gender,
   services: r.services,
   priceGroup: r.price_group,
@@ -601,6 +611,12 @@ function clientExportColumns(keys: readonly ClientExportColumn[], hasArchived: b
         break;
       case 'gender':
         cols.push({ header: 'Gender', width: 12, cell: (r) => textCell(r.gender ? GENDER_LABELS[r.gender] : NOT_SET) });
+        break;
+      case 'dateOfBirth':
+        cols.push({ header: 'Date of birth', width: 14, cell: (r) => textCell(r.date_of_birth ?? NOT_SET) });
+        break;
+      case 'age':
+        cols.push({ header: 'Age', width: 12, cell: (r) => textCell(ageText(r.date_of_birth, clinicToday(timeZone)) ?? NOT_SET) });
         break;
       case 'startDate':
         cols.push({ header: 'Start date', width: 14, cell: (r) => textCell(r.start_date ?? NOT_SET) });
@@ -1437,6 +1453,27 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         entityType: 'clients',
         entityId: id,
         metadata: { changed: ['startDate'] },
+      });
+    });
+    return loadDetail(id, req);
+  });
+
+  /** Set or clear the client's date of birth. The age is worked out from it, so it's the only thing kept. */
+  app.put('/api/clients/:id/date-of-birth', { preHandler: requirePermission(db, 'clients.edit') }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const { dateOfBirth } = clientDateOfBirthUpdateSchema.parse(req.body);
+    const current = await loadDetail(id, req);
+    if (current.dateOfBirth === dateOfBirth) return current;
+    if (dateOfBirth && dateOfBirth > clinicToday(config.timeZone)) throw new HttpError(400, 'bad_dates', 'The date of birth can’t be in the future.');
+    await withTransaction(db, async (tx) => {
+      await tx.query(`UPDATE clients SET date_of_birth = $2::date WHERE id = $1`, [id, dateOfBirth]);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'client.updated',
+        outcome: 'success',
+        entityType: 'clients',
+        entityId: id,
+        metadata: { changed: ['dateOfBirth'] },
       });
     });
     return loadDetail(id, req);

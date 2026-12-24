@@ -7,7 +7,7 @@ It is written by fixed rules, never by AI: every sentence is a fact on the profi
 
 | Line | Client | Therapist |
 |---|---|---|
-| Who they are | status, start date, last day if passed, services, paused services | job title, time at the clinic, experience, services, booking status, status note |
+| Who they are | status, start date, age (current clients), last day if passed, services, paused services | job title, time at the clinic, experience, services, booking status, status note |
 | Usual week / Working hours | recurring sessions, days said together (`schedule.plan`) | the schedule in effect today, and when it changes |
 | This week | sessions and hours, each weekly goal, the next session going ahead | sessions and hours against the weekly goal, today's, cancelled ones |
 | Clients | – | regular clients, and those being handed over (`schedule.plan`) |
