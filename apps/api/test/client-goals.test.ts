@@ -82,6 +82,7 @@ describe('client goals (agreed schedule)', () => {
       genderBlockedStaffIds: [],
       availability: [],
       serviceStaff: [],
+      missing: { therapistServiceIds: expect.toSatisfy((x: string[]) => x.length === 2 && x.includes(ot) && x.includes(speech)), locationStandingIds: [], roomStandingIds: [] },
       services: [
         { id: ot, name: 'OT - Clinic' },
         { id: speech, name: 'Speech Therapy' },

@@ -43,11 +43,14 @@ What scheduling needs to know about a client and nobody has filled in, in one li
 | Start date | not set and they haven't had a session yet |
 | Weekly goal, Recurring sessions, Client availability | none that is running or starts later (`schedule.plan`) |
 | Replacement therapist | the only therapist kept for a service has left and nobody takes over (`schedule.plan`); on Overview it is a red issue of its own, see [caseload](../caseload/README.md) |
+| Therapist for a service | a service they take has nobody under Therapists who is still here (`schedule.plan`). Not asked for the assistant's service and fees, nor when a kept therapist left: that is Replacement therapist |
+| Recurring session location, Recurring session room | a recurring session that hasn't ended has none (`schedule.plan`). Not asked for in-home, online, community and school services (read from the service's name with the name rules) or the assistant's; a room isn't asked for at a location with no rooms |
 | Service location | "Different locations per service" is on and a service has none (`schedule.plan`) |
 
 - Nothing counts as missing for clients who stopped service or are archived in Clockify.
 - **Clients page:** the Missing info column (count and names; sorts by how many), a "N missing" badge on cards, and the **Missing info** filter (any of the ticked things; "is empty" in Advanced means nothing is missing).
 - **Profile, Overview tab:** the **Missing information** card lists each item with why it matters. Clicking one opens its tab and the pop-up to add it, or focuses the field (`openFill` in `apps/web/src/components/missing-info.tsx` finds the control marked `data-fill="<item>"`). An item someone can't change is shown without the link.
+- `missing` on the agreed schedule says which services and recurring sessions they are, by the same rules (`loadAgreedMissing`), for the services table, the recurring session cards and the Summary.
 - Which things count is clinic policy, kept in code for now; it could become a setting.
 
 ### Client profile (`/clients/profile`)

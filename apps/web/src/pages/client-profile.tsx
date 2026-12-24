@@ -180,10 +180,13 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     const header = phone ? 'details' : tab;
     const tabs: Record<ClientMissing, ClientProfileTab> = {
       services: canPlan ? 'agreed' : 'services',
+      serviceTherapist: 'agreed',
       therapistLeft: 'overview',
       serviceLocation: 'agreed',
       goal: 'agreed',
       standing: 'agreed',
+      standingLocation: 'agreed',
+      standingRoom: 'agreed',
       availability: 'availability',
       dyad: 'preferences',
       sessionDays: 'preferences',

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ClientDetail, ClientsFacetsResponse, ClientsResponse } from '@vitalhis/shared';
+import type { AgreedSchedule, ClientDetail, ClientsFacetsResponse, ClientsResponse } from '@vitalhis/shared';
 import { clinicToday } from '../src/lib/clinic-time.ts';
 import { createUser } from '../src/users/create.ts';
 import { setup, signIn, type TestCtx } from './helpers.ts';
@@ -13,6 +13,7 @@ const h: Record<string, Record<string, string>> = {};
 const id: Record<string, string> = {};
 let ot: string;
 let staffId: string;
+let leftId: string;
 
 const req = (method: 'GET' | 'POST' | 'PUT', url: string, headers: Record<string, string>, payload?: unknown) =>
   t.app.inject({ method, url, headers, ...(payload !== undefined ? { payload: payload as object } : {}) });
@@ -36,6 +37,10 @@ beforeAll(async () => {
   const one = async (sql: string, params: unknown[]) => (await t.db.query<{ id: string }>(sql, params)).rows[0]!.id;
   ot = await one(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'OT - Clinic', 'client') RETURNING id`, [WS]);
   staffId = await one(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at) VALUES ($1, 'u1', 'Therapist One', now()) RETURNING id`, [WS]);
+  leftId = await one(`INSERT INTO staff (workspace_id, clockify_user_id, name, name_seen_at, active) VALUES ($1, 'u2', 'Therapist Two', now(), false) RETURNING id`, [WS]);
+  const clinic = await one(`INSERT INTO locations (name, clockify_value) VALUES ('Main', 'Main Clinic') RETURNING id`, []);
+  await one(`INSERT INTO locations (name, clockify_value) VALUES ('Annex', 'Annex') RETURNING id`, []);
+  await one(`INSERT INTO rooms (location_id, name, clockify_value, capacity) VALUES ($1, 'Room 1', 'Room 1', 1) RETURNING id`, [clinic]);
   for (const [name, status] of [['Full', 'active'], ['Empty', 'active'], ['Ended', 'active'], ['Stopped', 'discharged']] as const)
     id[name] = await one(`INSERT INTO clients (workspace_id, clockify_project_id, name, care_status) VALUES ($1, $2, $2, $3) RETURNING id`, [WS, name, status]);
 
@@ -48,9 +53,10 @@ beforeAll(async () => {
     await t.db.query(`INSERT INTO client_contacts (client_id, name, email) VALUES ($1, 'Parent', $2)`, [c, end ? null : 'parent@example.test']);
     await t.db.query(`INSERT INTO client_goals (client_id, service_id, unit, amount, starts_on, ends_on) VALUES ($1, $2, 'hours', 6, '2020-01-01', $3)`, [c, ot, end]);
     await t.db.query(
-      `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on, ends_on) SELECT $1, $2, $3, d, '09:00', 60, '2020-01-01', $4 FROM unnest(ARRAY[1, 3]) d`,
+      `INSERT INTO standing_sessions (client_id, service_id, staff_id, weekday, start_time, minutes, starts_on, ends_on, location, room) SELECT $1, $2, $3, d, '09:00', 60, '2020-01-01', $4, 'Main Clinic', 'Room 1' FROM unnest(ARRAY[1, 3]) d`,
       [c, ot, staffId, end],
     );
+    await t.db.query(`INSERT INTO client_service_staff (client_id, service_id, staff_id, ends_on) VALUES ($1, $2, $3, $4)`, [c, ot, staffId, end]);
     await t.db.query(`INSERT INTO client_availability (client_id, weekday, start_time, end_time, starts_on, ends_on) SELECT $1, d, '09:00', '12:00', '2020-01-01', $2 FROM unnest(ARRAY[5, 1]) d`, [c, end]);
   }
 });
@@ -85,6 +91,60 @@ describe('missing information on clients', () => {
     expect(await missing('Full')).toEqual(['serviceLocation']);
     expect(await missing('Full', 'accountant')).toEqual([]);
     await t.db.query(`UPDATE clients SET per_service_locations = false WHERE id = $1`, [id.Full]);
+  });
+
+  /** What the agreed schedule says is missing, beside the profile's list. */
+  const plan = async (name: string) => ((await req('GET', `/api/clients/${id[name]}/agreed-schedule`, h.owner!)).json() as AgreedSchedule).missing;
+  const NONE = { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] };
+
+  it('asks for the location and room of a recurring session', async () => {
+    const { rows } = await t.db.query<{ id: string }>(`SELECT id FROM standing_sessions WHERE client_id = $1 ORDER BY weekday`, [id.Full]);
+    const first = rows[0]!.id;
+    const place = (location: string | null, room: string | null) => t.db.query(`UPDATE standing_sessions SET location = $2, room = $3 WHERE id = $1`, [first, location, room]);
+    expect(await plan('Full')).toEqual(NONE);
+    await place(null, null);
+    expect(await missing('Full')).toEqual(['standingLocation', 'standingRoom']);
+    expect(await plan('Full')).toEqual({ ...NONE, locationStandingIds: [first], roomStandingIds: [first] });
+    expect(await names('missing', 'is', ['standingLocation'])).toEqual(['Full']);
+    expect(await missing('Full', 'accountant')).toEqual([]);
+    await place('Main Clinic', null);
+    expect(await missing('Full')).toEqual(['standingRoom']);
+    // A location with no rooms to pick from.
+    await place('Annex', null);
+    expect(await missing('Full')).toEqual([]);
+    // Ended ones don't count.
+    await place(null, null);
+    await t.db.query(`UPDATE standing_sessions SET ends_on = '2020-02-01' WHERE id = $1`, [first]);
+    expect(await missing('Full')).toEqual([]);
+    await t.db.query(`UPDATE standing_sessions SET ends_on = NULL WHERE id = $1`, [first]);
+    // In-home and online sessions have no clinic room, and the assistant goes where the session is.
+    for (const name of ['OT - In home', 'OT - Online', 'Therapy Assistance']) {
+      await t.db.query(`UPDATE services SET name = $2 WHERE id = $1`, [ot, name]);
+      expect(await missing('Full'), name).toEqual([]);
+    }
+    await t.db.query(`UPDATE services SET name = 'OT - Clinic' WHERE id = $1`, [ot]);
+    await place('Main Clinic', 'Room 1');
+  });
+
+  it('asks for a therapist for each service they take', async () => {
+    const set = (staff: string, keep: boolean, endsOn: string | null = null) =>
+      t.db.query(`UPDATE client_service_staff SET staff_id = $2, keep = $3, ends_on = $4 WHERE client_id = $1`, [id.Full, staff, keep, endsOn]);
+    await set(staffId, false, '2020-02-01');
+    expect(await missing('Full')).toEqual(['serviceTherapist']);
+    expect(await plan('Full')).toEqual({ ...NONE, therapistServiceIds: [ot] });
+    expect(await missing('Full', 'accountant')).toEqual([]);
+    // A preferred one who left is nobody; a kept one who left needs a replacement, and isn't asked for twice.
+    await set(leftId, false);
+    expect(await missing('Full')).toEqual(['serviceTherapist']);
+    await set(leftId, true);
+    expect(await missing('Full')).toEqual(['therapistLeft']);
+    // The assistant's service has no therapist of its own.
+    await set(staffId, false, '2020-02-01');
+    await t.db.query(`UPDATE services SET name = 'Therapy Assistance' WHERE id = $1`, [ot]);
+    expect(await missing('Full')).toEqual([]);
+    await t.db.query(`UPDATE services SET name = 'OT - Clinic' WHERE id = $1`, [ot]);
+    await set(staffId, false);
+    expect(await missing('Full')).toEqual([]);
   });
 
   it('drops an item once it is saved', async () => {

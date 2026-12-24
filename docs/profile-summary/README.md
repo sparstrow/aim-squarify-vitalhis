@@ -12,7 +12,7 @@ It is written by fixed rules, never by AI: every sentence is a fact on the profi
 | This week | sessions and hours, each weekly goal, the next session going ahead | sessions and hours against the weekly goal, today's, cancelled ones |
 | Clients | – | regular clients, and those being handed over (`schedule.plan`) |
 | Coming up | time off, therapists starting or stopping, services ending, last day | time off (and whether it's approved), last day |
-| Needs a look | a therapist who left, appointments with warnings, recurring sessions to check, services to review, missing information | clients still needing someone else, warnings, time off sessions to decide, new hours waiting, services to review, missing information |
+| Needs a look | a therapist who left, appointments with warnings, recurring sessions to check, services to review, services with no therapist picked (named), recurring sessions with no location or room (how many), other missing information | clients still needing someone else, warnings, time off sessions to decide, new hours waiting, services to review, missing information |
 | Keep in mind | notice before a change, only these therapists, therapists to avoid, siblings, session days, dyad | clients to avoid (`clients.read`), one location a day |
 | Latest note | the newest valid note, as written | the same |
 

@@ -191,7 +191,7 @@ export function StandingList({
   const current = schedule.standing.filter((s) => !isPast(s, on));
   const past = schedule.standing.filter((s) => isPast(s, on));
   const card = (s: StandingSession) => (
-    <StandingCard key={s.id} s={s} onEdit={() => onEdit(s)} onDelete={() => onDelete(s)} deleting={deletingId === s.id} today={on} />
+    <StandingCard key={s.id} s={s} onEdit={() => onEdit(s)} onDelete={() => onDelete(s)} deleting={deletingId === s.id} today={on} noLocation={schedule.missing.locationStandingIds.includes(s.id)} noRoom={schedule.missing.roomStandingIds.includes(s.id)} />
   );
   return (
     <div className="space-y-2">
@@ -220,12 +220,17 @@ function StandingCard({
   onDelete,
   deleting,
   today,
+  noLocation,
+  noRoom,
 }: {
   s: StandingSession;
   onEdit: () => void;
   onDelete: () => void;
   deleting: boolean;
   today: string;
+  /** Missing information (client-missing.ts). */
+  noLocation: boolean;
+  noRoom: boolean;
 }) {
   const place = [s.location, s.room].filter(Boolean).join(' · ');
   const notes = s.warnings.filter(isWarningNote);
@@ -244,6 +249,7 @@ function StandingCard({
             <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="ml-1 align-middle" />
           </p>
           {place && <p className="text-xs text-muted-foreground">{place}</p>}
+          {(noLocation || noRoom) && <p className="text-xs text-muted-foreground italic">{noLocation ? (noRoom ? 'No location or room yet' : 'No location yet') : 'No room yet'}</p>}
           {dates && <p className="text-xs text-muted-foreground">{dates}</p>}
           {problems.map((w, i) => (
             <p key={i} className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
@@ -258,7 +264,7 @@ function StandingCard({
           ))}
         </div>
         <div className="flex shrink-0 gap-1">
-          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${dayName(s.weekday)} recurring session`}>
+          <Button variant="ghost" size="icon" className="size-8" data-fill={[noLocation && 'standingLocation', noRoom && 'standingRoom'].filter(Boolean).join(' ') || undefined} onClick={onEdit} aria-label={`Edit the ${dayName(s.weekday)} recurring session`}>
             <Pencil aria-hidden="true" />
           </Button>
           <Button

@@ -55,7 +55,7 @@ export const GUIDES: Guide[] = [
     title: 'Find what’s missing on clients and fill it in',
     summary:
       'Scheduling works better the more it knows about a client. The Clients table shows what is filled in, what says “Not set”, and how much is missing for each client. Open a client and Overview lists what’s missing; click an item to go straight to where it’s filled in.',
-    who: 'Anyone who can read clients. Filling things in needs “Edit clients”; weekly goals, recurring sessions, availability and service locations need schedule planning access.',
+    who: 'Anyone who can read clients. Filling things in needs “Edit clients”; therapists for services, weekly goals, recurring sessions, availability and service locations need schedule planning access.',
     steps: [
       {
         text: 'Open Clients and switch to List. Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
@@ -86,8 +86,11 @@ export const GUIDES: Guide[] = [
       { when: 'A parent is saved without an email', shows: 'Parent email is missing. Clicking it opens that parent to add the address.' },
       { when: 'The client has no services', shows: 'Weekly goal and Recurring sessions say “Add a service first.”' },
       { when: 'Different locations per service is on and one has no location', shows: 'Service location is missing.' },
+      { when: 'A service they take has no therapist picked', shows: '“Therapist for a service” is missing. Clicking it opens that service to pick one. The Summary names each service.' },
+      { when: 'A recurring session has no location or no room', shows: '“Recurring session location” or “Recurring session room” is missing. Clicking it opens that session. Its card says “No location yet” or “No room yet”, and the Summary says how many.' },
+      { when: 'The session is in-home, online, in the community or at school, or its location has no rooms', shows: 'No room is asked for. Sessions away from the clinic aren’t asked for a location either.' },
       { when: 'The only therapist for a service has left', shows: '“Replacement therapist” is missing, and Overview shows a red issue at the top with Choose who takes over.' },
-      { when: 'You can’t plan schedules', shows: 'No Weekly goal, Recurring sessions or Client availability columns, and they aren’t in the list of what’s missing.' },
+      { when: 'You can’t plan schedules', shows: 'No Weekly goal, Recurring sessions or Client availability columns. Those, therapists for services and recurring session places aren’t in the list of what’s missing.' },
       { when: 'You open a saved view made before these columns', shows: 'Only the columns saved in it. Tick the new ones under Display and save the view again.' },
     ],
   },

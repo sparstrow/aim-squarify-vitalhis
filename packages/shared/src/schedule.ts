@@ -360,6 +360,16 @@ export const standingSessionInputSchema = z
   .refine((s) => !s.room || !!s.location, { message: 'Pick a location for the room', path: ['room'] });
 export type StandingSessionInput = z.input<typeof standingSessionInputSchema>;
 
+/** What's behind the missing items on the agreed schedule (client-missing.ts): which services and recurring sessions. */
+export const agreedMissingSchema = z.object({
+  /** Services they take with no therapist picked. */
+  therapistServiceIds: z.array(z.string().uuid()),
+  /** Recurring sessions with no location, and with no room. */
+  locationStandingIds: z.array(z.string().uuid()),
+  roomStandingIds: z.array(z.string().uuid()),
+});
+export type AgreedMissing = z.infer<typeof agreedMissingSchema>;
+
 /** GET /api/clients/:id/agreed-schedule. */
 export const agreedScheduleSchema = z.object({
   /** Client flag: remind the user to tell the family before changing a session. */
@@ -402,6 +412,7 @@ export const agreedScheduleSchema = z.object({
   availability: z.array(clientAvailabilitySchema),
   /** Preferred and kept therapists, per service. */
   serviceStaff: z.array(clientServiceStaffSchema),
+  missing: agreedMissingSchema,
 });
 export type AgreedSchedule = z.infer<typeof agreedScheduleSchema>;
 
