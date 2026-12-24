@@ -108,6 +108,18 @@ describe('standing sessions page', () => {
     expect(JSON.stringify(await audits('standing_sessions.viewed'))).not.toMatch(/"two"|"ann"|Client One|Client Two/i);
   });
 
+  it('lists one therapist’s or one client’s, for their profile', async () => {
+    const mine = await query({ staffId: ann, tab: 'all' });
+    expect(mine.rows.map((r) => r.id)).toEqual([mon, ended]);
+    expect(mine.tabCounts).toEqual({ current: 1, to_check: 0, ended: 1, all: 2 });
+    expect(mine.facets.staff).toBeDefined();
+    expect((await audits('standing_sessions.viewed')).at(-1)).toMatchObject({ staffId: ann, count: 2 });
+    expect((await query({ clientId: c2, tab: 'all' })).rows.map((r) => r.id)).toEqual([tue, ended]);
+    // With a filter too: its values are bound after the person.
+    expect((await query({ staffId: ann, tab: 'all', filter: { match: 'all', items: [{ field: 'weekday', op: 'is', values: ['1'] }] } })).rows.map((r) => r.id)).toEqual([mon]);
+    expect((await post('query', { staffId: ann }, 'staff')).statusCode).toBe(403);
+  });
+
   it('gives the clients and therapists to pick from', async () => {
     const res = await t.app.inject({ method: 'GET', url: '/api/standing-sessions/options', headers: h.scheduler! });
     const body = res.json() as StandingOptions;

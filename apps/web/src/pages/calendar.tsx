@@ -27,6 +27,8 @@ import { setShownScheduleDay } from '@/lib/profile-list';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { useCan, useCanAny } from '@/lib/session';
 import { useNameRules } from '@/lib/clinic-settings';
+import { RecurringWeek } from '@/components/schedule/person-recurring';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftsFor, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftPerson, type DraftSheetState } from '@/components/schedule/draft-week';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
@@ -151,6 +153,26 @@ function ViewSwitch({ view, onChange }: { view: ScheduleView; onChange: (v: Sche
   );
 }
 
+/** A profile's Schedule tab, with schedule.plan: what is booked, or their usual week. */
+function ShowingSelect({ recurring, onChange }: { recurring: boolean; onChange: (recurring: boolean) => void }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Select value={recurring ? 'recurring' : 'booked'} onValueChange={(v) => onChange(v === 'recurring')}>
+        <SelectTrigger size="sm" className="h-8 text-xs" aria-label="What the calendar shows">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="booked">Booked sessions</SelectItem>
+          <SelectItem value="recurring">Recurring sessions</SelectItem>
+        </SelectContent>
+      </Select>
+      <HelpTarget help={CALENDAR_HELP.showing} label="what the calendar shows">
+        {null}
+      </HelpTarget>
+    </span>
+  );
+}
+
 /** Grey blocks while the first range loads. */
 function ScheduleSkeleton() {
   return (
@@ -176,7 +198,8 @@ export function SchedulePage() {
  * The Schedule body: toolbar, summary and the chosen view. With `staffId` or `clientId` (the Schedule
  * tab of a profile; a client's sessions are filtered in the browser) it shows only that person's
  * sessions, the Day view is a single column, and with `schedule.plan` the Draft switch adds their
- * sessions of the week's draft to the Day and Week views.
+ * sessions of the week's draft to the Day and Week views, and the Recurring sessions choice shows
+ * their usual week instead.
  */
 export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffId?: string; clientId?: string; lastDay?: string | null }) {
   const allowed = useCanAny(APPOINTMENT_READ_PERMISSIONS);
@@ -192,6 +215,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   const searchRef = useRef<HTMLInputElement>(null);
   const single = !!staffId || !!clientId;
   const phone = usePhone();
+  const canPlan = useCan('schedule.plan');
+  const [showRecurring, setShowRecurring] = useState(false);
   useEffect(() => {
     if (!single) return;
     setShownScheduleDay(dayKey(date));
@@ -218,7 +243,8 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
 
   // Draft mode on a profile (schedule.plan): this person's part of the week's draft.
   const rules = useNameRules();
-  const canDraft = useCan('schedule.plan') && single && !data?.own;
+  const canDraft = canPlan && single && !data?.own;
+  const recurring = canDraft && showRecurring;
   const [draftMode, setDraftMode] = useDraftMode();
   const [onlyDrafts, setOnlyDrafts] = useState(false);
   const [onlyCheck, setOnlyCheck] = useState(false);
@@ -272,7 +298,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
       onFocusSearch: () => searchRef.current?.focus(),
       views: { d: () => setView('day'), w: () => setView('week'), m: () => setView('month'), a: () => setView('agenda') },
     },
-    allowed,
+    allowed && !recurring,
   );
 
   const sessions = useMemo(() => scoped.filter((s) => matchesFilters(s, filters) && matchesSearch(s, search.trim())), [scoped, filters, search]);
@@ -289,6 +315,16 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
   };
 
   if (!allowed) return <NoAccess />;
+
+  if (recurring) {
+    return (
+      <RecurringWeek
+        person={staffId ? { staffId } : { clientId: clientId! }}
+        disciplines={disciplines}
+        head={<ShowingSelect recurring onChange={setShowRecurring} />}
+      />
+    );
+  }
 
   const closed = data?.closed ?? [];
   const dayColumn = (d: Date): TimeColumn => {
@@ -411,6 +447,7 @@ export function ScheduleCalendar({ staffId, clientId, lastDay = null }: { staffI
           searchRef={searchRef}
         >
           <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2 md:contents">
+            {canDraft && <ShowingSelect recurring={false} onChange={setShowRecurring} />}
             <FilterPopover data={data} filters={filters} onChange={setFilters} />
             {canDraft && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
             <ViewSwitch view={view} onChange={setView} />

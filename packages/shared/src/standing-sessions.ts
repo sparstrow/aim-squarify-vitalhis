@@ -33,6 +33,9 @@ export type StandingSort = z.infer<typeof standingSortSchema>;
 export const standingQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   tab: z.enum(STANDING_TABS).default('current'),
+  /** One therapist's or one client's, for their profile. */
+  staffId: z.string().uuid().optional(),
+  clientId: z.string().uuid().optional(),
   filter: standingFilterSchema.optional(),
   groupBy: z.enum(STANDING_GROUP_BY).default('none'),
   sort: standingSortSchema.optional(),

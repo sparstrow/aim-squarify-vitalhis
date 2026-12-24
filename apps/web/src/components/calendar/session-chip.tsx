@@ -28,6 +28,7 @@ export function describeSession(s: CalendarSession): string {
     s.insteadOf?.kind === 'move' || (s.insteadOf && !s.insteadOf.sameTime) ? insteadText(s.insteadOf, s.startAt) : null,
     s.type === 'coverage' ? typeText(s) : null,
     s.recurring ? MARK_TEXT[s.recurring] : null,
+    s.note,
   ]
     .filter(Boolean)
     .join(', ');
@@ -80,6 +81,7 @@ export function SessionChip({
         ...(s.genderRule ? [GENDER_RULE_TEXT] : []),
         ...(conflict ? [conflictText(conflict)] : []),
         ...(liveSetting ? [wrongSettingText(liveSetting)] : []),
+        ...(s.warnings ?? []),
       ];
   const base = s.draft ? `Draft: ${describeSession(s)}` : describeSession(s);
   const label = issues.length ? `${base}. ${issues.join('. ')}` : base;
@@ -127,7 +129,7 @@ export function SessionChip({
       </span>
     ) : null;
   // What was decided, or whose session this one stands in for.
-  const more = off ? outcomeText(off, s.startAt) : s.insteadOf ? insteadText(s.insteadOf, s.startAt) : covers && s.coveringFor ? `For ${s.coveringFor.name}` : null;
+  const more = off ? outcomeText(off, s.startAt) : s.insteadOf ? insteadText(s.insteadOf, s.startAt) : covers && s.coveringFor ? `For ${s.coveringFor.name}` : (s.note ?? null);
   return (
     <button
       type="button"

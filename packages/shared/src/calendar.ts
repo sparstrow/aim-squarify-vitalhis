@@ -77,8 +77,10 @@ export const calendarSessionSchema = z.object({
   ...timeOffFields,
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
-  /** Draft sessions only: why it needs a look, as text (set in the browser). */
+  /** Draft and recurring sessions: why it needs a look, as text (set in the browser). */
   warnings: z.array(z.string()).optional(),
+  /** Set in the browser only: one more line on the card, such as a recurring session's From and Until. */
+  note: z.string().optional(),
 });
 export type CalendarSession = z.infer<typeof calendarSessionSchema>;
 
