@@ -96,6 +96,8 @@ export async function checkProgram(
   programId: string,
   location: string | null,
   canSeeBilling: boolean,
+  /** `from`: only days from this date. `gone`: Clockify ids to look past, as if they were deleted. */
+  opts: { from?: string | null; gone?: readonly string[] } = {},
 ): Promise<ProgramCheckResult> {
   const staffWarnings = new Map<string, ProgramWarning[]>();
   const clientWarnings = new Map<string, ProgramWarning[]>();
@@ -105,9 +107,9 @@ export async function checkProgram(
             (d.on_date + d.start_time) AT TIME ZONE $2 AS start_at,
             ((d.on_date + d.start_time) AT TIME ZONE $2) + make_interval(mins => d.minutes) AS end_at
        FROM program_days d
-      WHERE d.program_id = $1 AND d.deleted_at IS NULL
+      WHERE d.program_id = $1 AND d.deleted_at IS NULL AND ($3::date IS NULL OR d.on_date >= $3::date)
       ORDER BY d.on_date, d.start_time, d.id`,
-    [programId, timeZone],
+    [programId, timeZone, opts.from ?? null],
   );
   if (!days.length) return { staffWarnings, clientWarnings };
 
@@ -149,6 +151,7 @@ export async function checkProgram(
   // Exclude all Clockify entries linked to this program so they never count against it.
   const ignoreEntryIds = [
     ...new Set([
+      ...(opts.gone ?? []),
       ...staffRows.flatMap((r) => (r.clockify_entry_id ? [r.clockify_entry_id] : [])),
       ...clientRows.flatMap((r) => (r.clockify_entry_id ? [r.clockify_entry_id] : [])),
     ]),

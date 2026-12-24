@@ -49,7 +49,7 @@ export function DaysCard({
     <Card>
       <CardHeader className="max-md:px-4">
         <CardTitle>
-          <HelpTarget help={PROGRAMS_HELP.daysAndTherapists}>Days and therapists</HelpTarget>
+          {detail.weekly ? <HelpTarget help={PROGRAMS_HELP.comingDates}>Coming dates</HelpTarget> : <HelpTarget help={PROGRAMS_HELP.daysAndTherapists}>Days and therapists</HelpTarget>}
         </CardTitle>
         <CardAction>
           <Button type="button" size="sm" variant="outline" onClick={() => setAddOpen(true)} disabled={days.length >= PROGRAM_DAYS_MAX}>
@@ -62,7 +62,7 @@ export function DaysCard({
       <CardContent className="max-md:px-4">
         {sortedDays.length === 0 ? (
           <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            No days yet. Click <span className="font-medium text-foreground">Add days</span> to pick dates and times.
+            {detail.weekly ? 'No coming dates.' : 'No days yet.'} Click <span className="font-medium text-foreground">Add days</span> to pick {detail.weekly ? 'an extra date' : 'dates and times'}.
           </div>
         ) : compact ? (
           <ul className="space-y-3" aria-label="Program days">

@@ -5,7 +5,7 @@
 
 | Job id | Name | What it does | Schedule kind | Default |
 |---|---|---|---|---|
-| `auto_sessions` | Make sessions ahead | Creates each client's sessions in Clockify for the coming weeks from their recurring sessions (`lib/auto-sessions.ts`) | weekly | Sunday 01:00, **off** |
+| `auto_sessions` | Make sessions ahead | Creates each client's sessions in Clockify for the coming weeks from their recurring sessions, and the coming dates of [weekly groups](../programs/README.md) (`lib/auto-sessions.ts`, `lib/program-weeks.ts`) | weekly | Sunday 01:00, **off** |
 | `clockify_sync` | Clockify sync | Reads sessions, clients and staff from Clockify | every 5/15/30/60 min | every 15 min, on |
 | `last_days` | Last days | Staff and clients past their last day: set inactive, accounts off, notify | daily | 00:05, on |
 
@@ -20,7 +20,7 @@ Migration `0069_jobs.sql`:
 - `job_settings (job PK, enabled, schedule jsonb, updated_by, updated_at)`: seeded for `last_days` and `auto_sessions`.
 - `job_runs (id, job, started_at, finished_at, outcome 'success'|'failed'|'skipped', counts jsonb, error_code, triggered_by)`, indexed on `(job, started_at DESC)`. Counts only, never names; a failure stores a short code, never a message. `triggered_by` is set for Run now.
 
-Each run's counts: last days `{staff, clients}`; sync `{workspaces, fetched, inserted, updated, removed, failedWorkspaces}`; make sessions ahead the `AutoSessionsResult` (`weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff`).
+Each run's counts: last days `{staff, clients}`; sync `{workspaces, fetched, inserted, updated, removed, failedWorkspaces}`; make sessions ahead the `AutoSessionsResult` (`weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff`, and `groupDates` when dates were added to weekly groups).
 
 ## API
 - `GET /api/jobs`: each job's `enabled`, `schedule`, allowed `kinds`, `nextRunAt` (null when off or unavailable), `available`, `lastRun` and last 10 `runs`; plus `clockifyConnected`.

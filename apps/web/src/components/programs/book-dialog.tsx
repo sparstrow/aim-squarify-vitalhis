@@ -190,6 +190,10 @@ export function BookProgramDialog({
                 </div>
               )}
 
+              {detail.weekly && !detail.weekly.bookWeekly && (
+                <p className="text-xs text-muted-foreground">From now on, new dates of this group are booked by themselves when they’re added.</p>
+              )}
+
               {book.isError && (
                 <Alert variant="destructive">
                   <AlertTriangle aria-hidden="true" />

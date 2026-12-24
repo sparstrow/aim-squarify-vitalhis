@@ -17,6 +17,7 @@ import { genderBlockedSql } from './gender-rule.ts';
 import { coveredStaffSql, fetchTypeLabels, NO_TYPE_LABELS, sessionTypeSql, saveCoverage, type TypeLabels } from './session-type.ts';
 import { loadClosedDays } from './holidays.ts';
 import { during, inPlaceSql, loadApprovedOff, offOption } from './time-off-sessions.ts';
+import { runWeeklyPrograms } from './program-weeks.ts';
 import { loadClinicSettings, loadNameRules } from './clinic-settings.ts';
 import { fetchStatusOptions } from './session-status.ts';
 import type { StatusUndo } from './status-billing.ts';
@@ -623,6 +624,8 @@ export interface AutoSessionsResult {
   skippedWeeks: number;
   /** Clockify isn't configured: built and topped up only. */
   clockifyOff: boolean;
+  /** Dates added to programs that repeat every week (left out when none). Their sessions count in published, matched and failed. */
+  groupDates?: number;
 }
 
 const isoWeekday = (date: string) => {
@@ -700,6 +703,13 @@ export async function runAutoSessions(
       throw err;
     }
   }
+
+  // Programs that repeat every week: their coming dates, booked too once somebody has booked the group.
+  const groups = await runWeeklyPrograms(deps, ctx);
+  if (groups.dates) result.groupDates = groups.dates;
+  result.published += groups.created;
+  result.matched += groups.matched;
+  result.failed += groups.failed;
 
   result.withWarnings = await countWarnings(db, config, weekIds);
   return result;

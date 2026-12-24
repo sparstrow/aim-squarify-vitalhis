@@ -12,6 +12,7 @@ import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { migrate } from '../db/migrate.ts';
 import { createUser } from '../users/create.ts';
+import { addComingDates, loadWeekly } from '../lib/program-weeks.ts';
 import { seedChat } from './chat.ts';
 import { DEMO_WORKSPACE, demoEnv } from './env.ts';
 
@@ -573,6 +574,36 @@ for (const wd of [1, 2, 3, 4]) {
     }
   }
 }
+
+// A group that repeats every week: Mondays, led by Sam, with the same clients. Not booked yet.
+svc['Group Program'] = await one(`INSERT INTO services (workspace_id, name, kind, discipline_id) VALUES ($1, 'Group Program', 'client', NULL) RETURNING id`, [DEMO_WORKSPACE]);
+await q(`INSERT INTO price_group_rates (price_group_id, service_id, rate_cents, currency) VALUES ($1, $2, 0, 'CAD')`, [standard, svc['Group Program']]);
+const demoGroupsId = await one(
+  `INSERT INTO clients (workspace_id, clockify_project_id, name, price_group_id, rate_match, care_status) VALUES ($1, 'demoprojectgroups', 'Demo Groups', $2, 'template', 'active') RETURNING id`,
+  [DEMO_WORKSPACE, standard],
+);
+await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [demoGroupsId, svc['Group Program'], ownerId]);
+const groupStart = addDays(thisMonday, -21);
+const skillsId = await one(
+  `INSERT INTO programs (name, client_id, service_id, clockify_tag_id, clockify_tag_name, location, room, weekday, weekly_start, weekly_minutes, weekly_starts_on, lead_staff_id, created_by, updated_by)
+   VALUES ('School Skills Group', $1, $2, 'demotag5', 'Weekly group', 'Main Clinic', 'Gym', 1, '16:30', 60, $3, $4, $5, $5) RETURNING id`,
+  [demoGroupsId, svc['Group Program'], groupStart, staff['Sam Okafor']!.id, ownerId],
+);
+await addClientService('FW', 'Social Skills Group');
+for (const [c, billing] of [['DB', 'prepaid'], ['JW', 'prepaid'], ['FW', 'session']] as const) {
+  await q(`INSERT INTO program_clients (program_id, client_id, billing, staff_id, service_id, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`, [
+    skillsId, C(c).id, billing, billing === 'session' ? staff['Group Programs']!.id : null, billing === 'session' ? svc['Social Skills Group'] : null, ownerId,
+  ]);
+}
+for (let w = 0; w < 3; w++) {
+  const dayId = await one(
+    `INSERT INTO program_days (program_id, on_date, weekly_on, start_time, minutes, created_by, updated_by) VALUES ($1, $2, $2, '16:30', 60, $3, $3) RETURNING id`,
+    [skillsId, addDays(groupStart, 7 * w), ownerId],
+  );
+  await q(`INSERT INTO program_day_staff (day_id, staff_id, created_by, updated_by) VALUES ($1, $2, $3, $3) RETURNING id`, [dayId, staff['Sam Okafor']!.id, ownerId]);
+  await q(`INSERT INTO program_day_clients (day_id, program_client_id, staff_id, service_id, created_by, updated_by) SELECT $1, id, staff_id, service_id, $3, $3 FROM program_clients WHERE program_id = $2 RETURNING id`, [dayId, skillsId, ownerId]);
+}
+await addComingDates(db, config, (await loadWeekly(db, skillsId))!, { actorUserId: ownerId });
 
 // ---------------------------------------------------------------- a session for a service not offered
 // Tess takes one in-home session, which isn't on her services.

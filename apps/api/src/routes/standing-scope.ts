@@ -31,6 +31,9 @@ import { HttpError } from '../lib/errors.ts';
 import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
+import { rawTags } from '../lib/clockify-entry.ts';
+import { followProgramRow } from '../lib/program-booking.ts';
+import { moveSessionRecords } from '../lib/session-records.ts';
 import { bookedOfEntry, loadBooked, relinkBooked } from '../lib/booked-series.ts';
 import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { loadSessionTypes, standingTherapist, type TypeLabels } from '../lib/session-type.ts';
@@ -58,7 +61,6 @@ import {
   type StandingRow,
 } from '../lib/standing-scope.ts';
 import type { EntryRow, Target } from './appointment-edit.ts';
-import { rawTags } from './appointment-edit.ts';
 
 /**
  * Changing a session that is one of a recurring series: made from a standing session, or booked with
@@ -283,7 +285,7 @@ export function createStandingScope(kit: EditKit) {
     const res = await bookSession({
       db,
       api: kit.clockify(),
-      req,
+      ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: config.clockify.workspaceIds,
       staff: { clockifyUserId: st.clockify_user_id, name: st.name },
@@ -303,6 +305,7 @@ export function createStandingScope(kit: EditKit) {
         // Keep the link first: from here the job must never make this session again.
         await db.query(`UPDATE draft_sessions SET clockify_entry_id = $2, staff_id = $3, updated_by = $4 WHERE clockify_entry_id = $1 AND deleted_at IS NULL`, [row.clockify_id, created.id, st.id, userId]);
         await relinkBooked(db, row.workspace_id, row.clockify_id, created.id);
+        await followProgramRow(db, userId, row.clockify_id, { clockifyId: created.id, staffId: st.id });
       },
       auditMetadata: { ...extra, replaces: row.id },
     });
@@ -311,11 +314,7 @@ export function createStandingScope(kit: EditKit) {
     // The new session takes the old one's place, so its notes go with it.
     await withTransaction(db, async (tx) => {
       await followReplacement(tx, row.id, res.id);
-      const { rowCount } = await tx.query(`UPDATE notes SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
-      if (rowCount) await writeAudit(tx, { ...auditContext(req), action: 'notes.moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: rowCount, from: row.id } });
-      // Cards of it in Team chat keep opening the right session.
-      const cards = await tx.query(`UPDATE chat_message_records SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
-      if (cards.rowCount) await writeAudit(tx, { ...auditContext(req), action: 'chat.records_moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: cards.rowCount, from: row.id } });
+      await moveSessionRecords(tx, auditContext(req), row.id, res.id);
     });
     const fresh = await kit.loadRow(res.id);
     let oldKept = false;

@@ -9,6 +9,8 @@ How far ahead is the clinic setting **Weeks of sessions ahead** (Settings, Sched
 3. **Publish:** weeks the job made, and weeks already published, get every unpublished session created in Clockify (warnings don't stop it, as with Publish week). A session already in Clockify with the same therapist, client and times is linked, not created twice. A failure leaves the session as a draft with its reason, and the next run tries again.
 4. **A week a person is planning** (status Draft, or Ready, not made by the job) is never published by the job. A draft is topped up; a ready week is left completely alone. Both count as "skipped".
 
+5. **Weekly groups:** programs that repeat every week get their coming dates in the same run, and are booked once somebody has booked the group by hand ([programs](../programs/README.md)). Their sessions count in published, linked and failed; `groupDates` is the number of dates added.
+
 What is left out of the sessions it makes:
 - clinic holidays ([holidays](../holidays/README.md)) and the client's time off ([client-time-off](../client-time-off/README.md));
 - a session already in Clockify at the same time (for example from a weekly series);
@@ -33,7 +35,7 @@ Sessions the job made stay linked to their recurring session (`draft_sessions.st
 The code is `apps/api/src/lib/auto-sessions.ts`: `createDraftWeek`, `topUpWeek` and `publishWeek` are shared with the routes `POST /api/schedule/weeks` and `POST /api/schedule/weeks/:weekStart/publish`, and `runAutoSessions` is what the scheduler calls.
 
 ## API
-No route of its own. `runAutoSessions({ db, config, clockify }, { triggeredBy })` returns `{ weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff }`; the scheduler and Run now button (Scheduled jobs) call it. The setting is read and changed with `GET`/`PUT /api/settings` as `autoSessionWeeks` (`users.manage`).
+No route of its own. `runAutoSessions({ db, config, clockify }, { triggeredBy })` returns `{ weeks, createdWeeks, added, published, matched, failed, withWarnings, skippedWeeks, clockifyOff, groupDates? }`; the scheduler and Run now button (Scheduled jobs) call it. The setting is read and changed with `GET`/`PUT /api/settings` as `autoSessionWeeks` (`users.manage`).
 
 Also for scoped changes: `GET /api/appointments/:id/series`, `PATCH` and `DELETE /api/appointments/:id` with `scope`, `POST /api/standing-sessions/made` and `apply-made` (see the two pages above).
 

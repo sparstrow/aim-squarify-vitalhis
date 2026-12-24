@@ -65,6 +65,7 @@ import { genderBlocked, genderBlockedStaff, isGenderBlockedInClockify } from '..
 import { createStandingScope } from './standing-scope.ts';
 import { markOff, timeOffSessionRoutes } from './time-off-sessions.ts';
 import { loadTimeOffInfo, saveTimeOffDecision } from '../lib/time-off-sessions.ts';
+import { deleteSession, rawTags, readFreshEntry, safeClockifyError, sameSet } from '../lib/clockify-entry.ts';
 import { linkBooked, seriesKinds } from '../lib/booked-series.ts';
 import { sessionPeople } from '../lib/session-people.ts';
 import { addStanding, autoSessionsOn, previewAddStanding, startBookedStanding } from '../lib/add-standing.ts';
@@ -127,54 +128,6 @@ export interface Target {
   /** The type to save (null clears it) and who it covers for (null = nobody, or not known). Left out: as it is. */
   type?: SessionType | null;
   coveringFor?: string | null;
-}
-
-export const rawTags = (raw: Record<string, unknown>) =>
-  (Array.isArray(raw.tags) ? raw.tags : [])
-    .map((t) => (t && typeof t === 'object' ? { id: String((t as Record<string, unknown>)._id ?? (t as Record<string, unknown>).id ?? ''), name: String((t as Record<string, unknown>).name ?? '') } : null))
-    .filter((t): t is { id: string; name: string } => !!t?.id);
-
-/** Custom field values as a map; blank and null are the same ("not set"). */
-function fieldMap(list: unknown): Map<string, string> {
-  const m = new Map<string, string>();
-  if (!Array.isArray(list)) return m;
-  for (const f of list) {
-    if (!f || typeof f !== 'object') continue;
-    const { customFieldId, value } = f as { customFieldId?: unknown; value?: unknown };
-    if (typeof customFieldId !== 'string' || value === null || value === undefined || value === '') continue;
-    m.set(customFieldId, JSON.stringify(value));
-  }
-  return m;
-}
-
-const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
-const sameMap = (a: Map<string, string>, b: Map<string, string>) => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
-const ms = (s: unknown) => (typeof s === 'string' ? new Date(s).getTime() : null);
-
-/**
- * True if the entry in Clockify still matches what we last synced, so an edit made here doesn't
- * silently overwrite a change made in Clockify since. Compares everything a PUT would send.
- */
-export function unchangedSinceSync(raw: Record<string, unknown>, fresh: ApiEntry): boolean {
-  const interval = (raw.timeInterval ?? {}) as { start?: unknown; end?: unknown };
-  return (
-    ms(interval.start) === ms(fresh.timeInterval.start) &&
-    ms(interval.end ?? null) === ms(fresh.timeInterval.end ?? null) &&
-    (raw.projectId ?? null) === (fresh.projectId ?? null) &&
-    (raw.taskId ?? null) === (fresh.taskId ?? null) &&
-    !!raw.billable === !!fresh.billable &&
-    ((raw.description as string | null) || '') === (fresh.description || '') &&
-    sameSet(rawTags(raw).map((t) => t.id), fresh.tagIds ?? []) &&
-    sameMap(fieldMap(raw.customFields), fieldMap(fresh.customFieldValues))
-  );
-}
-
-function safeClockifyError(err: unknown): never {
-  if (err instanceof ClockifyError) {
-    const status = err.status === 404 ? 404 : err.status === 403 ? 409 : 502;
-    throw new HttpError(status, err.status === 404 ? 'not_found' : err.status === 403 ? 'locked' : 'clockify_failed', err.message);
-  }
-  throw err;
 }
 
 export async function appointmentEditRoutes(
@@ -460,34 +413,7 @@ export async function appointmentEditRoutes(
     return { project, task, tagList: t.tagIds.map((id) => ({ id, name: had.get(id)! })) };
   }
 
-  /**
-   * Reads the entry fresh from Clockify and refuses (audited via `fail`) when it is locked or was
-   * changed in Clockify since our last sync, so nobody overwrites or deletes someone else's edit.
-   */
-  async function readFresh(row: EntryRow, fail: (reason: string) => Promise<void>, verb: 'edited' | 'deleted'): Promise<ApiEntry> {
-    let current: ApiEntry;
-    try {
-      current = await needClockify().getEntry(row.workspace_id, row.clockify_id);
-    } catch (err) {
-      await fail('read_failed');
-      safeClockifyError(err);
-    }
-    if (current.isLocked) {
-      await fail('locked');
-      throw new HttpError(409, 'locked', `This session is locked in Clockify (approved or in a locked period), so it can’t be ${verb}.`);
-    }
-    if (!unchangedSinceSync(row.raw, current)) {
-      await fail('changed_in_clockify');
-      throw new HttpError(
-        409,
-        'changed_in_clockify',
-        verb === 'edited'
-          ? 'This session was changed in Clockify since the last sync. Wait a moment for the sync, reopen it and edit again.'
-          : 'This session was changed in Clockify since the last sync, so it wasn’t deleted. Check it after the next sync.',
-      );
-    }
-    return current;
-  }
+  const readFresh = (row: EntryRow, fail: (reason: string) => Promise<void>, verb: 'edited' | 'deleted') => readFreshEntry(needClockify(), row, fail, verb);
 
   /** Runs `fn` over the ids a few at a time: fast enough for a full page, well inside Clockify's rate limit. */
   async function inBatches(ids: string[], fn: (id: string) => Promise<unknown>) {
@@ -1255,7 +1181,7 @@ export async function appointmentEditRoutes(
         const res = await bookSession({
           db,
           api,
-          req,
+          ctx: auditContext(req),
           workspaceId: ws,
           workspaceIds: config.clockify.workspaceIds,
           staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
@@ -1311,22 +1237,7 @@ export async function appointmentEditRoutes(
    * Deletes one session in Clockify, then marks our copy removed, auditing either way. Refuses a
    * locked session or one changed in Clockify since the last sync. Throws an HttpError (safe message).
    */
-  async function deleteOne(req: FastifyRequest, row: EntryRow, extra: Record<string, unknown> = {}) {
-    const audit = (outcome: 'success' | 'failure', metadata: Record<string, unknown>) =>
-      ({ ...auditContext(req), action: 'appointment.deleted' as const, outcome, entityType: 'clockify_time_entries', entityId: row.id, metadata: { ...metadata, ...extra } });
-    await readFresh(row, (reason) => writeAudit(db, audit('failure', { reason })), 'deleted');
-    try {
-      await needClockify().deleteEntry(row.workspace_id, row.clockify_id);
-    } catch (err) {
-      await writeAudit(db, audit('failure', { reason: 'delete_failed' }));
-      safeClockifyError(err);
-    }
-    // Gone in Clockify: mark our copy removed (kept for the audit trail, never hard-deleted).
-    await withTransaction(db, async (tx) => {
-      await tx.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now(), last_changed_at = now() WHERE id = $1`, [row.id]);
-      await writeAudit(tx, audit('success', {}));
-    });
-  }
+  const deleteOne = (req: FastifyRequest, row: EntryRow, extra: Record<string, unknown> = {}) => deleteSession({ db, api: needClockify(), ctx: auditContext(req) }, row, extra);
 
   app.delete('/api/appointments/:id', { preHandler: requirePermission(db, 'appointments.delete') }, async (req, reply) => {
     const { id } = idParams.parse(req.params);
