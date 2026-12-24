@@ -29,6 +29,11 @@ export function seesMoney(req: FastifyRequest): boolean {
   return can(req.auth!.user.permissions, 'billing.read');
 }
 
+/** What the scheduling checks find in a list of sessions: for people who plan the schedule and see every session, never therapists. */
+export function seesWarnings(req: FastifyRequest): boolean {
+  return can(req.auth!.user.permissions, 'schedule.plan') && can(req.auth!.user.permissions, 'appointments.read');
+}
+
 /**
  * Whether a session is billable needs billing.status. Without it, routes leave it out, refuse to filter,
  * group or change by it, and drop it from tag names (lib/billing-tags.ts).

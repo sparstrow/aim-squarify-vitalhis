@@ -9,6 +9,7 @@ export const PRESETS = {
   'last-month': 'Last month',
   'this-year': 'This year',
   'last-year': 'Last year',
+  'next-12-weeks': 'Next 12 weeks',
   custom: 'Custom range',
 } as const;
 export type Preset = keyof typeof PRESETS;
@@ -61,6 +62,8 @@ export function presetRange(preset: Exclude<Preset, 'custom'>, now = new Date())
       return { from: new Date(now.getFullYear(), 0, 1), to: new Date(now.getFullYear() + 1, 0, 1) };
     case 'last-year':
       return { from: new Date(now.getFullYear() - 1, 0, 1), to: new Date(now.getFullYear(), 0, 1) };
+    case 'next-12-weeks':
+      return { from: today, to: addDays(today, 12 * 7) };
   }
 }
 

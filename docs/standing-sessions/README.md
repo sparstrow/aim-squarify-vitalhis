@@ -14,8 +14,12 @@ address, the tables and the audit codes still say `standing`; only the words peo
   alone doesn't count), *Ended* (no more dates) and *All*.
 - **Find:** search (client, service or therapist), Filter, Advanced filter, Group by, Display (columns,
   density, frozen columns), saved Views, sorting, keyboard shortcuts (`?`) and Export to Excel
-- **Every column** sorts from its header and is in the Filter menu, including start time and Checks.
+- **Every column** sorts from its header and is in the Filter menu, including start time and Warnings.
   (see [table-toolkit](../table-toolkit/README.md) and [export](../export/README.md)).
+- **Has warnings:** a button that shows only the ones with something to check, on whichever tab is open.
+  Its number is how many of the listed ones have a warning (`summary.withWarnings`), so it follows the tab,
+  search and filters. The **Warnings** column (called *Checks* until December 2026; still `checks` in the code)
+  shows how many problems each has, then what they are.
 - **Change:** New recurring session (pick the client, then the same form as on the client), a details
   pane with Edit and Remove, and ticked rows with *Edit sessions* (therapist, location and room, Until
   date) or *Remove*. Up to 200 at once.
@@ -73,7 +77,7 @@ All routes need `schedule.plan`. Request and response shapes are in
 
 | Route | Does |
 |---|---|
-| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, groups and filter values. |
+| `POST /api/standing-sessions/query` | One page of rows with their checks, the tab counts, weekly minutes, how many have a warning, groups and filter values. `onlyWarnings: true` lists only those with a warning. |
 | `GET /api/standing-sessions/options` | Clients with a service taken, and active therapists with the client services each offers (`serviceIds`). |
 | `POST /api/standing-sessions/export` | Excel file (all matches, this page or the ticked rows). Also needs `data.export`. |
 | `POST /api/standing-sessions/bulk-update` | Changes therapist, location and room, or end date on the ids given. |
@@ -93,7 +97,7 @@ stop the rest.
 
 | Event | Metadata |
 |---|---|
-| `standing_sessions.viewed` | Row count, page, tab, grouping, whether there was a search, filter field names and condition count. Never the search text or filter values. |
+| `standing_sessions.viewed` | Row count, page, tab, grouping, whether there was a search, filter field names, condition count, and `onlyWarnings` when on. Never the search text or filter values. |
 | `standing_sessions.options_viewed` | Client and staff counts. |
 | `standing_sessions.exported` | Row count, scope, columns (and the query details above for "all"). |
 | `client.standing_session_updated` / `_deleted` | One per session changed in bulk, marked `bulk: true`. A change made from a session's details ("This and following") also writes `_updated` (and `_created` when the recurring session was split), with `scope` and `from`. |

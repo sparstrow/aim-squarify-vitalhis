@@ -230,6 +230,20 @@ describe('sessions', () => {
     expect(JSON.stringify(r)).not.toMatch(/Private/);
   });
 
+  it('shows each session’s warnings, counts them, and lists only those', async () => {
+    // Only sessions of a known client service are checked.
+    await t.db.query(`INSERT INTO services (workspace_id, name, kind) SELECT $1, 'Speech Therapy - Clinic', 'client' WHERE NOT EXISTS (SELECT 1 FROM services WHERE name = 'Speech Therapy - Clinic')`, [WS]);
+    const plain = await use('find_sessions', { from: SOON, to: SOON });
+    expect(plain.withWarnings).toBe(0);
+    expect(plain.sessions[0].warnings).toBeUndefined();
+    expect((await use('find_sessions', { from: SOON, to: SOON, onlyWarnings: true })).total).toBe(0);
+    await t.db.query(`INSERT INTO clinic_holidays (name, on_date, location_id, repeats_yearly) VALUES ('Closed for the test', $1, NULL, false)`, [SOON]);
+    const r = await use('find_sessions', { from: SOON, to: SOON, onlyWarnings: true });
+    await t.db.query(`DELETE FROM clinic_holidays WHERE name = 'Closed for the test'`);
+    expect(r).toMatchObject({ total: 1, withWarnings: 1 });
+    expect(r.sessions[0].warnings).toEqual(['Clinic closed']);
+  });
+
   it('books a session as the assistant, set as not billable', async () => {
     const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', billable: false, sessions: [{ date: dayAt(11), start: '10:00', end: '11:00' }] });
     expect(r).toMatchObject({ saved: true, created: 1 });

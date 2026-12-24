@@ -37,6 +37,8 @@ export const standingQuerySchema = z.object({
   staffId: z.string().uuid().optional(),
   clientId: z.string().uuid().optional(),
   filter: standingFilterSchema.optional(),
+  /** Only the ones with something to check (notes don't count), on any tab. */
+  onlyWarnings: z.boolean().default(false),
   groupBy: z.enum(STANDING_GROUP_BY).default('none'),
   sort: standingSortSchema.optional(),
   page: z.number().int().min(1).default(1),
@@ -53,8 +55,8 @@ export const standingListResponseSchema = z.object({
   rows: z.array(standingListRowSchema),
   page: z.number().int(),
   pageSize: z.number().int(),
-  /** Over every match, not just this page: how many, and their weekly minutes. */
-  summary: z.object({ count: z.number().int(), minutes: z.number().int() }),
+  /** Over every match, not just this page: how many, their weekly minutes, and how many have something to check. */
+  summary: z.object({ count: z.number().int(), minutes: z.number().int(), withWarnings: z.number().int() }),
   tabCounts: z.object({ current: z.number().int(), to_check: z.number().int(), ended: z.number().int(), all: z.number().int() }),
   groups: z.array(z.object({ key: z.string().nullable(), count: z.number().int(), minutes: z.number().int() })).optional(),
   /** Values for the Filter menu, counted over the open tab (before search and filters). */
@@ -91,7 +93,7 @@ export const standingExportSchema = z.discriminatedUnion('scope', [
 ]);
 export type StandingExport = z.input<typeof standingExportSchema>;
 
-/** Short names for the Checks column of the export (the table words them in full). */
+/** Short names for the Warnings column of the export (the table words them in full). */
 export const STANDING_WARNING_LABELS: Record<StandingWarning['kind'], string> = {
   not_employed: 'Outside therapist’s first and last day',
   time_off: 'Therapist on time off',

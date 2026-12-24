@@ -1009,7 +1009,7 @@ export const PROCEDURE_RULES: { title: string; text: string }[] = [
 export const PROCEDURE_WEEKLY_CHECK: { title: string; text: string }[] = [
   { title: 'Time off', text: 'Clear the number in the sidebar: requests and new hours waiting for an answer.' },
   { title: 'Calendar', text: 'Look for amber dashed tiles. Each is a session whose therapist is away and nobody has decided yet.' },
-  { title: 'Appointments', text: 'Turn on **Has warnings** and work down the list, soonest first.' },
+  { title: 'Appointments', text: 'Pick the dates, such as **Next 12 weeks**, turn on **Has warnings** and work down the list, soonest first.' },
   { title: 'Weekly recurring sessions', text: 'Open **To check**. Fixing these here stops the same problem coming back every week.' },
   { title: 'Notifications', text: 'Services to confirm, paused services due back, and last days that have passed.' },
 ];

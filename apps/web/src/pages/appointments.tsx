@@ -50,8 +50,6 @@ import {
   type AppointmentSort,
   type AppointmentSortKey,
   type AppointmentsExport,
-  type SessionWarningsList,
-  WARNINGS_MAX_WEEKS,
   type AppointmentsFacetsResponse,
   type AppointmentsResponse,
   type AppointmentTab,
@@ -61,6 +59,9 @@ import {
   type TableViewConfig,
   SESSION_TYPE_LABELS,
   SESSION_TYPE_NOT_SET,
+  SESSION_WARNING_LABELS,
+  isWarningNote,
+  type DraftWarning,
   type SessionType,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
@@ -119,6 +120,8 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile, OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { SessionTypeBadge } from '@/components/session-type';
+import { draftWarningText } from '@/components/schedule/draft-week';
+import { HasWarningsButton, WarningsCell } from '@/components/warnings-column';
 
 /** Column headers that explain themselves with an ⓘ, beside the sort button. */
 const COLUMN_HELP: Record<string, HelpEntry> = {
@@ -128,6 +131,7 @@ const COLUMN_HELP: Record<string, HelpEntry> = {
   type: APPOINTMENTS_HELP.sessionType,
   billable: APPOINTMENTS_HELP.billable,
   tags: APPOINTMENTS_HELP.tags,
+  warnings: APPOINTMENTS_HELP.warningsColumn,
 };
 
 // ─── Persisted non-PHI query controls (date range & page size; search & filter trees are NEVER persisted) ───
@@ -392,6 +396,7 @@ const FIELD_LABELS: Record<AppointmentFilterField, string> = {
   billable: 'Billable',
   duration: 'Duration',
   date: 'Date',
+  warnings: 'Warning',
 };
 
 const shortDayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -451,19 +456,31 @@ export function AppointmentsPage() {
   const canEdit = useCan('appointments.edit');
   const canDelete = useCan('appointments.delete');
   const canExport = useCan('data.export');
-  const canPlan = useCan('schedule.plan');
+  // The scheduling checks' warnings: people who plan the schedule and see every session.
+  const canPlan = useCan('schedule.plan') && seesAll;
   const canSelect = canEdit || canDelete;
   const phone = usePhone();
 
   const status = useSyncStatus();
-  const initial = useMemo(() => loadInitialRangePrefs(), []);
+  // Other pages link here (?warnings=1) to the upcoming sessions with a warning.
+  const navigate = useNavigate();
+  const linked = useSearch({ from: '/app/appointments' });
+  const [fromLink] = useState(linked.warnings === 1);
+  const initial = useMemo(() => {
+    const loaded = loadInitialRangePrefs();
+    return fromLink ? { ...loaded, prefs: { ...loaded.prefs, preset: 'next-12-weeks' as const } } : loaded;
+  }, [fromLink]);
+  // Once read, the link's setting leaves the address, so a reload doesn't undo what was picked since.
+  useEffect(() => {
+    if (linked.warnings) void navigate({ to: '/appointments', search: {}, replace: true });
+  }, [linked.warnings, navigate]);
   const [rangePrefs, setRangePrefs] = useState<RangePrefs>(initial.prefs);
   const [pickedTab, setTab] = useState<AppointmentTab>('all');
   const tab = seesBillable ? pickedTab : 'all';
   const [rawFilterTree, setFilterTree] = useState<AppointmentFilterTree>(initial.legacyFilter);
   const filterTree = useMemo(
-    () => withoutFields(rawFilterTree, new Set([...(seesMoney ? [] : ['amount']), ...(seesBillable ? [] : ['billable'])])),
-    [rawFilterTree, seesMoney, seesBillable],
+    () => withoutFields(rawFilterTree, new Set([...(seesMoney ? [] : ['amount']), ...(seesBillable ? [] : ['billable']), ...(canPlan ? [] : ['warnings'])])),
+    [rawFilterTree, seesMoney, seesBillable, canPlan],
   );
   const [sort, setSort] = useState<AppointmentSort | undefined>(undefined);
   const [searchInput, setSearchInput] = useState('');
@@ -496,45 +513,26 @@ export function AppointmentsPage() {
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Persist ONLY date range & page size (never search text or filter trees).
+  // Persist ONLY date range & page size (never search text or filter trees), and not a link's dates.
   useEffect(() => {
+    if (fromLink && rangePrefs === initial.prefs) return;
     try {
       localStorage.setItem(FILTERS_KEY, JSON.stringify(rangePrefs));
     } catch {
       // Ignore storage failures.
     }
-  }, [rangePrefs]);
+  }, [rangePrefs, fromLink, initial]);
 
   const updateRange = (patch: Partial<RangePrefs>) => setRangePrefs((r) => ({ ...r, ...patch }));
   const range = useMemo(() => resolveRange(rangePrefs), [rangePrefs]);
   const rangeOk = 'from' in range;
 
-  // "Has warnings": upcoming sessions (today to 12 weeks ahead) that the checks flag. It can be turned on
-  // from a link (?warnings=1) and replaces the date range while on. The ids come from the warnings list
-  // and go to the usual list query, so search, filters, sorting, grouping and paging all keep working.
-  const navigate = useNavigate();
-  const linked = useSearch({ from: '/app/appointments' });
-  const [warningsOn, setWarningsOn] = useState(linked.warnings === 1);
+  // "Has warnings": only the sessions the scheduling checks flag, within the dates and filters picked.
+  const [warningsOn, setWarningsOn] = useState(fromLink);
   const onlyWarnings = canPlan && warningsOn;
-  const setOnlyWarnings = (on: boolean) => {
-    setWarningsOn(on);
-    void navigate({ to: '/appointments', search: on ? { warnings: 1 as const } : {}, replace: true });
-  };
-  const warnWindow = useMemo(() => {
-    const first = new Date();
-    first.setHours(0, 0, 0, 0);
-    return { first, last: addDays(first, WARNINGS_MAX_WEEKS * 7 - 1) };
-  }, []);
-  const warningsList = useQuery({
-    queryKey: ['appointments', 'warnings-list', toInputDate(warnWindow.first), toInputDate(warnWindow.last)],
-    queryFn: () => api<SessionWarningsList>(`/appointments/warnings?from=${toInputDate(warnWindow.first)}&to=${toInputDate(warnWindow.last)}`),
-    enabled: onlyWarnings,
-  });
-  const warningIds = onlyWarnings ? (warningsList.data?.ids.slice(0, 5000) ?? null) : null;
-  // The list isn't asked until the ids are known.
-  const idsReady = !onlyWarnings || warningIds !== null;
-  const fromIso = onlyWarnings ? warnWindow.first.toISOString() : rangeOk ? range.from.toISOString() : '';
-  const toIso = onlyWarnings ? addDays(warnWindow.last, 1).toISOString() : rangeOk ? range.to.toISOString() : '';
+  const warnings = canPlan ? (onlyWarnings ? 'only' : 'show') : undefined;
+  const fromIso = rangeOk ? range.from.toISOString() : '';
+  const toIso = rangeOk ? range.to.toISOString() : '';
 
   const options = useQuery({
     queryKey: ['appointments', 'filter-options'],
@@ -564,13 +562,14 @@ export function AppointmentsPage() {
       ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
       ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
       { key: 'status', label: 'Status', width: 212, sortKey: 'status' },
+      ...(canPlan ? [{ key: 'warnings', label: 'Warnings', width: 260, sortKey: 'warnings' as const }] : []),
       { key: 'type', label: 'Session type', width: 196, sortKey: 'type' },
       ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
       { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
       ...(seesMoney ? [{ key: 'amount', label: 'Amount', width: 112, align: 'end' as const, sortKey: 'amount' as const }] : []),
     ],
-    [locationsOn, roomsOn, seesMoney, seesBillable],
+    [locationsOn, roomsOn, seesMoney, seesBillable, canPlan],
   );
 
   const groupByOptions = useMemo<GroupByOption<AppointmentGroupBy>[]>(
@@ -682,27 +681,39 @@ export function AppointmentsPage() {
       { key: 'duration', label: 'Duration', kind: 'number', icon: Clock, unit: 'min' },
       ...(seesMoney ? [{ key: 'amount' as const, label: 'Amount', kind: 'number' as const, icon: CircleDollarSign, unit: '$' }] : []),
       { key: 'date', label: 'Date', kind: 'date', icon: Calendar },
+      ...(canPlan
+        ? [
+            {
+              key: 'warnings' as const,
+              label: 'Warning',
+              kind: 'enum' as const,
+              icon: AlertTriangle,
+              ops: ['is', 'is_not', 'is_empty', 'is_not_empty'] as FilterFieldDef['ops'],
+              options: (facets.data?.warnings ?? []).map((b) => ({ value: b.value ?? '', label: b.value ? SESSION_WARNING_LABELS[b.value as DraftWarning['kind']] : 'Nothing to check', count: b.count })),
+            },
+          ]
+        : []),
     ];
-  }, [facets.data, locationsOn, roomsOn, seesMoney, seesBillable]);
+  }, [facets.data, locationsOn, roomsOn, seesMoney, seesBillable, canPlan]);
 
   const effectiveGroupBy =
     (prefs.groupBy === 'location' && !locationsOn) || (prefs.groupBy === 'room' && !roomsOn) || (prefs.groupBy === 'billable' && !seesBillable) ? 'none' : prefs.groupBy;
 
   const hasFilter = countFilterConditions(filterTree) > 0;
-  const filterKey = JSON.stringify([fromIso, toIso, warningIds, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
+  const filterKey = JSON.stringify([fromIso, toIso, warnings, search, tab, hasFilter ? filterTree : null, effectiveGroupBy, sort ?? null, rangePrefs.pageSize]);
 
   useEffect(() => setPage(1), [filterKey]);
 
   const query = useQuery({
     queryKey: ['appointments', 'list', filterKey, page],
-    enabled: allowed && rangeOk && idsReady,
+    enabled: allowed && rangeOk,
     queryFn: () =>
       api<AppointmentsResponse>('/appointments/query', {
         method: 'POST',
         body: {
           from: fromIso,
           to: toIso,
-          ...(warningIds ? { ids: warningIds } : {}),
+          ...(warnings ? { warnings } : {}),
           ...(search ? { search } : {}),
           tab,
           ...(hasFilter ? { filter: filterTree } : {}),
@@ -718,15 +729,15 @@ export function AppointmentsPage() {
   // Live debounced count query while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
   const previewQuery = useQuery({
-    queryKey: ['appointments', 'preview', fromIso, toIso, warningIds, search, tab, draftHasFilter ? debouncedDraft : null],
-    enabled: allowed && rangeOk && advancedOpen && idsReady,
+    queryKey: ['appointments', 'preview', fromIso, toIso, onlyWarnings, search, tab, draftHasFilter ? debouncedDraft : null],
+    enabled: allowed && rangeOk && advancedOpen,
     queryFn: () =>
       api<AppointmentsResponse>('/appointments/query', {
         method: 'POST',
         body: {
           from: fromIso,
           to: toIso,
-          ...(warningIds ? { ids: warningIds } : {}),
+          ...(onlyWarnings ? { warnings: 'only' } : {}),
           ...(search ? { search } : {}),
           tab,
           ...(draftHasFilter ? { filter: debouncedDraft } : {}),
@@ -845,7 +856,7 @@ export function AppointmentsPage() {
               query: {
                 from: fromIso,
                 to: toIso,
-                ...(warningIds ? { ids: warningIds } : {}),
+                ...(onlyWarnings ? { warnings: 'only' as const } : {}),
                 ...(search ? { search } : {}),
                 tab,
                 ...(hasFilter ? { filter: filterTree } : {}),
@@ -860,7 +871,7 @@ export function AppointmentsPage() {
             };
       return apiBlob('/appointments/export', body);
     },
-    [exportColumns, fromIso, toIso, warningIds, search, tab, hasFilter, filterTree, effectiveGroupBy, sort, picked, rows],
+    [exportColumns, fromIso, toIso, onlyWarnings, search, tab, hasFilter, filterTree, effectiveGroupBy, sort, picked, rows],
   );
 
   const toggleSelectOne = useCallback((id: string) => {
@@ -946,7 +957,7 @@ export function AppointmentsPage() {
     setSearchInput('');
     setFilterTree(emptyFilterTree<AppointmentFilterField>());
     setTab('all');
-    setOnlyWarnings(false);
+    setWarningsOn(false);
     setActiveViewId(null);
   };
 
@@ -1047,6 +1058,12 @@ export function AppointmentsPage() {
         ) : (
           <SessionStatusBadge status={a.status} />
         );
+      case 'warnings': {
+        // Not checked: cancelled, still running, or not a client session.
+        if (!a.warnings) return <span className="text-muted-foreground">—</span>;
+        const note = a.warnings.find(isWarningNote);
+        return <WarningsCell problems={a.warnings.filter((w) => !isWarningNote(w)).map(draftWarningText)} note={note && draftWarningText(note)} />;
+      }
       case 'type':
         return <SessionTypeBadge t={a} />;
       case 'billable':
@@ -1228,41 +1245,24 @@ export function AppointmentsPage() {
 
             <DateRangePicker
               id="appt-range"
-              preset={onlyWarnings ? 'custom' : rangePrefs.preset}
-              from={onlyWarnings ? warnWindow.first : rangeOk ? range.from : null}
-              to={onlyWarnings ? warnWindow.last : rangeOk ? range.to : null}
-              onPreset={(preset) => {
-                setOnlyWarnings(false);
-                updateRange({ preset });
-              }}
-              onCustom={(from, to) => {
-                setOnlyWarnings(false);
-                updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) });
-              }}
+              preset={rangePrefs.preset}
+              from={rangeOk ? range.from : null}
+              to={rangeOk ? range.to : null}
+              onPreset={(preset) => updateRange({ preset })}
+              onCustom={(from, to) => updateRange({ preset: 'custom', customFrom: toInputDate(from), customTo: toInputDate(to) })}
               className="text-xs max-md:max-w-full max-md:min-w-0"
             />
 
             {canPlan && (
-              <span className="inline-flex items-center">
-                <Button
-                  type="button"
-                  variant={onlyWarnings ? 'secondary' : 'outline'}
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  aria-pressed={onlyWarnings}
-                  onClick={() => {
-                    setOnlyWarnings(!onlyWarnings);
-                    setActiveViewId(null);
-                  }}
-                >
-                  <AlertTriangle className={cn('size-3.5', onlyWarnings ? 'text-destructive' : 'text-muted-foreground')} aria-hidden="true" />
-                  <span>Has warnings</span>
-                  {onlyWarnings && warningsList.data && <span className="tabular-nums text-muted-foreground">{warningsList.data.ids.length.toLocaleString()}</span>}
-                </Button>
-                <HelpTarget help={APPOINTMENTS_HELP.hasWarnings} label="Has warnings">
-                  {null}
-                </HelpTarget>
-              </span>
+              <HasWarningsButton
+                on={onlyWarnings}
+                count={summary?.withWarnings}
+                help={APPOINTMENTS_HELP.hasWarnings}
+                onToggle={() => {
+                  setWarningsOn(!onlyWarnings);
+                  setActiveViewId(null);
+                }}
+              />
             )}
 
             <FilterMenu
@@ -1478,8 +1478,6 @@ export function AppointmentsPage() {
             <p className="text-sm text-destructive" role="alert">
               {range.error}
             </p>
-          ) : onlyWarnings && warningsList.isError ? (
-            <ErrorState message={warningsList.error.message} onRetry={() => void warningsList.refetch()} />
           ) : query.isError ? (
             <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
           ) : query.data?.own?.linkedStaff === 0 ? (
@@ -1503,7 +1501,7 @@ export function AppointmentsPage() {
                   ) : undefined
                 }
               >
-                {onlyWarnings && !hasFilter && !search && tab === 'all' ? 'No upcoming sessions have warnings.' : hasAnyFilter ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
+                {onlyWarnings && !hasFilter && !search && tab === 'all' ? 'No sessions in this date range have a warning.' : hasAnyFilter ? 'Nothing matches these filters in this date range.' : 'No sessions were logged in this date range.'}
               </EmptyState>
             )
           ) : (
@@ -1526,7 +1524,7 @@ export function AppointmentsPage() {
                     columns={cardColumns}
                     titleKey="client"
                     badgeKey={seesBillable ? 'billable' : undefined}
-                    wideKeys={['when', 'service', 'tags']}
+                    wideKeys={['when', 'service', 'tags', 'warnings']}
                     renderCell={renderCardCell}
                     rowId={(a) => a.id}
                     rowLabel={(a) => `session on ${formatDate(a.startAt)}`}

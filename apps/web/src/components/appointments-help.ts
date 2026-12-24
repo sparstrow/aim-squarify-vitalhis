@@ -167,8 +167,13 @@ export const APPOINTMENTS_HELP = {
   },
   hasWarnings: {
     title: 'Has warnings',
-    body: 'Shows only the sessions from today to 12 weeks ahead that have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day.',
-    note: 'The date range is replaced while this is on; search and filters still apply. Pick a date range or turn it off to see the full list again.',
+    body: 'The number is how many of the listed sessions have a problem to look at, such as time off, a double booking, an hour outside the therapist’s hours or a closed day. Click to show only those.',
+    note: 'It follows the dates, search, tab and filters you picked. Cancelled sessions aren’t checked.',
+  },
+  warningsColumn: {
+    title: 'Warnings',
+    body: 'How many problems this session has, then what they are. OK means it was checked and nothing was found. A dash means it isn’t checked: it’s cancelled, still running or not a client session.',
+    note: 'Checked each time the list loads, against today’s settings, hours and time off. Which checks are on is in Settings → Scheduling rules.',
   },
   export: {
     title: 'Export appointments',

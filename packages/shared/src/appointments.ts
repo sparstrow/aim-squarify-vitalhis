@@ -5,6 +5,7 @@ import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { sessionTypeChange, sessionTypeFields } from './session-type.ts';
 import { timeOffFields } from './time-off-sessions.ts';
+import { draftWarningSchema } from './schedule.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -17,14 +18,17 @@ import { timeOffFields } from './time-off-sessions.ts';
 export const APPOINTMENT_TABS = ['all', 'billable', 'non_billable'] as const;
 export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
 
-/** `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access. */
-export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'type', 'coveringFor', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
+/**
+ * `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access.
+ * `warnings` is a warning kind (notes left out), empty = nothing to check; it needs `schedule.plan`.
+ */
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'type', 'coveringFor', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date', 'warnings'] as const;
 export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
 
 export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'date', 'billable'] as const;
 export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
 
-export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'billable', 'tags', 'duration', 'amount'] as const;
+export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'billable', 'tags', 'duration', 'amount', 'warnings'] as const;
 export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
 
 export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
@@ -47,8 +51,11 @@ export const appointmentsQuerySchema = z
     room: z.string().trim().min(1).max(100).nullable().optional(),
     tab: z.enum(APPOINTMENT_TABS).default('all'),
     filter: appointmentFilterTreeSchema.optional(),
-    /** Only these sessions (e.g. the ones with warnings, from `GET /api/appointments/warnings`). Omit for all. */
-    ids: z.array(z.string().uuid()).max(5000).optional(),
+    /**
+     * Check the sessions, which needs `schedule.plan`: `show` adds each one's warnings and how many have
+     * one; `only` also leaves out those with nothing to check. Omit to skip the checks.
+     */
+    warnings: z.enum(['show', 'only']).optional(),
     groupBy: z.enum(APPOINTMENT_GROUP_BY).default('none'),
     sort: appointmentSortSchema.optional(),
     /** 1-based page number. */
@@ -100,6 +107,11 @@ export const appointmentSchema = z.object({
   currency: z.string().nullable(),
   /** The client needs a therapist assistant for this service and no assistant session covers it. */
   assistantMissing: z.boolean().optional(),
+  /**
+   * Problems found by the scheduling checks, when asked for (`warnings` in the query). Left out for a
+   * session that isn't checked: cancelled, still running, or not a client session.
+   */
+  warnings: z.array(draftWarningSchema).optional(),
   /** Part of a recurring series (left out when it isn't). */
   recurring: z.enum(SERIES_KINDS).optional(),
   ...sessionPeopleFields,
@@ -113,6 +125,8 @@ export const appointmentsSummarySchema = z.object({
   totalSeconds: z.number().int(),
   billableAmountCents: z.number().int(),
   currency: z.string().nullable(),
+  /** How many of them have something to check, when `warnings` was asked for. */
+  withWarnings: z.number().int().optional(),
 });
 export type AppointmentsSummary = z.infer<typeof appointmentsSummarySchema>;
 
@@ -180,6 +194,8 @@ export const appointmentsFacetsResponseSchema = z.object({
   tags: z.array(facetBucketSchema),
   startTime: z.array(facetBucketSchema),
   endTime: z.array(facetBucketSchema),
+  /** Sessions per warning kind (null = nothing to check). Only with `schedule.plan`. */
+  warnings: z.array(facetBucketSchema).optional(),
 });
 export type AppointmentsFacetsResponse = z.infer<typeof appointmentsFacetsResponseSchema>;
 

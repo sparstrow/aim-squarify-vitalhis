@@ -72,7 +72,7 @@ function checksFilter(all: Map<string, StandingListRow>): SqlCustomBuilder {
   };
 }
 
-/** The warnings of a row in the order the Checks column sorts by: how many, then which. */
+/** The warnings of a row in the order the Warnings column sorts by: how many, then which. */
 const checksKey = (s: StandingListRow) => `${String(99 - s.warnings.length).padStart(2, '0')} ${s.warnings.map((w) => STANDING_WARNING_LABELS[w.kind]).sort().join(';')}`;
 
 const GROUP_SQL: Record<Exclude<StandingGroupBy, 'none'>, string> = {
@@ -190,7 +190,8 @@ async function match(q: DbClient, config: Config, query: Query, all: Map<string,
   );
   // A row added since `all` was loaded has no checks yet; it shows on the next load.
   const found = rows.flatMap((r) => all.get(r.id) ?? []);
-  return query.sort?.key === 'checks' ? orderByChecks(found, query) : found;
+  const wanted = query.onlyWarnings ? found.filter(needsCheck) : found;
+  return query.sort?.key === 'checks' ? orderByChecks(wanted, query) : wanted;
 }
 
 /** Most warnings first when ascending; rows with none go last either way. Grouping still comes first. */
@@ -221,6 +222,7 @@ const queryMetadata = (q: Query) => ({
   ...(q.clientId ? { clientId: q.clientId } : {}),
   filterFields: filterFieldNames(q.filter),
   conditionCount: countFilterConditions(q.filter),
+  ...(q.onlyWarnings ? { onlyWarnings: true } : {}),
 });
 
 function exportColumns(keys: readonly StandingExportColumn[]): XlsxColumn<StandingListRow>[] {
@@ -237,7 +239,7 @@ function exportColumns(keys: readonly StandingExportColumn[]): XlsxColumn<Standi
     room: { header: 'Room', width: 14, cell: (r) => textCell(r.room) },
     startsOn: { header: 'From', width: 14, cell: (r) => dateCell(day(r.startsOn), 'UTC') },
     endsOn: { header: 'Until', width: 14, cell: (r) => dateCell(day(r.endsOn), 'UTC') },
-    checks: { header: 'Checks', width: 48, cell: (r) => textCell(r.warnings.map((w) => STANDING_WARNING_LABELS[w.kind]).join('; ')) },
+    checks: { header: 'Warnings', width: 48, cell: (r) => textCell(r.warnings.map((w) => STANDING_WARNING_LABELS[w.kind]).join('; ')) },
   };
   return keys.map((k) => columns[k]);
 }
@@ -278,7 +280,7 @@ export async function standingSessionListRoutes(app: FastifyInstance, { config, 
       rows: page,
       page: q.page,
       pageSize: q.pageSize,
-      summary: { count: rows.length, minutes: rows.reduce((sum, s) => sum + s.minutes, 0) },
+      summary: { count: rows.length, minutes: rows.reduce((sum, s) => sum + s.minutes, 0), withWarnings: rows.filter(needsCheck).length },
       tabCounts: { current: count('current'), to_check: count('to_check'), ended: count('ended'), all: matches.length },
       ...(groups ? { groups } : {}),
       facets: {

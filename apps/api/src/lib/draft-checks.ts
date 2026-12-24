@@ -104,7 +104,9 @@ async function draftGrouping(q: DbClient, ws: readonly string[], timeZone: strin
     ...booked.map((b) => ({ id: null, client: b.client_id, session: groupSession(rules, b.day, b.start, b.start + b.minutes, b.location, b.task_name) })),
     ...drafts.map((d) => ({ id: d.id, client: d.clientId, session: groupSession(rules, d.date, toMin(d.start), toMin(d.start) + d.minutes, d.location, d.serviceName, d.discipline) })),
   ];
-  const of = (client: string) => sessions.filter((s) => s.client === client).map((s) => s.session);
+  const perClient = new Map<string, ReturnType<typeof groupSession>[]>();
+  for (const s of sessions) perClient.set(s.client, [...(perClient.get(s.client) ?? []), s.session]);
+  const of = (client: string) => perClient.get(client) ?? [];
   for (const s of sessions) if (s.id) out.set(s.id, groupingOf(grouping, s.client, s.session, of));
   return out;
 }
@@ -205,6 +207,23 @@ export async function checkDrafts(
   const grouped = await draftGrouping(q, ws, timeZone, drafts, ignore);
   const overlaps = (aStart: number, aEnd: number, bStart: number, bEnd: number) => aStart < bEnd && bStart < aEnd;
   const entryEnd = (e: EntryRow) => (e.end_at ?? e.start_at).getTime();
+  // A long range has thousands of entries: look them up by the (UTC) days they touch, not one by one per session.
+  const dayOf = (ms: number) => Math.floor(ms / 86_400_000);
+  const entriesByDay = new Map<number, EntryRow[]>();
+  for (const x of entries) {
+    for (let day = dayOf(x.start_at.getTime()); day <= dayOf(entryEnd(x)); day++) {
+      const list = entriesByDay.get(day);
+      if (list) list.push(x);
+      else entriesByDay.set(day, [x]);
+    }
+  }
+  const entriesOn = (firstDay: number, lastDay: number) => {
+    const found = new Set<EntryRow>();
+    for (let day = firstDay; day <= lastDay; day++) for (const x of entriesByDay.get(day) ?? []) found.add(x);
+    return [...found];
+  };
+  // Real drafts only: sessions already in Clockify are among the entries.
+  const plain = drafts.filter((d) => !d.entryId);
   // A client is keyed by "workspace|project", so a draft and a Clockify session of theirs match.
   const draftSide = (d: DraftToCheck): DyadSide => ({
     client: `${d.workspaceId}|${d.projectId}`,
@@ -272,8 +291,8 @@ export async function checkDrafts(
 
     // Double-booking: the therapist (any other session), the client (with someone else).
     // Sessions already in Clockify are among `entries`; only real drafts are "others".
-    const others = drafts.filter((o) => o.id !== d.id && !o.entryId && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
-    const live = entries.filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
+    const others = plain.filter((o) => o.id !== d.id && overlaps(s, e, o.startAt.getTime(), o.endAt.getTime()));
+    const live = entriesOn(dayOf(s), dayOf(e)).filter((x) => x.id !== d.entryId && x.start_at.getTime() < e && entryEnd(x) > s);
     const group = groupAccounts.has(d.staffId);
     const mineDrafts = clashingSessions(group, d.clientId, others.filter((o) => o.staffId === d.staffId), (o) => o.clientId);
     const mineClockify = d.clockifyUserId
@@ -289,11 +308,11 @@ export async function checkDrafts(
     const prefersOne = oneLocation.has(d.staffId);
     if ((travelGap > 0 || prefersOne) && d.location) {
       const near = [
-        ...drafts
-          .filter((o) => o.id !== d.id && !o.entryId && o.staffId === d.staffId && o.date === d.date)
+        ...plain
+          .filter((o) => o.id !== d.id && o.staffId === d.staffId && o.date === d.date)
           .map((o) => ({ start: toMin(o.start), end: toMin(o.start) + o.minutes, location: o.location })),
         ...(d.clockifyUserId
-          ? entries
+          ? entriesOn(dayOf(s) - 1, dayOf(e) + 1)
               .filter((x) => x.id !== d.entryId && x.end_at && x.workspace_id === d.workspaceId && x.clockify_user_id === d.clockifyUserId)
               .map((x) => ({
                 start: span.startMin + Math.round((x.start_at.getTime() - s) / 60_000),
