@@ -25,7 +25,7 @@ const text = (lines: { key: string; text: string }[]) => Object.fromEntries(line
 
 describe('client summary', () => {
   const client: ClientDetail = {
-    id: 'c', workspaceId: 'w', name: 'Ava Thompson (AT)', archived: false, careStatus: 'active', lastDay: null, startDate: '2025-03-10', gender: 'female',
+    id: 'c', workspaceId: 'w', name: 'Ava Thompson (AT)', archived: false, careStatus: 'active', lastDay: null, startDate: '2025-03-10', dateOfBirth: '2019-05-04', gender: 'female',
     services: [service('aba', 'ABA Direct - Clinic'), service('ot', 'OT - Clinic')],
     priceGroup: null, rateMatch: 'none', suggestedPriceGroup: null, lastSessionAt: '2026-12-23T18:00:00Z', nextSessionAt: '2026-12-24T14:00:00Z', nextGoingAheadAt: '2026-12-24T14:00:00Z', dyad: null, missing: [],
     flags: { noticeBeforeChange: false, keepTherapist: false, keptStaff: [] }, therapistLeft: [], grouping: { sessionDays: null, siblings: [] }, sessionsLastYear: 80, recentSessions: [], rates: [],
@@ -42,7 +42,7 @@ describe('client summary', () => {
 
   it('says who they are, their usual week and this week against the goal', () => {
     expect(text(run())).toEqual({
-      about: 'Ava Thompson (AT) is an active client since March 2025. They take ABA Direct - Clinic and OT - Clinic.',
+      about: 'Ava Thompson (AT) is an active client since March 2025. They are 7 years old. They take ABA Direct - Clinic and OT - Clinic.',
       plan: 'ABA Direct - Clinic with Alex Rivera on Monday and Wednesday, 9 AM to 12 PM, at Main Clinic.',
       week: '2 sessions, 6 h in all (1 cancelled). ABA Direct - Clinic has 6 of the 8 hours agreed, counting the cancelled one. The next one is today at 9 AM.',
       look: 'Nothing right now.',

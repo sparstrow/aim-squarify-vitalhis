@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, Cake, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, clientSummary, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import { SummaryCard } from '@/components/profile-summary';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { todayIso } from '@/components/staff-profile/time-off';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
+import { BirthDateValue } from '@/components/client-birth-date';
 import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
 import { ClientServicesSection } from '@/components/client-services';
 import { AgreedScheduleBody, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
@@ -330,6 +331,7 @@ function DetailsTab({ c }: { c: ClientDetail }) {
               { icon: <History />, label: 'Last session', help: CLIENTS_HELP.lastSession, value: <SessionDate iso={c.lastSessionAt} empty="None yet" /> },
               { icon: <CalendarDays />, label: 'Last 12 months', help: CLIENTS_HELP.sessionsLastYear, value: `${c.sessionsLastYear.toLocaleString()} sessions` },
               { icon: <UserRound />, label: 'Gender', help: GENDER_HELP.gender, value: <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} /> },
+              { icon: <Cake />, label: 'Date of birth', help: CLIENTS_HELP.dateOfBirth, value: <BirthDateValue c={c} /> },
               { icon: <CalendarDays />, label: 'Start date', help: CLIENTS_HELP.startDate, value: <StartDateValue c={c} /> },
               { icon: <CalendarX2 />, label: 'Last day', help: CLIENTS_HELP.lastDay, value: <LastDayValue c={c} /> },
               {
@@ -395,12 +397,15 @@ function ProfileHeader({ c, onFlags }: { c: ClientDetail; onFlags: () => void })
         </div>
       </div>
       {/* The gaps show the border colour through, so the lines follow however the cells wrap. */}
-      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_repeat(4,minmax(0,1fr))]">
-        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-1">
+      <div className="grid grid-cols-2 gap-px border-t bg-border @lg:grid-cols-4 @5xl:grid-cols-6">
+        <div className="col-span-2 bg-card px-5 py-3 @lg:col-span-4 @5xl:col-span-6">
           <ClientContactsSection compact clientId={c.id} clientName={c.name} />
         </div>
-        <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="col-span-2 @lg:col-span-4 @5xl:col-span-1">
+        <Fact icon={<UserRound />} label="Gender" help={GENDER_HELP.gender} className="@lg:col-span-2 @5xl:col-span-1">
           <GenderValue kind="clients" id={c.id} gender={c.gender} name={c.name} />
+        </Fact>
+        <Fact icon={<Cake />} label="Date of birth" help={CLIENTS_HELP.dateOfBirth} className="@lg:col-span-2 @5xl:col-span-1">
+          <BirthDateValue c={c} />
         </Fact>
         <Fact icon={<CalendarDays />} label="Start date" help={CLIENTS_HELP.startDate}>
           <StartDateValue c={c} />

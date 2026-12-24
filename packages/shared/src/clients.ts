@@ -50,6 +50,7 @@ export const CLIENT_FILTER_FIELDS = [
   'goal',
   'standing',
   'startDate',
+  'dateOfBirth',
   'availability',
   'sessionDays',
   'lastSession',
@@ -65,7 +66,7 @@ export const CLIENT_SET_VALUES = ['set', 'not_set'] as const;
 export const CLIENT_GROUP_BY = ['none', 'careStatus', 'priceGroup', 'rateMatch', 'archived'] as const;
 export type ClientGroupBy = (typeof CLIENT_GROUP_BY)[number];
 
-export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'missing', 'gender', 'startDate', 'goal', 'standing', 'lastSession', 'nextSession'] as const;
+export const CLIENT_SORT_KEYS = ['name', 'parentName', 'parentEmail', 'careStatus', 'priceGroup', 'services', 'missing', 'gender', 'dateOfBirth', 'age', 'startDate', 'goal', 'standing', 'lastSession', 'nextSession'] as const;
 export type ClientSortKey = (typeof CLIENT_SORT_KEYS)[number];
 
 export const clientFilterTreeSchema = filterTreeSchema(CLIENT_FILTER_FIELDS);
@@ -184,6 +185,8 @@ export const clientSchema = z.object({
   lastDay: z.string().nullable(),
   /** The day they start service (YYYY-MM-DD), or null. Standing sessions start from it by default. */
   startDate: z.string().nullable(),
+  /** YYYY-MM-DD, or null. The age is worked out from it (age.ts), never stored. */
+  dateOfBirth: z.string().nullable(),
   /** Set on the profile; null = not set (the gender rule then checks nothing). */
   gender: z.enum(GENDERS).nullable(),
   services: z.array(linkedServiceSchema),
@@ -340,6 +343,10 @@ export type ClientLastDayUpdate = z.infer<typeof clientLastDayUpdateSchema>;
 /** Set or clear (null) the client's start date. */
 export const clientStartDateUpdateSchema = z.object({ startDate: z.iso.date().nullable() });
 export type ClientStartDateUpdate = z.infer<typeof clientStartDateUpdateSchema>;
+
+/** Set or clear (null) the client's date of birth. */
+export const clientDateOfBirthUpdateSchema = z.object({ dateOfBirth: z.iso.date().refine((d) => d >= '1900-01-01').nullable() });
+export type ClientDateOfBirthUpdate = z.infer<typeof clientDateOfBirthUpdateSchema>;
 
 /** At most this many clients per bulk edit (the largest page). */
 export const CLIENT_BULK_MAX = 500;
