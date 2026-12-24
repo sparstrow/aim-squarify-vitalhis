@@ -41,7 +41,7 @@ The **Services offered** column lists the client services a staff member gives. 
 
 ## Linking staff to app accounts
 The **App account** column links a staff member to someone who signs in to VitalHIS. An account with the **Staff** role then sees, on Appointments, only the sessions of the staff it is linked to, with no amounts or billable totals. It can't edit, see Clients, Services or Staff. Owners and admins see everything whether linked or not.
-- Pick the account in the row's dropdown (`staff.edit`); **Not linked** removes it. It takes effect on the account's next request.
+- Pick the account in the row's dropdown (`staff.edit` and `users.manage`); **Not linked** removes it. Accounts the person may not change (Owner, or a role with dollar values they don't see) are greyed out and refused by the server. It takes effect on the account's next request.
 - One account can be linked to several staff (e.g. someone with two Clockify accounts); a staff member has at most one account.
 - A Staff account with nothing linked sees "Your account isn't linked to Clockify yet" on Appointments.
 - Accounts are still created with `pnpm --filter @vitalhis/api user:create` (role `staff`).
@@ -58,8 +58,8 @@ The **App account** column links a staff member to someone who signs in to Vital
 | GET | `/api/staff` | `staff.read` | `{ staff: [{ id, clockifyUserId, name, active, firstSessionAt, lastSessionAt, nextSessionAt, recentSessions, recentSeconds, user: { id, name } \| null, services: [{ id, name }], hoursSchedules: [{ startsOn, endsOn, days }], … }] }`, sorted by name. `days` are the ISO weekdays with approved hours. |
 | GET | `/api/staff/:id/sessions` | `staff.read` | `{ recent (10, newest first), upcoming (5, soonest first) }`, each `{ id, startAt, endAt, durationSeconds, clientName, serviceName }`. Names clients, so audited (`staff.sessions_viewed`: counts only). 404 if the staff member is gone. |
 | PUT | `/api/staff/:id/services` | `staff.edit` | Body `{ serviceIds }` (≤ 100), replaces the set. New picks must be active client services; one already there may stay. 400 `bad_choice` otherwise. No-op (no audit) when unchanged. Returns the member. |
-| GET | `/api/staff/linkable-users` | `staff.edit` | `{ users: [{ id, name, email, role }] }`: active app accounts, for the picker. |
-| PUT | `/api/staff/:id/user` | `staff.edit` | Body `{ userId \| null }`. Links or unlinks. 404 if the staff member or account is gone or turned off. No-op (no audit) when unchanged. Returns the member. |
+| GET | `/api/staff/linkable-users` | `staff.edit` + `users.manage` | `{ users: [{ id, name, email, role }] }`: active app accounts, for the picker. |
+| PUT | `/api/staff/:id/user` | `staff.edit` + `users.manage` | Body `{ userId \| null }`. Links or unlinks. 403 `owner_only` / `billing_only` when the current or new account isn't one the person may change (`canManageAccount`). 404 if the staff member or account is gone or turned off. No-op (no audit) when unchanged. Returns the member. |
 | PATCH | `/api/staff/:id` | `staff.edit` | Body `{ active }`. Returns the member. No-op (no audit) when unchanged. |
 | POST | `/api/staff/bulk-update` | `staff.edit` | Body `{ ids (1–500), active }`. One transaction; a missing id (404) changes nothing. Returns `{ updated, unchanged }`. |
 

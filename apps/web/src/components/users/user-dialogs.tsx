@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HelpTarget } from '@/components/help/help-target';
-import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles, useRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
 import { USERS_HELP } from '@/components/users/help';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -62,6 +62,7 @@ function LinkView({ result, onClose }: { result: UserLinkResult; onClose: () => 
 export function AddUserDialog({ onClose }: { onClose: () => void }) {
   const refresh = useRefresh();
   const roles = useAssignableRoles();
+  const rolesLoaded = useRoles().isSuccess;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('staff');
@@ -75,7 +76,8 @@ export function AddUserDialog({ onClose }: { onClose: () => void }) {
       onClose();
     },
   });
-  const valid = name.trim().length > 0 && looksLikeEmail(email);
+  const notYours = rolesLoaded && !roles.includes(role);
+  const valid = name.trim().length > 0 && looksLikeEmail(email) && !notYours;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (valid && !create.isPending) create.mutate();
@@ -114,7 +116,8 @@ export function AddUserDialog({ onClose }: { onClose: () => void }) {
               </Label>
               <RoleSelect id="user-role" value={role} onChange={setRole} roles={roles} />
               <RoleSummary role={role} />
-              {role === 'staff' && <p className="text-xs text-muted-foreground">After adding them, connect them on the Staff page so they see their own sessions.</p>}
+              {notYours && <p className="text-xs text-muted-foreground">{ROLE_NOT_YOURS}</p>}
+              {role === 'staff' && !notYours && <p className="text-xs text-muted-foreground">After adding them, connect them on the Staff page so they see their own sessions.</p>}
             </div>
             {create.isError && (
               <p role="alert" className="text-sm text-destructive">
@@ -165,13 +168,14 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
   const refresh = useRefresh();
   const me = useSession().data?.user;
   const roles = useAssignableRoles();
+  const manageable = useManageableRoles();
   const [name, setName] = useState(user.name);
   const [role, setRole] = useState<Role>(user.role);
   const [confirm, setConfirm] = useState<keyof typeof CONFIRM | null>(null);
 
   const self = user.id === me?.id;
   const rolesLoaded = useRoles().isSuccess;
-  const locked = self || !roles.includes(user.role);
+  const locked = self || !manageable.includes(user.role);
 
   const done = (message: string) => {
     void refresh();

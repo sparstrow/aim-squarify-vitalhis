@@ -20,7 +20,7 @@ import { hashPassword } from '../auth/password.ts';
 import { createSession, hashToken, revokeSession } from '../auth/sessions.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
-import { changeAccount, issueInvite, needRole } from '../users/invites.ts';
+import { changeAccount, issueInvite, needAccount, needRole } from '../users/invites.ts';
 import { sessionBody } from './auth.ts';
 
 /**
@@ -176,8 +176,8 @@ export async function accessRoutes(app: FastifyInstance, { config, db, mailer }:
     const account = before.account;
     if (!account) throw new HttpError(404, 'not_found', 'This staff member has no account. Reload the page.');
     if (account.id === req.auth!.user.id) throw new HttpError(403, 'self', "You can't change your own access. Ask another owner or admin.");
-    await needRole(db, req, account.role);
-    if (change.role) await needRole(db, req, change.role);
+    await needAccount(db, req, account.role);
+    if (change.role && change.role !== account.role) await needRole(db, req, change.role);
 
     await withTransaction(db, (tx) => changeAccount(tx, req, account, change, { staffId: id }));
     return loadAccess(db, id, ws);
