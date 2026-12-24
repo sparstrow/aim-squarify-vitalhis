@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import type { ClientsOrderQuery } from '@vitalhis/shared';
-import { rememberProfileList } from '@/lib/profile-list';
+import { HANDOFF_TTL_MS, offerProfileList, rememberProfileList } from '@/lib/profile-list';
 import { randomId } from './utils';
 
 /**
@@ -44,11 +44,11 @@ export function useProfileClientId(): string | undefined {
  * token and moves it into its own history state. The token means nothing anywhere else.
  */
 const HANDOFF_KEY = '__vitalhisClientHandoff';
-const HANDOFF_TTL_MS = 60_000;
 const pending = new Map<string, string>();
 type HandoffWindow = Window & { [HANDOFF_KEY]?: (token: string) => string | undefined };
 
-export function openClientProfileInNewTab(clientId: string, tab?: ClientProfileTab) {
+/** `list` is the list they were picked from, for Previous / Next in the new tab. */
+export function openClientProfileInNewTab(clientId: string, tab?: ClientProfileTab, list?: ClientsOrderQuery) {
   (window as HandoffWindow)[HANDOFF_KEY] = (token) => {
     const id = pending.get(token);
     pending.delete(token);
@@ -56,6 +56,7 @@ export function openClientProfileInNewTab(clientId: string, tab?: ClientProfileT
   };
   const token = randomId();
   pending.set(token, clientId);
+  if (list) offerProfileList(token, { kind: 'clients', query: list });
   setTimeout(() => pending.delete(token), HANDOFF_TTL_MS);
   // Not noopener: the new tab needs its opener to fetch the id. Same origin only.
   window.open(`/clients/profile?open=${token}${tab && tab !== 'overview' ? `&tab=${tab}` : ''}`, '_blank');

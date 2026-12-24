@@ -35,7 +35,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-billing.png', caption: 'The Billing tab.' },
       },
       {
-        text: 'To go through clients one by one, use Prev and Next in the bar at the top. The next client opens on the tab you are on, so from one client’s Schedule you land on the next one’s Schedule, in the same week. The order is the Clients list you came from: filter or sort it first to go through only those clients. Staff profiles have the same buttons.',
+        text: 'To go through clients one by one, use Prev and Next in the bar at the top. The next client opens on the tab you are on, so from one client’s Schedule you land on the next one’s Schedule, in the same week. The order is the Clients list you came from: filter or sort it first to go through only those clients. It also works when you open the profile in a new tab with the icon beside the name, and it keeps that order while you fill things in. Staff profiles have the same buttons.',
         shot: { src: 'profile-pager.png', caption: 'Prev and Next in the top bar, with the Schedule tab open.' },
       },
     ],

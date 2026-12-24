@@ -34,7 +34,8 @@ const PAGER_HELP = {
 const clientOrderQuery = (key: string, query: ClientsOrderQuery) => ({
   queryKey: ['client-order', key],
   queryFn: () => api<ClientsOrderResponse>('/clients/order', { method: 'POST', body: query }),
-  staleTime: key.startsWith('default') ? 60_000 : Infinity,
+  // 'static': a save that refreshes everything (such as a gender) must not re-run the list either.
+  ...(key.startsWith('default') ? { staleTime: 60_000 } : { staleTime: 'static' as const, gcTime: Infinity }),
 });
 
 export function ProfilePager({ compact = false }: { compact?: boolean }) {

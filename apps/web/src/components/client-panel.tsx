@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, CalendarDays, ChevronDown, CircleDot, Flag, History, Layers, Loader2, Pencil, UserRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type PriceGroupRef, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
+import { CARE_STATUSES, CARE_STATUS_LABELS, type CareStatus, type ClientDetail, type ClientsOrderQuery, type PriceGroupRef, DYAD_LABELS, DYAD_SETTINGS, type DyadSetting, type ClientFlagsUpdate, SESSION_DAYS, SESSION_DAYS_LABELS, type SessionDays, type SiblingOptions } from '@vitalhis/shared';
 import { CareStatusBadge } from '@/components/care-status';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -716,7 +716,7 @@ export function RecentSessions({ c }: { c: ClientDetail }) {
 }
 
 /** Client details beside the table, with the services they take (editable here). */
-export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; onClose: () => void; onOpenProfile: () => void }) {
+export function ClientDetailsPane({ id, list, onClose, onOpenProfile }: { id: string; list?: ClientsOrderQuery; onClose: () => void; onOpenProfile: () => void }) {
   const seesMoney = useCan('billing.read');
   const detail = useQuery(clientDetailQuery(id));
   const c = detail.data;
@@ -750,7 +750,7 @@ export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; 
               <UserRound aria-hidden="true" />
               View profile
             </Button>
-            <OpenClientProfile clientId={c.id} name={c.name} className="size-8 border" />
+            <OpenClientProfile clientId={c.id} name={c.name} list={list} className="size-8 border" />
           </div>
 
           <CareStatusSection c={c} />

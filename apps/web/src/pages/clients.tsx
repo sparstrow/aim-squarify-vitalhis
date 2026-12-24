@@ -60,6 +60,7 @@ import {
   type ClientSortKey,
   type ClientsExport,
   type ClientsFacetsResponse,
+  type ClientsOrderQuery,
   type ClientsResponse,
   type ClientTab,
   type ExportScope,
@@ -706,14 +707,15 @@ export function ClientsPage() {
     placeholderData: keepPreviousData,
   });
 
-  const openProfile = (id: string) =>
-    openClientProfile(id, undefined, {
-      ...(search ? { search } : {}),
-      tab,
-      ...(hasFilter ? { filter: filterTree } : {}),
-      groupBy: prefs.groupBy,
-      ...(sort ? { sort } : {}),
-    });
+  /** The list on screen, for Previous / Next on a profile opened from it. */
+  const profileList: ClientsOrderQuery = {
+    ...(search ? { search } : {}),
+    tab,
+    ...(hasFilter ? { filter: filterTree } : {}),
+    groupBy: prefs.groupBy,
+    ...(sort ? { sort } : {}),
+  };
+  const openProfile = (id: string) => openClientProfile(id, undefined, profileList);
 
   // Live debounced preview count while the Advanced filter sheet is open.
   const draftHasFilter = countFilterConditions(debouncedDraft) > 0;
@@ -968,7 +970,7 @@ export function ClientsPage() {
             <span className="truncate font-medium" title={c.name}>
               {c.name}
             </span>
-            <OpenClientProfile clientId={c.id} name={c.name} className={PROFILE_BUTTON_IN_ROW} />
+            <OpenClientProfile clientId={c.id} name={c.name} list={profileList} className={PROFILE_BUTTON_IN_ROW} />
             {c.archived && (
               <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
                 Archived
@@ -1131,7 +1133,7 @@ export function ClientsPage() {
         title: c.lastSessionAt ? `${formatDate(c.lastSessionAt)} · ${formatRelative(c.lastSessionAt)}` : undefined,
       },
       onOpen: () => openProfile(c.id),
-      newTab: <OpenClientProfile clientId={c.id} name={c.name} />,
+      newTab: <OpenClientProfile clientId={c.id} name={c.name} list={profileList} />,
     };
   };
 
@@ -1598,7 +1600,7 @@ export function ClientsPage() {
               )}
             </Card>
 
-            {openId && <ClientDetailsPane key={openId} id={openId} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openId)} />}
+            {openId && <ClientDetailsPane key={openId} id={openId} list={profileList} onClose={() => setOpenId(null)} onOpenProfile={() => openProfile(openId)} />}
             <ClientBulkEditDialog
               key={bulkOpen ? 'open' : 'closed'}
               ids={picked.map((p) => p.id)}
