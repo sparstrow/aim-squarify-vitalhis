@@ -33,6 +33,7 @@ import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
 import { loadAssistantProviders } from './assistant.ts';
+import { loadAgreedMissing } from './client-missing.ts';
 import { loadServiceLocations } from './service-locations.ts';
 import { loadServiceHolds } from './service-hold.ts';
 import { loadOffers, serviceDatesSql } from './staff-offers.ts';
@@ -461,5 +462,6 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
     genderBlockedStaffIds: await genderBlockedStaff(q, client.id),
     availability: availability.map(({ clientId: _c, ...w }) => w),
     serviceStaff: serviceStaff.rows,
+    missing: await loadAgreedMissing(q, client.id, clinicToday(config.timeZone)),
   };
 }

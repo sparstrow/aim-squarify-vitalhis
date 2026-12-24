@@ -119,6 +119,13 @@ function warningsText(w: Upcoming | null, today: string, timeZone?: string, word
 }
 const missingText = (labels: readonly string[]) => (labels.length ? `Not filled in yet: ${listed(labels.map(lower), 11)}.` : null);
 
+/** Recurring sessions with no location, no room, or neither. */
+function placeText(noLocation: readonly string[], noRoom: readonly string[]): string[] {
+  const line = (n: number, what: string) => (n ? [`${plural(n, 'recurring session has', 'recurring sessions have')} no ${what}.`] : []);
+  const neither = noLocation.filter((id) => noRoom.includes(id)).length;
+  return [...line(neither, 'location or room'), ...line(noLocation.length - neither, 'location'), ...line(noRoom.length - neither, 'room')];
+}
+
 // ─── Client ───
 
 export interface ClientSummaryInput {
@@ -201,7 +208,12 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
   const served = needsClientInfo(c);
   const toCheck = agreed ? standingToCheckCount(agreed.standing) : 0;
   const review = c.services.filter((s) => s.needsReview).length;
-  const missing = c.missing.filter((k) => k !== 'therapistLeft').map((k) => CLIENT_MISSING_LABELS[k]);
+  // On the agreed schedule: said in full below, naming the services. By label only when it couldn't be read.
+  const gaps = agreed && served ? agreed.missing : null;
+  const spelled = ['therapistLeft', ...(gaps ? ['serviceTherapist', 'standingLocation', 'standingRoom'] : [])];
+  const missing = c.missing.filter((k) => !spelled.includes(k)).map((k) => CLIENT_MISSING_LABELS[k]);
+  const noTherapist = c.services.filter((s) => gaps?.therapistServiceIds.includes(s.id)).map((s) => s.name);
+  const noPlace = placeText(gaps?.locationStandingIds ?? [], gaps?.roomStandingIds ?? []);
   const avoid = agreed ? agreed.excludedStaffIds.flatMap((id) => agreed.staff.find((s) => s.id === id)?.name ?? []) : [];
   // Who may do each service. Someone who has left is under "Needs a look" instead.
   const only = new Map<string, string[]>();
@@ -212,10 +224,12 @@ export function clientSummary(input: ClientSummaryInput): SummaryLine<ClientSumm
     warningsText(warnings, today, timeZone, warningWords),
     toCheck > 0 && `${plural(toCheck, 'recurring session needs', 'recurring sessions need')} checking.`,
     review > 0 && `${plural(review, 'service needs', 'services need')} review.`,
+    noTherapist.length > 0 && `No therapist is picked for ${listed(noTherapist)}.`,
+    ...noPlace,
     missingText(missing),
   );
   // These two are fixed on one tab; the rest has its own card on Overview.
-  const lookTab = (toCheck > 0 || review > 0) && !c.therapistLeft.length && !warnings?.sessions.length && !missing.length ? servicesTab : null;
+  const lookTab = (toCheck > 0 || review > 0 || noTherapist.length > 0 || noPlace.length > 0) && !c.therapistLeft.length && !warnings?.sessions.length && !missing.length ? servicesTab : null;
 
   return kept<ClientSummaryTab>([
     {

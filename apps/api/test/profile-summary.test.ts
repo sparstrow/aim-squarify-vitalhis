@@ -36,7 +36,7 @@ describe('client summary', () => {
   });
   const agreed = {
     goals: [{ id: 'g', clientId: 'c', serviceId: 'aba', serviceName: 'ABA Direct - Clinic', unit: 'hours', amount: 8, sessionMinutes: null, startsOn: '2026-01-05', endsOn: null, note: null }],
-    standing: [standing(3), standing(1)], timeOff: [], excludedStaffIds: [], serviceStaff: [], staff: [{ id: 'omar', name: 'Omar Haddad' }],
+    standing: [standing(3), standing(1)], timeOff: [], excludedStaffIds: [], serviceStaff: [], missing: { therapistServiceIds: [], locationStandingIds: [], roomStandingIds: [] }, staff: [{ id: 'omar', name: 'Omar Haddad' }],
   } as unknown as AgreedSchedule;
   const run = (x: Partial<ClientSummaryInput> = {}) => clientSummary({ client, agreed, warnings: { weeks: 4, sessions: [] }, notes: [], today: TODAY, timeZone: TZ, ...x });
 
@@ -100,6 +100,17 @@ describe('client summary', () => {
     }).find((l) => l.key === 'look')!;
     expect(all.tab).toBeNull();
     expect(all.text).toBe('Dana Whitfield has left, and nobody has taken over OT - Clinic. 2 appointments in the next 4 weeks have a warning, the first on Mon, Dec 28 at 9 AM (Can’t be booked together). 1 recurring session needs checking. Not filled in yet: gender and dyad.');
+  });
+
+  it('says which services have no therapist, and how many recurring sessions have no location or room', () => {
+    const look = (missing: AgreedSchedule['missing'], x: Partial<ClientDetail> = {}) =>
+      run({ agreed: { ...agreed, missing }, client: { ...client, missing: ['serviceTherapist', 'standingLocation', 'standingRoom'], ...x } }).find((l) => l.key === 'look')!;
+    expect(look({ therapistServiceIds: ['ot'], locationStandingIds: ['s1'], roomStandingIds: ['s1', 's3', 's4'] })).toMatchObject({
+      text: 'No therapist is picked for OT - Clinic. 1 recurring session has no location or room. 2 recurring sessions have no room.', tab: 'agreed', look: true,
+    });
+    expect(look({ therapistServiceIds: ['aba', 'ot'], locationStandingIds: ['s1'], roomStandingIds: [] }, { missing: ['serviceTherapist', 'standingLocation', 'gender'] })).toMatchObject({
+      text: 'No therapist is picked for ABA Direct - Clinic and OT - Clinic. 1 recurring session has no location. Not filled in yet: gender.', tab: null,
+    });
   });
 
   it('keeps the family’s wishes in mind, never why a pair is kept apart', () => {

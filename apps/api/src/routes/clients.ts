@@ -83,7 +83,7 @@ import { clinicToday } from '../lib/clinic-time.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
-import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom } from '../lib/client-missing.ts';
+import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, loadMissingOn, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom, type MissingOn } from '../lib/client-missing.ts';
 import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
@@ -227,12 +227,12 @@ function setField(has: string): SqlFieldDef {
 }
 
 /** Missing information: any of the picked things; "is empty" means nothing is missing. */
-function missingField(keys: readonly ClientMissing[], today: string): SqlFieldDef {
+function missingField(keys: readonly ClientMissing[], on: MissingOn): SqlFieldDef {
   return {
     kind: 'custom',
     build(op, values, _bind, field) {
-      if (op === 'is_not_empty') return anyMissingSql(keys, today);
-      if (op === 'is_empty') return `(NOT ${anyMissingSql(keys, today)})`;
+      if (op === 'is_not_empty') return anyMissingSql(keys, on);
+      if (op === 'is_empty') return `(NOT ${anyMissingSql(keys, on)})`;
       if (op !== 'is' && op !== 'is_not') throw invalidFilter(field);
       if (values.length === 0) return null;
       const wanted = values.map((v) => {
@@ -240,16 +240,16 @@ function missingField(keys: readonly ClientMissing[], today: string): SqlFieldDe
         if (!key) throw invalidFilter(field);
         return key;
       });
-      return op === 'is' ? anyMissingSql(wanted, today) : `(NOT ${anyMissingSql(wanted, today)})`;
+      return op === 'is' ? anyMissingSql(wanted, on) : `(NOT ${anyMissingSql(wanted, on)})`;
     },
   };
 }
 
-function clientFieldMap(timeZone: string, canPlan: boolean): SqlFieldMap<ClientFilterField> {
-  const today = clinicToday(timeZone);
+function clientFieldMap(timeZone: string, on: MissingOn, canPlan: boolean): SqlFieldMap<ClientFilterField> {
+  const { today } = on;
   return {
     name: { kind: 'text', expr: 'c.name' },
-    missing: missingField(missingKeys(canPlan), today),
+    missing: missingField(missingKeys(canPlan), on),
     dyad: enumField("coalesce(c.dyad, 'not_set')", [...DYAD_SETTINGS, 'not_set']),
     sessionDays: enumField("coalesce(c.session_days, 'not_set')", [...SESSION_DAYS, 'not_set']),
     startDate: { kind: 'date', expr: 'c.start_date' },
@@ -395,7 +395,8 @@ function groupSql(groupBy: Exclude<ClientGroupBy, 'none'>): { keyExpr: string; o
 const shownContact = (column: 'name' | 'email') =>
   `(SELECT lower(NULLIF(cc.${column}, '')) FROM client_contacts cc WHERE cc.client_id = c.id AND cc.deleted_at IS NULL ORDER BY cc.created_at, cc.id LIMIT 1)`;
 
-function sortSql(sort: ClientSort | undefined, canPlan: boolean, today: string): string {
+function sortSql(sort: ClientSort | undefined, canPlan: boolean, on: MissingOn): string {
+  const { today } = on;
   if (!sort) return 'lower(c.name) ASC, c.id ASC';
   const dir = sort.dir === 'asc' ? 'ASC' : 'DESC';
   switch (sort.key) {
@@ -414,7 +415,7 @@ function sortSql(sort: ClientSort | undefined, canPlan: boolean, today: string):
       return `(SELECT string_agg(lower(sv.name), ', ' ORDER BY lower(sv.name)) FROM client_services cs JOIN services sv ON sv.id = cs.service_id
                 WHERE cs.client_id = c.id AND cs.deleted_at IS NULL) ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'missing':
-      return `cardinality(${missingListSql(missingKeys(canPlan), today)}) ${dir}, lower(c.name) ASC, c.id ASC`;
+      return `cardinality(${missingListSql(missingKeys(canPlan), on)}) ${dir}, lower(c.name) ASC, c.id ASC`;
     case 'gender':
       return `c.gender ${dir} NULLS LAST, lower(c.name) ASC, c.id ASC`;
     case 'startDate':
@@ -442,7 +443,7 @@ const SESS_LATERAL = `
   ) sess ON true`;
 
 /** Per client: its services, and its last and next session (sessions match on the Clockify project id). */
-const clientColumns = (canPlan: boolean, today: string) => `
+const clientColumns = (canPlan: boolean, on: MissingOn) => `
   c.id, c.workspace_id, c.name, c.archived, c.care_status, to_char(c.last_day, 'YYYY-MM-DD') AS last_day,
   to_char(c.start_date, 'YYYY-MM-DD') AS start_date, c.gender,
   ${linkedServicesJson('client', 'c.id')} AS services,
@@ -453,7 +454,7 @@ const clientColumns = (canPlan: boolean, today: string) => `
   sess.last_session_at,
   sess.next_session_at,
   c.dyad, c.session_days,
-  ${missingListSql(missingKeys(canPlan), today)} AS missing`;
+  ${missingListSql(missingKeys(canPlan), on)} AS missing`;
 
 /** Weekly goals, standing sessions and the days they can come: for schedule.plan only. */
 const planColumns = (canPlan: boolean, today: string) =>
@@ -528,7 +529,7 @@ const TAB_SQL: Record<ClientTab, string> = {
 const ORDER_MAX_IDS = 10_000;
 
 /** Shared WHERE / ORDER BY builder for /api/clients/query, /api/clients/order and /api/clients/export ('all'). */
-function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config, canPlan: boolean) {
+function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Config, canPlan: boolean, on: MissingOn) {
   const effectiveTab = q.tab ?? q.status ?? 'active';
   const groupId = q.priceGroup && q.priceGroup !== 'none' && q.priceGroup !== 'review' ? q.priceGroup : null;
   const baseParams: unknown[] = [
@@ -539,7 +540,7 @@ function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Confi
     groupId,
     q.priceGroup === 'none' || q.priceGroup === 'review' ? q.priceGroup : null,
   ];
-  const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone, canPlan), baseParams.length + 1);
+  const compiled = compileFilterTree(q.filter, clientFieldMap(config.timeZone, on, canPlan), baseParams.length + 1);
   const filterParams = [...baseParams, ...compiled.params];
   const filterFields = filterFieldNames(q.filter);
   const needsSessInWhere = filterFields.includes('lastSession') || filterFields.includes('nextSession');
@@ -559,7 +560,7 @@ function buildClientsQuery(q: z.output<typeof clientsQuerySchema>, config: Confi
 
   const groupDef = q.groupBy !== 'none' ? groupSql(q.groupBy) : null;
   const pgJoin = groupDef?.needsPgJoin ? '\n        LEFT JOIN price_groups pg ON pg.id = c.price_group_id' : '';
-  const sorted = sortSql(q.sort, canPlan, clinicToday(config.timeZone));
+  const sorted = sortSql(q.sort, canPlan, on);
   const orderBy = groupDef ? `${groupDef.orderExpr}, ${sorted}` : sorted;
 
   return { effectiveTab, groupId, filterParams, filterFields, needsSessInWhere, baseWhere, tabWhere, groupDef, pgJoin, orderBy };
@@ -629,14 +630,15 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const canPlan = plans(req);
     if (!canPlan && usesPlan(q)) throw planOnly();
     const today = clinicToday(config.timeZone);
-    const built = buildClientsQuery(q, config, canPlan);
+    const on = await loadMissingOn(db, today);
+    const built = buildClientsQuery(q, config, canPlan, on);
 
     const rowParams = [...built.filterParams, q.pageSize, (q.page - 1) * q.pageSize];
     const limitIdx = rowParams.length - 1;
     const offsetIdx = rowParams.length;
 
     const { rows } = await db.query<ClientListDbRow>(
-      `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)},
+      `SELECT ${clientColumns(canPlan, on)}${planColumns(canPlan, today)},
               contact.name AS contact_name, contact.email AS contact_email, coalesce(contact.total, 0) AS contact_count
          FROM clients c${built.pgJoin}${SESS_LATERAL}${CONTACT_LATERAL}
         WHERE ${built.tabWhere}
@@ -711,7 +713,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const q = clientsQuerySchema.parse(clientsOrderQuerySchema.parse(req.body));
     if (!seesMoney(req) && usesPricing(q)) throw billingOnly();
     if (!plans(req) && usesPlan(q)) throw planOnly();
-    const built = buildClientsQuery(q, config, plans(req));
+    const built = buildClientsQuery(q, config, plans(req), await loadMissingOn(db, clinicToday(config.timeZone)));
     const { rows } = await db.query<{ id: string }>(
       `SELECT c.id
          FROM clients c${built.pgJoin}${SESS_LATERAL}
@@ -742,17 +744,18 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       }
       const canPlan = plans(req);
       const today = clinicToday(config.timeZone);
+      const on = await loadMissingOn(db, today);
       if (!canPlan && (body.columns.some((c) => PLAN_FIELDS.has(c)) || (body.scope === 'all' && usesPlan(body.query)))) throw planOnly();
 
       let rows: ExportRow[];
       let extraMetadata: Record<string, unknown> = {};
 
       if (body.scope === 'all') {
-        const built = buildClientsQuery(body.query, config, canPlan);
+        const built = buildClientsQuery(body.query, config, canPlan, on);
         const params = [...built.filterParams, EXPORT_MAX_ROWS + 1];
         const limitIdx = params.length;
         const result = await db.query<ExportRow>(
-          `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)}
+          `SELECT ${clientColumns(canPlan, on)}${planColumns(canPlan, today)}
              FROM clients c${built.pgJoin}${SESS_LATERAL}
             WHERE ${built.tabWhere}
             ORDER BY ${built.orderBy}
@@ -779,7 +782,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
       } else {
         const uniqueIds = [...new Set(body.ids)];
         const result = await db.query<ExportRow>(
-          `SELECT ${clientColumns(canPlan, today)}${planColumns(canPlan, today)}
+          `SELECT ${clientColumns(canPlan, on)}${planColumns(canPlan, today)}
              FROM clients c${SESS_LATERAL}
             WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL AND c.workspace_id = ANY($2::text[])`,
           [uniqueIds, config.clockify.workspaceIds],
@@ -821,6 +824,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const ws = config.clockify.workspaceIds;
     const canPlan = plans(req);
     const today = clinicToday(config.timeZone);
+    const on = await loadMissingOn(db, today);
     const keys = missingKeys(canPlan);
 
     const [serviceRows, noServiceRows, pgRows, noPgRows, rateRows, careRows, infoRows] = await Promise.all([
@@ -885,7 +889,7 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         `SELECT count(*)::int AS total,
                 ${DYAD_SETTINGS.map((d) => `count(*) FILTER (WHERE c.dyad = '${d}')::int AS "dyad_${d}"`).join(', ')},
                 ${SESSION_DAYS.map((d) => `count(*) FILTER (WHERE c.session_days = '${d}')::int AS "days_${d}"`).join(', ')},
-                ${keys.map((k) => `count(*) FILTER (WHERE ${anyMissingSql([k], today)})::int AS "missing_${k}"`).join(', ')}${
+                ${keys.map((k) => `count(*) FILTER (WHERE ${anyMissingSql([k], on)})::int AS "missing_${k}"`).join(', ')}${
                   canPlan
                     ? `,
                 count(*) FILTER (WHERE ${hasGoalSql(today)})::int AS goal,
@@ -987,9 +991,10 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
 
   async function loadFullDetail(id: string, canPlan: boolean): Promise<ClientDetail> {
     const today = clinicToday(config.timeZone);
+    const on = await loadMissingOn(db, today);
     const onNow = staffRowOnSql('k', `'${today}'::date`);
     const { rows } = await db.query<ClientRow & { clockify_project_id: string; flags: ClientFlags; grouping: ClientGrouping; therapist_left: ClientDetail['therapistLeft'] }>(
-      `SELECT ${clientColumns(canPlan, today)}, c.clockify_project_id,
+      `SELECT ${clientColumns(canPlan, on)}, c.clockify_project_id,
               json_build_object(
                 'noticeBeforeChange', c.notice_before_change,
                 'keepTherapist', EXISTS (SELECT 1 FROM client_service_staff k JOIN client_services cs ON cs.client_id = k.client_id AND cs.service_id = k.service_id AND cs.deleted_at IS NULL WHERE k.client_id = c.id AND k.deleted_at IS NULL AND k.keep AND ${onNow}),

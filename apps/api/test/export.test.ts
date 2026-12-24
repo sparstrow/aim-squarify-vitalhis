@@ -448,7 +448,7 @@ describe('clients export', () => {
       'Not set',
       'Female',
       'Not set',
-      'Parent email, Weekly goal, Recurring sessions, Client availability, Session days',
+      'Therapist for a service, Parent email, Weekly goal, Recurring sessions, Client availability, Session days',
     ]);
   });
 

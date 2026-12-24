@@ -147,6 +147,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
               // The assistant goes where the session is, so its own service has nothing to set.
               const plain = isAssistantService(s.name, rules);
               const team = schedule?.serviceStaff.filter((r) => r.serviceId === s.id) ?? [];
+              const noTherapist = !!schedule?.missing.therapistServiceIds.includes(s.id);
               const only = team.some((r) => r.keep);
               const assisted = !!schedule?.assistant.serviceIds.includes(s.id);
               const removing = remove.isPending && remove.variables === s.id;
@@ -194,7 +195,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                           Only them
                         </Badge>
                       )}
-                      {!team.length && !plain && <span className="text-muted-foreground">Any therapist</span>}
+                      {!team.length && !plain && <span className="text-muted-foreground">{noTherapist ? 'None picked yet' : 'Any therapist'}</span>}
                     </div>
                   )}
                   {schedule && (
@@ -210,7 +211,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                   )}
                   <div className="flex justify-end gap-1 @max-2xl:absolute @max-2xl:top-1.5 @max-2xl:right-2">
                     {schedule && !plain && (
-                      <Button variant="ghost" size="icon" className="size-8" data-fill={showLocation && !s.endedOn && !locationName(s.id) ? 'serviceLocation' : undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
+                      <Button variant="ghost" size="icon" className="size-8" data-fill={[noTherapist && 'serviceTherapist', showLocation && !s.endedOn && !locationName(s.id) && 'serviceLocation'].filter(Boolean).join(' ') || undefined} aria-label={`Edit ${s.name}`} onClick={() => setDialog({ service: s })}>
                         <Pencil aria-hidden="true" />
                       </Button>
                     )}

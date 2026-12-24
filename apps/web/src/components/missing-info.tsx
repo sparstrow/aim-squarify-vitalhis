@@ -14,14 +14,14 @@ const FILL_POLL_MS = 80;
 let waiting: ReturnType<typeof setInterval> | undefined;
 
 /**
- * Go to where one missing thing is filled in: the control marked `data-fill="<key>"`. A button opens
+ * Go to where one missing thing is filled in: the control marked `data-fill="<key>"` (several keys with spaces between). A button opens
  * its pop-up; a list is scrolled to and focused. Waits for it, as its tab may still be opening.
  */
 export function openFill(key: ClientMissing | StaffMissing) {
   clearInterval(waiting);
   const until = Date.now() + FILL_WAIT_MS;
   waiting = setInterval(() => {
-    const el = document.querySelector<HTMLButtonElement>(`[data-fill="${key}"]`);
+    const el = document.querySelector<HTMLButtonElement>(`[data-fill~="${key}"]`);
     if (el && !el.disabled) {
       clearInterval(waiting);
       const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;

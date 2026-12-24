@@ -737,7 +737,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           client: [
             'A client added in Clockify appears with the status **New**.',
             'Add parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
-            '**Agreed schedule**: set the weekly goals.',
+            '**Agreed schedule**: pick a therapist for each service and set the weekly goals.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
           ],
@@ -750,7 +750,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               'Set **Status** to **Active**.',
             ],
             schedule: [
-              'On **Weekly recurring sessions**, click **New recurring session** and add each weekly session.',
+              'On **Weekly recurring sessions**, click **New recurring session** and add each weekly session, with its location and room.',
             ],
             app: 'The weekly job books the coming weeks, never before the start date.',
           },
