@@ -21,6 +21,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile } from '@/components/open-profile-button';
 import { ClientServicesSection } from '@/components/client-services';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { BirthDateValue } from '@/components/client-birth-date';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { ClientContactsSection } from '@/components/client-contacts';
@@ -755,6 +756,12 @@ export function ClientDetailsPane({ id, onClose, onOpenProfile }: { id: string; 
           <CareStatusSection c={c} />
 
           <GenderSection c={c} />
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <HelpTarget help={CLIENTS_HELP.dateOfBirth}>
+              <span className="font-medium">Date of birth</span>
+            </HelpTarget>
+            <BirthDateValue c={c} />
+          </div>
 
           <ClientFlagsSection key={c.id} c={c} />
 

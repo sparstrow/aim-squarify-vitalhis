@@ -24,6 +24,8 @@ export const CLIENT_EXPORT_COLUMNS = [
   'goal',
   'standing',
   'gender',
+  'dateOfBirth',
+  'age',
   'startDate',
   'availability',
   'sessionDays',

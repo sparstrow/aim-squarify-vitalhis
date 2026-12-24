@@ -5,7 +5,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  CalendarCheck,
+  Cake, CalendarCheck,
   CalendarClock,
   CalendarDays,
   CircleAlert,
@@ -122,6 +122,7 @@ import {
   type ProfileLayout,
 } from '@/components/profile-card-grid';
 import type { HelpEntry } from '@/components/help/types';
+import { ageToday, formatBirthDate } from '@/components/client-birth-date';
 import { GENDER_HELP } from '@/components/gender/help';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { CLIENTS_HELP } from '@/components/clients-help';
@@ -167,6 +168,7 @@ const FIELD_LABELS: Record<ClientFilterField, string> = {
   goal: 'Weekly goal',
   standing: 'Recurring sessions',
   startDate: 'Start date',
+  dateOfBirth: 'Date of birth',
   availability: 'Client availability',
   sessionDays: 'Session days',
   lastSession: 'Last session',
@@ -181,7 +183,7 @@ const RATE_MATCH_LABELS: Record<RateMatch, string> = {
 };
 
 /** ⓘ beside the sort button of the column headers that need explaining. */
-const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken, missing: CLIENTS_HELP.missing, dyad: CLIENTS_HELP.dyad, goal: SCHEDULE_HELP.weeklyGoals, standing: SCHEDULE_HELP.standingSessions, gender: GENDER_HELP.gender, startDate: CLIENTS_HELP.startDate, availability: SCHEDULE_HELP.clientAvailability, sessionDays: CLIENTS_HELP.sessionDays };
+const COLUMN_HELP: Record<string, HelpEntry> = { parentName: CLIENTS_HELP.parentName, parentEmail: CLIENTS_HELP.parentEmail, careStatus: CLIENTS_HELP.status, priceGroup: CLIENTS_HELP.priceGroup, services: CLIENTS_HELP.servicesTaken, missing: CLIENTS_HELP.missing, dyad: CLIENTS_HELP.dyad, goal: SCHEDULE_HELP.weeklyGoals, standing: SCHEDULE_HELP.standingSessions, gender: GENDER_HELP.gender, dateOfBirth: CLIENTS_HELP.dateOfBirth, age: CLIENTS_HELP.dateOfBirth, startDate: CLIENTS_HELP.startDate, availability: SCHEDULE_HELP.clientAvailability, sessionDays: CLIENTS_HELP.sessionDays };
 
 const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'name', label: 'Client', width: 240, locked: true, sortKey: 'name' },
@@ -198,6 +200,8 @@ const ALL_COLUMNS: TableColumnDef[] = [
   { key: 'nextSession', label: 'Next session', width: 156, sortKey: 'nextSession' },
   // Picked under Display.
   { key: 'gender', label: 'Gender', width: 112, sortKey: 'gender', optional: true },
+  { key: 'dateOfBirth', label: 'Date of birth', width: 148, sortKey: 'dateOfBirth', optional: true },
+  { key: 'age', label: 'Age', width: 112, sortKey: 'age', optional: true },
   { key: 'startDate', label: 'Start date', width: 136, sortKey: 'startDate', optional: true },
   { key: 'availability', label: 'Client availability', width: 208, optional: true },
   { key: 'sessionDays', label: 'Session days', width: 256, optional: true },
@@ -669,6 +673,7 @@ export function ClientsPage() {
       { key: 'goal', label: 'Weekly goal', kind: 'enum', icon: Target, ops: ['is'], options: mapFacet(facets.data?.goal) },
       { key: 'standing', label: 'Recurring sessions', kind: 'enum', icon: Repeat, ops: ['is'], options: mapFacet(facets.data?.standing) },
       { key: 'startDate', label: 'Start date', kind: 'date', icon: CalendarCheck },
+      { key: 'dateOfBirth', label: 'Date of birth', kind: 'date', icon: Cake },
       { key: 'availability', label: 'Client availability', kind: 'enum', icon: UserRoundCheck, ops: ['is'], options: mapFacet(facets.data?.availability) },
       { key: 'sessionDays', label: 'Session days', kind: 'enum', icon: CalendarDays, ops: ['is', 'is_not'], options: mapFacet(facets.data?.sessionDays) },
       { key: 'lastSession', label: 'Last session', kind: 'date', icon: History },
@@ -995,6 +1000,10 @@ export function ClientsPage() {
         return <ValueCell value={c.plan?.standing ? `${c.plan.standing} a week` : null} />;
       case 'gender':
         return <ValueCell value={c.gender && GENDER_LABELS[c.gender]} />;
+      case 'dateOfBirth':
+        return <ValueCell value={c.dateOfBirth && formatBirthDate(c.dateOfBirth)} />;
+      case 'age':
+        return <ValueCell value={ageToday(c.dateOfBirth)} />;
       case 'startDate':
         return <ValueCell value={c.startDate && formatDate(`${c.startDate}T12:00:00`)} />;
       case 'availability':

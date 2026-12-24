@@ -15,7 +15,7 @@ export const GUIDES: Guide[] = [
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
-        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
+        text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, date of birth with their age, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
@@ -634,6 +634,34 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'client-date-of-birth',
+    area: 'Clients',
+    title: 'Enter a client’s date of birth and see their age',
+    summary:
+      'Enter the date of birth once, from the registration form. The app works out the age from it and keeps it right, so nobody has to update it after a birthday.',
+    who: 'Admins and owners (anyone who can edit clients)',
+    steps: [
+      {
+        text: 'Open the client’s profile. Date of birth is in the top card, with their age today beside it. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
+        shot: { src: 'date-of-birth-card.png', caption: 'The date of birth and age in the top card.' },
+      },
+      {
+        text: 'Click the pencil beside it and pick the date. The pop-up shows the age it gives, so a wrong year is easy to spot. Click Save.',
+        shot: { src: 'date-of-birth-dialog.png', caption: 'The age shows before you save.' },
+      },
+      {
+        text: 'To see it for everyone, open Clients in List view, click Display and turn on Date of birth and Age. Click a column’s name to sort by it. Both are in the Excel export too.',
+        shot: { src: 'date-of-birth-list.png', caption: 'The Date of birth and Age columns.' },
+      },
+    ],
+    situations: [
+      { when: 'The client is under two', shows: 'The age is in months, such as “14 months”.' },
+      { when: 'No date is entered', shows: '“None set” on the profile and “Not set” in the list. Nothing about scheduling changes.' },
+      { when: 'You pick a day in the future', shows: 'It isn’t saved.' },
+      { when: 'You want only some ages', shows: 'Use Filter on the Clients page: Date of birth, before or after a day.' },
+    ],
+  },
+  {
     id: 'client-start-date',
     area: 'Clients',
     title: 'Enter a client’s start date',
@@ -745,7 +773,7 @@ export const GUIDES: Guide[] = [
       'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan recurring sessions, weekly goals, when a client can come, therapists’ hours, services and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
     prereqs: [
-      { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, sessions, notes and parents’ contact details.' },
+      { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, dates of birth, sessions, notes and parents’ contact details.' },
       { text: 'Make the assistant’s account and key on the server. The key is shown once. Never paste it into a chat or an email.' },
     ],
     steps: [

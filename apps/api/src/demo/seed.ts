@@ -215,6 +215,9 @@ for (const [g, names] of [['male', ['Sam Okafor', 'Omar Haddad']], ['female', ['
   for (const n of names) await q(`UPDATE staff SET gender = $2 WHERE id = $1 RETURNING id`, [staff[n]!.id, g]);
 for (const [g, names] of [['male', ['BC', 'DB', 'FW', 'IM', 'KB', 'MR', 'LW']], ['female', ['AT', 'CN', 'EF', 'HI', 'JW', 'LC', 'NP', 'MS']]] as const)
   for (const c of names) await q(`UPDATE clients SET gender = $2 WHERE id = $1 RETURNING id`, [C(c).id, g]);
+// Dates of birth (made up), so ages show. Counted back from this year; the rest have none yet.
+for (const [c, years, day] of [['AT', 6, '03-14'], ['BC', 8, '07-02'], ['CN', 5, '11-20'], ['DB', 9, '01-28'], ['EF', 4, '05-09'], ['HI', 7, '09-17'], ['JW', 6, '02-11'], ['LW', 3, '08-30'], ['MS', 2, '10-05']] as const)
+  await q(`UPDATE clients SET date_of_birth = $2::date WHERE id = $1 RETURNING id`, [C(c).id, `${Number(thisMonday.slice(0, 4)) - years}-${day}`]);
 // Dyads: two who can share a therapist (sick-day cover suggests it), one each whose parents or clinician said no.
 for (const [c, dyad] of [['HI', 'yes'], ['MR', 'yes'], ['KB', 'no_parents'], ['AT', 'no_clinician']] as const)
   await q(`UPDATE clients SET dyad = $2 WHERE id = $1 RETURNING id`, [C(c).id, dyad]);

@@ -736,7 +736,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
           title: 'First, fill in the profile',
           client: [
             'A client added in Clockify appears with the status **New**.',
-            'Add parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
+            'Add their **Date of birth**, parents and contacts, the services they take, their **Start date**, and the price group if you see billing.',
             '**Agreed schedule**: set the weekly goals.',
             '**Availability**: add when they can come.',
             '**Preferences**: set the flags and therapists to avoid.',
