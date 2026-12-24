@@ -30,6 +30,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, StatusTabs, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { AddNoteDialog } from '@/components/notes/add-note-dialog';
 import { NOTES_HELP } from '@/components/notes/help';
 import { NOTE_ENTITY_ICONS, NoteRecordCell } from '@/components/notes/record-cell';
@@ -164,11 +165,19 @@ export function NotesPage() {
 
   const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS || hasColumnFilter;
 
+  const recordCell = ({ entity }: NoteWithEntity) => (
+    <span className="flex min-w-0 items-center gap-1">
+      <NoteRecordCell entity={entity} />
+      {entity.type === 'client' && <OpenClientProfile clientId={entity.id} name={entity.name} />}
+      {entity.type === 'staff' && <OpenStaffProfile staffId={entity.id} name={entity.name} />}
+    </span>
+  );
+
   const renderCellContent = (key: string, n: NoteWithEntity) => {
     const invalid = n.status === 'invalid';
     switch (key) {
       case 'record':
-        return <NoteRecordCell entity={n.entity} />;
+        return recordCell(n);
       case 'type':
         return (
           <Badge variant="outline" className="font-normal">
@@ -508,7 +517,7 @@ export function NotesPage() {
                         }}
                       >
                         <TableCell className="max-w-60 font-medium">
-                          <NoteRecordCell entity={n.entity} />
+                          {recordCell(n)}
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="font-normal">

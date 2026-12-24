@@ -31,7 +31,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
-import { OpenStaffProfile } from '@/components/calendar/open-profile-button';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';

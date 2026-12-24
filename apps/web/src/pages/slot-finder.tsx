@@ -25,6 +25,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { useNewSession } from '@/components/appointment-create';
 import { draftWeekKey } from '@/components/schedule/draft-week';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { TimeField, offStep } from '@/components/time-field';
 import { SLOT_FINDER_HELP } from '@/components/slot-finder/help';
@@ -184,6 +185,7 @@ export function SlotFinderPage() {
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{c.name}</span>
+            <OpenStaffProfile staffId={c.staffId} name={c.name} className="-ml-1" />
             {c.jobTitle && <span className="text-sm text-muted-foreground">{c.jobTitle}</span>}
             {c.preferred && <Badge variant="secondary">Preferred</Badge>}
             {c.seesClient && <Badge variant="secondary">Sees this client</Badge>}
@@ -361,6 +363,7 @@ export function SlotFinderPage() {
               {result.service.name}, {formatHm(asked!.start)}–{formatHm(asked!.end)},{' '}
               {result.dates.length > 1 ? `every ${weekdayFmt.format(new Date(`${result.dates[0]}T00:00:00`))} for ${result.dates.length} weeks from ${day(result.dates[0]!)}` : longDate.format(new Date(`${result.dates[0]}T00:00:00`))}
               {result.client ? ` · ${result.client.name}` : ''}
+              {result.client && <OpenClientProfile clientId={result.client.id} name={result.client.name} className="ml-1 align-middle" />}
             </p>
             {closedLine && <p className="text-sm text-muted-foreground">{closedLine}</p>}
           </div>

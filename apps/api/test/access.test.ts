@@ -115,6 +115,27 @@ describe('dollar values by role', () => {
     expect((await req('GET', `/api/appointments/${id}`, h.accountant!)).json().amountCents).toBe(18000);
   });
 
+  it('a session names its client’s and therapist’s profiles only to someone who may open them', async () => {
+    const q = { ...range, page: 1, pageSize: 100 };
+    const clientId = (await t.db.query(`SELECT id FROM clients WHERE clockify_project_id = 'p-alpha'`)).rows[0].id;
+    const listed = (await req('POST', '/api/appointments/query', h.scheduler!, q)).json().appointments[0];
+    expect(listed).toMatchObject({ clientId, staffId });
+    expect((await req('GET', `/api/appointments/${listed.id}`, h.scheduler!)).json()).toMatchObject({ clientId, staffId });
+
+    // Their own session, without See clients or See staff: names only.
+    const ana = await createUser(t.db, { email: 'own.sessions@example.test', name: 'Own Sessions', role: 'staff', password: pw }, { userId: null, via: 'cli' });
+    await t.db.query(`UPDATE staff SET user_id = $1 WHERE id = $2`, [ana, staffId]);
+    const own = await signIn(t, 'own.sessions@example.test', pw);
+    const mine = (await req('POST', '/api/appointments/query', own, q)).json().appointments[0];
+    expect(mine).toMatchObject({ id: listed.id, clientName: 'Alpha Client (AC)' });
+    const one = (await req('GET', `/api/appointments/${listed.id}`, own)).json();
+    for (const s of [mine, one]) {
+      expect(s).not.toHaveProperty('clientId');
+      expect(s).not.toHaveProperty('staffId');
+    }
+    await t.db.query(`UPDATE staff SET user_id = NULL WHERE id = $1`, [staffId]);
+  });
+
   it('scheduler gets clients without price groups or rates, and cannot filter or set them', async () => {
     const list = (await req('POST', '/api/clients/query', h.scheduler!, { tab: 'all' })).json();
     expect(list.clients[0]).toMatchObject({ name: 'Alpha Client (AC)', priceGroup: null, rateMatch: 'none', suggestedPriceGroup: null });

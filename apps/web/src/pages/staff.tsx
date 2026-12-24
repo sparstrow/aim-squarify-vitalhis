@@ -105,6 +105,7 @@ import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info'
 import { todayIso } from '@/components/staff-profile/time-off';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { api, apiBlob } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
@@ -725,6 +726,7 @@ export function StaffPage() {
                 </span>
               )}
             </span>
+            <OpenStaffProfile staffId={s.id} name={s.name} className={PROFILE_BUTTON_IN_ROW} />
             <HoursBadge member={s} />
             <StaffStatusBadges member={s} />
           </span>
@@ -882,6 +884,7 @@ export function StaffPage() {
       },
       footerRight,
       onOpen: () => openProfile(s.id),
+      newTab: <OpenStaffProfile staffId={s.id} name={s.name} />,
     };
   };
 

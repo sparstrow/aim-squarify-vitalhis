@@ -70,18 +70,3 @@ export function GenderValue({ kind, id, gender, name }: { kind: 'staff' | 'clien
     </>
   );
 }
-
-/** On the staff profile's Overview. */
-export function GenderCard(props: { id: string; gender: Gender | null; name: string }) {
-  return (
-    <Card className="gap-3">
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-sm">
-          <HelpTarget help={GENDER_HELP.gender}>Gender</HelpTarget>
-        </CardTitle>
-        <GenderValue kind="staff" {...props} />
-      </CardHeader>
-      {!props.gender && <CardContent className="text-sm text-muted-foreground">Not set, so the rule on male therapists and female clients isn’t checked for them.</CardContent>}
-    </Card>
-  );
-}

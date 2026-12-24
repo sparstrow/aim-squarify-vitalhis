@@ -48,6 +48,7 @@ import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialo
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 
 /**
@@ -239,6 +240,7 @@ function StandingCard({
           </p>
           <p className="text-sm">
             {s.serviceName} <span className="text-muted-foreground">with</span> {s.staffName}
+            <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="ml-1 align-middle" />
           </p>
           {place && <p className="text-xs text-muted-foreground">{place}</p>}
           {dates && <p className="text-xs text-muted-foreground">{dates}</p>}

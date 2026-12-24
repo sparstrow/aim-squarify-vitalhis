@@ -14,23 +14,29 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { chatKeys, shortWhen } from '@/lib/chat';
 import { useCan, useCanAny } from '@/lib/session';
-import { randomId } from '@/lib/utils';
+import { cn, randomId } from '@/lib/utils';
 import { CantOpenNote } from './composer';
 import { focusSearch } from './focus-search';
 import { CHAT_HELP } from './help';
 import { TargetPicker, targetChatId, type Target } from './targets';
 
-/**
- * On an appointment, client or staff member: the chats where it was shared, and Share in chat.
- * `label` says what is being shared, e.g. the name.
- */
-export function RecordChats({ type, id, label }: { type: ChatRecordType; id: string; label: string }) {
+/** The chats where a record was shared, for whoever may see them; `allowed` false = show nothing. */
+export function useRecordChats(type: ChatRecordType, id: string) {
   const canChat = useCan('chat.use');
   const canOpen = useCanAny(CHAT_RECORD_PERMISSION[type]);
   const allowed = canChat && canOpen;
+  const query = useQuery({ queryKey: [...chatKeys.about, type, id], queryFn: () => api<ChatAbout>(`/chats/about/${type}/${id}`), enabled: allowed });
+  return { allowed, query };
+}
+
+/**
+ * On an appointment, client or staff member: the chats where it was shared, and Share in chat.
+ * `label` says what is being shared, e.g. the name. `full`: on a tab of its own, so the list isn't cut short.
+ */
+export function RecordChats({ type, id, label, full }: { type: ChatRecordType; id: string; label: string; full?: boolean }) {
+  const { allowed, query } = useRecordChats(type, id);
   const navigate = useNavigate();
   const [sharing, setSharing] = useState(false);
-  const query = useQuery({ queryKey: [...chatKeys.about, type, id], queryFn: () => api<ChatAbout>(`/chats/about/${type}/${id}`), enabled: allowed });
   if (!allowed) return null;
   const shares = query.data?.shares ?? [];
   return (
@@ -50,7 +56,7 @@ export function RecordChats({ type, id, label }: { type: ChatRecordType; id: str
       ) : query.isPending ? (
         <Skeleton className="h-12 w-full" />
       ) : shares.length ? (
-        <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
+        <ul className={cn('divide-y rounded-lg border', !full && 'max-h-72 overflow-y-auto')}>
           {shares.map((s) => (
             <li key={s.messageId}>
               <button

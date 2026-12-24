@@ -53,6 +53,7 @@ import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
 import { TimeField } from '@/components/time-field';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { Link } from '@tanstack/react-router';
@@ -647,9 +648,21 @@ export function DraftSessionSheet({
             <HelpTarget help={SCHEDULE_HELP.draftSession}>
               <SheetTitle>{state?.session ? 'Draft session' : 'Add a draft session'}</SheetTitle>
             </HelpTarget>
-            <SheetDescription>{state?.session ? `${state.session.clientName}.` : `For the ${weekLabel(weekStart)}.`} Not in Clockify yet.</SheetDescription>
+            <SheetDescription>{state?.session ? '' : `For the ${weekLabel(weekStart)}. `}Not in Clockify yet.</SheetDescription>
           </div>
         </SheetHeader>
+        {state?.session && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 pb-3 text-sm">
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{state.session.clientName}</span>
+              <OpenClientProfile clientId={state.session.clientId} name={state.session.clientName} />
+            </span>
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate">{state.session.staffName}</span>
+              <OpenStaffProfile staffId={state.session.staffId} name={state.session.staffName} />
+            </span>
+          </div>
+        )}
         {state && <DraftSessionForm key={state.session?.id ?? 'new'} weekStart={weekStart} state={state} clients={clients} onDone={onClose} />}
       </SheetContent>
     </Sheet>

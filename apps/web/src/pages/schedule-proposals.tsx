@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile } from '@/components/open-profile-button';
 import { PROPOSAL_HELP } from '@/components/schedule-proposals/help';
 import { api } from '@/lib/api';
 import { useOpenClientProfile } from '@/lib/client-profile';
@@ -101,11 +102,11 @@ export function ScheduleProposalsPage() {
         ) : (
           <ul className="divide-y">
             {items.map((i) => (
-              <li key={i.clientId}>
+              <li key={i.clientId} className="flex items-center pr-3 transition-colors duration-(--dur-fast) hover:bg-accent">
                 <button
                   type="button"
                   onClick={() => open(i.clientId, 'proposal')}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left focus-visible:bg-accent focus-visible:outline-none"
                 >
                   <span className="contents max-md:flex max-md:min-w-0 max-md:flex-1 max-md:flex-col max-md:gap-1.5">
                     <span className="min-w-0 flex-1">
@@ -135,6 +136,7 @@ export function ScheduleProposalsPage() {
                   </span>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </button>
+                <OpenClientProfile clientId={i.clientId} name={i.clientName} tab="proposal" />
               </li>
             ))}
           </ul>

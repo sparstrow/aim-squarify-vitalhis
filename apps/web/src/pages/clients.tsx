@@ -109,6 +109,7 @@ import { MissingBadge, MissingCell, ValueCell } from '@/components/missing-info'
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { ServiceBadgeList } from '@/components/service-badge';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, PROFILE_BUTTON_IN_ROW } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import {
   CardSort,
@@ -962,6 +963,7 @@ export function ClientsPage() {
             <span className="truncate font-medium" title={c.name}>
               {c.name}
             </span>
+            <OpenClientProfile clientId={c.id} name={c.name} className={PROFILE_BUTTON_IN_ROW} />
             {c.archived && (
               <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
                 Archived
@@ -1120,6 +1122,7 @@ export function ClientsPage() {
         title: c.lastSessionAt ? `${formatDate(c.lastSessionAt)} · ${formatRelative(c.lastSessionAt)}` : undefined,
       },
       onOpen: () => openProfile(c.id),
+      newTab: <OpenClientProfile clientId={c.id} name={c.name} />,
     };
   };
 

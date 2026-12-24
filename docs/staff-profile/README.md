@@ -5,20 +5,20 @@
 
 One page per staff member at `/staff/:id`. Open it by **double-clicking a row** on the Staff page, or with **View profile** in the Staff side pane. It needs `staff.read`; the back arrow returns to the list. Navigation is in place, not a new tab.
 
-**Header** (always visible):
-- Initials and name (the **full name** when set, with "Clockify name: …" under it), with the **job title** under it.
-- Active/Inactive badge, and an hours badge when their availability schedules run out (see Availability).
-- Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**. The status note shows in italics under the job title.
+**Header** (always visible), laid out like the client profile's:
+- Initials and name (the **full name** when set), with the **job title**, "Clockify name: …" and the sessions and hours in the last 30 days on the line under it. The status note shows in italics below.
+- Active/Inactive badge; with `staff.edit` it opens a menu to change it. An hours badge when their availability schedules run out (see Availability).
+- Status badges: **Starts Dec 1** (joined date still ahead), **Last day Dec 17** (red; **Left Dec 17** once passed), **No new clients**, **Not bookable**.
 - Role badge, shown only to owners and admins (`users.manage`).
-- Sessions and hours in the last 30 days.
-- Facts:
+- On the right: the services they offer, three at a time, and **Edit details** (`staff.edit`).
+- A row of facts under it:
+  - Locations: the ones with availability, primary first and tagged PRIMARY.
+  - **[Gender](../gender-rule/README.md)**, saved as soon as it's picked (`staff.edit`).
   - **At the clinic**: years since they joined, and since when.
   - **Experience**: years since their career started, and since when. It keeps counting each year.
   - App account.
-  - Locations: the ones with availability, primary first and tagged PRIMARY.
-  - First session.
-  - Last session.
-- With `staff.edit`, **Edit details** and the Status select.
+  - First session and last session.
+- On phones the facts and Edit details are on a **Details** tab.
 
 **Edit details** sets the **full name**, the job title, the date they joined the clinic, and their career start. Career start can be entered either as a year (month optional) or as **years of experience**; the dialog shows the other one as you type (6 years → "Career started around Dec 2020"). Either way a year and month are stored, so experience goes up on its own.
 
@@ -34,15 +34,23 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 
 | Tab | Shows | Who |
 |---|---|---|
-| Overview | [Upcoming appointment warnings](../appointments/README.md) (`schedule.plan`); sessions today, sessions this week, services offered, available hours per week (the schedule in effect today); notes; upcoming time off (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
+| Overview | [Upcoming appointment warnings](../appointments/README.md) (`schedule.plan`); sessions today, sessions this week, services offered, available hours per week (the schedule in effect today), in one strip; [missing information](../staff/README.md); notes; weekly hours goal; upcoming time off; where they work, when that is on (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
 | Schedule | Their **actual sessions**, with the Calendar's Day / Week / Month / Agenda views, search, filters and the appointment pane (same keys: D/W/M/A, T, ←/→, /). Day view is one column. With `schedule.plan`, a **Draft** switch adds their [draft sessions](../scheduling-assistant/README.md). | `appointments.read` (or `read_own`, which only ever shows their own) |
 | Availability | When they **can** work: dated schedules of weekly hours per location, on a 06:00–21:00 timeline (wider if hours fall outside) | Read: `staff.read`. Change: `staff.edit` |
 | Services | [Services offered](../service-dates/README.md), each with an optional first and last day; the same list, review and legend as the side pane. **Save services** lists the sessions it would leave out first | Read: `staff.read`. Change: `staff.edit` |
-| Clients | The clients they're listed for, per service, and **Switch clients** ([caseload](../caseload/README.md)) | `schedule.plan` |
+| Clients | The clients they're listed for, per service, and **Switch clients** ([caseload](../caseload/README.md)); beside it, [Clients to avoid](../clients-to-avoid/README.md) | Caseload: `schedule.plan`. Clients to avoid: `clients.read` |
 | Time off | Waiting for approval (with Approve / Decline for the scheduling team), now and upcoming, then past and declined: type, dates, days, note | Read: `staff.read`. Change: `staff.edit`. Decide: `time_off.approve` |
+| Conversations | The chats they were shared in, and **Share in chat** ([chat](../chat/README.md)); the number on the tab is how many | `chat.use` |
 | Access | The Access section: invite, role, turning the account off | `users.manage` only |
 
 "Schedule" in the old prototype meant working hours; that is **Availability** here. **Schedule** is what is actually booked in Clockify.
+
+### Open a profile in a new tab
+A small button (`OpenStaffProfile` / `OpenClientProfile`, `apps/web/src/components/open-profile-button.tsx`) beside a therapist's or client's name opens their profile in a new browser tab, so the page stays as it is. It is on Appointment details, the draft session sheet, the calendars' name columns, the Appointments, Weekly recurring sessions, Clients, Staff, Users and Notes tables (and the Clients and Staff cards), Time off, Notifications, Slot Finder, Sick-day cover, Schedule Proposals, programs, and the lists on both profiles. **When a new screen shows a client's or therapist's name, put it there too.**
+- It shows only with `staff.read` (therapists) or `clients.read` (clients), and only when the name has a profile.
+- Some open on the tab that fits: a time off request on Time off, a proposal on Proposal, a caseload row on Agreed schedule.
+- A staff profile is a plain link. A client's goes through the [one-time hand-off](../clients/README.md#client-profile-clientsprofile), so no client id is in the URL.
+- `GET /api/appointments/:id`, `POST /api/appointments/query` and the session changes that return a session carry `clientId` and `staffId` for it (`apps/api/src/lib/session-people.ts`), each only for someone with the permission above. `POST /api/appointments/warnings/upcoming` carries both (`schedule.plan` needs both permissions).
 
 ### Availability
 - **Schedules:** hours are grouped into dated schedules, so a therapist can have one set of hours for this term and another for the next (e.g. "Fall 2026", until Dec 31; then from Jan 1, 2027).

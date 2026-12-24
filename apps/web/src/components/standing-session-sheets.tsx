@@ -18,6 +18,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { narrowToService } from '@/lib/service-therapists';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import type { HelpEntry } from '@/components/help/types';
 import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { StandingForm, standingTimeText, warningText } from '@/components/schedule/standing-sessions';
@@ -102,7 +103,12 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
         ))}
         <dl className="divide-y">
           <Detail label="Service">{row.serviceName}</Detail>
-          <Detail label="Therapist">{row.staffName}</Detail>
+          <Detail label="Therapist">
+            <span className="inline-flex items-center gap-1">
+              {row.staffName}
+              <OpenStaffProfile staffId={row.staffId} name={row.staffName} />
+            </span>
+          </Detail>
           <Detail label="Day">{dayName(row.weekday)}</Detail>
           <Detail label="Time">{standingTimeText(row)}</Detail>
           <Detail label="Length">{minutesText(row.minutes)}</Detail>
@@ -112,9 +118,12 @@ export function StandingDetailsPane({ row, onClose, onEdit, onRemove }: { row: S
           <Detail label="Until">{row.endsOn ? shortDate(row.endsOn) : 'Ongoing'}</Detail>
           <Detail label="Next date">{row.checkedOn ? shortDate(row.checkedOn) : 'Ended'}</Detail>
         </dl>
-        <Button variant="outline" size="sm" className="w-full" onClick={() => openProfile(row.clientId, 'agreed')}>
-          <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button variant="outline" size="sm" className="min-w-0 flex-1" onClick={() => openProfile(row.clientId, 'agreed')}>
+            <ArrowUpRight aria-hidden="true" /> Open the client’s agreed schedule
+          </Button>
+          <OpenClientProfile clientId={row.clientId} name={row.clientName} tab="agreed" className="size-8 border" />
+        </div>
       </div>
     </SidePane>
   );

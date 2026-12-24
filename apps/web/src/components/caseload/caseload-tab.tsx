@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeftRight, Lock, Users } from 'lucide-react';
 import { CASELOAD_GROUPS, CASELOAD_WEEKS, REGULAR_WEEKS_OF, WEEKDAY_LABELS, type CaseloadGroup, type CaseloadRow, type StaffMember, type Weekday } from '@vitalhis/shared';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile } from '@/components/open-profile-button';
 import type { HelpEntry } from '@/components/help/types';
 import { EmptyState, ErrorState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
@@ -145,6 +146,7 @@ export function CaseloadTab({ member, service, onService }: { member: StaffMembe
                           <button type="button" className="min-w-0 truncate rounded-sm font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => openClient(r.clientId, 'agreed')}>
                             {r.clientName}
                           </button>
+                          <OpenClientProfile clientId={r.clientId} name={r.clientName} tab="agreed" />
                           <span className="text-xs text-muted-foreground">{r.serviceName}</span>
                           {r.keep && (r === firstKept ? <HelpTarget help={CASELOAD_HELP.onlyThem}>{ONLY_THEM}</HelpTarget> : ONLY_THEM)}
                           {!r.listed && g !== 'coverage' && (

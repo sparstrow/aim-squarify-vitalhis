@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AppointmentDetailsPane, AppointmentEditSheet } from '@/components/appointment-panel';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { draftWarningText } from '@/components/schedule/draft-week';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
@@ -99,6 +100,11 @@ export function UpcomingWarningsCard({ person, openId, onOpen }: { person: Warni
                         ))}
                       </span>
                     </button>
+                    {person.kind === 'client' ? (
+                      <OpenStaffProfile staffId={s.staffId} name={s.staffName} className="mt-1.5 size-8" />
+                    ) : (
+                      <OpenClientProfile clientId={s.clientId} name={s.clientName} className="mt-1.5 size-8" />
+                    )}
                     {canEdit && (
                       <Button variant="ghost" size="sm" className="mt-1.5 mr-1.5 shrink-0" onClick={() => setEditingId(s.id)} aria-label={`Edit the appointment on ${when}`}>
                         <Pencil aria-hidden="true" />

@@ -710,7 +710,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Give any session already booked with them to someone else.',
             ],
-            app: 'The therapist’s profile shows it too, under Clients to avoid. They can’t be booked together again.',
+            app: 'The therapist’s profile shows it too, on the Clients tab under Clients to avoid. They can’t be booked together again.',
           },
           {
             when: 'To hear before any change',

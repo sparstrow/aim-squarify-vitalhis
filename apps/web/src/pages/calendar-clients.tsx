@@ -11,7 +11,7 @@ import { DisciplineLegend } from '@/components/calendar/session-chip';
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import type { ClientDays } from '@/components/calendar/client-days';
 import { ClosedDaysLegend } from '@/components/calendar/closed-days';
-import { OpenClientProfile } from '@/components/calendar/open-profile-button';
+import { OpenClientProfile } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
 import { useNewSession } from '@/components/appointment-create';
 import { useAgreedSchedule } from '@/components/schedule/agreed-schedule';

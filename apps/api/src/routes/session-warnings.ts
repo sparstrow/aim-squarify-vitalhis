@@ -66,8 +66,8 @@ export async function sessionWarningRoutes(app: FastifyInstance, { config, db }:
     if (!rowCount) throw new HttpError(404, 'not_found', 'This profile no longer exists. Reload the page.');
     const weeks = (await loadClinicSettings(db)).warningWeeks;
     const to = addDaysIso(clinicToday(config.timeZone), weeks * 7 - 1);
-    const { rows } = await db.query<{ id: string; start_at: Date; end_at: Date; client_name: string; staff_name: string; service_name: string; location: string | null }>(
-      `SELECT e.id, e.start_at, e.end_at, c.name AS client_name, st.name AS staff_name, e.task_name AS service_name, NULLIF(e.location, '') AS location
+    const { rows } = await db.query<{ id: string; start_at: Date; end_at: Date; client_id: string; client_name: string; staff_id: string; staff_name: string; service_name: string; location: string | null }>(
+      `SELECT e.id, e.start_at, e.end_at, c.id AS client_id, c.name AS client_name, st.id AS staff_id, st.name AS staff_name, e.task_name AS service_name, NULLIF(e.location, '') AS location
          FROM clockify_time_entries e
          JOIN clients c ON c.workspace_id = e.workspace_id AND c.clockify_project_id = e.clockify_project_id AND c.deleted_at IS NULL
          JOIN staff st ON st.workspace_id = e.workspace_id AND st.clockify_user_id = e.clockify_user_id AND st.deleted_at IS NULL
@@ -80,7 +80,7 @@ export async function sessionWarningRoutes(app: FastifyInstance, { config, db }:
     const sessions = rows.flatMap((r) => {
       const warnings = (found.get(r.id) ?? []).filter((w) => !isWarningNote(w));
       if (!warnings.length) return [];
-      return [{ id: r.id, startAt: r.start_at.toISOString(), endAt: r.end_at.toISOString(), clientName: r.client_name, staffName: r.staff_name, serviceName: r.service_name, location: r.location, warnings }];
+      return [{ id: r.id, startAt: r.start_at.toISOString(), endAt: r.end_at.toISOString(), clientId: r.client_id, clientName: r.client_name, staffId: r.staff_id, staffName: r.staff_name, serviceName: r.service_name, location: r.location, warnings }];
     });
     await writeAudit(db, {
       ...auditContext(req),

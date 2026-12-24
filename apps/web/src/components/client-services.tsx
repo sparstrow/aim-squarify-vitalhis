@@ -14,6 +14,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { Switch } from '@/components/ui/switch';
 import { CLIENTS_HELP } from '@/components/clients-help';
 import { HelpTarget } from '@/components/help/help-target';
+import { OpenStaffProfile, PROFILE_BUTTON_IN_BADGE } from '@/components/open-profile-button';
 import { agreedScheduleKey, saveAgreedSchedule, useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { PreferredAssistants } from '@/components/schedule/therapist-assistant';
@@ -184,6 +185,7 @@ export function ClientServicesSection({ c }: { c: ClientDetail }) {
                           {r.staffName}
                           {datesText(r) && <span className="text-muted-foreground">{datesText(r)}</span>}
                           {r.note && <MessageSquare aria-label={`Note: ${r.note}`} />}
+                          <OpenStaffProfile staffId={r.staffId} name={r.staffName} className={PROFILE_BUTTON_IN_BADGE} />
                         </Badge>
                       ))}
                       {only && (
