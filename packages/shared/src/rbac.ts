@@ -166,7 +166,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'ai_chat.use': {
     group: 'ai',
     label: 'Ask questions',
-    hint: 'The AI chat. It only reads, and only what this role can already see: no dollar values without “See dollar values”.',
+    hint: 'The AI chat. It reads every page this role can open and nothing else: no dollar values without “See dollar values”. What it reads goes to the AI provider.',
   },
   'chat.use': { group: 'chat', label: 'Use Team chat', hint: 'Message anyone in the clinic and take part in groups.' },
   'chat.create_groups': { group: 'chat', label: 'Create groups', hint: 'Start a new group. Its admins choose who is in it.' },

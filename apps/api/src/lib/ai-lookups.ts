@@ -6,9 +6,14 @@ import {
   APPOINTMENT_READ_PERMISSIONS,
   BOOKING_STATUS_LABELS,
   can,
+  GENDER_LABELS,
   GUIDES,
   PROCEDURES,
   procedureText,
+  SESSION_TYPE_LABELS,
+  STAFF_MISSING_LABELS,
+  STAFF_MISSING_WHY,
+  staffMissing,
   toMinutes,
   WEEKDAY_LABELS,
   WORK_SETTING_LABELS,
@@ -31,6 +36,8 @@ import {
 } from '@vitalhis/shared';
 import { CSRF_HEADER } from '../auth/plugin.ts';
 import { addDaysIso } from './agreed-schedule.ts';
+import { dateInput, LookupError, nameInput, pick, pickCurrent, readable, type LookupKit, type ReadRoute } from './ai-lookup-kit.ts';
+import { addPageLookups, FILL_IN, staffExtras } from './ai-pages.ts';
 import { clinicDateTimeParts, clinicMidnight, clinicToday } from './clinic-time.ts';
 
 /**
@@ -40,66 +47,15 @@ import { clinicDateTimeParts, clinicMidnight, clinicToday } from './clinic-time.
  * database, no other routes, and nothing that changes anything.
  */
 
-/** The only routes a lookup may call. Every one only reads. */
-type ReadRoute =
-  | 'POST /api/appointments/query'
-  | 'GET /api/clockify/sync-status'
-  | 'POST /api/calendar/query'
-  | 'GET /api/slot-finder/options'
-  | 'POST /api/slot-finder'
-  | 'GET /api/staff'
-  | `GET /api/staff/${string}/availability`
-  | `GET /api/staff/${string}/time-off`
-  | 'GET /api/cover/staff'
-  | 'POST /api/cover'
-  | 'GET /api/settings';
-
-/** A lookup's problem, in words the AI can pass on. */
-class LookupError extends Error {}
-
 const MAX_SESSIONS = 100;
 const MAX_CANDIDATES = 15;
 /** The route's largest page: up to this many, hours are added up here without the cancelled ones. */
 const PAGE = 500;
 const hours = (seconds: number) => Math.round(seconds / 36) / 100;
-const date = z.iso.date().describe('YYYY-MM-DD');
-const name = (what: string) => z.string().trim().min(1).max(100).nullish().describe(what);
-
-const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-/** The one item a name (or its `aka`, a full name beside the Clockify one) means: the exact name, or the only one with every word of it ("in-home ABA" is "ABA Direct - In home"). */
-function pick<T extends { name: string; aka?: string | null }>(items: readonly T[], text: string, what: string, listAll = false): T {
-  const t = words(text);
-  const exact = items.filter((i) => [i.name, i.aka ?? ''].some((n) => words(n).join(' ') === t.join(' ')));
-  const hits = exact.length
-    ? exact
-    : items.filter((i) => {
-        const has = words(`${i.name} ${i.aka ?? ''}`);
-        return t.length > 0 && t.every((w) => has.some((h) => h.startsWith(w)));
-      });
-  if (hits.length === 1) return hits[0]!;
-  if (!hits.length) throw new LookupError(`No ${what} matches that name.${listAll ? ` Look again with one of these: ${items.map((i) => i.name).join('; ')}.` : ''}`);
-  throw new LookupError(`More than one ${what} matches: ${hits.slice(0, 10).map((h) => h.name).join('; ')}. Ask which one.`);
-}
-
-/**
- * Writes every day as "Tue, Dec 22, 2026" and every time as "4:30 PM". Models get weekdays wrong when
- * they work them out from a date, so they are only ever given ones to copy.
- */
-export function readable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(readable);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, readable(v)]));
-  if (typeof value !== 'string') return value;
-  if (/^\d{4}-\d\d-\d\d$/.test(value)) return dayLabel(value);
-  const time = /^(\d\d):(\d\d)$/.exec(value);
-  if (!time) return value;
-  const h = Number(time[1]) % 24;
-  return `${h % 12 || 12}:${time[2]} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
-/** "Tue, Dec 22, 2026" */
-export const dayLabel = (iso: string) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00Z`));
+const date = dateInput;
+const name = nameInput;
+/** A longer result would crowd out the question. */
+const MAX_RESULT_CHARS = 90_000;
 
 export interface Lookups {
   tools: ToolSet;
@@ -132,7 +88,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
   }
 
   /** Adds a lookup; problems go back to the AI as text, never as a crash or a stack trace. */
-  function add<S extends z.ZodType>(id: string, description: string, inputSchema: S, run: (input: z.output<S>) => Promise<{ data: unknown; source: AiChatSource }>) {
+  const add: LookupKit['add'] = (id, description, inputSchema, run) => {
     tools[id] = tool({
       description,
       inputSchema,
@@ -140,8 +96,11 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         used.names.push(id);
         try {
           const { data, source } = await run(inputSchema.parse(input));
-          if (!used.sources.some((s) => s.to === source.to && s.guide === source.guide && s.staffId === source.staffId)) used.sources.push(source);
-          return readable(data);
+          const result = readable(data);
+          if (JSON.stringify(result).length > MAX_RESULT_CHARS) throw new LookupError('That’s too much to read at once. Narrow it: fewer days, or one person.');
+          const key = JSON.stringify({ ...source, label: undefined });
+          if (!used.sources.some((s) => JSON.stringify({ ...s, label: undefined }) === key)) used.sources.push(source);
+          return result;
         } catch (e) {
           if (e instanceof LookupError) return { lookupFailed: e.message };
           req.log.error({ lookup: id, type: e instanceof Error ? e.name : 'unknown' }, 'ai lookup failed');
@@ -149,7 +108,8 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
         }
       },
     } as never);
-  }
+  };
+  const kit: LookupKit = { timeZone, read, add, without: (what) => unavailable.push(what) };
 
   /** Clinic days, both included, as the instants the routes take. */
   const range = (from: string, to: string, maxDays: number) => {
@@ -211,7 +171,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
           data: {
             matching: r.summary.count,
             // A later week may only be planned so far: "none" there must not read as "nothing's on".
-            ...(i.to > clinicToday(timeZone) ? { note: 'Booked sessions only. Days still to come may also have sessions in a draft schedule or recurring sessions not booked yet, which this can’t see: say so, and to check the Calendar’s draft week.' } : {}),
+            ...(i.to > clinicToday(timeZone) ? { note: 'Booked sessions only. Days still to come may also have sessions in a draft schedule or recurring sessions not booked yet, which this can’t see: use draft_week and recurring_sessions when available, or say to check the Calendar’s draft week.' } : {}),
             ...(all
               ? { cancelled: r.appointments.length - on.length, hoursWithoutCancelled: hours(on.reduce((n, a) => n + (a.durationSeconds ?? 0), 0)) }
               : { hoursIncludingCancelled: hours(r.summary.totalSeconds), warning: 'Too many sessions to leave cancelled ones out of the hours. Say the hours include them, or ask about fewer days.' }),
@@ -230,6 +190,11 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
               room: a.room,
               ...(a.status ? { status: a.status.label } : {}),
               ...(cancelled(a) ? { cancelled: true } : {}),
+              ...(a.billable === null ? {} : { billable: a.billable }),
+              ...(a.type ? { type: SESSION_TYPE_LABELS[a.type] } : {}),
+              ...(a.coveringFor ? { coveringFor: a.coveringFor.name } : {}),
+              ...(a.timeOff ? { therapistIsOff: a.timeOff.state } : {}),
+              ...(a.assistantMissing ? { needsAnAssistant: true } : {}),
               tags: a.tags,
               ...(money && a.amountCents !== null ? { amount: a.amountCents / 100 } : {}),
             })),
@@ -240,7 +205,7 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
 
     add(
       'who_is_away',
-      'Therapists’ time off (approved, or pending the owner’s OK), clients’ time away, clinic holidays (closed days), and therapists’ last days, between two dates (up to 42 days). Never says why someone is away: that isn’t shared here.',
+      'Therapists’ time off (approved, or pending the owner’s OK), clients’ time away, clinic holidays (closed days), and therapists’ last days, between two dates (up to 42 days). Dates only: staff_profile and client_profile say more, when available.',
       z.object({ from: date, to: date }),
       async (i) => {
         const r = await read<CalendarResponse>('POST /api/calendar/query', { ...range(i.from, i.to, 42), view: 'staff' });
@@ -262,22 +227,19 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
   if (can(granted, 'staff.read')) {
     add(
       'staff_profile',
-      'One staff member’s profile: the weekly hours they can work (their availability, by day and location, now and in later schedules), new hours waiting for approval, time off, services, where they work, job title, experience, last day and booking status. Use it for "X’s availability", "when does X work", "what does X do". Needs only the name. These are working hours, not free time: use who_is_free for whether a slot is open, find_sessions for what is booked. Sessions are listed under nameOnSessions, so use that name in the other lookups.',
+      'Everything on one staff member’s profile: what information is missing, the weekly hours they can work (their availability, by day and location, now and in later schedules), new hours waiting for approval, time off, services, where they work, job title, experience, last day, booking status, and what this person can see of their clients, clients to avoid, notes and sessions to check. Use it for "X’s availability", "when does X work", "what does X do". Needs only the name. These are working hours, not free time: use who_is_free for whether a slot is open, find_sessions for what is booked. Sessions are listed under nameOnSessions, so use that name in the other lookups.',
       z.object({ name: z.string().trim().min(1).max(100).describe('All or part of their name') }),
       async (i) => {
         const { staff } = await read<StaffListResponse>('GET /api/staff');
-        const named = staff.map((s) => ({ ...s, aka: s.fullName }));
-        // Someone who left only gets in the way of a first name that is otherwise clear.
-        const hit = (list: typeof named) => pick(list, i.name, 'staff member');
-        let s: (typeof named)[number];
-        try {
-          s = hit(named.filter((m) => m.active));
-        } catch (e) {
-          if (e instanceof LookupError && e.message.startsWith('No ')) s = hit(named);
-          else throw e;
-        }
-        const [a, off] = await Promise.all([read<Availability>(`GET /api/staff/${s.id}/availability`), read<TimeOffList>(`GET /api/staff/${s.id}/time-off`)]);
+        const s = pickCurrent(staff.map((m) => ({ ...m, aka: m.fullName })), (m) => m.active, i.name, 'staff member');
+        const [a, off, extras, { whereTheyWork }] = await Promise.all([
+          read<Availability>(`GET /api/staff/${s.id}/availability`),
+          read<TimeOffList>(`GET /api/staff/${s.id}/time-off`),
+          staffExtras(kit, granted, s.id),
+          read<ClinicSettings>('GET /api/settings'),
+        ]);
         const now = clinicToday(timeZone);
+        const missing = staffMissing(s, { today: now, whereTheyWork });
         const week = (blocks: AvailabilityBlock[]) => ({
           hoursAWeek: blocks.reduce((n, b) => n + toMinutes(b.end) - toMinutes(b.start), 0) / 60,
           hours: [...blocks]
@@ -290,6 +252,11 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
             name: s.fullName ?? s.name,
             nameOnSessions: s.name,
             active: s.active,
+            missingInformation: missing.length
+              ? { list: missing.map((k) => ({ missing: STAFF_MISSING_LABELS[k], whyItMatters: STAFF_MISSING_WHY[k] })), whereToFillIn: FILL_IN }
+              : 'Nothing is missing.',
+            gender: s.gender && GENDER_LABELS[s.gender],
+            appAccount: s.user?.name ?? null,
             jobTitle: s.jobTitle,
             startedAtClinic: s.clinicStartOn,
             workingInTheFieldSince: s.careerStart?.year ?? null,
@@ -310,11 +277,11 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
                 until: h.endsOn ?? 'ongoing',
                 ...week(h.blocks),
               })),
-            newHoursWaitingForApproval: a.requests.filter((r) => r.status === 'pending').map((r) => ({ from: r.startsOn, until: r.endsOn ?? 'ongoing', ...week(r.blocks) })),
-            // Dates only: the reason and the note can be about someone's health.
+            newHoursWaitingForApproval: a.requests.filter((r) => r.status === 'pending').map((r) => ({ from: r.startsOn, until: r.endsOn ?? 'ongoing', note: r.note, ...week(r.blocks) })),
             timeOff: off.timeOff
               .filter((t) => t.status !== 'declined' && t.endsOn >= now)
-              .map((t) => ({ from: t.startsOn, to: t.endsOn, hours: t.hours.length ? t.hours : 'whole day', status: t.status })),
+              .map((t) => ({ from: t.startsOn, to: t.endsOn, hours: t.hours.length ? t.hours : 'whole day', kind: t.kind, note: t.note, status: t.status, sessionsStillToDecide: t.bookedSessions })),
+            ...extras,
           },
         };
       },
@@ -411,6 +378,8 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
       },
     );
   } else unavailable.push('who is free for a slot, and sick-day cover');
+
+  addPageLookups(kit, granted);
 
   add(
     'how_to',

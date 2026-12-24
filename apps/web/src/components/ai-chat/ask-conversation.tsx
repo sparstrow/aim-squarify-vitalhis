@@ -17,6 +17,7 @@ function examples(granted: readonly Permission[]): string[] {
   const all = can(granted, 'appointments.read');
   return [
     ...(all ? ['What sessions do we have tomorrow?', 'Who is off next week?'] : can(granted, 'appointments.read_own') ? ['What are my sessions this week?'] : []),
+    ...(can(granted, 'clients.read') ? ['Which clients have missing information?'] : []),
     ...(can(granted, 'schedule.plan') ? ['Who can take an in-home ABA session this Friday, 4:30 to 6:30 PM?'] : []),
     ...(can(granted, 'time_off.request') && !all ? ['How do I ask for time off?'] : ['How do I find cover for a sick therapist?']),
   ];
@@ -33,8 +34,8 @@ function recordExamples(granted: readonly Permission[], r: ChatRecord): string[]
   const all = can(granted, 'appointments.read');
   const plans = can(granted, 'schedule.plan');
   if (r.type === 'appointment') return [...(plans ? ['Who else could take this session?'] : []), ...(all ? ['What else does this client have booked this week?', 'What else does this therapist have that day?'] : ['When do I see this client next?', 'What else do I have that day?'])];
-  if (r.type === 'client') return all ? ['What sessions do they have this week?', 'Which therapists have they seen this month?'] : [];
-  return ['What are their working hours?', ...(all ? ['What sessions do they have this week?', 'Do they have time off coming up?'] : [])];
+  if (r.type === 'client') return ['Is any information missing for this client?', ...(all ? ['What sessions do they have this week?'] : []), ...(plans ? ['Is their weekly goal met this week?'] : [])];
+  return ['Is any information missing for them?', 'What are their working hours?', ...(all ? ['What sessions do they have this week?', 'Do they have time off coming up?'] : [])];
 }
 
 const ARRIVE = 'animate-in fade-in-0 slide-in-from-bottom-2 duration-(--dur-base) ease-(--ease-standard)';
@@ -207,7 +208,7 @@ export function AskConversation({
             maxLength={AI_CHAT_MAX_QUESTION}
             rows={1}
             className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none py-2"
-            placeholder={about || records.length ? 'Your question about it' : 'Ask about sessions, hours, cover…'}
+            placeholder={about || records.length ? 'Your question about it' : 'Ask about clients, staff, sessions…'}
             aria-label="Your question"
           />
           <Button type="submit" size="icon" className="size-10 shrink-0 rounded-full transition-transform duration-(--dur-fast) active:scale-95" aria-label="Ask" disabled={blocked || (!text.trim() && !records.length)}>
@@ -241,25 +242,44 @@ function About({ about, className = 'max-w-[85%]' }: { about: AskAbout; classNam
   );
 }
 
+const sourceLink = 'inline-flex items-center gap-1 text-left font-medium text-primary hover:underline';
+
 function Answer({ message, arrives, shared, onNavigate }: { arrives: boolean; /** Something was shared before it, which it may come from. */ shared: boolean; message: Extract<AskMessage, { role: 'assistant' }>; onNavigate?: () => void }) {
+  const openClient = useOpenClientProfile();
   return (
     <div className={cn('max-w-[92%] space-y-1.5', arrives && ARRIVE)}>
       {/* Plain text on purpose: nothing in an answer can become a link, image or markup. */}
       <p className="chat-bubble-other w-fit max-w-full rounded-2xl rounded-bl-md px-3 py-2 text-sm [overflow-wrap:anywhere] whitespace-pre-wrap">{message.text}</p>
       {message.sources.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
-          {message.sources.map((s) => (
-            <Link
-              key={`${s.to}${s.guide ?? ''}${s.situation ?? ''}${s.staffId ?? ''}`}
-              to={s.to}
-              params={s.staffId ? { staffId: s.staffId } : {}}
-              search={s.guide ? { guide: s.guide } : s.situation ? { situation: s.situation } : {}}
-              onClick={onNavigate}
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-            >
-              <ExternalLink className="size-3" aria-hidden="true" /> {s.label}
-            </Link>
-          ))}
+          {message.sources.map((s) =>
+            // A client's id never goes in a URL, so their profile opens like it does everywhere else.
+            s.to === '/clients/profile' ? (
+              <button
+                key={`${s.to}${s.clientId}`}
+                type="button"
+                onClick={() => {
+                  if (!s.clientId) return;
+                  openClient(s.clientId);
+                  onNavigate?.();
+                }}
+                className={sourceLink}
+              >
+                <ExternalLink className="size-3 shrink-0" aria-hidden="true" /> {s.label}
+              </button>
+            ) : (
+              <Link
+                key={`${s.to}${s.guide ?? ''}${s.situation ?? ''}${s.staffId ?? ''}${s.programId ?? ''}`}
+                to={s.to}
+                params={s.staffId ? { staffId: s.staffId } : s.programId ? { programId: s.programId } : {}}
+                search={s.guide ? { guide: s.guide } : s.situation ? { situation: s.situation } : {}}
+                onClick={onNavigate}
+                className={sourceLink}
+              >
+                <ExternalLink className="size-3 shrink-0" aria-hidden="true" /> {s.label}
+              </Link>
+            ),
+          )}
           {message.syncedAt && <span>Clockify synced {formatRelative(message.syncedAt)}</span>}
         </div>
       ) : (
