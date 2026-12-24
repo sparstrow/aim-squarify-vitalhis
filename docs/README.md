@@ -34,6 +34,7 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Browser tab titles: each tab is named after the page, or the person on a profile | Built | [tab-titles](tab-titles/README.md) |
 | Phones: every page at phone width, with tables as cards, folding toolbars and a day-by-day calendar | Built | [phones](phones/README.md) |
 | App shell: collapsible sidebar | Built | [foundation](foundation/README.md#app-shell) |
+| Profile summary: a client's or therapist's profile in plain English at the top of Overview, written by fixed rules (no AI), each line opening the tab it comes from | Built | [profile-summary](profile-summary/README.md) |
 | Prev / Next on client and staff profiles: same tab, in the order of the list the profile was opened from | Built | [clients](clients/README.md#previous-and-next-on-a-profile) |
 | Top bar: desktop bar above main with breadcrumb, page search (Ctrl/⌘+K), shortcuts, theme toggle, notification bell and account menu (bell and account move out of the sidebar foot on desktop) | Built | [top-bar](top-bar/README.md) |
 | Table toolkit & keyboard controls: filter tree, grouping, display/freeze, saved views, command palette & shortcuts | Built | [table-toolkit](table-toolkit/README.md) |

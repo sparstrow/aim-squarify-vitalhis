@@ -340,6 +340,8 @@ export const standingSessionSchema = z.object({
   warnings: z.array(standingWarningSchema),
 });
 export type StandingSession = z.infer<typeof standingSessionSchema>;
+/** How many of these have a warning that is a problem, not only a note. */
+export const standingToCheckCount = (standing: readonly StandingSession[]) => standing.filter((s) => s.warnings.some((w) => !isWarningNote(w))).length;
 
 export const standingSessionInputSchema = z
   .object({

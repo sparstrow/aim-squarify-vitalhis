@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
-import { APPOINTMENT_READ_PERMISSIONS, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, clientSummary, DYAD_LABELS, type ClientDetail, type ClientMissing } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -11,7 +11,10 @@ import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
 import { RecordChats } from '@/components/chat/record-chats';
-import { NotesSection } from '@/components/notes/notes-section';
+import { NotesSection, notesQuery } from '@/components/notes/notes-section';
+import { SummaryCard } from '@/components/profile-summary';
+import { draftWarningText } from '@/components/schedule/draft-week';
+import { todayIso } from '@/components/staff-profile/time-off';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
 import { ClientServicesSection } from '@/components/client-services';
@@ -29,7 +32,8 @@ import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { cn } from '@/lib/utils';
-import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
+import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } from '@/components/upcoming-warnings';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
@@ -201,7 +205,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Client profile sections" idPrefix="client-tab" />
       </div>
       <div role="tabpanel" id={`client-tab-${tab}`} aria-labelledby={`client-tab-btn-${tab}`} className="flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} onFill={toFill} />}
+        {tab === 'overview' && <OverviewTab c={c} toCheck={toCheck} canPlan={canPlan} tabs={tabs.map((t) => t.id)} onTab={onTab} onFill={toFill} />}
         {tab === 'details' && <DetailsTab c={c} />}
         {tab === 'schedule' && <ScheduleCalendar clientId={c.id} lastDay={c.lastDay} />}
         {tab === 'agreed' && <AgreedScheduleBody clientId={c.id} part="plan" top={<ServicesCard c={c} />} />}
@@ -455,12 +459,29 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
   );
 }
 
-function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
+/** The profile in plain English, from what this Overview reads anyway. */
+function ClientSummaryCard({ c, canPlan, tabs, onTab }: { c: ClientDetail; canPlan: boolean; tabs: readonly ClientProfileTab[]; onTab: (t: ClientProfileTab) => void }) {
+  const agreed = useAgreedScheduleQuery(canPlan ? c.id : null);
+  const warnings = useQuery({ ...upcomingWarningsQuery({ kind: 'client', id: c.id }), enabled: canPlan });
+  const notes = useQuery(notesQuery('client', c.id));
+  const settings = useClinicSettings();
+  return (
+    <SummaryCard
+      reads={[agreed, warnings, notes, settings]}
+      tabs={tabs}
+      onTab={onTab}
+      lines={() => clientSummary({ client: c, agreed: agreed.data ?? null, warnings: warnings.data ?? null, notes: notes.data?.notes ?? null, today: todayIso(), goalTolerance: settings.data?.goalToleranceMinutes, warningWords: draftWarningText })}
+    />
+  );
+}
+
+function OverviewTab({ c, toCheck, canPlan, tabs, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; tabs: readonly ClientProfileTab[]; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
   // Has a card of its own, naming who left.
   const missing = c.missing.filter((k) => k !== 'therapistLeft');
   const [openId, setOpenId] = useState<string | null>(null);
   return (
     <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
+      <ClientSummaryCard c={c} canPlan={canPlan} tabs={tabs} onTab={onTab} />
       <TherapistLeftCard c={c} />
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
       {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}

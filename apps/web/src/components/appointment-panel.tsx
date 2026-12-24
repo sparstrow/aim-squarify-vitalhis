@@ -520,6 +520,8 @@ function EditForm({ a, onDone, onDirty }: { a: AppointmentDetail; onDone: (saved
       // Other sessions may have changed too: their details are stale.
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      // Its summary counts this week's sessions.
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       if (result) showScopeResult(result, 'changed');
       else toast.success('Saved to Clockify.');

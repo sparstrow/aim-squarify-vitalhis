@@ -44,6 +44,7 @@ export * from './procedures.ts';
 export * from './ai-chat.ts';
 export * from './programs.ts';
 export * from './session-warnings.ts';
+export * from './profile-summary.ts';
 export * from './jobs.ts';
 export * from './api-keys.ts';
 export * from './standing-scope.ts';

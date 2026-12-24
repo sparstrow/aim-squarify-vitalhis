@@ -184,6 +184,8 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
               lastSession: c.lastSessionAt,
               nextSession: c.nextSessionAt,
               recentSessions: c.recentSessions,
+              sessionsThisWeek: c.thisWeek,
+              nextSessionGoingAhead: c.nextGoingAheadAt,
               needsANewTherapist: c.therapistLeft,
               ...(avoid ? { therapistsToAvoid: avoid.exclusions.map((e) => ({ therapist: e.staffName, reason: e.reason, note: e.note })) } : {}),
               ...(schedule

@@ -157,6 +157,7 @@ export function DeleteSessionDialog({ a, open, onClose }: { a: AppointmentDetail
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['appointments'], predicate: (q) => !!result || q.queryKey[1] !== 'detail' });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['clients', 'detail'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
       if (result) showScopeResult(result, 'deleted');
       else toast.success('Session deleted in Clockify.');

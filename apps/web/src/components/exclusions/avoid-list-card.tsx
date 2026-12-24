@@ -28,6 +28,12 @@ import { api } from '@/lib/api';
 import { useCan, useCanAny } from '@/lib/session';
 import { EXCLUSIONS_HELP } from './help';
 
+/** Needs staff.read and clients.read. */
+export const avoidListQuery = (side: 'staff' | 'client', id: string) => ({
+  queryKey: ['exclusions', side, id],
+  queryFn: () => api<ExclusionList>(side === 'staff' ? `/staff/${id}/exclusions` : `/clients/${id}/exclusions`),
+});
+
 /**
  * Clients to avoid (staff profile) / Therapists to avoid (client profile): one list, read from
  * either side (scheduling plan step 8). Seeing it needs staff.read and clients.read; changing it,
@@ -43,11 +49,7 @@ export function AvoidListCard({ side, id, name }: { side: 'staff' | 'client'; id
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Exclusion | null>(null);
   const [removing, setRemoving] = useState<Exclusion | null>(null);
-  const list = useQuery({
-    queryKey: ['exclusions', side, id],
-    queryFn: () => api<ExclusionList>(side === 'staff' ? `/staff/${id}/exclusions` : `/clients/${id}/exclusions`),
-    enabled: sees,
-  });
+  const list = useQuery({ ...avoidListQuery(side, id), enabled: sees });
   // Booking checks, pickers, calendars and drafts all read the list: refresh them.
   const refresh = () => void queryClient.invalidateQueries();
   if (!sees) return null;

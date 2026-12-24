@@ -80,7 +80,7 @@ import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { seesMoney } from '../auth/scope.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
-import { loadClinicSettings } from '../lib/clinic-settings.ts';
+import { cancelledSql, loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
 import { HttpError } from '../lib/errors.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { anyMissingSql, currentSql, hasAvailabilitySql, hasGoalSql, hasStandingSql, missingKeys, missingListSql, needsInfoSql, therapistLeftFrom } from '../lib/client-missing.ts';
@@ -88,6 +88,7 @@ import { genderPairs } from '../lib/gender-rule.ts';
 import { processClientDepartures } from '../lib/client-departures.ts';
 import { linkedServicesJson, reviewServiceLink } from '../lib/linked-services.ts';
 import { staffRowOnSql } from '../lib/client-flags.ts';
+import { therapistOffSql } from '../lib/time-off-sessions.ts';
 import { closeReminders, endService, holdService, previewServicePlans, resumeService, type PlanWindow } from '../lib/service-hold.ts';
 import { refreshServiceState } from '../clockify/service-usage.ts';
 import { compileFilterTree, invalidFilter, type SqlFieldDef, type SqlFieldMap } from '../lib/filter-sql.ts';
@@ -1014,10 +1015,11 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
     const r = rows[0];
     if (!r) throw new HttpError(404, 'not_found', 'This client no longer exists. Reload the list.');
     const scope = `workspace_id = $1 AND clockify_project_id = $2 AND deleted_in_source_at IS NULL`;
+    const rules = await loadNameRules(db);
     // Compare with the group they're on if it's a template, else the template their rates match.
     const compareGroup =
       r.price_group?.kind === 'template' ? r.price_group.id : r.suggested_price_group?.kind === 'template' ? r.suggested_price_group.id : null;
-    const [recent, year, rates] = await Promise.all([
+    const [recent, year, week, next, rates] = await Promise.all([
       db.query<{ id: string; start_at: Date; end_at: Date | null; duration_seconds: number | null; task_name: string | null; user_name: string | null }>(
         `SELECT id, start_at, end_at, duration_seconds, task_name, user_name FROM clockify_time_entries
           WHERE ${scope} AND start_at <= now() ORDER BY start_at DESC LIMIT 10`,
@@ -1027,6 +1029,17 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         `SELECT count(*)::int AS n FROM clockify_time_entries WHERE ${scope} AND start_at > now() - interval '1 year' AND start_at <= now()`,
         [r.workspace_id, r.clockify_project_id],
       ),
+      db.query<ClientDetail['thisWeek'][number]>(
+        `SELECT task_name AS "serviceName", round(extract(epoch FROM end_at - start_at) / 60)::int AS minutes, ${cancelledSql('e', rules)} AS cancelled
+           FROM clockify_time_entries e
+          WHERE ${scope} AND end_at IS NOT NULL AND NOT ${therapistOffSql('e', rules)}
+            AND start_at >= date_trunc('week', $3::date)::timestamp AT TIME ZONE $4
+            AND start_at < (date_trunc('week', $3::date) + interval '7 days')::timestamp AT TIME ZONE $4
+          ORDER BY start_at, id`,
+        [r.workspace_id, r.clockify_project_id, today, config.timeZone],
+      ),
+      // cancelledSql covers a therapist's time off as well.
+      db.query<{ at: Date | null }>(`SELECT min(start_at) AS at FROM clockify_time_entries e WHERE ${scope} AND start_at > now() AND NOT ${cancelledSql('e', rules)}`, [r.workspace_id, r.clockify_project_id]),
       db.query<{ service_id: string; name: string; rate_cents: number; currency: string; group_rate_cents: number | null }>(
         `SELECT cr.service_id, s.name, cr.rate_cents, cr.currency, pr.rate_cents AS group_rate_cents
            FROM client_rates cr
@@ -1050,6 +1063,8 @@ export async function clientRoutes(app: FastifyInstance, { config, db }: { confi
         currency: x.currency,
         groupRateCents: x.group_rate_cents,
       })),
+      thisWeek: week.rows,
+      nextGoingAheadAt: next.rows[0]?.at?.toISOString() ?? null,
       recentSessions: recent.rows.map((s) => ({
         id: s.id,
         startAt: s.start_at.toISOString(),

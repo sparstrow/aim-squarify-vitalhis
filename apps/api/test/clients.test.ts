@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEFAULT_NAME_RULES } from '@vitalhis/shared';
 import type { ClockifyClient, ProjectForSync } from '../src/clockify/client.ts';
 import { runClockifySync } from '../src/clockify/sync.ts';
 import { createUser } from '../src/users/create.ts';
@@ -344,6 +345,38 @@ describe('clients API', () => {
 
     const gone = await clientId('Gone Soon (GS)');
     expect((await t.app.inject({ method: 'GET', url: `/api/clients/${gone}`, headers: owner })).statusCode).toBe(404);
+  });
+
+  it('gives this week’s sessions in clinic time, marks cancelled ones and leaves out therapist time off', async () => {
+    const alpha = await clientId('Alpha Client (AC)');
+    const rows = async () => (await t.app.inject({ method: 'GET', url: `/api/clients/${alpha}`, headers: owner })).json().thisWeek;
+    const { rows: saved } = await t.db.query<{ clockify_id: string; start_at: Date; end_at: Date }>(`SELECT clockify_id, start_at, end_at FROM clockify_time_entries WHERE clockify_project_id = 'p1'`);
+    const move = (id: string, sql: string, status: string | null) =>
+      t.db.query(`UPDATE clockify_time_entries SET start_at = (${sql})::timestamp AT TIME ZONE $2, end_at = ((${sql})::timestamp AT TIME ZONE $2) + interval '90 minutes', session_status = $3 WHERE clockify_id = $1`, [id, t.config.timeZone, status]);
+    const monday = `date_trunc('week', now() AT TIME ZONE $2)`;
+    try {
+      // The first and last minutes of the week count; the Sunday before doesn't.
+      await move('e1', monday, null);
+      await move('e2', `${monday} + interval '6 days 22 hours'`, 'Cancellation - Late');
+      await move('e3', `${monday} - interval '1 minute'`, null);
+      expect(await rows()).toEqual([
+        { serviceName: 'Speech Therapy', minutes: 90, cancelled: false },
+        { serviceName: 'Speech Therapy', minutes: 90, cancelled: true },
+      ]);
+      await move('e1', monday, DEFAULT_NAME_RULES.therapistOffStatus);
+      expect(await rows()).toHaveLength(1);
+
+      // A cancelled session, or one the therapist is off for, isn't the next one going ahead.
+      const next = async () => (await t.app.inject({ method: 'GET', url: `/api/clients/${alpha}`, headers: owner })).json().nextGoingAheadAt;
+      const inDays = (n: number) => `date_trunc('day', now() AT TIME ZONE $2) + interval '${n} days'`;
+      await move('e1', inDays(2), 'Cancellation - Late');
+      await move('e2', inDays(3), DEFAULT_NAME_RULES.therapistOffStatus);
+      expect(await next()).toBeNull();
+      await move('e3', inDays(4), null);
+      expect(await next()).toBe((await t.db.query(`SELECT start_at FROM clockify_time_entries WHERE clockify_id = 'e3'`)).rows[0].start_at.toISOString());
+    } finally {
+      for (const s of saved) await t.db.query(`UPDATE clockify_time_entries SET start_at = $2, end_at = $3, session_status = NULL WHERE clockify_id = $1`, [s.clockify_id, s.start_at, s.end_at]);
+    }
   });
 
   it('lists the services catalogue', async () => {

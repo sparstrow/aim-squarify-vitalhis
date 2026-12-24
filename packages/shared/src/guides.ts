@@ -11,7 +11,7 @@ export const GUIDES: Guide[] = [
     area: 'Clients',
     title: 'Find your way around a client’s profile',
     summary:
-      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview holds the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
+      'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
     steps: [
       {
@@ -19,8 +19,8 @@ export const GUIDES: Guide[] = [
         shot: { src: 'profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'On Overview, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
-        shot: { src: 'profile-overview.png', caption: 'The strip, what’s missing, then the notes.' },
+        text: 'Overview starts with the Summary: the profile in a few sentences. Click a line to open the tab it comes from. Under it, a red issue appears if a service’s only therapist has left. An amber strip appears only when something needs a look, such as recurring sessions to check or a service that needs review. Click it to go and fix it. Missing information lists what scheduling needs and nobody has filled in yet; click an item to go and add it. Below are the Notes.',
+        shot: { src: 'profile-overview.png', caption: 'The Overview tab, with the Summary on top.' },
       },
       {
         text: 'Agreed schedule has the services at the top left: a row each with its location, its therapists (with Only them), and whether it needs a therapist assistant. Add service, and the pencil on a row, open a pop-up. Below them are the weekly goals. The recurring sessions are on the right. The amber number on the tab is how many recurring sessions need checking.',
@@ -42,7 +42,7 @@ export const GUIDES: Guide[] = [
     situations: [
       { when: 'You can’t plan schedules', shows: 'No Agreed schedule, Availability or Proposal tabs. The services are on a Services tab instead.' },
       { when: 'You don’t have billing access', shows: 'No Billing tab.' },
-      { when: 'Nothing needs a look and nothing is missing', shows: 'Only the notes on Overview.' },
+      { when: 'Nothing needs a look and nothing is missing', shows: 'The Summary says “Nothing right now” under Needs a look, and only the notes follow.' },
       { when: 'You are on the first or last client of the list', shows: 'Prev or Next is greyed out.' },
       { when: 'You opened the profile from another page, or reloaded it', shows: 'Prev and Next go through active clients by name, or all clients if this one isn’t active.' },
       { when: 'You press Prev or Next before saving something', shows: 'The next client opens and what you typed is not kept. Save first.' },
@@ -320,7 +320,7 @@ export const GUIDES: Guide[] = [
         shot: { src: 'staff-profile-header.png', caption: 'The card at the top, and the tabs.' },
       },
       {
-        text: 'Overview starts with their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
+        text: 'Overview starts with the Summary, their profile in a few sentences, and their week in numbers. Upcoming appointment warnings and Missing information follow, then the notes, their weekly hours goal and upcoming time off.',
         shot: { src: 'staff-profile-overview.png', caption: 'The Overview tab.' },
       },
       {
@@ -338,6 +338,32 @@ export const GUIDES: Guide[] = [
       { when: 'You don’t manage accounts', shows: 'No Access tab.' },
       { when: 'Nothing is missing', shows: 'No Missing information card.' },
       { when: 'On a phone', shows: 'A shorter top with the name, status and badges. The rest of the top card, with Gender and Edit details, is on a Details tab.' },
+    ],
+  },
+  {
+    id: 'profile-summary',
+    area: 'Getting started',
+    title: 'Read a client’s or therapist’s profile in plain English',
+    summary:
+      'The Summary at the top of Overview says what’s on a profile in a few short sentences, so you don’t have to open every tab. The app writes it from what’s on the profile each time you open it. No AI is used, and nothing is sent anywhere.',
+    who: 'Anyone who can read clients or staff',
+    steps: [
+      {
+        text: 'Open a client’s profile. The Summary says who they are, their usual week, how this week compares with the hours agreed, what’s coming up, what needs a look, what to keep in mind, and the latest note.',
+        shot: { src: 'summary-client.png', caption: 'A client’s Summary.' },
+      },
+      {
+        text: 'Open a therapist’s profile for the same: their working hours, this week against their goal, regular clients, time off, and clients they must never be booked with.',
+        shot: { src: 'summary-staff.png', caption: 'A therapist’s Summary.' },
+      },
+      { text: 'Click a line with an arrow to open the tab it comes from, for example Usual week for the Agreed schedule. To change something, change it on that tab: the Summary follows.' },
+    ],
+    situations: [
+      { when: 'A line isn’t there', shows: 'There’s nothing to say about it, or your access doesn’t include it. For example, the usual week needs schedule planning access.' },
+      { when: 'Nothing needs a look', shows: '“Nothing right now.”' },
+      { when: 'A session this week was cancelled', shows: 'It’s counted in the week and said to be cancelled. If it was the next one, the Summary gives the next one that is going ahead.' },
+      { when: 'A note is long', shows: 'The latest note is shown as it was written. The Summary doesn’t shorten or explain notes.' },
+      { when: 'Part of the profile didn’t load', shows: 'A line at the bottom says so. Reload the page.' },
     ],
   },
   {

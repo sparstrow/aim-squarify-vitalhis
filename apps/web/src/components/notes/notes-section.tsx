@@ -32,6 +32,12 @@ import { NOTES_HELP } from './help';
  */
 
 export const notesKey = (entityType: NoteEntityType, entityId: string) => ['notes', entityType, entityId] as const;
+/** Needs that record's read permission. */
+export const notesQuery = (entityType: NoteEntityType, entityId: string) => ({
+  queryKey: notesKey(entityType, entityId),
+  queryFn: () => api<NotesResponse>(`/notes/${entityType}/${entityId}`),
+  retry: (n: number, e: Error) => !(e instanceof ApiRequestError && (e.status === 403 || e.status === 404)) && n < 2,
+});
 
 const initials = (name: string) =>
   name
@@ -52,12 +58,7 @@ export function NotesSection({ entityType, entityId, recordName }: { entityType:
   const [invalidating, setInvalidating] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
-  const list = useQuery({
-    queryKey: notesKey(entityType, entityId),
-    queryFn: () => api<NotesResponse>(`/notes/${entityType}/${entityId}`),
-    enabled: allowed && !!entityId,
-    retry: (n, e) => !(e instanceof ApiRequestError && (e.status === 403 || e.status === 404)) && n < 2,
-  });
+  const list = useQuery({ ...notesQuery(entityType, entityId), enabled: allowed && !!entityId });
 
   const applyUpdate = (next: NotesResponse) => {
     queryClient.setQueryData(notesKey(entityType, entityId), next);

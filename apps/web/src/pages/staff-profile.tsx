@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { addDays, format } from 'date-fns';
 import { ArrowLeft, Award, Building2, CalendarCheck, CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, MapPin, Pencil, ShieldCheck, Stethoscope, UserRound, UserX } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   availabilityMinutes,
   ROLE_LABELS,
   staffMissing,
+  staffSummary,
   STAFF_RECENT_DAYS,
   TIME_OFF_LABELS,
   yearsOfExperience,
@@ -40,9 +41,12 @@ import { StaffMissingCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
 import { WhereTheyWorkCard } from '@/components/staff-profile/where-they-work';
-import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
+import { AvoidListCard, avoidListQuery } from '@/components/exclusions/avoid-list-card';
 import { RecordChats, useRecordChats } from '@/components/chat/record-chats';
-import { NotesSection } from '@/components/notes/notes-section';
+import { NotesSection, notesQuery } from '@/components/notes/notes-section';
+import { SummaryCard } from '@/components/profile-summary';
+import { draftWarningText } from '@/components/schedule/draft-week';
+import { caseloadQuery } from '@/components/caseload/switch-dialog';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { ScheduleCalendar } from '@/pages/calendar';
 import { ApiRequestError, api } from '@/lib/api';
@@ -50,7 +54,7 @@ import { isToday, useCalendar, weekStart } from '@/lib/calendar';
 import { formatDate } from '@/lib/format';
 import type { StaffProfileTab } from '@/lib/staff-profile';
 import { cn } from '@/lib/utils';
-import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
+import { OverviewWithAppointment, UpcomingWarningsCard, upcomingWarningsQuery } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
@@ -180,7 +184,7 @@ function Profile({ member, tab: requested, onTab }: { member: StaffMember; tab: 
         <SectionTabs tabs={tabs} active={tab} onChange={onTab} label="Staff profile sections" idPrefix="staff-tab" />
       </div>
       <div role="tabpanel" id={`staff-tab-${tab}`} aria-labelledby={`staff-tab-btn-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col animate-in fade-in-0 duration-(--dur-base) ease-(--ease-decelerate)" key={tab}>
-        {tab === 'overview' && <OverviewTab member={member} availability={availability.data} timeOff={timeOff.data} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
+        {tab === 'overview' && <OverviewTab member={member} tabs={tabs.map((t) => t.id)} seesClients={seesClients} availabilityRead={availability} timeOffRead={timeOff} seesSessions={seesSessions} canEdit={canEdit} canPlan={canPlan} onTab={onTab} />}
         {tab === 'details' && <DetailsTab member={member} availability={availability.data} role={access.data?.account?.role} canEdit={canEdit} />}
         {tab === 'schedule' && <ScheduleCalendar staffId={member.id} />}
         {tab === 'availability' && <AvailabilityTab member={member} canEdit={canEdit} />}
@@ -454,21 +458,27 @@ function Stat({ icon, value, label, help }: { icon: ReactNode; value: ReactNode;
 
 function OverviewTab({
   member,
-  availability,
-  timeOff,
+  tabs,
+  seesClients,
+  availabilityRead,
+  timeOffRead,
   seesSessions,
   canEdit,
   canPlan,
   onTab,
 }: {
   member: StaffMember;
-  availability: Availability | undefined;
-  timeOff: TimeOffList | undefined;
+  tabs: readonly StaffProfileTab[];
+  seesClients: boolean;
+  availabilityRead: UseQueryResult<Availability>;
+  timeOffRead: UseQueryResult<TimeOffList>;
   seesSessions: boolean;
   canEdit: boolean;
   canPlan: boolean;
   onTab: (t: StaffProfileTab) => void;
 }) {
+  const availability = availabilityRead.data;
+  const timeOff = timeOffRead.data;
   const [openId, setOpenId] = useState<string | null>(null);
   const phone = usePhone();
   const from = weekStart(new Date());
@@ -487,10 +497,35 @@ function OverviewTab({
     if (key === 'gender' && phone) onTab('details');
     openFill(key);
   };
+  // For the summary; each is also read by a card or tab of this profile.
+  const caseload = useQuery({ ...caseloadQuery(member.id), enabled: canPlan });
+  const warnings = useQuery({ ...upcomingWarningsQuery({ kind: 'staff', id: member.id }), enabled: canPlan });
+  const avoid = useQuery({ ...avoidListQuery('staff', member.id), enabled: seesClients });
+  const notes = useQuery(notesQuery('staff', member.id));
   const loading = <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />;
 
   return (
     <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
+      <SummaryCard
+        reads={[availabilityRead, timeOffRead, week, caseload, warnings, avoid, notes, settings]}
+        tabs={tabs}
+        onTab={onTab}
+        lines={() =>
+          staffSummary({
+            member,
+            availability: availability ?? null,
+            timeOff: timeOff?.timeOff ?? null,
+            week: seesSessions ? (week.data?.sessions ?? null) : null,
+            caseload: caseload.data ?? null,
+            warnings: warnings.data ?? null,
+            avoid: avoid.data?.exclusions ?? null,
+            notes: notes.data?.notes ?? null,
+            missing,
+            today: todayIso(),
+            warningWords: draftWarningText,
+          })
+        }
+      />
       <Card className="@container gap-0 overflow-hidden py-0">
         <div className={cn('grid grid-cols-2 gap-px bg-border', seesSessions && '@3xl:grid-cols-4')}>
         {seesSessions && <Stat icon={<Clock />} value={week.data ? today : week.isError ? '—' : loading} label="Sessions today" />}
