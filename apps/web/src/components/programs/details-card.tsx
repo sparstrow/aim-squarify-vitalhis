@@ -73,7 +73,7 @@ export function DetailsCard({
                 />
               </div>
             </LockedHint>
-            <p className="text-xs text-muted-foreground">The shared project therapists&apos; camp hours go on.</p>
+            <p className="text-xs text-muted-foreground">The shared project the therapists&apos; hours go on.</p>
           </div>
         </div>
 
@@ -122,40 +122,45 @@ export function DetailsCard({
             )}
           </div>
 
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={`${ids}-location`}>
-              <HelpTarget help={PROGRAMS_HELP.location}>Location</HelpTarget>
-            </Label>
-            <LockedHint locked={lockPlaceFields} reason={LOCKED_BOOKED_DETAILS_REASON} className="w-full">
-              <div className="w-full">
-                <ProgramLocationSelect
-                  id={`${ids}-location`}
-                  value={details.location}
-                  locations={options.locations}
-                  disabled={lockPlaceFields}
-                  onChange={(location) => onChange({ location, room: null })}
-                />
+          {/* A weekly group's place changes with its pattern: Change group. */}
+          {!detail.weekly && (
+            <>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor={`${ids}-location`}>
+                  <HelpTarget help={PROGRAMS_HELP.location}>Location</HelpTarget>
+                </Label>
+                <LockedHint locked={lockPlaceFields} reason={LOCKED_BOOKED_DETAILS_REASON} className="w-full">
+                  <div className="w-full">
+                    <ProgramLocationSelect
+                      id={`${ids}-location`}
+                      value={details.location}
+                      locations={options.locations}
+                      disabled={lockPlaceFields}
+                      onChange={(location) => onChange({ location, room: null })}
+                    />
+                  </div>
+                </LockedHint>
               </div>
-            </LockedHint>
-          </div>
 
-          <div className="min-w-0 space-y-1.5">
-            <Label htmlFor={`${ids}-room`}>
-              <HelpTarget help={PROGRAMS_HELP.room}>Room</HelpTarget>
-            </Label>
-            <LockedHint locked={lockPlaceFields} reason={LOCKED_BOOKED_DETAILS_REASON} className="w-full">
-              <div className="w-full">
-                <ProgramRoomSelect
-                  id={`${ids}-room`}
-                  locationValue={details.location}
-                  value={details.room}
-                  locations={options.locations}
-                  disabled={lockPlaceFields}
-                  onChange={(room) => onChange({ room })}
-                />
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor={`${ids}-room`}>
+                  <HelpTarget help={PROGRAMS_HELP.room}>Room</HelpTarget>
+                </Label>
+                <LockedHint locked={lockPlaceFields} reason={LOCKED_BOOKED_DETAILS_REASON} className="w-full">
+                  <div className="w-full">
+                    <ProgramRoomSelect
+                      id={`${ids}-room`}
+                      locationValue={details.location}
+                      value={details.room}
+                      locations={options.locations}
+                      disabled={lockPlaceFields}
+                      onChange={(room) => onChange({ room })}
+                    />
+                  </div>
+                </LockedHint>
               </div>
-            </LockedHint>
-          </div>
+            </>
+          )}
         </div>
       </CardContent>
     </Card>

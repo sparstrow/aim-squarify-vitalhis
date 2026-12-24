@@ -6,6 +6,10 @@ import { draftWarningSchema, isWarningNote } from './schedule.ts';
  * Clockify entry per therapist per day on a shared project) and clients, marked per program as
  * prepaid (never goes to Clockify), regular session (a billable session on the client's own project
  * with a therapist and service per day), or null (not chosen yet; no default).
+ *
+ * A program can also repeat every week (a skills group every Monday): it has one weekday and time, a
+ * therapist who leads it and clients who come each week. Its dates are the same program days, added a
+ * few weeks ahead by the "Make sessions ahead" job.
  */
 
 export const PROGRAM_BILLING = ['prepaid', 'session'] as const;
@@ -48,6 +52,54 @@ const programDetailFields = {
   room: optText(PROGRAM_PLACE_MAX),
 };
 
+const weeklyFields = {
+  /** ISO weekday, 1 = Monday. */
+  weekday: z.number().int().min(1).max(7),
+  start: startTime,
+  minutes: z.number().int().min(PROGRAM_MINUTES_MIN).max(PROGRAM_MINUTES_MAX),
+  /** The first date is the first such weekday on or after this. */
+  startsOn: isoDate,
+  /** The last date it may run; null: no end. */
+  endsOn: isoDate.nullable(),
+  leadStaffId: z.string().uuid(),
+};
+const endsByMidnight = (w: { start: string; minutes: number }) => hhmmMinutes(w.start) + w.minutes <= 24 * 60;
+const endsAfterStart = (w: { startsOn: string; endsOn: string | null }) => w.endsOn === null || w.endsOn >= w.startsOn;
+const MIDNIGHT_ISSUE = { message: 'The group must end by midnight.', path: ['minutes'] };
+const LAST_DATE_ISSUE = { message: 'The last date must be on or after the first.', path: ['endsOn'] };
+
+/** The weekly pattern of a program that repeats. */
+export const programWeeklyInputSchema = z.object(weeklyFields).strict().refine(endsByMidnight, MIDNIGHT_ISSUE).refine(endsAfterStart, LAST_DATE_ISSUE);
+export type ProgramWeeklyInput = z.input<typeof programWeeklyInputSchema>;
+
+/**
+ * What to do with dates already booked in Clockify that a change touches. `replace`: delete those
+ * sessions and, where the date still runs, book them again with the change. `keep`: leave those dates as they are.
+ */
+export const PROGRAM_BOOKED_CHOICES = ['replace', 'keep'] as const;
+export type ProgramBookedChoice = (typeof PROGRAM_BOOKED_CHOICES)[number];
+
+/** PUT /api/programs/:id/weekly (and POST .../weekly/preview): change the pattern from now on. */
+export const programWeeklyChangeSchema = z
+  .object({
+    ...weeklyFields,
+    version: z.string().min(1),
+    location: optText(PROGRAM_PLACE_MAX),
+    room: optText(PROGRAM_PLACE_MAX),
+    /** Left out: refused with `booked_affected` when booked dates are touched. */
+    booked: z.enum(PROGRAM_BOOKED_CHOICES).optional(),
+  })
+  .strict()
+  .refine(endsByMidnight, MIDNIGHT_ISSUE)
+  .refine(endsAfterStart, LAST_DATE_ISSUE);
+export type ProgramWeeklyChange = z.input<typeof programWeeklyChangeSchema>;
+
+/** POST /api/programs/:id/clients/:clientId/leave (and .../leave/preview): not in the group from `from` on; null: they stay after all. */
+export const programClientLeaveSchema = z
+  .object({ version: z.string().min(1), from: isoDate.nullable(), booked: z.enum(PROGRAM_BOOKED_CHOICES).optional() })
+  .strict();
+export type ProgramClientLeave = z.input<typeof programClientLeaveSchema>;
+
 /** POST /api/programs: create a program with its details. */
 export const programInputSchema = z
   .object({
@@ -58,6 +110,11 @@ export const programInputSchema = z
     tagName: programDetailFields.tagName.optional().transform((v) => v ?? null),
     location: programDetailFields.location.optional().transform((v) => v ?? null),
     room: programDetailFields.room.optional().transform((v) => v ?? null),
+    /** Repeats every week. Left out or null: runs on the dates added by hand. */
+    weekly: programWeeklyInputSchema
+      .nullable()
+      .optional()
+      .transform((v) => v ?? null),
   })
   .strict();
 export type ProgramInput = z.input<typeof programInputSchema>;
@@ -70,6 +127,9 @@ const programPlanClientSchema = z
   .object({
     clientId: z.string().uuid(),
     billing: z.enum(PROGRAM_BILLING).nullable().optional(),
+    /** Weekly programs, regular session: what each new date starts with (staffId null: the lead). */
+    staffId: z.string().uuid().nullable().optional(),
+    serviceId: z.string().uuid().nullable().optional(),
   })
   .strict();
 
@@ -102,11 +162,14 @@ const programPlanDaySchema = z
 export const programPlanSchema = z
   .object({
     version: z.string().min(1),
+    /** Weekly programs: the `weekly.daysFrom` that was read. Days before it aren't part of this save and stay as they are. */
+    daysFrom: isoDate.optional(),
     clients: z.array(programPlanClientSchema).max(PROGRAM_CLIENTS_MAX),
     days: z.array(programPlanDaySchema).max(PROGRAM_DAYS_MAX),
   })
   .strict()
   .refine((p) => new Set(p.clients.map((c) => c.clientId)).size === p.clients.length, { message: 'Each client once per program.', path: ['clients'] })
+  .refine((p) => p.daysFrom === undefined || p.days.every((d) => d.date >= p.daysFrom!), { message: 'Earlier dates can’t be changed here.', path: ['days'] })
   .refine((p) => new Set(p.days.map((d) => d.date)).size === p.days.length, { message: 'Each date once per program.', path: ['days'] })
   .refine(
     (p) => {
@@ -154,6 +217,10 @@ export const programSummarySchema = z.object({
   staffCount: z.number().int(),
   clientCount: z.number().int(),
   bookedState: z.enum(PROGRAM_BOOKED_STATES),
+  /** Repeats every week. The dates and counts are then those from this week on. */
+  weekly: z
+    .object({ weekday: z.number().int(), start: z.string(), minutes: z.number().int(), endsOn: isoDate.nullable(), leadName: z.string() })
+    .nullable(),
 });
 export type ProgramSummary = z.infer<typeof programSummarySchema>;
 
@@ -166,6 +233,12 @@ export const programDetailClientSchema = z.object({
   clientId: z.string().uuid(),
   name: z.string(),
   billing: z.enum(PROGRAM_BILLING).nullable().optional(),
+  /** Weekly programs, regular session: what each new date starts with (staffId null: the lead). */
+  staffId: z.string().uuid().nullable().optional(),
+  serviceId: z.string().uuid().nullable().optional(),
+  serviceName: z.string().nullable().optional(),
+  /** Weekly programs: not in the group from this date on. */
+  leftOn: isoDate.nullable().optional(),
 });
 export type ProgramDetailClient = z.infer<typeof programDetailClientSchema>;
 
@@ -205,6 +278,29 @@ export const programDetailDaySchema = z.object({
 });
 export type ProgramDetailDay = z.infer<typeof programDetailDaySchema>;
 
+export const programWeeklySchema = z.object({
+  weekday: z.number().int(),
+  start: z.string(),
+  minutes: z.number().int(),
+  startsOn: isoDate,
+  endsOn: isoDate.nullable(),
+  /** `active` false: they no longer work here, so new dates have no therapist until someone else leads. */
+  lead: z.object({ staffId: z.string().uuid(), name: z.string(), active: z.boolean() }),
+  /** `days` holds the dates from here on (this week's Monday). */
+  daysFrom: isoDate,
+  /** Dates before that. Read them with ?earlier=true. */
+  earlierDays: z.number().int(),
+  /** Coming weeks without the group: the clinic is closed, or somebody removed the date. */
+  skipped: z.array(z.object({ date: isoDate, reason: z.enum(['closed', 'removed']), name: z.string().nullable() })),
+  /** The last date the job covers. New dates after it are added later. */
+  datesUntil: isoDate,
+  /** Whether the "Make sessions ahead" job is on (planners only). */
+  jobOn: z.boolean().optional(),
+  /** Somebody has booked it, so the job books new dates too (planners only). */
+  bookWeekly: z.boolean().optional(),
+});
+export type ProgramWeekly = z.infer<typeof programWeeklySchema>;
+
 export const programDetailSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -215,6 +311,8 @@ export const programDetailSchema = z.object({
   tag: z.object({ id: z.string(), name: z.string() }).nullable(),
   location: z.string().nullable(),
   room: z.string().nullable(),
+  /** Set when it repeats every week. */
+  weekly: programWeeklySchema.nullable(),
   clients: z.array(programDetailClientSchema),
   days: z.array(programDetailDaySchema),
 });
@@ -229,11 +327,53 @@ export const programBookResultSchema = z.object({
 });
 export type ProgramBookResult = z.infer<typeof programBookResultSchema>;
 
+/** What a change to a weekly program does to its coming dates, worked out before saving. */
+export const programWeeklyPreviewSchema = z.object({
+  days: z.array(
+    z.object({
+      date: isoDate,
+      start: z.string(),
+      minutes: z.number().int(),
+      /** Where the date goes; null: it no longer runs (or the client is no longer on it). */
+      to: z.object({ date: isoDate, start: z.string(), minutes: z.number().int() }).nullable(),
+      /** Sessions in Clockify have to be deleted for this change. */
+      booked: z.boolean(),
+      /** How many; null without billing access. */
+      sessions: z.number().int().nullable(),
+      /** Starts within the cancellation notice. */
+      late: z.boolean(),
+      /** What there is to check on that date once changed. */
+      warnings: z.array(z.object({ name: z.string(), warning: programWarningSchema })),
+    }),
+  ),
+  /** Dates it adds. */
+  added: z.array(isoDate),
+  noticeHours: z.number().int(),
+  /** Whether this person may delete the booked sessions and book them again. */
+  canReplace: z.boolean(),
+});
+export type ProgramWeeklyPreview = z.infer<typeof programWeeklyPreviewSchema>;
+
+export const programWeeklyResultSchema = z.object({
+  detail: programDetailSchema,
+  /** Coming dates changed or taken away. */
+  changed: z.number().int(),
+  /** Dates left as they were: chosen, or because a session couldn't be deleted in Clockify. */
+  kept: z.number().int(),
+  added: z.number().int(),
+  /** Sessions deleted in Clockify, booked again, and those that failed either way. */
+  deleted: z.number().int(),
+  rebooked: z.number().int(),
+  failed: z.number().int(),
+});
+export type ProgramWeeklyResult = z.infer<typeof programWeeklyResultSchema>;
+
 const namedOption = z.object({ id: z.string().uuid(), name: z.string() });
 
 export const programOptionsSchema = z.object({
   clients: z.array(namedOption),
-  staff: z.array(namedOption),
+  /** `group`: a shared account group program clients are booked under (Settings). */
+  staff: z.array(namedOption.extend({ group: z.boolean() })),
   projects: z.array(namedOption),
   services: z.array(namedOption),
   locations: z.array(

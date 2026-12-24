@@ -428,6 +428,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
               '**Edit details**: enter the **Last day** and save.',
               'Click **Switch clients** in the pop-up. **Regular clients** all need someone new. **Coverage only** clients don’t.',
               'Pick who takes over, for all of them or one by one.',
+              'If they lead a weekly group, open it under **Programs & events** and click **Change group** to pick a new lead.',
             ],
             client: [
               'Each client’s **Agreed schedule** then shows both therapists with their dates.',
@@ -444,6 +445,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             therapist: [
               'Enter the past date as the **Last day**. They become inactive as soon as you save.',
               'Open their **Clients** tab and switch everyone who is left.',
+              'If they led a weekly group, open it under **Programs & events** and pick a new lead.',
             ],
             client: [
               'On **Clients**, filter **Missing info** by **Replacement therapist** to find anyone missed.',
@@ -538,6 +540,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'On **Appointments**, search for the client and tick those sessions.',
               'Click **Edit sessions**, switch on **Status** and pick the cancellation status.',
+              'Prepaid in a weekly group? Untick the dates they miss under **Programs & events**. Nothing is booked for them.',
             ],
             app: 'Each session goes through your cancellation rules.',
           },
@@ -624,6 +627,7 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             schedule: [
               'Sessions booked after that day are _not_ removed. Cancel or delete them.',
               'Set an **Until** date on their recurring sessions.',
+              'If they come to a weekly group, open it under **Programs & events** and click **Take out…** beside their name.',
             ],
             app: 'The day after, their status changes to Stopped service.',
           },
@@ -867,6 +871,87 @@ export const PROCEDURE_GROUPS: ProcedureGroup[] = [
             ],
             app: 'It doesn’t make the client one of the covering therapist’s regular clients.',
             next: 'decide',
+          },
+        ],
+      },
+      {
+        id: 'weekly-group',
+        label: 'Weekly group',
+        title: 'A group that runs every week',
+        who: 'Scheduling team, admins and owners. Deleting booked sessions needs an owner or admin.',
+        guides: ['weekly-group', 'group-program-accounts'],
+        question: 'What is happening?',
+        branches: [
+          {
+            when: 'A new group starts',
+            therapist: [
+              'Check that the therapist who leads it works then.',
+            ],
+            schedule: [
+              'Open **Programs & events**, click **New program** and pick **Every week**. Enter the day, time and **Lead therapist**.',
+              'Click **Add clients**, choose how each one pays, and save.',
+              'Check the warnings, then click **Book in Clockify**.',
+            ],
+            app: 'The coming dates are made for you. After you’ve booked once, new dates are booked by themselves.',
+          },
+          {
+            when: 'A client joins',
+            client: [
+              'Regular session: add the group’s service to the client first.',
+            ],
+            schedule: [
+              'Open the group, click **Add clients**, choose how they pay and untick the dates before they start.',
+              'Save, then click **Book in Clockify**.',
+            ],
+            app: 'They’re on every new date from then on.',
+          },
+          {
+            when: 'A client leaves the group',
+            schedule: [
+              'Click **Take out…** beside their name and pick the first day they’re not coming.',
+              'The pop-up lists their booked sessions. Delete them, or keep them and cancel each on **Appointments**.',
+            ],
+            app: 'Earlier dates still show them.',
+          },
+          {
+            when: 'The lead is away one week',
+            therapist: [
+              'Enter their time off as usual.',
+            ],
+            schedule: [
+              'Booked date: click the amber tile on the calendar, then **Decide**.',
+              'Not booked yet: change the therapist on that date under _Coming dates_.',
+            ],
+            app: 'The group shows whoever covers that date. The other weeks don’t change.',
+            next: 'decide',
+          },
+          {
+            when: 'A new lead, day, time or room for good',
+            therapist: [
+              'New lead: check that they work then.',
+            ],
+            schedule: [
+              'Click **Change group** and make the change.',
+              'Read what happens to each coming date. If some are booked, choose whether to delete and book them again, or leave them.',
+              'Tell the families.',
+            ],
+            app: 'New dates follow the change.',
+          },
+          {
+            when: 'No group one week',
+            schedule: [
+              'Delete that date’s booked sessions on **Appointments**.',
+              'Then remove the date under _Coming dates_ and save.',
+            ],
+            app: 'A removed date isn’t made again. On a clinic holiday no date is made at all.',
+          },
+          {
+            when: 'The group ends',
+            schedule: [
+              'Click **Change group** and enter the **Last date (optional)**.',
+              'Choose what happens to the sessions booked after it.',
+            ],
+            app: 'No dates are made after it. The earlier ones stay on record.',
           },
         ],
       },

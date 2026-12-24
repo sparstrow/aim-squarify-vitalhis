@@ -29,7 +29,9 @@ import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
 import { during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
-import { rawTags, type EntryRow, type Target } from './appointment-edit.ts';
+import { rawTags } from '../lib/clockify-entry.ts';
+import { followProgramRow } from '../lib/program-booking.ts';
+import type { EntryRow, Target } from './appointment-edit.ts';
 
 /**
  * Sessions during a therapist's time off: marking them when time off is approved (and putting them
@@ -260,7 +262,10 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       else if (d.action === 'undecided') await save(null, {});
       else {
         const replacementId = await bookInPlace(req, row, d, settings);
-        await save({ action: d.action, replacementId }, { replacementId, sameTime: Date.parse(d.start) === row.start_at.getTime() });
+        const sameTime = Date.parse(d.start) === row.start_at.getTime();
+        await save({ action: d.action, replacementId }, { replacementId, sameTime });
+        // A date of a program: it shows who really has it.
+        if (d.action === 'cover' && sameTime) await followProgramRow(db, req.auth!.user.id, row.clockify_id, { clockifyId: (await kit.loadRow(replacementId)).clockify_id, staffId: d.staffId });
         await kit.queueSync(req, RESYNC_DELAY_SECONDS);
       }
       return kit.detail(req, await kit.loadRow(id), settings);
@@ -318,7 +323,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     const res = await bookSession({
       db,
       api,
-      req,
+      ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: ws,
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },

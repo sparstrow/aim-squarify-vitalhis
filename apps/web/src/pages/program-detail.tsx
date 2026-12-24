@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import { AlertTriangle, ArrowLeft, Loader2, RefreshCw, Save, Send, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { APPOINTMENT_READ_PERMISSIONS, type ProgramDetail } from '@vitalhis/shared';
+import { APPOINTMENT_READ_PERMISSIONS, type ProgramDetail, type ProgramWeeklyResult } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,6 +13,10 @@ import { BookProgramDialog } from '@/components/programs/book-dialog';
 import { ClientsCard } from '@/components/programs/clients-card';
 import { DaysCard } from '@/components/programs/days-card';
 import { DetailsCard } from '@/components/programs/details-card';
+import { EarlierDates } from '@/components/programs/earlier-dates';
+import { LeaveDialog } from '@/components/programs/leave-dialog';
+import { WeeklyCard } from '@/components/programs/weekly-card';
+import { WeeklyDialog } from '@/components/programs/weekly-dialog';
 import {
   bookingBlockerReason,
   detailToDraft,
@@ -32,6 +36,7 @@ import {
   removeClientFromDraft,
   setClientBillingInDraft,
   setClientDaySessionInDraft,
+  setClientEachWeekInDraft,
   toggleClientAllDaysInDraft,
   toggleClientDayInDraft,
 } from '@/components/programs/draft-actions';
@@ -67,6 +72,8 @@ export function ProgramDetailPage() {
 
   const [bookOpen, setBookOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [leaving, setLeaving] = useState<{ clientId: string; name: string } | null>(null);
 
   const activeBase = base && detail && base.id === detail.id ? base : null;
 
@@ -116,7 +123,7 @@ export function ProgramDetailPage() {
       if (planChanged) {
         latest = await api<ProgramDetail>(`/programs/${encodeURIComponent(activeBase.id)}/plan`, {
           method: 'PUT',
-          body: draftToPlanInput(draft, activeBase.version, hasBilling),
+          body: draftToPlanInput(draft, activeBase, hasBilling),
         });
         queryClient.setQueryData(programDetailKey(latest.id), latest);
         void queryClient.invalidateQueries({ queryKey: programsListKey });
@@ -141,6 +148,25 @@ export function ProgramDetailPage() {
       setDraft(detailToDraft(saved));
       toast.success('Program saved.');
     },
+  });
+
+  /** A change to a weekly group that is saved on its own: show it, and refresh what shows its sessions. */
+  const showSaved = (next: ProgramDetail) => {
+    queryClient.setQueryData(programDetailKey(next.id), next);
+    void queryClient.invalidateQueries({ queryKey: programsListKey, exact: true });
+    void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+    setBase(next);
+    setDraft(detailToDraft(next));
+  };
+  const stay = useMutation({
+    mutationFn: (clientId: string) =>
+      api<ProgramWeeklyResult>(`/programs/${encodeURIComponent(programId)}/clients/${encodeURIComponent(clientId)}/leave`, { method: 'POST', body: { version: activeBase!.version, from: null } }),
+    onSuccess: (r) => {
+      toast.success('Back in the group. New dates include them; tick the coming dates they were taken off.');
+      showSaved(r.detail);
+    },
+    onError: (err) => toast.error(err.message),
   });
 
   const removeProgram = useMutation({
@@ -247,6 +273,42 @@ export function ProgramDetailPage() {
 
   const patchDraft = (fn: (prev: ProgramDraft) => ProgramDraft) => setDraft((prev) => (prev ? fn(prev) : prev));
 
+  const daysCard = (
+    <DaysCard
+      detail={currentBase}
+      days={currentDraft.days}
+      options={options}
+      staffNameById={staffNameById}
+      onAddDays={(added) => patchDraft((p) => addDaysToDraft(p, added, () => `new-${++tempKeyCounter.current}`, currentBase.weekly?.lead.staffId ?? null))}
+      onUpdateDay={(key, updater) => patchDraft((p) => ({ ...p, days: p.days.map((d) => (d.key === key ? updater(d) : d)) }))}
+      onRemoveDay={(key) => patchDraft((p) => ({ ...p, days: p.days.filter((d) => d.key !== key) }))}
+      onCopyTherapists={(src, targets) => patchDraft((p) => copyTherapistsInDraft(p, src, targets))}
+    />
+  );
+  const clientsCard = (
+    <ClientsCard
+      detail={currentBase}
+      clients={currentDraft.clients}
+      days={currentDraft.days}
+      options={options}
+      hasBilling={hasBilling}
+      staffNameById={staffNameById}
+      dirty={dirty}
+      onAddClients={(added) => patchDraft((p) => addClientsToDraft(p, added, currentBase.weekly ? (options.staff.find((x) => x.group)?.id ?? null) : null))}
+      onRemoveClient={(id) => patchDraft((p) => removeClientFromDraft(p, id))}
+      onSetBilling={(id, b) => patchDraft((p) => setClientBillingInDraft(p, currentBase, id, b))}
+      onToggleClientDay={(id, dayKey, ticked) => patchDraft((p) => toggleClientDayInDraft(p, currentBase, id, dayKey, ticked))}
+      onToggleClientAllDays={(id, all) => patchDraft((p) => toggleClientAllDaysInDraft(p, currentBase, id, all))}
+      onSetClientDaySession={(id, dayKey, patch) => patchDraft((p) => setClientDaySessionInDraft(p, id, dayKey, patch))}
+      onApplyClientSessionAllDays={(id, staffId, serviceId) =>
+        patchDraft((p) => applyClientSessionAllDaysInDraft(p, currentBase, id, staffId, serviceId))
+      }
+      onSetEachWeek={(id, patch) => patchDraft((p) => setClientEachWeekInDraft(p, currentBase, id, patch))}
+      onLeave={setLeaving}
+      onStay={(id) => stay.mutate(id)}
+    />
+  );
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 pb-16">
       {backLink}
@@ -255,19 +317,22 @@ export function ProgramDetailPage() {
         title={currentDraft.details.name.trim() || currentBase.name}
         help={PROGRAMS_HELP.detailPage}
         actions={
-          <LockedHint locked={anyBooked} reason={LOCKED_BOOKED_DETAILS_REASON}>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={anyBooked}
-              className="text-destructive hover:text-destructive"
-              onClick={() => setDeleteOpen(true)}
-            >
-              <Trash2 aria-hidden="true" />
-              Delete program
-            </Button>
-          </LockedHint>
+          // A weekly group that has been booked keeps its history: it ends with a last date (Change group).
+          currentBase.weekly?.bookWeekly ? undefined : (
+            <LockedHint locked={anyBooked} reason={LOCKED_BOOKED_DETAILS_REASON}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyBooked}
+                className="text-destructive hover:text-destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete program
+              </Button>
+            </LockedHint>
+          )
         }
       />
 
@@ -288,6 +353,8 @@ export function ProgramDetailPage() {
         </div>
       )}
 
+      {currentBase.weekly && <WeeklyCard detail={currentBase} weekly={currentBase.weekly} dirty={dirty} onEdit={() => setWeeklyOpen(true)} onSaved={showSaved} />}
+
       <DetailsCard
         detail={currentBase}
         details={currentDraft.details}
@@ -298,34 +365,16 @@ export function ProgramDetailPage() {
         onChange={(patch) => patchDraft((p) => ({ ...p, details: { ...p.details, ...patch } }))}
       />
 
-      <DaysCard
-        detail={currentBase}
-        days={currentDraft.days}
-        options={options}
-        staffNameById={staffNameById}
-        onAddDays={(added) => patchDraft((p) => addDaysToDraft(p, added, () => `new-${++tempKeyCounter.current}`))}
-        onUpdateDay={(key, updater) => patchDraft((p) => ({ ...p, days: p.days.map((d) => (d.key === key ? updater(d) : d)) }))}
-        onRemoveDay={(key) => patchDraft((p) => ({ ...p, days: p.days.filter((d) => d.key !== key) }))}
-        onCopyTherapists={(src, targets) => patchDraft((p) => copyTherapistsInDraft(p, src, targets))}
-      />
+      {/* A weekly group is about who comes each week; its dates are made for it. */}
+      {currentBase.weekly ? clientsCard : daysCard}
+      {currentBase.weekly ? daysCard : clientsCard}
 
-      <ClientsCard
-        detail={currentBase}
-        clients={currentDraft.clients}
-        days={currentDraft.days}
-        options={options}
-        hasBilling={hasBilling}
-        staffNameById={staffNameById}
-        onAddClients={(added) => patchDraft((p) => addClientsToDraft(p, added))}
-        onRemoveClient={(id) => patchDraft((p) => removeClientFromDraft(p, id))}
-        onSetBilling={(id, b) => patchDraft((p) => setClientBillingInDraft(p, id, b))}
-        onToggleClientDay={(id, dayKey, ticked) => patchDraft((p) => toggleClientDayInDraft(p, id, dayKey, ticked))}
-        onToggleClientAllDays={(id, all) => patchDraft((p) => toggleClientAllDaysInDraft(p, currentBase, id, all))}
-        onSetClientDaySession={(id, dayKey, patch) => patchDraft((p) => setClientDaySessionInDraft(p, id, dayKey, patch))}
-        onApplyClientSessionAllDays={(id, staffId, serviceId) =>
-          patchDraft((p) => applyClientSessionAllDaysInDraft(p, currentBase, id, staffId, serviceId))
-        }
-      />
+      <EarlierDates detail={currentBase} />
+
+      {weeklyOpen && currentBase.weekly && (
+        <WeeklyDialog detail={currentBase} weekly={currentBase.weekly} options={options} onClose={() => setWeeklyOpen(false)} onSaved={showSaved} />
+      )}
+      {leaving && <LeaveDialog detail={currentBase} client={leaving} onClose={() => setLeaving(null)} onSaved={showSaved} />}
 
       {dirty && (
         <div

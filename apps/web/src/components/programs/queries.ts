@@ -31,6 +31,15 @@ export function useProgramDetail(programId: string, enabled: boolean) {
   });
 }
 
+/** A weekly group's dates before this week, newest first. */
+export function useEarlierDates(programId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...programDetailKey(programId), 'earlier'],
+    queryFn: () => api<ProgramDetail>(`/programs/${encodeURIComponent(programId)}?earlier=true`),
+    enabled,
+  });
+}
+
 export function useProgramOptions(enabled: boolean) {
   return useQuery({
     queryKey: programOptionsKey,

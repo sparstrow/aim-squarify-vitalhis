@@ -12,9 +12,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { HelpTarget } from '@/components/help/help-target';
 import { ErrorState } from '@/components/states';
 import { api } from '@/lib/api';
+import { toInputDate } from '@/lib/date-ranges';
+import { cn } from '@/lib/utils';
 import { PROGRAMS_HELP } from './help';
 import { OptionalCombobox, ProgramLocationSelect, ProgramRoomSelect } from './pickers';
+import { WeeklyFields, weeklyInput, weeklyIssue, type WeeklyValues } from './weekly-fields';
 import { programDetailKey, programsListKey, useProgramOptions, useProgramTags } from './queries';
+
+const newWeekly = (): WeeklyValues => ({ weekday: 1, start: '16:00', end: '17:00', startsOn: toInputDate(new Date()), endsOn: '', leadStaffId: null });
 
 export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const ids = useId();
@@ -28,6 +33,8 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [tagName, setTagName] = useState<string | null>(null);
   const [location, setLocation] = useState<string | null>(null);
   const [room, setRoom] = useState<string | null>(null);
+  const [repeats, setRepeats] = useState(false);
+  const [weekly, setWeekly] = useState<WeeklyValues>(newWeekly);
 
   const options = useProgramOptions(open);
   const tagsQuery = useProgramTags(open);
@@ -40,6 +47,8 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
     setTagName(null);
     setLocation(null);
     setRoom(null);
+    setRepeats(false);
+    setWeekly(newWeekly());
   };
 
   const create = useMutation({
@@ -54,7 +63,8 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
     },
   });
 
-  const canSubmit = name.trim().length > 0 && !create.isPending;
+  const issue = repeats ? weeklyIssue(weekly) : null;
+  const canSubmit = name.trim().length > 0 && !issue && !create.isPending;
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -67,6 +77,7 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
       tagName,
       location,
       room,
+      weekly: repeats ? weeklyInput(weekly) : null,
     });
   };
 
@@ -105,12 +116,51 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
                 id={`${ids}-name`}
                 value={name}
                 maxLength={PROGRAM_NAME_MAX}
-                placeholder="e.g. Summer Social Skills Camp"
+                placeholder={repeats ? 'e.g. School Skills Group' : 'e.g. Summer Social Skills Camp'}
                 onChange={(e) => setName(e.target.value)}
                 required
                 autoFocus
               />
             </div>
+
+            <div className="space-y-2">
+              <p id={`${ids}-runs`} className="text-sm leading-none font-medium">
+                <HelpTarget help={PROGRAMS_HELP.runs}>When it runs</HelpTarget>
+              </p>
+              <div role="radiogroup" aria-labelledby={`${ids}-runs`} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    [false, 'On set dates', 'A camp or event. You add the days.'],
+                    [true, 'Every week', 'A group that keeps going, say every Monday.'],
+                  ] as const
+                ).map(([value, label, about]) => (
+                  <label
+                    key={label}
+                    className={cn(
+                      'flex cursor-pointer items-start gap-2.5 rounded-md border p-3 transition-colors duration-(--dur-fast) has-focus-visible:ring-2 has-focus-visible:ring-ring',
+                      repeats === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
+                    )}
+                  >
+                    <input type="radio" name={`${ids}-runs`} checked={repeats === value} onChange={() => setRepeats(value)} className="mt-0.5 accent-primary outline-none" />
+                    <span className="min-w-0 text-sm">
+                      <span className="font-medium">{label}</span>
+                      <span className="block text-xs text-muted-foreground">{about}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {repeats && (
+              <div className="space-y-2 rounded-md border bg-muted/30 p-3">
+                <WeeklyFields value={weekly} staff={options.data.staff} onChange={(patch) => setWeekly((v) => ({ ...v, ...patch }))} />
+                {issue && weekly.leadStaffId && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {issue}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor={`${ids}-project`}>
@@ -124,7 +174,7 @@ export function NewProgramDialog({ open, onOpenChange }: { open: boolean; onOpen
                 searchPlaceholder="Search projects…"
                 onChange={(id) => setClientId(id)}
               />
-              <p className="text-xs text-muted-foreground">The shared project therapists&apos; camp hours go on.</p>
+              <p className="text-xs text-muted-foreground">The shared project the therapists&apos; hours go on.</p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

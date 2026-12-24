@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Plus, Tent } from 'lucide-react';
+import { Plus, Repeat, Tent } from 'lucide-react';
 import { APPOINTMENT_READ_PERMISSIONS, type ProgramSummary } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { RowCards, type TableColumnDef } from '@/components/data-table';
 import { HelpTarget } from '@/components/help/help-target';
-import { BOOKED_STATUS_META, formatDateRange } from '@/components/programs/draft';
+import { BOOKED_STATUS_META, formatDateRange, formatProgramDate } from '@/components/programs/draft';
 import { PROGRAMS_HELP } from '@/components/programs/help';
+import { weeklyLabel } from '@/components/programs/weekly-text';
 import { NewProgramDialog } from '@/components/programs/new-program-dialog';
 import { useProgramsList } from '@/components/programs/queries';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
@@ -41,7 +42,16 @@ function renderCell(key: string, p: ProgramSummary) {
     case 'name':
       return <span className="block truncate font-medium">{p.name}</span>;
     case 'dates':
-      return <span className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateRange(p.firstDate, p.lastDate)}</span>;
+      return p.weekly ? (
+        <span className="text-muted-foreground tabular-nums">
+          <Repeat className="mr-1.5 inline size-3.5 align-text-bottom" aria-hidden="true" />
+          {weeklyLabel(p.weekly)}
+          {p.weekly.endsOn && ` until ${formatProgramDate(p.weekly.endsOn)}`}
+          <span className="block text-xs">Led by {p.weekly.leadName}</span>
+        </span>
+      ) : (
+        <span className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDateRange(p.firstDate, p.lastDate)}</span>
+      );
     case 'days':
       return <span className="tabular-nums">{p.dayCount}</span>;
     case 'staff':
@@ -83,8 +93,8 @@ export function ProgramsPage() {
         title="Programs & events"
         description={
           isOwnOnly
-            ? 'Camps and multi-day group programs you’re assigned to.'
-            : 'Camps and multi-day group programs: days, therapists, clients and Clockify booking.'
+            ? 'Camps and weekly groups you’re assigned to.'
+            : 'Camps, and groups that repeat every week: days, therapists, clients and Clockify booking.'
         }
         help={PROGRAMS_HELP.listPage}
         actions={newButton}
@@ -128,10 +138,10 @@ export function ProgramsPage() {
           }
         >
           {canPlan
-            ? 'Create a camp or multi-day group program to plan its days, therapists and clients.'
+            ? 'Create a camp, or a group that repeats every week, to plan its days, therapists and clients.'
             : isOwnOnly
               ? 'Programs and events you’re scheduled on will appear here.'
-              : 'Camps and multi-day group programs will appear here once a planner creates them.'}
+              : 'Camps and weekly groups will appear here once a planner creates them.'}
         </EmptyState>
       ) : (
         <Card className="gap-0 overflow-hidden py-0">

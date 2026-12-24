@@ -8,6 +8,7 @@ import {
   type ProgramPatch,
   type ProgramPlanInput,
 } from '@vitalhis/shared';
+import { toInputDate } from '@/lib/date-ranges';
 import { clockLabel } from '@/lib/format';
 
 // ─── Local draft shape ───
@@ -26,6 +27,12 @@ export interface DraftClient {
   clientId: string;
   name: string;
   billing: ProgramBilling | null;
+  /** Weekly groups, regular session: what each new date starts with (no staffId: the lead). */
+  staffId: string | null;
+  serviceId: string | null;
+  serviceName?: string | null;
+  /** Weekly groups: not in the group from this date on. */
+  leftOn?: string | null;
 }
 
 export interface DraftDayClient {
@@ -146,6 +153,10 @@ export function detailToDraft(detail: ProgramDetail): ProgramDraft {
       clientId: c.clientId,
       name: c.name,
       billing: c.billing ?? null,
+      staffId: c.staffId ?? null,
+      serviceId: c.serviceId ?? null,
+      serviceName: c.serviceName ?? null,
+      leftOn: c.leftOn ?? null,
     })),
     days: detail.days.map((d) => ({
       id: d.id,
@@ -197,12 +208,18 @@ export function draftToPatch(draft: ProgramDraft, detail: ProgramDetail): Progra
   return patch;
 }
 
-function canonicalPlan(draft: ProgramDraft, hasBilling: boolean) {
+/** What a client is saved with: billing, and in a weekly group what each new date of a regular session starts with. */
+const planClient = (c: DraftClient, hasBilling: boolean, weekly: boolean) =>
+  !hasBilling
+    ? { clientId: c.clientId }
+    : { clientId: c.clientId, billing: c.billing, ...(weekly && c.billing === 'session' ? { staffId: c.staffId, serviceId: c.serviceId } : {}) };
+
+function canonicalPlan(draft: ProgramDraft, hasBilling: boolean, weekly: boolean) {
   const billingByClient = new Map(draft.clients.map((c) => [c.clientId, c.billing]));
   return {
     clients: [...draft.clients]
       .sort((a, b) => a.clientId.localeCompare(b.clientId))
-      .map((c) => (hasBilling ? { clientId: c.clientId, billing: c.billing } : { clientId: c.clientId })),
+      .map((c) => planClient(c, hasBilling, weekly)),
     days: [...draft.days]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((d) => ({
@@ -229,18 +246,19 @@ function canonicalPlan(draft: ProgramDraft, hasBilling: boolean) {
 
 export function isPlanDirty(draft: ProgramDraft, detail: ProgramDetail, hasBilling: boolean): boolean {
   const base = detailToDraft(detail);
-  return JSON.stringify(canonicalPlan(draft, hasBilling)) !== JSON.stringify(canonicalPlan(base, hasBilling));
+  return JSON.stringify(canonicalPlan(draft, hasBilling, !!detail.weekly)) !== JSON.stringify(canonicalPlan(base, hasBilling, !!detail.weekly));
 }
 
 export function isDraftDirty(draft: ProgramDraft, detail: ProgramDetail, hasBilling: boolean): boolean {
   return isDetailsDirty(draft, detail) || isPlanDirty(draft, detail, hasBilling);
 }
 
-export function draftToPlanInput(draft: ProgramDraft, version: string, hasBilling: boolean): ProgramPlanInput {
+export function draftToPlanInput(draft: ProgramDraft, { version, weekly }: Pick<ProgramDetail, 'version' | 'weekly'>, hasBilling: boolean): ProgramPlanInput {
   const billingByClient = new Map(draft.clients.map((c) => [c.clientId, c.billing]));
   return {
     version,
-    clients: draft.clients.map((c) => (hasBilling ? { clientId: c.clientId, billing: c.billing } : { clientId: c.clientId })),
+    ...(weekly ? { daysFrom: weekly.daysFrom } : {}),
+    clients: draft.clients.map((c) => planClient(c, hasBilling, !!weekly)),
     days: [...draft.days]
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((d) => ({
@@ -265,8 +283,10 @@ export function draftToPlanInput(draft: ProgramDraft, version: string, hasBillin
 
 // ─── Booking / locking helpers ───
 
-export const hasAnyBookedStaff = (detail: ProgramDetail) => detail.days.some((d) => d.staff.some((s) => s.booked));
-export const hasAnyBookedClient = (detail: ProgramDetail) => detail.days.some((d) => d.clients.some((c) => c.booked));
+/** The days that lock a program's details: a weekly group's earlier dates keep the details they had. */
+const lockingDays = (detail: ProgramDetail) => (detail.weekly ? detail.days.filter((d) => d.date >= toInputDate(new Date())) : detail.days);
+export const hasAnyBookedStaff = (detail: ProgramDetail) => lockingDays(detail).some((d) => d.staff.some((s) => s.booked));
+export const hasAnyBookedClient = (detail: ProgramDetail) => lockingDays(detail).some((d) => d.clients.some((c) => c.booked));
 export const hasAnyBookedRow = (detail: ProgramDetail) => hasAnyBookedStaff(detail) || hasAnyBookedClient(detail);
 
 export function isDayBooked(detail: ProgramDetail, dayId: string | undefined): boolean {
