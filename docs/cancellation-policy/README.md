@@ -50,7 +50,7 @@ Pausing or ending one of a client's services can cancel its booked sessions for 
 |---|---|---|---|
 | `GET` | `/api/settings` | signed in | Includes `statusBilling`. |
 | `PUT` | `/api/settings` | `users.manage` | `{ statusBilling }` replaces the cancellation policy as a whole; validated by `statusBillingSchema` (`400` on invalid shape or unknown key). |
-| `POST` | `/api/appointments/status-preview` | `appointments.edit` | Body `{ ids, status }` (`1`–`500` UUIDs). Returns `{ enabled, sessions: [{ id, outcome, status, service }] }` so the UI can show what saving will do before applying. |
+| `POST` | `/api/appointments/status-preview` | `appointments.edit` | Body `{ ids, status }` (`1`–`500` UUIDs). Returns `{ enabled, sessions: [{ id, outcome, status, service }] }` so the UI can show what saving will do before applying. Without `billing.status` it answers as if every session were billable, so it can't reveal which are; a non-billable session may then say a fee applies, and saving still leaves it unbilled. |
 | `PATCH` | `/api/appointments/:id` | `appointments.edit` | Runs the policy when `statusBilling.enabled` is `true` and `status` changes (unless the caller's manual `taskId`/`billable` choice applies). |
 | `POST` | `/api/appointments/bulk-update` | `appointments.edit` | Runs the same per-session policy when `changes.status` is set. |
 

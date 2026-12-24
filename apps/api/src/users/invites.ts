@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { canAssignRole, INVITE_TTL_DAYS, type Role } from '@vitalhis/shared';
+import { can, canAssignRole, canManageAccount, INVITE_TTL_DAYS, type Role } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -11,12 +11,24 @@ import type { Mailer } from '../mail/mailer.ts';
 
 /** Shared by staff invites (routes/access.ts) and accounts made on the Users page (routes/users.ts). */
 
-/** Refuse (and audit) giving or changing a role the actor may not touch. */
-export async function needRole(db: Db, req: FastifyRequest, role: Role) {
-  if (canAssignRole(req.auth!.user, role, await loadPermissions(db, role))) return;
+async function refuseRole(db: Db, req: FastifyRequest, role: Role, code: string, message: string): Promise<never> {
   await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { permission: 'users.manage', role } });
   if (role === 'owner') throw new HttpError(403, 'owner_only', 'Only an owner can give or change Owner access.');
-  throw new HttpError(403, 'billing_only', 'This role sees dollar values, so only someone who sees them too can give it or change its accounts.');
+  throw new HttpError(403, code, message);
+}
+
+/** Refuse (and audit) giving a role that can do something the actor can't. */
+export async function needRole(db: Db, req: FastifyRequest, role: Role) {
+  if (canAssignRole(req.auth!.user, role, await loadPermissions(db, role))) return;
+  await refuseRole(db, req, role, 'more_access', 'This role can see or do things you can’t, so someone who has that access has to give it.');
+}
+
+/** Refuse (and audit) changing an account whose role the actor may not touch. */
+export async function needAccount(db: Db, req: FastifyRequest, role: Role) {
+  if (canManageAccount(req.auth!.user, role, await loadPermissions(db, role))) return;
+  if (!can(req.auth!.user.permissions, 'users.manage'))
+    await refuseRole(db, req, role, 'account_only', 'This changes their app account, so someone who can manage accounts has to do it.');
+  await refuseRole(db, req, role, 'billing_only', 'This account sees dollar values, so only someone who sees them too can change it.');
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

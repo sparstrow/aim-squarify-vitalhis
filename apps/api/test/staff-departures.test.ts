@@ -66,6 +66,77 @@ describe('a last day closes booking to new clients', () => {
   });
 });
 
+describe('a last day or a link can’t be used to turn off an account you can’t change', () => {
+  const make = async (name: string, role: 'admin' | 'admin_no_billing' | 'scheduler' | 'owner') => {
+    const email = `${name.toLowerCase()}@example.test`;
+    await createUser(t.db, { email, name, role, password: pw }, { userId: null, via: 'cli' });
+    return (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [email])).rows[0]!.id;
+  };
+  const isActive = async (id: string) => (await t.db.query(`SELECT is_active FROM users WHERE id = $1`, [id])).rows[0].is_active;
+  const save = (id: string, headers: Record<string, string>, body: Record<string, unknown>) =>
+    req('PUT', `/api/staff/${id}/details`, headers, { jobTitle: null, clinicStartOn: null, careerStart: null, ...body });
+  const link = (id: string, headers: Record<string, string>, userId: string | null) => req('PUT', `/api/staff/${id}/user`, headers, { userId });
+  let office: Record<string, string>;
+  let boss: string;
+  let front: string;
+
+  beforeAll(async () => {
+    await make('Office', 'admin_no_billing');
+    office = await signIn(t, 'office@example.test', pw);
+    boss = await make('Boss', 'admin');
+    front = await make('Front', 'scheduler');
+  });
+
+  it('Admin (no billing) can’t link or unlink an Admin’s or Owner’s account, but can link others', async () => {
+    const id = await addStaff('LinkA');
+    const ownerId = (await t.db.query(`SELECT id FROM users WHERE email = $1`, [OWNER.email])).rows[0].id;
+    expect((await link(id, office, boss)).json().error.code).toBe('billing_only');
+    expect((await link(id, office, ownerId)).json().error.code).toBe('owner_only');
+    expect((await link(id, office, front)).statusCode).toBe(200);
+    expect((await link(id, owner, boss)).statusCode).toBe(200);
+    expect((await link(id, office, null)).statusCode).toBe(403);
+    expect((await link(id, office, front)).statusCode).toBe(403);
+    expect((await t.db.query(`SELECT user_id FROM staff WHERE id = $1`, [id])).rows[0].user_id).toBe(boss);
+  });
+
+  it('nor enter their last day, past or still to come; nothing is saved', async () => {
+    const id = await addStaff('LastA');
+    await t.db.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [id, boss]);
+    for (const lastDay of [day(-1), day(5)]) {
+      const res = await save(id, office, { lastDay });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe('billing_only');
+    }
+    expect(await staffRow(id)).toMatchObject({ active: true, last_day: null });
+    expect(await isActive(boss)).toBe(true);
+    // The other details still save, also with a last day already there.
+    expect((await save(id, owner, { lastDay: day(5) })).statusCode).toBe(200);
+    expect((await save(id, office, { jobTitle: 'Lead', lastDay: day(5) })).statusCode).toBe(200);
+  });
+
+  it('a leaver’s account it may change is still turned off', async () => {
+    const id = await addStaff('LeaverA');
+    await t.db.query(`UPDATE staff SET user_id = $2 WHERE id = $1`, [id, front]);
+    expect((await save(id, office, { lastDay: day(-1) })).json().lastDayEffects).toMatchObject({ setInactive: true, accountTurnedOff: true });
+    expect(await isActive(front)).toBe(false);
+  });
+
+  it('Edit staff alone can’t link accounts, or enter a last day for someone with one', async () => {
+    const grants = ['staff.read', 'staff.edit'];
+    await t.db.query(`INSERT INTO role_permissions (role, permission) VALUES ('scheduler', 'staff.edit') ON CONFLICT DO NOTHING`);
+    const id = await addStaff('EditOnly');
+    const ther = (await t.db.query(`SELECT id FROM users WHERE email = $1`, [THERAPIST.email])).rows[0].id;
+    expect((await req('GET', '/api/auth/session', scheduler)).json().user.permissions).toEqual(expect.arrayContaining(grants));
+    expect((await req('GET', '/api/staff/linkable-users', scheduler)).statusCode).toBe(403);
+    expect((await link(id, scheduler, ther)).statusCode).toBe(403);
+    expect((await save(id, scheduler, { lastDay: day(5) })).statusCode).toBe(200);
+    await t.db.query(`UPDATE staff SET user_id = $2, last_day = NULL WHERE id = $1`, [id, ther]);
+    expect((await save(id, scheduler, { lastDay: day(5) })).json().error.code).toBe('account_only');
+    await t.db.query(`UPDATE staff SET user_id = NULL WHERE id = $1`, [id]);
+    await t.db.query(`DELETE FROM role_permissions WHERE role = 'scheduler' AND permission = 'staff.edit'`);
+  });
+});
+
 describe('after the last day', () => {
   it('the job sets them inactive, turns their account off, ends its sessions and notifies, once', async () => {
     const id = await addStaff('Cara');

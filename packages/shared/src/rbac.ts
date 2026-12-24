@@ -124,7 +124,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'services.read': { group: 'services', label: 'See services', hint: 'The Services page.' },
   'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
-  'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, services offered, account link.' },
+  'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, details, services offered. Linking an app account also needs Manage accounts and access.' },
   'staff.hours': { group: 'staff', label: 'Edit therapists’ hours', hint: 'Only their weekly hours: not services, accounts or time off. For the Assistant role.' },
   'staff.scheduling': { group: 'staff', label: 'Edit therapists’ scheduling details', hint: 'Only the services they offer, weekly hours limits, where they work, booking status and the day they joined the clinic: not the rest of their profile, last day or account. For the Assistant role.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
@@ -300,11 +300,23 @@ interface Actor {
 }
 
 /**
- * Only an owner may give the Owner role or change an owner's account; and only someone who sees
- * dollar values may do so for a role that sees them, so nobody can hand themselves that access
- * through another account. `targetPermissions` is what the role holds now.
+ * Giving a role (an invite, a new account, a set-up link, a role change): only one whose every
+ * permission this person holds too, so nobody can hand themselves more access through another
+ * account. Only an owner may give Owner. `targetPermissions` is what the role holds now.
  */
 export function canAssignRole(actor: Actor, target: Role, targetPermissions: readonly Permission[]): boolean {
+  if (!can(actor.permissions, 'users.manage')) return false;
+  if (target === 'owner') return actor.role === 'owner';
+  // Seeing every session includes seeing one's own.
+  return targetPermissions.every((p) => covers(actor.permissions, p) || (p === 'appointments.read_own' && can(actor.permissions, 'appointments.read')));
+}
+
+/**
+ * Changing an account that already has a role (turn it off or on, link it to staff, end it with a
+ * last day). Looser than giving the role, so an office manager can still turn off a leaver's account:
+ * only Owner accounts, and accounts that see dollar values, need someone with the same access.
+ */
+export function canManageAccount(actor: Actor, target: Role, targetPermissions: readonly Permission[]): boolean {
   if (!can(actor.permissions, 'users.manage')) return false;
   if (target === 'owner') return actor.role === 'owner';
   return can(actor.permissions, 'billing.read') || !can(targetPermissions, 'billing.read');

@@ -823,7 +823,7 @@ describe('status billing (integration)', () => {
     });
     expect(prevNotBilled.body.toLowerCase()).not.toContain('bill');
 
-    // Preview Less than 24hr across nb1 (free), nb2 (fee), nb3 (was_not_billed -> masked to 'none')
+    // Preview Less than 24hr: nb1 is free, nb2 a fee. nb3 isn't billed, but reads like any other so the answer can't tell them.
     const prevLate = await t.app.inject({
       method: 'POST',
       url: '/api/appointments/status-preview',
@@ -836,7 +836,7 @@ describe('status billing (integration)', () => {
       sessions: [
         { id: r2.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic' },
         { id: r1.id, outcome: 'free', status: 'Free Emergency Cancellation', service: null },
-        { id: r3.id, outcome: 'none', status: 'Cancellation - Less than 24hr Notice', service: null },
+        { id: r3.id, outcome: 'fee', status: 'Cancellation - Less than 24hr Notice', service: 'Cancellation Fee - ABA Clinic' },
       ],
     });
     expect(prevLate.body.toLowerCase()).not.toContain('bill');

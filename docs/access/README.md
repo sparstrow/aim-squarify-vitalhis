@@ -93,7 +93,9 @@ The email holds a link `…/accept-invite#token=…`.
 The role can manage people and roles, so hiding billing isn't enough on its own. The server also refuses every way to get it back:
 - The role can't hold a billing permission, whoever ticks it (`NEVER_GRANTED`; 403 `never_granted`). A stray database row is ignored.
 - Nobody can tick or untick a billing permission they don't hold, for any role (`grantBlocked`; 403 `billing_only`). Those boxes are greyed out, and **Default** leaves them alone.
-- Someone without `billing.read` can't give a role that holds it, or change, turn off, remove or send a set-up link for an account with one (`canAssignRole`; 403 `billing_only`). It goes by what the role holds now, not by its name.
+- **Giving a role** (an invite, a new account, a set-up link, a role change) takes holding every permission that role holds now (`canAssignRole`; 403 `more_access`), so nobody gets more access through a second account. Seeing all sessions covers seeing one's own.
+  - By default every role but its own holds `billing.status`, so Admin (no billing) can't invite schedulers or therapists: an owner or admin does. To let it invite therapists, untick **See billable or non-billable** for Therapist.
+- **Changing an account** (turn off or on, remove, link to staff, enter the last day that turns it off) is looser, so it can still shut off a leaver's account: only accounts whose role holds `billing.read` are refused (`canManageAccount`; 403 `billing_only`).
 - As for everyone, you can't change your own role.
 
 ### Billable or non-billable
@@ -131,13 +133,13 @@ Without `billing.read` (by default Admin (no billing), Schedulers and Therapists
 - `staff.email` (`0040_staff_email.sql`, lower-case, nullable): the saved email to invite later. Workforce contact data, not PHI.
 - `role_permissions`: (`role`, `permission`) pairs, plus `granted_by` and `created_at`. Seeded with the defaults. Rows for `owner` are ignored: the owner always has everything.
 
-The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISSION_REQUIRES`) and the defaults are in `packages/shared/src/rbac.ts`. The session lookup (`apps/api/src/auth/sessions.ts`) reads the role's permissions on every request; `requirePermission` and the money checks use them. `canAssignRole` holds the owner-only and dollar-value rules, `grantBlocked` the one for ticking billing.
+The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISSION_REQUIRES`) and the defaults are in `packages/shared/src/rbac.ts`. The session lookup (`apps/api/src/auth/sessions.ts`) reads the role's permissions on every request; `requirePermission` and the money checks use them. `canAssignRole` holds the rule for giving a role, `canManageAccount` the one for changing an account, `grantBlocked` the one for ticking billing.
 
 ## API
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/api/staff/:id/access` | `users.manage` | `{ staffId, account, invite, savedEmail }`. `account` is `{ id, name, email, role, isActive, lastLoginAt }` or null. `invite` is `{ id, email, role, createdAt, expiresAt, expired }` or null. |
-| POST | `/api/staff/:id/invite` | `users.manage` | Body `{ email, role }`. Returns 201 `{ access, emailSent, link }`. 409 `already_linked` / `email_taken`; 403 `owner_only`. Replaces an open invite. |
+| POST | `/api/staff/:id/invite` | `users.manage` | Body `{ email, role }`. Returns 201 `{ access, emailSent, link }`. 409 `already_linked` / `email_taken`; 403 `owner_only` / `more_access`. Replaces an open invite. |
 | PUT | `/api/staff/:id/email` | `users.manage` | Body `{ email }` (`''` or null clears it). Saves the email without inviting; returns the access. 400 for a bad address, 404 unknown staff. |
 | DELETE | `/api/staff/:id/invite` | `users.manage` | Cancels the open invite. 404 if there is none. |
 | PATCH | `/api/staff/:id/account` | `users.manage` | Body `{ role?, isActive? }`. 403 `self` for your own account, 403 `owner_only`. Turning an account off revokes its sessions. |
@@ -156,7 +158,7 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
 **Email:** set `SMTP_URL` (e.g. `smtps://user:pass@smtp.example.com:465`), `MAIL_FROM` and `APP_URL` (where the web app is served; defaults to the first `WEB_ORIGIN`). Without `SMTP_URL`, invites aren't emailed and the link is shown to the owner or admin. The email holds a link only: no names, roles or PHI.
 
 ## Access & audit
-- **Settings access** (`settings.access`): the whole Settings area (Users, Roles & access, Audit log, Holidays, Notifications and every Configuration page) needs it on top of each page's own permission. It is default-granted to Owner and Admin only (migration `0066_settings_access.sql`) and is in `NEVER_GRANTED` for Admin (no billing), so Roles & access refuses it there (`never_granted`) and nobody can take it from their own role (`self_lockout`). Admin (no billing) keeps `users.manage`, which still covers inviting from a staff profile (`/api/staff/:id/...`) and reading `GET /api/roles` for the invite form. Routes behind Settings access: `/api/users*`, `PUT /api/roles`, `POST /api/roles/export`, `/api/audit-events*`, `PUT /api/settings`, `/api/notification-settings`, and holiday changes plus `GET /api/holidays/:id/sessions`.
+- **Settings access** (`settings.access`): the whole Settings area (Users, Roles & access, Audit log, Holidays, Notifications and every Configuration page) needs it on top of each page's own permission. It is default-granted to Owner and Admin only (migration `0066_settings_access.sql`) and is in `NEVER_GRANTED` for Admin (no billing), so Roles & access refuses it there (`never_granted`) and nobody can take it from their own role (`self_lockout`). Admin (no billing) keeps `users.manage`, which still covers accounts and invites on a staff profile (`/api/staff/:id/...`) and reading `GET /api/roles` for the invite form. Routes behind Settings access: `/api/users*`, `PUT /api/roles`, `POST /api/roles/export`, `/api/audit-events*`, `PUT /api/settings`, `/api/notification-settings`, and holiday changes plus `GET /api/holidays/:id/sessions`.
 - Audited, with ids, roles and counts only (never emails, names or tokens):
   - `invite.created` `{ inviteId, role, emailSent, replacedInvite }`.
   - `invite.revoked`.

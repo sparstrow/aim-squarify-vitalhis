@@ -25,7 +25,7 @@ import { formatDate, formatRelative } from '@/lib/format';
 import { useCan, useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
-import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, useAssignableRoles, useRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 
 /**
@@ -50,6 +50,7 @@ function InviteDialog({
 }) {
   const queryClient = useQueryClient();
   const roles = useAssignableRoles();
+  const rolesLoaded = useRoles().isSuccess;
   const [email, setEmail] = useState(initial?.email ?? '');
   const [role, setRole] = useState<Role>(initial?.role ?? 'staff');
   // Only when email isn't set up (or failed): the link to share by hand. Kept in memory only.
@@ -70,9 +71,10 @@ function InviteDialog({
   });
 
   const validEmail = looksLikeEmail(email);
+  const notYours = rolesLoaded && !roles.includes(role);
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (validEmail && !send.isPending) send.mutate();
+    if (validEmail && !notYours && !send.isPending) send.mutate();
   };
 
   return (
@@ -113,7 +115,7 @@ function InviteDialog({
                 <HelpTarget help={STAFF_HELP.inviteRole}>Access</HelpTarget>
               </Label>
               <RoleSelect id="invite-role" value={role} onChange={setRole} roles={roles} />
-              <p className="text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</p>
+              <p className="text-xs text-muted-foreground">{notYours ? ROLE_NOT_YOURS : ROLE_DESCRIPTIONS[role]}</p>
             </div>
             {send.isError && (
               <p role="alert" className="text-sm text-destructive">
@@ -124,7 +126,7 @@ function InviteDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!validEmail || send.isPending}>
+              <Button type="submit" disabled={!validEmail || notYours || send.isPending}>
                 {send.isPending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />}
                 Send invite
               </Button>
@@ -219,6 +221,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
   const canManage = useCan('users.manage');
   const me = useSession().data?.user;
   const roles = useAssignableRoles(canManage);
+  const manageable = useManageableRoles(canManage);
   const rolesLoaded = useRoles(canManage).isSuccess;
   const queryClient = useQueryClient();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -281,7 +284,7 @@ export function AccessSection({ member }: { member: StaffMember }) {
 
     if (account) {
       const self = account.id === me?.id;
-      const locked = self || !roles.includes(account.role);
+      const locked = self || !manageable.includes(account.role);
       return (
         <div className="space-y-3">
           <div className="flex items-start gap-3">

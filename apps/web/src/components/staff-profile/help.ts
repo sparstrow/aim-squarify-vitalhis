@@ -45,7 +45,7 @@ export const STAFF_HELP = {
   appAccount: {
     title: 'App account',
     body: 'The VitalHIS sign-in linked to this person. A linked account with the Staff role sees only this person’s sessions.',
-    note: 'Link or unlink it from the Staff list.',
+    note: 'Link or unlink it from the Staff list, if you can manage accounts. Owner accounts need an owner.',
   },
   locations: {
     title: 'Locations',
@@ -71,7 +71,7 @@ export const STAFF_HELP = {
   lastDay: {
     title: 'Last day',
     body: 'Set this only if they’re leaving. Saving it changes booking from Open to No new clients. After this date the calendars show their days as “Left”, sessions booked for them are flagged, and the app sets them to inactive and Not bookable and turns their app account off. A date already past does this when you save.',
-    note: 'Can’t be before the day they joined.',
+    note: 'Can’t be before the day they joined. If they have an app account, only someone who can change that account can enter it.',
   },
   missing: {
     title: 'Missing information',
@@ -253,7 +253,7 @@ export const STAFF_HELP = {
   accessRole: {
     title: 'Role',
     body: 'What this account can see and do in VitalHIS. “What each role can do” lists the details.',
-    note: 'Only an owner can change an Owner account, and you can’t change your own.',
+    note: 'Only an owner can change an Owner account, and you can’t change your own. You can only give a role whose access you have yourself.',
   },
   accessStatus: {
     title: 'Account status',
