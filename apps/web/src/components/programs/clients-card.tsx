@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, Trash2, UserPlus } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Trash2, Undo2, UserPlus } from 'lucide-react';
 import {
   PROGRAM_BILLING,
   PROGRAM_BILLING_LABELS,
@@ -19,6 +19,7 @@ import { HelpTarget } from '@/components/help/help-target';
 import { OpenClientProfile } from '@/components/open-profile-button';
 import { cn } from '@/lib/utils';
 import { ClientSessionDays } from './client-session-days';
+import { EachWeek } from './each-week';
 import {
   formatShortDay,
   isClientBookedAnywhere,
@@ -29,6 +30,7 @@ import {
 import { PROGRAMS_HELP } from './help';
 import { LOCKED_BOOKED_ROW_REASON, LockedHint } from './locked-hint';
 import { ProgramNoticeList, clientRowNotices } from './warnings';
+import { SAVE_FIRST_REASON } from './weekly-card';
 
 /** Searchable multi-pick popover to add one or more clients to the program. */
 function AddClientsPicker({
@@ -112,6 +114,7 @@ export function ClientsCard({
   options,
   hasBilling,
   staffNameById,
+  dirty,
   onAddClients,
   onRemoveClient,
   onSetBilling,
@@ -119,12 +122,16 @@ export function ClientsCard({
   onToggleClientAllDays,
   onSetClientDaySession,
   onApplyClientSessionAllDays,
+  onSetEachWeek,
+  onLeave,
+  onStay,
 }: {
   detail: ProgramDetail;
   clients: readonly DraftClient[];
   days: readonly DraftDay[];
   options: ProgramOptions;
   hasBilling: boolean;
+  dirty: boolean;
   staffNameById: ReadonlyMap<string, string>;
   onAddClients: (added: NamedOption[]) => void;
   onRemoveClient: (clientId: string) => void;
@@ -133,7 +140,16 @@ export function ClientsCard({
   onToggleClientAllDays: (clientId: string, tickAll: boolean) => void;
   onSetClientDaySession: (clientId: string, dayKey: string, patch: { staffId?: string | null; serviceId?: string | null }) => void;
   onApplyClientSessionAllDays: (clientId: string, staffId: string | null, serviceId: string | null) => void;
+  /** Weekly groups: what a regular session client has on every date. */
+  onSetEachWeek: (clientId: string, patch: { staffId?: string | null; serviceId?: string | null }) => void;
+  /** Weekly groups: take a saved client out from a date on, or undo that. */
+  onLeave: (client: { clientId: string; name: string }) => void;
+  onStay: (clientId: string) => void;
 }) {
+  const { weekly } = detail;
+  const savedIds = useMemo(() => new Set(detail.clients.map((c) => c.clientId)), [detail.clients]);
+  /** Weekly groups: clients whose single dates are open to change. */
+  const [openDates, setOpenDates] = useState<ReadonlySet<string>>(new Set());
   const sortedDays = useMemo(() => [...days].sort((a, b) => a.date.localeCompare(b.date)), [days]);
   const sortedClients = useMemo(() => [...clients].sort((a, b) => a.name.localeCompare(b.name)), [clients]);
   const existingClientIds = useMemo(() => new Set(clients.map((c) => c.clientId)), [clients]);
@@ -159,7 +175,7 @@ export function ClientsCard({
     <Card>
       <CardHeader className="max-md:px-4">
         <CardTitle>
-          <HelpTarget help={PROGRAMS_HELP.clients}>Clients</HelpTarget>
+          <HelpTarget help={weekly ? PROGRAMS_HELP.weeklyClients : PROGRAMS_HELP.clients}>{weekly ? 'Clients every week' : 'Clients'}</HelpTarget>
         </CardTitle>
         <CardAction>
           <AddClientsPicker
@@ -173,7 +189,7 @@ export function ClientsCard({
       <CardContent className="max-md:px-4">
         {sortedClients.length === 0 ? (
           <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            No clients yet. Click <span className="font-medium text-foreground">Add clients</span> to add attendees. New clients are ticked on all days.
+            No clients yet. Click <span className="font-medium text-foreground">Add clients</span> to add attendees. {weekly ? 'They’re put on every coming date, and on each new one.' : 'New clients are ticked on all days.'}
           </div>
         ) : (
           <ul className="divide-y rounded-md border" aria-label="Program clients">
@@ -186,8 +202,10 @@ export function ClientsCard({
               const serverClientForDay = (dayId: string | undefined) =>
                 dayId ? serverDayById.get(dayId)?.clients.find((c) => c.clientId === client.clientId) : undefined;
 
+              // In a weekly group the single dates of a regular session are folded away: their notices show here then.
+              const datesOpen = !weekly || openDates.has(client.clientId);
               const flatNotices =
-                !hasBilling || client.billing !== 'session'
+                !hasBilling || client.billing !== 'session' || !datesOpen
                   ? tickedDays.flatMap((d) => {
                       const row = serverClientForDay(d.id);
                       if (!row) return [];
@@ -214,6 +232,19 @@ export function ClientsCard({
                           <AlertTriangle className="size-3" aria-hidden="true" />
                           Choose billing
                         </Badge>
+                      )}
+                      {client.leftOn && (
+                        <>
+                          <Badge variant="outline" className="font-normal">
+                            <HelpTarget help={PROGRAMS_HELP.leaveGroup}>Not in the group from {formatShortDay(client.leftOn)}</HelpTarget>
+                          </Badge>
+                          <LockedHint locked={dirty} reason={SAVE_FIRST_REASON}>
+                            <Button type="button" variant="ghost" size="xs" disabled={dirty} onClick={() => onStay(client.clientId)}>
+                              <Undo2 aria-hidden="true" />
+                              Keep in the group
+                            </Button>
+                          </LockedHint>
+                        </>
                       )}
                     </div>
 
@@ -257,19 +288,37 @@ export function ClientsCard({
                         </div>
                       )}
 
-                      <LockedHint locked={bookedAnywhere} reason={LOCKED_BOOKED_ROW_REASON}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          disabled={bookedAnywhere}
-                          aria-label={`Remove ${client.name}`}
-                          className="text-muted-foreground hover:text-destructive"
-                          onClick={() => onRemoveClient(client.clientId)}
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                        </Button>
-                      </LockedHint>
+                      {weekly && savedIds.has(client.clientId) ? (
+                        !client.leftOn && (
+                          <LockedHint locked={dirty} reason={SAVE_FIRST_REASON}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              disabled={dirty}
+                              aria-label={`Take ${client.name} out of the group`}
+                              className="text-muted-foreground hover:text-destructive"
+                              onClick={() => onLeave(client)}
+                            >
+                              Take out…
+                            </Button>
+                          </LockedHint>
+                        )
+                      ) : (
+                        <LockedHint locked={bookedAnywhere} reason={LOCKED_BOOKED_ROW_REASON}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            disabled={bookedAnywhere}
+                            aria-label={`Remove ${client.name}`}
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => onRemoveClient(client.clientId)}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        </LockedHint>
+                      )}
                     </div>
                   </div>
 
@@ -281,7 +330,7 @@ export function ClientsCard({
                           onCheckedChange={() => onToggleClientAllDays(client.clientId, !allTicked)}
                           aria-label={`All days for ${client.name}`}
                         />
-                        All days
+                        {weekly ? 'All dates' : 'All days'}
                       </label>
                       {sortedDays.map((day) => {
                         const ticked = day.clients.some((c) => c.clientId === client.clientId);
@@ -308,7 +357,38 @@ export function ClientsCard({
                     </div>
                   )}
 
-                  {hasBilling && client.billing === 'session' ? (
+                  {weekly && hasBilling && client.billing === 'session' && (
+                    <div className="space-y-2">
+                      <EachWeek
+                        client={client}
+                        leadName={weekly.lead.name}
+                        staff={options.staff}
+                        staffNameById={staffNameById}
+                        onChange={(patch) => onSetEachWeek(client.clientId, patch)}
+                      />
+                      {tickedDays.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          aria-expanded={datesOpen}
+                          className="text-muted-foreground"
+                          onClick={() =>
+                            setOpenDates((prev) => {
+                              const next = new Set(prev);
+                              if (!next.delete(client.clientId)) next.add(client.clientId);
+                              return next;
+                            })
+                          }
+                        >
+                          <ChevronDown className={cn('transition-transform duration-(--dur-fast)', datesOpen && 'rotate-180')} aria-hidden="true" />
+                          {datesOpen ? 'Hide single dates' : 'Change a single date'}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                  {hasBilling && client.billing === 'session' && datesOpen ? (
                     <ClientSessionDays
                       detail={detail}
                       client={client}

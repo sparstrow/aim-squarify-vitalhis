@@ -1,10 +1,12 @@
-import { Info, MapPin, DoorOpen } from 'lucide-react';
+import { Info, MapPin, DoorOpen, Repeat } from 'lucide-react';
 import type { ProgramDetail } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { HelpTarget } from '@/components/help/help-target';
 import { useMedia } from '@/lib/use-media';
+import { EarlierDates } from './earlier-dates';
+import { weeklyLabel } from './weekly-text';
 import { formatDayTimeRange, formatMinutesShort, formatProgramDate } from './draft';
 import { PROGRAMS_HELP } from './help';
 
@@ -19,6 +21,16 @@ export function ProgramReadOnlyView({ detail, isOwnOnly }: { detail: ProgramDeta
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <Info className="size-4 shrink-0" aria-hidden="true" />
           You see only the days you&apos;re on.
+        </p>
+      )}
+
+      {detail.weekly && (
+        <p className="flex items-center gap-1.5 text-sm">
+          <Repeat className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>
+            {weeklyLabel(detail.weekly)}, led by {detail.weekly.lead.name}
+            {detail.weekly.endsOn && `, until ${formatProgramDate(detail.weekly.endsOn)}`}
+          </span>
         </p>
       )}
 
@@ -129,6 +141,8 @@ export function ProgramReadOnlyView({ detail, isOwnOnly }: { detail: ProgramDeta
           )}
         </CardContent>
       </Card>
+
+      <EarlierDates detail={detail} />
     </div>
   );
 }

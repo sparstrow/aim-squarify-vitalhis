@@ -4,19 +4,23 @@ import {
   type ProgramBilling,
   type ProgramDetail,
 } from '@vitalhis/shared';
-import { isClientBookedOnDay, type DraftDay, type ProgramDraft } from './draft';
+import { isClientBookedOnDay, type DraftClient, type DraftDay, type DraftDayClient, type ProgramDraft } from './draft';
 
 /** Pure draft update helpers for the program planner page. */
+
+/** A client put on a day: empty, or in a weekly group (`leadId`: who leads it) with what they have each week. */
+const rowFor = (c: DraftClient | undefined, clientId: string, leadId: string | null): DraftDayClient =>
+  leadId !== null && c?.billing === 'session' ? { clientId, staffId: c.staffId ?? leadId, serviceId: c.serviceId } : { clientId, staffId: null, serviceId: null };
+const leadOf = (detail: ProgramDetail) => detail.weekly?.lead.staffId ?? null;
 
 export function addDaysToDraft(
   prev: ProgramDraft,
   added: { date: string; start: string; minutes: number }[],
   nextKey: () => string,
+  leadId: string | null = null,
 ): ProgramDraft {
   const existing = new Set(prev.days.map((d) => d.date));
-  const allDayClientIds = prev.clients
-    .filter((c) => prev.days.every((d) => d.clients.some((dc) => dc.clientId === c.clientId)))
-    .map((c) => c.clientId);
+  const allDayClients = prev.clients.filter((c) => !c.leftOn && prev.days.every((d) => d.clients.some((dc) => dc.clientId === c.clientId)));
   const newDays: DraftDay[] = added
     .filter((a) => !existing.has(a.date))
     .map((a) => ({
@@ -25,8 +29,8 @@ export function addDaysToDraft(
       start: a.start,
       minutes: a.minutes,
       label: '',
-      staffIds: [],
-      clients: allDayClientIds.map((clientId) => ({ clientId, staffId: null, serviceId: null })),
+      staffIds: leadId !== null ? [leadId] : [],
+      clients: allDayClients.map((c) => rowFor(c, c.clientId, leadId)),
     }));
   return { ...prev, days: [...prev.days, ...newDays].sort((a, b) => a.date.localeCompare(b.date)) };
 }
@@ -49,13 +53,14 @@ export function copyTherapistsInDraft(
   };
 }
 
-export function addClientsToDraft(prev: ProgramDraft, added: NamedOption[]): ProgramDraft {
+/** `staffId`: who a weekly group's regular session clients are booked under to begin with (null: the lead). */
+export function addClientsToDraft(prev: ProgramDraft, added: NamedOption[], staffId: string | null = null): ProgramDraft {
   const existing = new Set(prev.clients.map((c) => c.clientId));
   const fresh = added.filter((c) => !existing.has(c.id));
   if (!fresh.length) return prev;
   return {
     ...prev,
-    clients: [...prev.clients, ...fresh.map((c) => ({ clientId: c.id, name: c.name, billing: null }))],
+    clients: [...prev.clients, ...fresh.map((c) => ({ clientId: c.id, name: c.name, billing: null, staffId, serviceId: null }))],
     // New clients start ticked on all days.
     days: prev.days.map((d) => ({
       ...d,
@@ -72,20 +77,48 @@ export function removeClientFromDraft(prev: ProgramDraft, clientId: string): Pro
   };
 }
 
-export function setClientBillingInDraft(prev: ProgramDraft, clientId: string, billing: ProgramBilling): ProgramDraft {
+export function setClientBillingInDraft(prev: ProgramDraft, detail: ProgramDetail, clientId: string, billing: ProgramBilling): ProgramDraft {
+  const next = { ...prev, clients: prev.clients.map((c) => (c.clientId === clientId ? { ...c, billing } : c)) };
+  // In a weekly group a regular session has the same service and therapist on every date.
+  return detail.weekly && billing === 'session' ? setClientEachWeekInDraft(next, detail, clientId, {}) : next;
+}
+
+/** Changes what a client has every week, on the dates that aren't booked and have what they had before (or nothing). */
+export function setClientEachWeekInDraft(prev: ProgramDraft, detail: ProgramDetail, clientId: string, patch: { staffId?: string | null; serviceId?: string | null }): ProgramDraft {
+  const leadId = leadOf(detail);
+  const before = prev.clients.find((c) => c.clientId === clientId);
+  if (!before || leadId === null) return prev;
+  const after = { ...before, ...patch };
+  const old = rowFor(before, clientId, leadId);
+  const next = rowFor(after, clientId, leadId);
   return {
     ...prev,
-    clients: prev.clients.map((c) => (c.clientId === clientId ? { ...c, billing } : c)),
+    clients: prev.clients.map((c) => (c.clientId === clientId ? after : c)),
+    days: prev.days.map((d) => {
+      if (isClientBookedOnDay(detail, d.id, clientId)) return d;
+      return {
+        ...d,
+        clients: d.clients.map((c) =>
+          c.clientId !== clientId
+            ? c
+            : {
+                ...c,
+                staffId: c.staffId === null || c.staffId === old.staffId ? next.staffId : c.staffId,
+                serviceId: c.serviceId === null || c.serviceId === old.serviceId ? next.serviceId : c.serviceId,
+              },
+        ),
+      };
+    }),
   };
 }
 
-export function toggleClientDayInDraft(prev: ProgramDraft, clientId: string, dayKey: string, ticked: boolean): ProgramDraft {
+export function toggleClientDayInDraft(prev: ProgramDraft, detail: ProgramDetail, clientId: string, dayKey: string, ticked: boolean): ProgramDraft {
   return {
     ...prev,
     days: prev.days.map((d) => {
       if (d.key !== dayKey) return d;
       const has = d.clients.some((c) => c.clientId === clientId);
-      if (ticked && !has) return { ...d, clients: [...d.clients, { clientId, staffId: null, serviceId: null }] };
+      if (ticked && !has) return { ...d, clients: [...d.clients, rowFor(prev.clients.find((c) => c.clientId === clientId), clientId, leadOf(detail))] };
       if (!ticked && has) return { ...d, clients: d.clients.filter((c) => c.clientId !== clientId) };
       return d;
     }),
@@ -102,7 +135,7 @@ export function toggleClientAllDaysInDraft(
     ...prev,
     days: prev.days.map((d) => {
       const has = d.clients.some((c) => c.clientId === clientId);
-      if (tickAll) return has ? d : { ...d, clients: [...d.clients, { clientId, staffId: null, serviceId: null }] };
+      if (tickAll) return has ? d : { ...d, clients: [...d.clients, rowFor(prev.clients.find((c) => c.clientId === clientId), clientId, leadOf(detail))] };
       if (isClientBookedOnDay(detail, d.id, clientId)) return d;
       return has ? { ...d, clients: d.clients.filter((c) => c.clientId !== clientId) } : d;
     }),

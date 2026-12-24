@@ -406,9 +406,9 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
       },
     },
     holidays: { about: 'clinic holidays and closed days', allowed: can(granted, 'locations.read'), source: settings ? { label: 'Holidays', to: '/settings/holidays' } : { label: 'Locations', to: '/locations' }, get: 'GET /api/holidays' },
-    programs: { about: 'programs and events, with their dates', allowed: canAny(granted, APPOINTMENT_READ_PERMISSIONS), source: { label: 'Programs', to: '/programs' }, get: 'GET /api/programs' },
+    programs: { about: 'programs and events: camps with their dates, and groups that repeat every week with their day, time and lead therapist', allowed: canAny(granted, APPOINTMENT_READ_PERMISSIONS), source: { label: 'Programs', to: '/programs' }, get: 'GET /api/programs' },
     program: {
-      about: 'one program: its days, therapists and clients (needs name)',
+      about: 'one program: its days, therapists and clients, and for a weekly group its pattern, coming dates and skipped weeks (needs name)',
       allowed: canAny(granted, APPOINTMENT_READ_PERMISSIONS),
       source: { label: 'Programs', to: '/programs' },
       get: async ({ name }) => {

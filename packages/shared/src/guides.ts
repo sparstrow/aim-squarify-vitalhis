@@ -955,6 +955,7 @@ export const GUIDES: Guide[] = [
       { when: 'A client is on hold, stopped, past their last day or before their start date', shows: 'Nothing is made for them on those days.' },
       { when: 'You are planning a week yourself as a draft', shows: 'The job only adds the missing recurring sessions to your draft and leaves publishing to you. A week you marked ready is left alone.' },
       { when: 'A session has a problem', shows: 'It is created anyway, with its warnings on the session, so you can fix it later.' },
+      { when: 'A group repeats every week', shows: 'Its coming dates are added in the same run, and booked once somebody has booked the group (see Run a group every week).' },
     ],
   },
   {
@@ -1125,9 +1126,9 @@ export const GUIDES: Guide[] = [
   {
     id: 'programs',
     area: 'Scheduling',
-    title: 'Run a camp or group program',
+    title: 'Run a camp or event',
     summary:
-      'Plan a camp or multi-day group program (its days, therapists and clients) in one place, then book therapist hours and regular client sessions in Clockify.',
+      'Plan a camp or multi-day program (its days, therapists and clients) in one place, then book therapist hours and regular client sessions in Clockify. For a group that repeats every week, see Run a group every week.',
     who: 'Scheduling team, admins and owners (Plan schedules); therapists see their own days',
     prereqs: [
       { text: 'The program’s shared project, service and tag must already exist in Clockify.' },
@@ -1135,10 +1136,10 @@ export const GUIDES: Guide[] = [
     steps: [
       {
         text: 'Open Programs & events in the sidebar to see each program’s dates, day, therapist and client counts, and booking status. Click New program to start one.',
-        shot: { src: 'programs-list.png', caption: 'The Programs & events list with booking status and New program.' },
+        shot: { src: 'programs-list.png', caption: 'The Programs & events list: a weekly group and a camp, with booking status.' },
       },
       {
-        text: 'Give it a name and pick the shared Clockify project, service, tag, location and room (you can also set or change these later). Click Create program.',
+        text: 'Give it a name, leave When it runs on On set dates, and pick the shared Clockify project, service, tag, location and room (you can also set or change these later). Click Create program.',
         shot: { src: 'programs-new.png', caption: 'New program form with shared Clockify project, service, tag and place.' },
       },
       {
@@ -1173,6 +1174,59 @@ export const GUIDES: Guide[] = [
       { when: 'A row couldn’t be booked', shows: 'The summary shows how many failed and marks each failed row in red with the reason so you can fix it and book again. If Clockify didn’t confirm, wait for the next sync first.' },
       { when: 'You need to change something already booked', shows: 'Booked rows, their day’s time and the shared Clockify details are locked. Delete the session on Appointments first, then sync or edit.' },
       { when: 'Someone else changed the program', shows: 'Saving or booking stops with Program changed elsewhere (or Couldn’t book) and a Reload button. Click Reload to load the latest version first.' },
+    ],
+  },
+  {
+    id: 'weekly-group',
+    area: 'Scheduling',
+    title: 'Run a group every week',
+    summary:
+      'For a group that keeps going, such as a school skills group every Monday. Set its day, time and lead therapist once and add the clients who come. The app makes each week’s date with the same therapist and clients, and books it.',
+    who: 'Scheduling team, admins and owners (Plan schedules). Deleting sessions that are already booked needs an owner or admin.',
+    prereqs: [
+      { text: 'The group’s shared project, service and tag must already exist in Clockify.' },
+      { guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for new dates to be added by themselves. While it’s off, the group has an Add coming dates button.' },
+      { guide: 'group-program-accounts', text: 'If the clients are booked under one shared account, put it on the Group program accounts list first.' },
+    ],
+    steps: [
+      {
+        text: 'Open Programs & events and click New program. Under When it runs pick Every week, then set the day, the times and the lead therapist. Leave Last date empty while the group keeps going. Click Create program.',
+        shot: { src: 'weekly-group-new.png', caption: 'A new group every Monday, led by one therapist.' },
+      },
+      {
+        text: 'Every week shows the pattern. The coming dates are already there, as many weeks ahead as your recurring sessions.',
+        shot: { src: 'weekly-group-card.png', caption: 'The group’s day, time, lead and place.' },
+      },
+      {
+        text: 'Click Add clients and choose Prepaid or Regular session for each. A regular session also needs a service, and the therapist or shared account it’s booked under each week. Untick a date somebody misses, then click Save.',
+        shot: { src: 'weekly-group-clients.png', caption: 'Clients who come every week, with the dates each one is on.' },
+      },
+      {
+        text: 'Check any warnings, then click Book in Clockify. You do this once: from then on new dates are booked by themselves. Coming dates shows each one and who leads it.',
+        shot: { src: 'weekly-group-dates.png', caption: 'Booked dates, with a warning on the week the lead is away.' },
+      },
+      {
+        text: 'To change the lead, day, time or room for good, or to end the group, click Change group. You see what happens to each coming date before saving, and choose what to do with the booked ones.',
+        shot: { src: 'weekly-group-change.png', caption: 'Changing the lead: what it does to each date, and what to check.' },
+      },
+      {
+        text: 'When a client leaves, click Take out… beside their name and pick the first day they’re not in the group.',
+        shot: { src: 'weekly-group-leave.png', caption: 'The dates a client comes off, and their booked sessions.' },
+      },
+    ],
+    situations: [
+      { when: 'The clinic is closed on a group day', shows: 'No date is made that week. Every week says so, for example “No group on Mon, Dec 28 (closed: Holiday)”. If the holiday is removed, the date is added on the next run.' },
+      { when: 'The group shouldn’t run one week', shows: 'Remove that date under Coming dates. It isn’t made again. If it’s booked, delete its sessions on Appointments first.' },
+      { when: 'Someone else leads one week', shows: 'Not booked yet: change the therapist on that date. Booked: change that session’s therapist on Appointments, or use Decide if the lead is on time off. The group then shows who has it.' },
+      { when: 'The lead has approved time off on a date', shows: 'The date is booked with the status “Therapist time off”, not billed, so you can decide who covers it.' },
+      { when: 'A client is away, on hold, discharged or hasn’t started yet', shows: 'New dates are made without them. On dates already made, a prepaid client who is away gets a warning: untick that date.' },
+      { when: 'You changed one date by hand and later change the whole group', shows: 'That date keeps your change. The others follow the group.' },
+      { when: 'You choose to leave the booked dates as they are', shows: 'They stay exactly the same. Dates that aren’t booked, and new ones, get the change.' },
+      { when: 'A booked session can’t be deleted (for example it’s locked in Clockify)', shows: 'Its date stays as it was, and the message says how many sessions couldn’t be changed.' },
+      { when: 'The lead no longer works here', shows: 'Every week says so and new dates have no therapist, until you pick a new lead with Change group.' },
+      { when: 'The clients already have recurring sessions for this group', shows: 'A session with the same account, client and times is linked, not booked twice. Afterwards end those recurring sessions, but leave the sessions already made: they belong to the group now.' },
+      { when: 'You want to see an earlier week', shows: 'Open Earlier dates at the bottom: who led and who came.' },
+      { when: 'You’re a therapist', shows: 'You see only the dates you’re on, with the time, place and clients.' },
     ],
   },
   {

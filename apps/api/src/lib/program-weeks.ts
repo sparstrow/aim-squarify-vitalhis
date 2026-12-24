@@ -454,31 +454,30 @@ export async function changeWeekly(
   let deleteFailed = 0;
   let done = 'done' in first ? first.done : undefined;
   if (!done && 'booked' in first) {
-    try {
-      const queue = [...first.booked!];
-      await Promise.all(
-        Array.from({ length: Math.min(DELETE_CONCURRENCY, queue.length) }, async () => {
-          for (let s = queue.shift(); s !== undefined; s = queue.shift()) {
-            // Not synced yet: nothing to check it against, so it stays.
-            if (!s.entry_id || !s.raw || !s.clockify_id) {
-              deleteFailed++;
-              continue;
-            }
-            try {
-              await deleteSession({ db, api: api!, ctx }, { id: s.entry_id, workspace_id: s.workspace_id, clockify_id: s.clockify_id, raw: s.raw }, { programId: id });
-              cleared.add(s.id);
-              before.set(s.id, s.entry_id);
-            } catch (err) {
-              if (!(err instanceof HttpError)) throw err;
-              deleteFailed++;
-            }
+    const queue = [...first.booked!];
+    let unexpected: unknown;
+    await Promise.all(
+      Array.from({ length: Math.min(DELETE_CONCURRENCY, queue.length) }, async () => {
+        for (let s = queue.shift(); s !== undefined; s = queue.shift()) {
+          // Not synced yet: nothing to check it against, so it stays.
+          if (!s.entry_id || !s.raw || !s.clockify_id) {
+            deleteFailed++;
+            continue;
           }
-        }),
-      );
-    } finally {
-      // Also after an unexpected error: what was deleted is recorded, and the program is free again.
-      done = await withTransaction(db, async (tx) => finish(tx, await lock(tx), first.changes!, cleared, deleteFailed));
-    }
+          try {
+            await deleteSession({ db, api: api!, ctx }, { id: s.entry_id, workspace_id: s.workspace_id, clockify_id: s.clockify_id, raw: s.raw }, { programId: id });
+            cleared.add(s.id);
+            before.set(s.id, s.entry_id);
+          } catch (err) {
+            if (!(err instanceof HttpError)) unexpected ??= err;
+            deleteFailed++;
+          }
+        }
+      }),
+    );
+    // Also after an unexpected error: what was deleted is recorded, and the program is free again.
+    done = await withTransaction(db, async (tx) => finish(tx, await lock(tx), first.changes!, cleared, deleteFailed));
+    if (unexpected) throw unexpected;
   }
 
   let rebooked = 0;

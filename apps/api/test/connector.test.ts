@@ -646,6 +646,16 @@ describe('looking at the rest', () => {
       const r = await use('view', { what, ...(id ? { id } : {}), week: '2027-01-04', from: dayAt(0), to: dayAt(7) });
       expect(r?.error, what).toBeUndefined();
     }
+    // A group that repeats every week: its pattern, and its coming dates.
+    const { rows } = await t.db.query<{ id: string }>(
+      `INSERT INTO programs (name, weekday, weekly_start, weekly_minutes, weekly_starts_on, lead_staff_id) VALUES ('Monday Skills', 1, '16:00', 90, '2020-01-06', $1) RETURNING id`,
+      [staffId],
+    );
+    expect(JSON.stringify(await use('view', { what: 'programs' }))).toContain('Monday Skills');
+    const group = await use('view', { what: 'program', id: rows[0]!.id });
+    expect(group.error).toBeUndefined();
+    expect(JSON.stringify(group)).toContain('"weekly"');
+    await t.db.query(`DELETE FROM programs WHERE id = $1`, [rows[0]!.id]);
     expect((await use('view', { what: 'client_profile' })).error).toBe('Send the client’s id.');
     expect((await use('view_notes')).notes).toEqual([]);
     const log = await use('view_audit_log', { person: DUET.email, from: dayAt(-1), to: dayAt(1) });

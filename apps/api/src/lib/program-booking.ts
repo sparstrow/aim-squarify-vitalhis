@@ -42,17 +42,22 @@ const syncedSinceErrorSql = (wsCol: string, errorAtCol: string) =>
   `EXISTS (SELECT 1 FROM clockify_sync_runs _sr WHERE _sr.workspace_id = ${wsCol} AND _sr.status = 'succeeded' AND _sr.started_at > ${errorAtCol})`;
 
 /**
- * A program's session given to another therapist on Appointments (created again for them): its row
- * follows, so the program shows who has that date and never books it twice.
+ * A program's session given to another therapist (on Appointments, or as cover for time off): its row
+ * follows to the new session, so the program shows who has that date and never books it twice.
  */
 export async function followProgramRow(q: DbClient, userId: string, oldEntryId: string, next: { clockifyId: string; staffId: string }): Promise<void> {
-  await q.query(
-    `UPDATE program_day_staff x SET clockify_entry_id = $2, staff_id = $3, updated_by = $4
-      WHERE x.clockify_entry_id = $1 AND x.deleted_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM program_day_staff o WHERE o.day_id = x.day_id AND o.staff_id = $3 AND o.id <> x.id AND o.deleted_at IS NULL)`,
-    [oldEntryId, next.clockifyId, next.staffId, userId],
-  );
-  await q.query(`UPDATE program_day_clients SET clockify_entry_id = $2, staff_id = $3, updated_by = $4 WHERE clockify_entry_id = $1 AND deleted_at IS NULL`, [oldEntryId, next.clockifyId, next.staffId, userId]);
+  for (const [table, free] of [
+    // A therapist is on a date once.
+    ['program_day_staff', `AND NOT EXISTS (SELECT 1 FROM program_day_staff o WHERE o.day_id = x.day_id AND o.staff_id = $3 AND o.id <> x.id AND o.deleted_at IS NULL)`],
+    ['program_day_clients', ''],
+  ] as const) {
+    await q.query(
+      `UPDATE ${table} x SET clockify_entry_id = $2, staff_id = $3, updated_by = $4
+        WHERE x.clockify_entry_id = $1 AND x.deleted_at IS NULL ${free}
+          AND NOT EXISTS (SELECT 1 FROM ${table} l WHERE l.clockify_entry_id = $2 AND l.deleted_at IS NULL)`,
+      [oldEntryId, next.clockifyId, next.staffId, userId],
+    );
+  }
 }
 
 /** This week's Monday (clinic time): a weekly program's page and bookings start here; earlier dates are history. */

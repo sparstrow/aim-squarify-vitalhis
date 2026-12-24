@@ -299,6 +299,13 @@ describe('clients every week, and the job', () => {
       { session_status: 'Scheduled', billable: true },
     ]);
     expect(d.days[1]!.staff[0]!.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'time_off' })]));
+
+    // Max covers that date (Decide): the group shows him on it, booked.
+    const off = d.days[1]!.staff[0]!.entryId!;
+    const x = await sessionBody(off);
+    const res = await req('POST', `/api/appointments/${off}/time-off`, { action: 'cover', staffId: id.max, start: x.start, location: x.location, room: x.room });
+    expect(res.statusCode).toBe(200);
+    expect((await get(d.id)).days.map((day) => day.staff.map((s) => [s.staffId, s.booked]))).toEqual([[[id.lena, true]], [[id.max, true]], [[id.lena, true]]]);
     await t.db.query(`UPDATE staff_time_off SET deleted_at = now()`);
     await end(d);
   });

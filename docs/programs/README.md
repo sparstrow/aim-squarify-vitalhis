@@ -2,8 +2,9 @@
 
 ## Overview
 
-`/programs` (sidebar) manages camps and multi-day group programs (for example, a week-long Holiday
-Camp). A program has:
+`/programs` (sidebar) manages camps and multi-day programs (for example, a week-long Holiday
+Camp), and **groups that repeat every week** (a school skills group every Monday), which are the same
+thing with a weekly pattern: see [Weekly groups](#weekly-groups). A program has:
 
 - **Details:** name, a shared Clockify **project** (a row in `clients`) and **service** for staff
   camp entries, a Clockify **tag** (must already exist in Clockify), and an optional **location** and
@@ -71,7 +72,53 @@ Martin* for *ABA Direct - Clinic* — showing a `dyad` and `camp_overlap`. One m
 Bennett*) is on Thursday with billing unchosen, so booking is refused until *Prepaid* or *Regular
 session* is picked.
 
-## Data model (`apps/api/migrations/0065_programs.sql`)
+## Weekly groups
+
+**When it runs** in New program is *On set dates* (the days are added by hand) or *Every week*: a
+weekday, start and end, a **lead therapist**, the date it starts on or after, and an optional last date.
+
+- **Clients** are on the list every week. A Regular session client also has a service and who it's booked
+  under *each week*: the lead (no therapist stored), a shared account
+  ([Group program accounts](../settings/README.md), the default when there is one) or another therapist.
+- **Dates** are ordinary program days, so one date can still be changed, unticked for a client, or
+  removed. They are made as far ahead as *Weeks of sessions ahead* (at least the first week of a group
+  that starts later): when the group is made, when its pattern changes, by the *Make sessions ahead*
+  job, and with **Add coming dates** (shown while the job is off). Left out: weeks the clinic is closed
+  (looked at again next time), weeks somebody removed (never made again), and dates that have started.
+- **Who is on a new date:** the lead, unless they no longer work here, and the clients on the list, except
+  those in their time off, before their start date, after their last day, on hold, discharged, archived or
+  who have left the group; and a regular session whose service is on hold or ended.
+- **Booking:** the first **Book in Clockify** is by hand (`book_weekly`). From then on the job books new
+  dates too: only complete rows, only dates to come, and never a session again that somebody deleted.
+  A date in a therapist's approved time off is booked with the time off status, not billed
+  ([therapist-time-off](../therapist-time-off/README.md)).
+- **One date with another therapist:** a booked session given to someone else on Appointments, or covered
+  at the same time through *Decide*, moves the program's row with it.
+- **The page** shows the dates from this week's Monday on (`weekly.daysFrom`). *Earlier dates* reads the
+  ones before, 60 at most, and they are never changed or booked from here. The list counts dates from this week on.
+
+**Changing the group (*Change group*)** changes the day, time, lead, place, or first and last date from
+now on. It reaches the coming dates that still follow the pattern: a date whose day, time or therapist was
+changed by hand keeps that. This week stays where it is when the new day is already over.
+
+**Taking a client out (*Take out…*)** is from a date on (`left_on`). Their row stays, for the dates they came.
+
+Validate, warn, explain, for both:
+- **Before saving**, a pop-up lists every coming date the change touches: where it goes, how many booked
+  sessions are in the way, which are inside the cancellation notice, and the warnings the date would have.
+  The server tries the change out in a transaction it undoes, so these are the real checks.
+- **Booked sessions:** *delete* them in Clockify and book the dates that still run again with the change
+  (`replace`), or *leave* those dates exactly as they are (`keep`). Deleting needs `appointments.delete`,
+  `schedule.publish` and `billing.status` (owners and admins); others can only keep. Notes and Team chat
+  cards of a session go to the one booked instead.
+- **On saving** it is all worked out again. Booked dates without a choice are refused (`booked_affected`).
+  A session that can't be deleted (locked, changed in Clockify, not synced or not confirmed yet) keeps its whole date as it was.
+- A lead who may not be booked with a client in the group (clients to avoid, the gender rule) is refused.
+- Later problems show as the usual checks on each date, and on the booked sessions everywhere else.
+
+A weekly group that has been booked can't be deleted: it ends with a last date.
+
+## Data model (`apps/api/migrations/0065_programs.sql`, weekly groups `0096_weekly_programs.sql`)
 
 | Table | Purpose |
 |---|---|
@@ -80,6 +127,11 @@ session* is picked.
 | `program_day_staff` | Therapists assigned to a day, with `clockify_entry_id`, `book_error`, `book_error_at`. **PHI, soft-deleted.** |
 | `program_clients` | Program client roster with `billing` (`prepaid` \| `session` \| `null`). Unique `(program_id, client_id)` while active. **PHI, soft-deleted.** |
 | `program_day_clients` | Clients attending a day, with `staff_id`, `service_id`, `clockify_entry_id`, `book_error`, `book_error_at` for `session` clients. **PHI, soft-deleted.** |
+
+`0096` adds: `programs.weekday` (NULL: set dates), `weekly_start`, `weekly_minutes`, `weekly_starts_on`,
+`weekly_ends_on`, `lead_staff_id` and `book_weekly`; `program_days.weekly_on` (the weekly date a day stands
+for: kept when it's moved or removed by hand, so that week isn't made again; cleared when a change of the
+pattern takes the day away); `program_clients.staff_id` and `service_id` (each week) and `left_on`.
 
 ## API
 
@@ -95,6 +147,12 @@ Request and response shapes are in `packages/shared/src/programs.ts`.
 | PATCH | `/api/programs/:id` | `schedule.plan` | Updates program header fields (protected if booked). |
 | DELETE | `/api/programs/:id` | `schedule.plan` | Soft-deletes the program and child rows (refused if any row is booked). |
 | PUT | `/api/programs/:id/plan` | `schedule.plan` (+ `billing.status` if sending billing/staff/service) | Replaces roster and days while preserving existing row ids and booking state; checks `version` and client exclusions. |
+| GET | `/api/programs/:id?earlier=true` | as above | A weekly group with its dates before this week instead, newest first, no checks. |
+| POST | `/api/programs/:id/weekly/preview` | `schedule.plan` | What a new pattern does to each coming date. Changes nothing. |
+| PUT | `/api/programs/:id/weekly` | `schedule.plan` (+ the three above for `booked: 'replace'`) | Changes the pattern from now on. Body: the whole pattern, `location`, `room`, `version`, `booked?`. Answers `{ detail, changed, kept, added, deleted, rebooked, failed }`. |
+| POST | `/api/programs/:id/clients/:clientId/leave/preview` | `schedule.plan` | The dates a client comes off. |
+| POST | `/api/programs/:id/clients/:clientId/leave` | `schedule.plan` (+ the same for `replace`) | Not in the group from `from` on; `from: null` keeps them after all. |
+| POST | `/api/programs/:id/dates` | `schedule.plan` | Adds the coming dates that are missing. |
 | POST | `/api/programs/:id/book` | `schedule.publish` + `billing.status` | Books all unbooked therapist and `session` client rows to Clockify. |
 
 ## Access & audit
@@ -112,7 +170,9 @@ Request and response shapes are in `packages/shared/src/programs.ts`.
   `canEdit: false`, and `clientCount` counts only clients on their visible days.
 - **Audited:** `programs.viewed`, `program.viewed`, `program.options_viewed`, `program.created`,
   `program.updated`, `program.deleted`, `program.booked` (ids and counts only, never names or
-  labels), plus `appointment.created` per Clockify entry created.
+  labels), plus `appointment.created` per Clockify entry created. Weekly groups:
+  `program.weekly_previewed`, `program.weekly_updated` (field names and counts), `program.client_left`,
+  `program.dates_added` (`via: 'job'` from the job), and `appointment.deleted` per session deleted.
 
 ## Notes
 
@@ -131,3 +191,9 @@ payable feature — must count overlapping time once. The page marks these sessi
   `client_has_session` only warns on the program page when a Clockify session already overlaps).
 - **Clockify tag must already exist:** VitalHIS selects from existing Clockify tags and stores the
   tag id and name; it does not create tags in Clockify.
+- **Weekly groups:** a repeating slot isn't checked against recurring sessions beyond the weeks already
+  made; the coming dates are checked against what is booked then, like any program day. A group has one
+  weekday (make two groups for two days). A client left off a date because they were away or on hold isn't
+  put back by the job when that changes: tick the date.
+- Code: `lib/program-weeks.ts` (dates and changes), `lib/program-booking.ts` (booking, shared with the job).
+  Tests: `apps/api/test/weekly-programs.test.ts`.
