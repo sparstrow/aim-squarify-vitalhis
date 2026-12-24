@@ -13,6 +13,6 @@ export const GENDER_HELP = {
   },
   impact: {
     title: 'Sessions this flags',
-    body: 'Sessions still ahead where a male therapist has a female client. Booked sessions stay in Clockify and show a warning. Drafts with the pair aren’t published, and standing sessions make no new sessions until they get another therapist.',
+    body: 'Sessions still ahead where a male therapist has a female client. Booked sessions stay in Clockify and show a warning. Drafts with the pair aren’t published, and recurring sessions make no new sessions until they get another therapist.',
   },
 } satisfies HelpMap;

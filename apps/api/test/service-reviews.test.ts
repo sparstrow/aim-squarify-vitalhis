@@ -107,11 +107,17 @@ beforeAll(async () => {
     entry('e3', 'p-alpha', 'ABA Direct', now - DAY),
   ];
   await sync();
+  // Ana's services were added by the sync before therapists' lists were kept by hand.
+  await t.db.query(
+    `INSERT INTO staff_services (staff_id, service_id, source) SELECT st.id, sv.id, 'sessions' FROM staff st, services sv WHERE st.clockify_user_id = 'u-ana' AND sv.name IN ('ABA Direct', 'Speech Therapy')`,
+  );
+  await t.db.query(`DELETE FROM notifications`);
+  await sync();
 });
 afterAll(async () => t?.close());
 
 describe('services from sessions', () => {
-  it('adds the services sessions use to the client and the staff member, with counts', async () => {
+  it('adds the services sessions use to the client, with counts, and counts the staff member’s', async () => {
     const alpha = await clientId('Alpha Client (AC)');
     expect((await clientServices(alpha)).map((s) => [s.name, s.source, s.sessions, s.needsReview])).toEqual([
       ['ABA Direct', 'sessions', 1, false],
@@ -219,11 +225,12 @@ describe('needs review', () => {
     await sync();
     entries.pop();
     await sync();
-    // The client and the therapist each got Respite Care from that session.
-    expect(await summary(owner)).toBe(2);
+    // The client got Respite Care from that session. It isn’t added to the therapist: that notification closed with it.
+    expect(await summary(owner)).toBe(1);
     entries.push(entry('e6', 'p-beta', 'Respite Care', Date.now() - DAY / 3));
     await sync();
-    expect(await summary(owner)).toBe(0);
+    // Only the therapist’s: the service isn’t on their list.
+    expect((await list('open')).map((x) => [x.subject.type, x.service.name])).toEqual([['staff', 'Respite Care']]);
     const n = (await list('closed')).find((x) => x.subject.name === 'Beta Client (BC)')!;
     expect(n.resolved).toMatchObject({ resolution: 'in_use_again', by: null });
     expect((await clientServices(beta)).find((s) => s.name === 'Respite Care')).toMatchObject({ source: 'sessions', sessions: 1, needsReview: false });

@@ -41,9 +41,10 @@ Pushes to the deployed branch now redeploy automatically.
 | `CLINIC_TIME_ZONE` | `America/Toronto` |
 | `CLOCKIFY_API_KEY` | the Clockify API key (secret) |
 | `CLOCKIFY_WORKSPACE_IDS` | same as the dev `.env` |
-| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID` | same as the dev `.env` |
+| `CLOCKIFY_LOCATION_FIELD_ID`, `CLOCKIFY_ROOM_FIELD_ID`, `CLOCKIFY_STATUS_FIELD_ID`, `CLOCKIFY_TYPE_FIELD_ID` | same as the dev `.env` |
 | `AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY` | optional, for [Ask VitalHIS](../ai-chat/README.md) (the key is secret). Needs a health-privacy agreement with the provider first |
 | `SMTP_URL`, `MAIL_FROM` | optional: without them, invite links are shown to copy by hand |
+| `PUSH_PUBLIC_KEY`, `PUSH_PRIVATE_KEY`, `PUSH_CONTACT` | optional, for [Team chat](../chat/README.md) phone alerts (`PUSH_PRIVATE_KEY` is secret; `PUSH_CONTACT` is `mailto:` or `https://`). Set all three together or leave all three empty |
 
 `NODE_ENV=production`, `PORT=3000` and `WEB_DIST` are set by the Dockerfile. In production the API refuses to start unless `COOKIE_SECURE=true` and `DATABASE_SSL=verify`.
 
@@ -52,6 +53,7 @@ Pushes to the deployed branch now redeploy automatically.
 ## 4. Data
 - Moving the dev database's data to Supabase (one time) is done from a workstation with `pg_dump`/`psql` from the `postgres:17` image: schema and data of the `public` schema, without the `sessions` rows (no one is signed in on the new site) and without the `pgboss` job schema (the app makes its own). Everyone signs in with the same email and password as in dev.
 - New accounts: invite from a staff profile, or in Coolify's **Terminal** for the container: `node dist/cli/create-user.js` (prompts for the password; never put one in an argument).
+- API keys for a trusted program: `node dist/cli/api-key.js create|list|revoke` in the same Terminal. See [api-keys](../api-keys/README.md).
 
 ## Notes
 - **Supabase API roles.** After the first deploy, run once on Supabase (SQL editor):

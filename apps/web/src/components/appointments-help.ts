@@ -15,7 +15,7 @@ export const APPOINTMENTS_HELP = {
   changeTherapist: {
     title: 'Therapist',
     body: 'Who the session is with. Clockify can’t move a session to another therapist, so changing it creates the same session for the new therapist and deletes the old one. The same checks as booking apply: time off, hours, location and clients to avoid.',
-    note: 'Needs the right to book and to delete sessions. For a session from a standing session you are asked which sessions the change reaches.',
+    note: 'Needs the right to book and to delete sessions. For a session from a recurring session you are asked which sessions the change reaches.',
   },
   tags: {
     title: 'Tags',
@@ -35,6 +35,16 @@ export const APPOINTMENTS_HELP = {
     title: 'Status',
     body: 'What happened with the session, from Clockify’s Session Status field. Completed is the default: upcoming sessions with it or left blank show as Scheduled, and past ones show as Completed.',
     note: 'Older sessions logged with tags before this field was added may show “–”. Changing a status only updates billing or the service when the cancellation policy is turned on in Settings; tags and times never change.',
+  },
+  sessionType: {
+    title: 'Session type',
+    body: 'Recurring: a weekly session, from the client’s recurring sessions. One-time: just for that day; add a note to say why. Coverage: a therapist standing in for someone else that day. The app fills it in, and it’s saved in Clockify.',
+    note: 'A session that belongs to a recurring session gets its type by itself: Recurring, or Coverage when someone else has it that day. To make a session repeat every week, use Add to recurring sessions.',
+  },
+  coveringFor: {
+    title: 'Covering for',
+    body: 'Whose session it was. Leave it as Not known if you aren’t sure. Kept in VitalHIS only.',
+    note: 'It’s suggested from the client’s recurring sessions when there is one at that time.',
   },
   statusEdit: {
     title: 'Status',
@@ -64,6 +74,7 @@ export const APPOINTMENTS_HELP = {
   service: {
     title: 'Service',
     body: 'The kind of session, from the client’s services in Clockify. Required, because Clockify won’t accept a session without one.',
+    note: 'Only the services on the client’s profile that the therapist offers are listed. Type to search, or press “Show all services” at the bottom of the list for the rest.',
   },
   therapistAssistant: {
     title: 'Therapist assistant',
@@ -76,18 +87,23 @@ export const APPOINTMENTS_HELP = {
     note: 'Warning only. Book a therapist assistant session for the same client covering the same time to clear it.',
   },
   recurring: {
-    title: 'Recurring series',
-    body: 'The repeat symbol after a client’s name means the session is one of a weekly series: booked with “Repeats weekly”, or made from the client’s standing session.',
-    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, or all events of the series. Sessions that already happened are never changed that way.',
+    title: 'Repeats every week',
+    body: 'The repeat symbol after a client’s name means the session repeats every week: it is part of the client’s recurring session.',
+    note: 'When you edit or delete it, you’re asked whether the change is for this event, this and following events, all events, or the dates you select. Sessions that already happened are never changed that way.',
+  },
+  addStanding: {
+    title: 'Add to recurring sessions',
+    body: 'Makes this appointment repeat every week as one of the client’s recurring sessions. You see what will happen and confirm first.',
+    note: 'Appointments already booked at the same weekly time join it. The weekly job books the weeks after that.',
   },
   repeatDays: {
     title: 'Repeats weekly: days',
-    body: 'The days of the week the series is booked on, starting from the date above. Every session is listed below before you book, and any one can be left out, for example a holiday.',
-    note: 'Weekly only, up to 104 sessions and never more than two years ahead.',
+    body: 'Each day becomes a recurring session for the client, from the date above. The first weeks are listed below and booked now; any one can be left out, for example a holiday.',
+    note: 'Make sessions ahead books the later weeks. The client must have the service on their profile.',
   },
   repeatEnds: {
     title: 'How the series ends',
-    body: 'End the series after a set number of sessions, or on a last day. The list below shows exactly which sessions will be booked.',
+    body: 'Keep going until someone ends the recurring session, or stop after a set number of sessions or on a last day.',
   },
   sessionList: {
     title: 'Sessions to book',
@@ -143,6 +159,11 @@ export const APPOINTMENTS_HELP = {
     title: 'Warnings',
     body: 'Problems found with this session right now, such as time off, a double booking or a closed day. Fix the cause or change the session and the warning goes away.',
     note: 'Checked every time the session is opened, the same way draft sessions are. Warnings never stop a save.',
+  },
+  upcomingWarnings: {
+    title: 'Upcoming appointment warnings',
+    body: 'This person’s coming appointments that have a problem to look at, such as time off, a double booking or a time outside the hours. Click one to see its details, or Edit to change it. It leaves the list once the problem is gone.',
+    note: 'Which checks are on, and how many weeks ahead this looks, is in Settings → Scheduling rules.',
   },
   hasWarnings: {
     title: 'Has warnings',

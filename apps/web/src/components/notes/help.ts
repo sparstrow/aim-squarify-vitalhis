@@ -19,8 +19,22 @@ export const NOTES_HELP = {
   },
   notesPage: {
     title: 'Notes',
-    body: 'Every note across the records you can read — clients, staff, locations and services — newest first. Click any row to open that record.',
+    body: 'Every note across the records you can read — clients, staff, locations, services and appointments — newest first. Click any row to open that record.',
     note: 'You only see notes on record types your role has access to.',
+  },
+  addNote: {
+    title: 'Add a note',
+    body: 'Write a note on any record without leaving this page: choose the type, pick the record, then type the note.',
+    note: 'It also shows in the Notes section of that record, stamped with your name and the time.',
+  },
+  addType: {
+    title: 'Type',
+    body: 'What the note is about. Pick Appointment for one session only, or Client for something that applies to all of a client’s sessions.',
+    note: 'Only types your role can see are listed.',
+  },
+  addDate: {
+    title: 'Date',
+    body: 'The day of the appointment. The list below shows every appointment on that day, past or upcoming.',
   },
   search: {
     title: 'Search',
@@ -28,7 +42,7 @@ export const NOTES_HELP = {
   },
   recordType: {
     title: 'Record type',
-    body: 'Limit the list to notes on clients, staff, locations or services. Only types your role can read are shown.',
+    body: 'Limit the list to notes on clients, staff, locations, services or appointments. Only types your role can read are shown.',
   },
   status: {
     title: 'Status',

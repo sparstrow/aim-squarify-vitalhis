@@ -80,7 +80,7 @@ export function MadeSessionsDialog({ target, onFinished }: { target: MadeTarget 
           <DialogDescription>
             {del
               ? 'They are in Clockify already. Deleting them there can’t be undone.'
-              : 'The standing session only decides the weeks not made yet. Change them too so they match.'}
+              : 'The recurring session only decides the weeks not made yet. Change them too so they match.'}
           </DialogDescription>
         </DialogHeader>
         {list.isError && (

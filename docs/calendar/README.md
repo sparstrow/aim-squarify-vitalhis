@@ -35,7 +35,7 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
 
-**Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A legend sits above each screen.
+**Colours.** Session chips are coloured by the discipline of their service (see [disciplines](../disciplines/README.md)). Services with no discipline are grey. A running timer (no end yet) has a dashed border. A session that is part of a recurring session (or an older booked series) has the **repeat symbol** in its top right corner, on every screen and on the Schedule tabs of the client and staff profiles (left out of cards too narrow for it, where the hover text says it; phones' month view shows dots only); in the Agenda it follows the client's name (see [recurring-appointments](../recurring-appointments/README.md)). A legend sits above each screen.
 
 **Keyboard.** These work on all three screens:
 - **T** jumps to today.

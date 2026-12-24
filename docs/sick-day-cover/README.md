@@ -1,13 +1,15 @@
 # Sick-day cover
 
 ## Overview
-Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. It only looks: nothing is booked, moved or cancelled.
+Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the command palette, for `schedule.plan`). Pick a therapist who can't make it and a day (today to start) and see **every client session they have that day**, each with **who could take it**. By itself it only looks. A session marked **Therapist time off** with nothing decided has a **Decide** button, which books the cover or the new day, or records that the family declined ([sessions during time off](../therapist-time-off/README.md)).
 
 **Above the sessions:**
 - How many sessions need cover, and how many have nobody free.
 - The therapist's own time off recorded for the day, or a note that none is, with a link to their Time off tab (recording it keeps them off other people's lists).
 - **Also off:** the others with time off that day, approved or asked for.
-- How many cancelled sessions were left out, and how many of their standing sessions that weekday are neither booked nor drafted.
+- **Already covered:** their sessions that day somebody else already has ([coverage](../session-type/README.md) for them), and with whom. They aren't counted as to cover.
+- **Decided:** their sessions marked "Therapist time off" that are covered, moved, declined or cancelled by the clinic, and how.
+- How many cancelled sessions were left out, and how many of their recurring sessions that weekday are neither booked nor drafted.
 
 **The sessions listed:**
 - Client sessions in Clockify starting that day (clinic time), except cancelled ones (a tag starting "Cancel…", or a cancellation fee) and late pick-up fees.
@@ -16,6 +18,7 @@ Its own page, **Sick-day cover** (`/cover`, sidebar under Slot Finder and in the
 
 **Who can take it** is the [Slot Finder](../slot-finder/README.md) check for that day, time, service, location and client:
 - **Can take it:** offers the service, free then, inside their weekly hours and maximum, no time off, fits the location, not on the client's avoid list. Best first: the client's preferred therapists (preferred assistants for a Therapy Assistance session), those who already see the client, those under their weekly minimum, then the least booked.
+- Someone who covered this client in the last year shows **Covered them 3 times, last Dec 8**.
 - **Almost fits** (closed until opened): one kind of thing in the way, said in words.
 - Everyone else is only counted.
 
@@ -27,7 +30,7 @@ At most three of each are listed. They are suggestions: check with the therapist
 
 "Free" on the day differs from the Slot Finder, which looks at weeks ahead:
 - A **cancelled** session doesn't keep its therapist busy.
-- A **standing session** doesn't either when its client is away then or that day's session was cancelled.
+- A **recurring session** doesn't either when its client is away then or that day's session was cancelled.
 - A session in an **unpublished draft** does.
 - A slot **held for a proposal** doesn't: the proposal hasn't started.
 
@@ -51,12 +54,12 @@ Shared: `packages/shared/src/cover.ts`.
 | `POST /api/cover` | `schedule.plan` | `{ staffId, date }` → time off, others off, and each session with its candidates. Read-only. `404` for an unknown therapist. |
 
 ## Access & audit
-- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.
-- The therapist and day travel in the request body, never the URL.
+- `cover.viewed` for every look: entity = the therapist, metadata `{ date, sessions, clients, covered? }` (counts; clients named in a dyad suggestion are included). No names, times or reasons.
+- The therapist and day go to the server in the request body. The page can be opened with them (`/cover?staff=<id>&date=`), from **Find cover** on time off: a staff id and a day, no client data.
 - Time off is shown as who, which hours and whether it's approved: no kind or note.
 
 ## Notes
-- **Not built:** moving the session to the person picked. Clockify can't change who a time entry belongs to, so it would mean creating a new entry and deleting the old one.
+- Sessions that aren't marked as time off are still changed by hand.
 - Each session is checked on its own: the same free person can be listed for two sessions at once.
 - Room space and travel aren't checked.
 - A dyad suggestion looks one move deep: it doesn't chain further swaps.

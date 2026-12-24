@@ -9,6 +9,7 @@ import {
   NOTE_READ_PERMISSION,
   noteCreateSchema,
   noteInvalidateSchema,
+  noteRecordsQuerySchema,
   notesExportSchema,
   notesQuerySchema,
   countFilterConditions,
@@ -16,6 +17,7 @@ import {
   type Note,
   type NoteEntityType,
   type NoteFilterField,
+  type NoteRecordsResponse,
   type NoteSortKey,
   type NotesQueryResponse,
   type NotesResponse,
@@ -26,15 +28,15 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
-import { clinicToday } from '../lib/clinic-time.ts';
+import { clinicMidnight, clinicToday } from '../lib/clinic-time.ts';
 import { forbidden, HttpError } from '../lib/errors.ts';
 import { compileFilterTree, type SqlFieldMap } from '../lib/filter-sql.ts';
 import { buildWorkbook, dateTimeCell, sendXlsx, textCell, type XlsxColumn } from '../lib/xlsx.ts';
 
 /**
- * Append-only record notes on clients, staff, locations and services. Adding or viewing a record's
+ * Append-only record notes on clients, staff, locations, services and appointments. Adding or viewing a record's
  * notes needs read access to that kind of record; only the note's author or someone with
- * `users.manage` may mark one invalid. Notes on clients are PHI: every read and write is audited
+ * `users.manage` may mark one invalid. Notes on clients and appointments are PHI: every read and write is audited
  * with ids and counts only, never note text or search terms.
  */
 
@@ -48,6 +50,7 @@ const NOT_FOUND_MESSAGE: Record<NoteEntityType, string> = {
   staff: 'This staff member no longer exists. Reload the page.',
   location: 'This location no longer exists. Reload the page.',
   service: 'This service no longer exists. Reload the page.',
+  appointment: 'This appointment no longer exists. Reload the page.',
 };
 
 interface NoteRow {
@@ -79,9 +82,12 @@ const ENTITY_JOINS = `
   LEFT JOIN clients c ON n.entity_type = 'client' AND c.id = n.entity_id AND c.deleted_at IS NULL AND c.workspace_id = ANY($1::text[])
   LEFT JOIN staff st ON n.entity_type = 'staff' AND st.id = n.entity_id AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
   LEFT JOIN locations l ON n.entity_type = 'location' AND l.id = n.entity_id AND l.deleted_at IS NULL
-  LEFT JOIN services sv ON n.entity_type = 'service' AND sv.id = n.entity_id AND sv.workspace_id = ANY($1::text[])`;
+  LEFT JOIN services sv ON n.entity_type = 'service' AND sv.id = n.entity_id AND sv.workspace_id = ANY($1::text[])
+  LEFT JOIN clockify_time_entries e ON n.entity_type = 'appointment' AND e.id = n.entity_id AND e.workspace_id = ANY($1::text[])`;
 
-const ENTITY_NAME_SQL = 'coalesce(c.name, st.full_name, st.name, l.name, sv.name)';
+/** An appointment goes by its client. One deleted in Clockify still counts: its notes are part of the history. */
+const SESSION_NAME_SQL = `coalesce(nullif(btrim(e.project_name), ''), 'No client')`;
+const ENTITY_NAME_SQL = `coalesce(c.name, st.full_name, st.name, l.name, sv.name, CASE WHEN e.id IS NOT NULL THEN ${SESSION_NAME_SQL} END)`;
 
 function noteFieldMap(timeZone: string): SqlFieldMap<NoteFilterField> {
   return {
@@ -128,8 +134,43 @@ async function ensureEntityExists(q: DbClient, ws: readonly string[], entityType
         ? await q.query(`SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws])
         : entityType === 'location'
           ? await q.query(`SELECT 1 FROM locations WHERE id = $1 AND deleted_at IS NULL${suffix}`, [entityId])
-          : await q.query(`SELECT 1 FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws]);
+          : entityType === 'service'
+            ? await q.query(`SELECT 1 FROM services WHERE id = $1 AND workspace_id = ANY($2::text[])${suffix}`, [entityId, ws])
+            : await q.query(
+                `SELECT 1 FROM clockify_time_entries WHERE id = $1 AND deleted_in_source_at IS NULL AND workspace_id = ANY($2::text[])${suffix}`,
+                [entityId, ws],
+              );
   if (!rowCount) throw new HttpError(404, 'not_found', NOT_FOUND_MESSAGE[entityType]);
+}
+
+/** Every record of a kind the user can add a note to: names only. Appointments: one clinic day's. */
+async function loadRecords(db: Db, ws: readonly string[], entityType: NoteEntityType, date: string, timeZone: string): Promise<NoteRecordsResponse> {
+  if (entityType === 'appointment') {
+    const next = new Date(`${date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const { rows } = await db.query<{ id: string; name: string; start_at: Date; task_name: string | null; user_name: string | null }>(
+      `SELECT e.id, ${SESSION_NAME_SQL} AS name, e.start_at, e.task_name, e.user_name
+         FROM clockify_time_entries e
+        WHERE e.deleted_in_source_at IS NULL AND e.workspace_id = ANY($1::text[]) AND e.start_at >= $2 AND e.start_at < $3
+        ORDER BY e.start_at, lower(e.project_name), e.id`,
+      [ws, clinicMidnight(timeZone, date), clinicMidnight(timeZone, next.toISOString().slice(0, 10))],
+    );
+    return {
+      records: rows.map((r) => ({ id: r.id, name: r.name, session: { startAt: r.start_at.toISOString(), serviceName: r.task_name, staffName: r.user_name } })),
+    };
+  }
+  const { rows } =
+    entityType === 'location'
+      ? await db.query<{ id: string; name: string }>(`SELECT id, name FROM locations WHERE deleted_at IS NULL ORDER BY lower(name), id`)
+      : await db.query<{ id: string; name: string }>(
+          entityType === 'client'
+            ? `SELECT id, name FROM clients WHERE deleted_at IS NULL AND workspace_id = ANY($1::text[]) ORDER BY lower(name), id`
+            : entityType === 'staff'
+              ? `SELECT id, coalesce(full_name, name) AS name FROM staff WHERE deleted_at IS NULL AND workspace_id = ANY($1::text[]) ORDER BY lower(coalesce(full_name, name)), id`
+              : `SELECT id, name FROM services WHERE workspace_id = ANY($1::text[]) ORDER BY lower(name), id`,
+          [ws],
+        );
+  return { records: rows.map((r) => ({ ...r, session: null })) };
 }
 
 async function loadNotes(q: DbClient, entityType: NoteEntityType, entityId: string, actor: Actor): Promise<NotesResponse> {
@@ -145,11 +186,18 @@ async function loadNotes(q: DbClient, entityType: NoteEntityType, entityId: stri
   return { notes: rows.map((r) => toNote(r, actor)) };
 }
 
-type NoteWithEntityRow = NoteRow & { entity_name: string };
+type NoteWithEntityRow = NoteRow & {
+  entity_name: string;
+  session_start: Date | null;
+  session_service: string | null;
+  session_staff: string | null;
+  session_deleted: boolean;
+};
 
 const NOTES_EXPORT_COLUMNS = [
   'record',
   'type',
+  'session',
   'note',
   'addedBy',
   'createdAt',
@@ -163,6 +211,7 @@ function notesExportColumns(timeZone: string): XlsxColumn<NoteWithEntityRow>[] {
   return [
     { header: 'Record', width: 26, cell: (r) => textCell(r.entity_name) },
     { header: 'Type', width: 12, cell: (r) => textCell(NOTE_ENTITY_LABELS[r.entity_type]) },
+    { header: 'Appointment time', width: 18, cell: (r) => dateTimeCell(r.session_start, timeZone) },
     { header: 'Note', width: 50, cell: (r) => textCell(r.body) },
     { header: 'Added by', width: 22, cell: (r) => textCell(r.author_name) },
     { header: 'Date & time', width: 18, cell: (r) => dateTimeCell(r.created_at, timeZone) },
@@ -206,7 +255,9 @@ async function queryNoteRows(
   const order = q.sort ? `${SORT_SQL[q.sort.key]} ${q.sort.dir === 'asc' ? 'ASC' : 'DESC'}, ` : '';
   params.push(limit);
   const { rows } = await db.query<NoteWithEntityRow>(
-    `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name
+    `SELECT ${NOTE_COLUMNS}, ${ENTITY_NAME_SQL} AS entity_name,
+            e.start_at AS session_start, e.task_name AS session_service, e.user_name AS session_staff,
+            e.deleted_in_source_at IS NOT NULL AS session_deleted
        FROM notes n
        JOIN users a ON a.id = n.author_user_id
        LEFT JOIN users inv ON inv.id = n.invalidated_by
@@ -226,6 +277,20 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
   // and never collides in Fastify's router with POST /api/notes/:noteId/invalidate.
   for (const entityType of NOTE_ENTITY_TYPES) {
     const read = requirePermission(db, NOTE_READ_PERMISSION[entityType]);
+
+    // For "Add note" on the Notes page. The date isn't PHI, so it may sit in the URL.
+    app.get(`/api/notes/records/${entityType}`, { preHandler: read }, async (req) => {
+      const { date } = noteRecordsQuerySchema.parse(req.query);
+      const body = await loadRecords(db, ws, entityType, date ?? clinicToday(config.timeZone), config.timeZone);
+      await writeAudit(db, {
+        ...auditContext(req),
+        action: 'notes.records_viewed',
+        outcome: 'success',
+        entityType,
+        metadata: { count: body.records.length },
+      });
+      return body;
+    });
 
     app.get(`/api/notes/${entityType}/:entityId`, { preHandler: read }, async (req) => {
       const { entityId } = entityIdParams.parse(req.params);
@@ -341,7 +406,17 @@ export async function notesRoutes(app: FastifyInstance, { config, db }: { config
         [ws, readableTypes],
       ),
     ]);
-    const notes = noteRows.map((r) => ({ ...toNote(r, user), entity: { type: r.entity_type, id: r.entity_id, name: r.entity_name } }));
+    const notes = noteRows.map((r) => ({
+      ...toNote(r, user),
+      entity: {
+        type: r.entity_type,
+        id: r.entity_id,
+        name: r.entity_name,
+        session: r.session_start
+          ? { startAt: r.session_start.toISOString(), serviceName: r.session_service, staffName: r.session_staff, deleted: r.session_deleted }
+          : null,
+      },
+    }));
 
     await writeAudit(db, {
       ...auditContext(req),

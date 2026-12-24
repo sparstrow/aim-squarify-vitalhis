@@ -221,6 +221,11 @@ describe('schedule proposals: propose, reply, versions', () => {
       (await req('POST', '/api/staff-availability/check-many', h.scheduler!, { staffId: mon.staffId, projectId, sessions })).json().results[0].onHold;
     expect(await check('p2')).toBe(true);
     expect(await check('p1')).toBe(false);
+    // A group program account can take another client then, so nothing is held on it.
+    await t.db.query(`UPDATE clinic_settings SET group_staff_ids = ARRAY[$1::uuid]`, [mon.staffId]);
+    expect(await check('p2')).toBe(false);
+    expect((await find(other)).candidates.find((c) => c.staffId === mon.staffId)!.problems).toEqual([]);
+    await t.db.query(`UPDATE clinic_settings SET group_staff_ids = '{}'`);
   });
 
   it('records changes requested: the note stays out of the audit log, the hold ends', async () => {

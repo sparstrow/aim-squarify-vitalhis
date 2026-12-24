@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { SERIES_KINDS } from './appointments.ts';
 import { CARE_STATUSES } from './clients.ts';
+import { sessionTypeFields } from './session-type.ts';
+import { timeOffFields } from './time-off-sessions.ts';
 import { closedDaySchema } from './holidays.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
 import { clientAwaySchema } from './schedule.ts';
@@ -65,6 +68,13 @@ export const calendarSessionSchema = z.object({
   excluded: z.boolean().optional(),
   /** The gender rule keeps the therapist and client apart (shown to those who may see both lists). */
   genderRule: z.boolean().optional(),
+  /** Part of a standing session or a booked series: the repeat symbol (left out when it isn't). */
+  recurring: z.enum(SERIES_KINDS).optional(),
+  /** Standing, One-time or Coverage, and who is covered (left out when not set). */
+  type: sessionTypeFields.type,
+  coveringFor: sessionTypeFields.coveringFor,
+  /** Marked as the therapist's time off, and what was decided; or booked in such a session's place. */
+  ...timeOffFields,
   /** Set in the browser only: a draft session (scheduling assistant), not in Clockify yet. */
   draft: z.boolean().optional(),
   /** Draft sessions only: why it needs a look, as text (set in the browser). */

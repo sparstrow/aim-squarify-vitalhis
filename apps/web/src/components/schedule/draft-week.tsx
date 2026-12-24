@@ -18,6 +18,9 @@ import {
   type DraftScope,
   sessionSetting,
   settingMismatch,
+  isFeeService,
+  notOffered,
+  notOfferedText,
   type DraftSession,
   type NameRules,
   type DraftWarning,
@@ -44,7 +47,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox } from '@/components/appointment-panel';
-import { narrowToService } from '@/lib/service-therapists';
+import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { useAgreedScheduleQuery } from '@/components/schedule/agreed-schedule';
 import { ErrorState } from '@/components/states';
@@ -85,7 +88,7 @@ export function draftWarningText(w: DraftWarning): string {
     case 'keep_therapist':
       return keepTherapistText(w.names);
     case 'tell_family':
-      return 'Moved from its standing session: tell the family first';
+      return 'Moved from its recurring session: tell the family first';
     case 'sibling_apart':
     case 'not_stacked':
     case 'split_days':
@@ -115,12 +118,20 @@ export function draftWarningText(w: DraftWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'service_not_offered':
+      return notOfferedText(w);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
       return GENDER_RULE_TEXT;
     case 'outside_availability':
       return OUTSIDE_AVAILABILITY_TEXT;
+    case 'coverage_again':
+      return 'Coverage again at the same time as last week: check it wasn’t copied';
+    case 'time_off_undecided':
+      return 'Therapist time off: decide who covers it';
+    case 'not_time_off':
+      return 'Marked as therapist time off, but they aren’t away then';
     case 'clinic_closed':
       return `Clinic closed: ${w.name}`;
     default:
@@ -469,7 +480,7 @@ export function DraftBar({
           <DialogHeader>
             <DialogTitle>Discard this draft?</DialogTitle>
             <DialogDescription>
-              The {weekLabel(weekStart)} draft and its {count(data?.sessions.length ?? 0, 'session', 'sessions')} are thrown away. Standing sessions and
+              The {weekLabel(weekStart)} draft and its {count(data?.sessions.length ?? 0, 'session', 'sessions')} are thrown away. Recurring sessions and
               Clockify aren’t changed.
             </DialogDescription>
           </DialogHeader>
@@ -494,7 +505,7 @@ export function DraftBar({
 }
 
 const SOURCE_TEXT: Record<DraftSource, string> = {
-  standing: 'Each client’s standing weekly sessions in effect that week.',
+  standing: 'Each client’s weekly recurring sessions in effect that week.',
   last_week: 'Last week’s client sessions in Clockify, a week later.',
   draft: 'The sessions of another draft week, on the same days and times.',
   empty: 'Start with nothing and add sessions by hand.',
@@ -510,12 +521,14 @@ function NewDraftDialog({ weekStart, wholeClinic, onClose }: { weekStart: string
   const create = useMutation({
     mutationFn: () => api<DraftWeek>('/schedule/weeks', { method: 'POST', body: { weekStart, source, ...(source === 'draft' ? { copyFrom } : {}) } }),
     onSuccess: (next) => {
-      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined });
+      queryClient.setQueryData(draftWeekKey(weekStart), { ...next, linked: undefined, away: undefined, closed: undefined, oneOff: undefined, givenBack: undefined });
       void queryClient.invalidateQueries({ queryKey: ['draft-weeks'] });
       const linked = next.linked ? ` · ${count(next.linked, 'already in Clockify', 'already in Clockify')}` : '';
       const away = next.away ? ` · ${count(next.away, 'left out: client away or service paused', 'left out: client away or service paused')}` : '';
       const closed = next.closed ? ` · ${count(next.closed, 'left out: the clinic is closed', 'left out: the clinic is closed')}` : '';
-      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}`);
+      const oneOff = next.oneOff ? ` · ${count(next.oneOff, 'left out: only for that day', 'left out: only for that day')}` : '';
+      const back = next.givenBack ? ` · ${count(next.givenBack, 'cover given back to its therapist', 'covers given back to their therapists')}` : '';
+      toast.success(`Draft started: ${count(next.sessions.length, 'session', 'sessions')}${linked}${away}${closed}${oneOff}${back}`);
       onClose();
     },
   });
@@ -584,7 +597,7 @@ function NewDraftDialog({ weekStart, wholeClinic, onClose }: { weekStart: string
               )}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Sessions already in Clockify that week (same client, therapist, service and start) aren’t drafted again.</p>
+          <p className="text-xs text-muted-foreground">Sessions already in Clockify that week (same client, therapist, service and start) aren’t drafted again.{source !== 'standing' && source !== 'empty' && ' One-time sessions are left out, and coverage goes back to the therapist who was covered.'}</p>
           {create.isError && (
             <p className="text-sm text-destructive" role="alert">
               {create.error.message}
@@ -675,7 +688,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
     : [];
   const staff = data
     ? s && !data.staff.some((x) => x.id === s.staffId)
-      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [] }]
+      ? [...data.staff, { id: s.staffId, name: s.staffName, bookingStatus: 'open' as const, workSettings: [], serviceIds: [], serviceDates: [] }]
       : data.staff
     : [];
   const lengths = [
@@ -684,6 +697,13 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
 
   // Where they work, checked as the form changes (the saved session's warnings say it again once saved).
   const liveSetting = settingMismatch(sessionSetting(services.find((x) => x.id === serviceId)?.name, [], rules), staff.find((x) => x.id === staffId)?.workSettings);
+  // The same for the services they offer on that day.
+  const therapist = staff.find((x) => x.id === staffId);
+  const liveOffer =
+    serviceId && therapist?.serviceIds.length && !isFeeService(services.find((x) => x.id === serviceId)?.name ?? '', rules)
+      ? notOffered(therapist.serviceIds.map((id) => therapist.serviceDates.find((d) => d.serviceId === id) ?? { serviceId: id, startsOn: null, endsOn: null }), serviceId, date)
+      : null;
+  const showOffer = liveOffer && !s?.warnings.some((w) => w.kind === 'service_not_offered' && serviceId === s.serviceId && staffId === s.staffId && date === s.date);
   const showSetting = liveSetting && !s?.warnings.some((w) => w.kind === 'wrong_setting' && w.setting === liveSetting && serviceId === s.serviceId && staffId === s.staffId);
 
   const fields = { serviceId, staffId, date, start, minutes: Number(minutes), location: location.trim() || null, room: room.trim() || null };
@@ -705,11 +725,11 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
       s
         ? api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s.id}`, { method: 'PUT', body: { ...fields, scope } satisfies DraftSessionUpdate })
         : api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions`, { method: 'POST', body: { clientId, ...fields } satisfies DraftSessionCreate }),
-    onSuccess: (next) => done(next, s ? (scope === 'from_now' ? 'Saved, and the standing session changed from now on' : 'Saved for this week') : 'Draft session added'),
+    onSuccess: (next) => done(next, s ? (scope === 'from_now' ? 'Saved, and the recurring session changed from now on' : 'Saved for this week') : 'Draft session added'),
   });
   const remove = useMutation({
     mutationFn: () => api<DraftWeek>(`/schedule/weeks/${weekStart}/sessions/${s!.id}?scope=${scope}`, { method: 'DELETE' }),
-    onSuccess: (next) => done(next, scope === 'from_now' ? 'Removed, and the standing session stopped from now on' : 'Removed from this week'),
+    onSuccess: (next) => done(next, scope === 'from_now' ? 'Removed, and the recurring session stopped from now on' : 'Removed from this week'),
   });
   const busy = save.isPending || remove.isPending;
   const onSubmit = (e: FormEvent) => {
@@ -783,25 +803,19 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
           <>
             <div className="space-y-2">
               <Label htmlFor={`${ids}-service`}>Service</Label>
-              <Select
+              <Combobox
+                id={`${ids}-service`}
                 value={serviceId}
-                onValueChange={(id) => {
+                options={services}
+                narrow={narrowToTherapist(staff, staffId, date)}
+                placeholder={services.length ? 'Pick a service' : 'This client takes no services'}
+                searchPlaceholder="Search services…"
+                onChange={(id) => {
                   setServiceId(id);
                   const agreed = data.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= date) && g.startsOn <= date)?.sessionMinutes;
                   if (!s && agreed) setMinutes(String(agreed));
                 }}
-              >
-                <SelectTrigger id={`${ids}-service`} className="w-full">
-                  <SelectValue placeholder={services.length ? 'Pick a service' : 'This client takes no services'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {services.map((x) => (
-                    <SelectItem key={x.id} value={x.id}>
-                      {x.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             </div>
 
             <div className="space-y-2">
@@ -812,7 +826,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
               <Combobox
                 id={`${ids}-staff`}
                 value={staffId}
-                narrow={narrowToService(staff, [serviceId])}
+                narrow={narrowToService(staff, [serviceId], date)}
                 options={staff
                   .filter((x) => x.bookingStatus !== 'not_bookable')
                   .map((x) => ({
@@ -840,6 +854,12 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                 <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
                   <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
                   {wrongSettingText(liveSetting)}
+                </p>
+              )}
+              {showOffer && (
+                <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+                  <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+                  {notOfferedText(liveOffer)}
                 </p>
               )}
             </div>
@@ -932,10 +952,10 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
                         <span className="block font-medium">{v === 'week' ? 'Just this week' : 'From now on'}</span>
                         <span className="block text-xs text-muted-foreground">
                           {v === 'week'
-                            ? 'Only this draft changes. The standing session stays as it is.'
+                            ? 'Only this draft changes. The recurring session stays as it is.'
                             : off
-                              ? 'Not made from a standing session, so there is nothing to change from now on.'
-                              : `Also changes the client’s standing session from ${dayLabel(s.date)} on.`}
+                              ? 'Not made from a recurring session, so there is nothing to change from now on.'
+                              : `Also changes the client’s recurring session from ${dayLabel(s.date)} on.`}
                         </span>
                       </span>
                     </label>
@@ -963,7 +983,7 @@ function DraftSessionForm({ weekStart, state, clients, onDone }: { weekStart: st
             className="text-destructive hover:text-destructive"
             disabled={busy}
             onClick={() => {
-              if (scope === 'from_now' && !window.confirm(`Also stop ${s.clientName}’s standing session from ${dayLabel(s.date)} on?`)) return;
+              if (scope === 'from_now' && !window.confirm(`Also stop ${s.clientName}’s recurring session from ${dayLabel(s.date)} on?`)) return;
               remove.mutate();
             }}
           >

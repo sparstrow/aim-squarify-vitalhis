@@ -34,10 +34,11 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 
 | Tab | Shows | Who |
 |---|---|---|
-| Overview | Sessions today, sessions this week, services offered, available hours per week (the schedule in effect today); notes; upcoming time off (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
+| Overview | [Upcoming appointment warnings](../appointments/README.md) (`schedule.plan`); sessions today, sessions this week, services offered, available hours per week (the schedule in effect today); notes; upcoming time off (the sessions themselves are on the Schedule tab) | Session parts need `appointments.read` |
 | Schedule | Their **actual sessions**, with the Calendar's Day / Week / Month / Agenda views, search, filters and the appointment pane (same keys: D/W/M/A, T, ←/→, /). Day view is one column. With `schedule.plan`, a **Draft** switch adds their [draft sessions](../scheduling-assistant/README.md). | `appointments.read` (or `read_own`, which only ever shows their own) |
 | Availability | When they **can** work: dated schedules of weekly hours per location, on a 06:00–21:00 timeline (wider if hours fall outside) | Read: `staff.read`. Change: `staff.edit` |
-| Services | Services offered, with the same picker, review list and legend as the side pane. Saved with **Save services** | Read: `staff.read`. Change: `staff.edit` |
+| Services | [Services offered](../service-dates/README.md), each with an optional first and last day; the same list, review and legend as the side pane. **Save services** lists the sessions it would leave out first | Read: `staff.read`. Change: `staff.edit` |
+| Clients | The clients they're listed for, per service, and **Switch clients** ([caseload](../caseload/README.md)) | `schedule.plan` |
 | Time off | Waiting for approval (with Approve / Decline for the scheduling team), now and upcoming, then past and declined: type, dates, days, note | Read: `staff.read`. Change: `staff.edit`. Decide: `time_off.approve` |
 | Access | The Access section: invite, role, turning the account off | `users.manage` only |
 
@@ -52,7 +53,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
   - **Edit dates** and **Delete schedule** act on the selected one. Delete asks first.
   - With unsaved hours, switching schedules is disabled until you save or discard.
 - **Staff page and profile header badge** (active staff only):
-  - "Hours end Dec 31": the schedules run out within 21 days with nothing after (back-to-back schedules count as one stretch).
+  - "Hours end Dec 31": the schedules run out within 21 days (setting **Hours end soon**) with nothing after (back-to-back schedules count as one stretch).
   - "No hours after Nov 30": the last schedule has ended and none covers today.
   - "No hours until Jan 5": none covers today, but one starts later.
   - "Hours start Jan 5": the first schedule hasn't started yet.
@@ -60,10 +61,12 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 - **Cards:** one per location, plus "Any location" for hours not tied to one. Each card shows hours per week, a **Make primary** button (with more than one location) and a remove button.
 - **Editing a day:** click a day's track. Enter one or more time ranges on 15-minute steps, and optionally copy them to other days ("Same hours on", or **Weekdays**).
 - **Overlaps:** hours can't overlap on the same day, even at different locations, because one person can't be in two places. The dialog says which hours clash, and the server checks again.
+- **Sessions outside the new hours:** before hours or a schedule's dates are saved, a pop-up lists the recurring, booked and draft sessions still to come that fitted before and won't after, with booked ones today or tomorrow called out. **Save anyway** saves; **Go back** keeps the draft. Saving is never refused for it, and nothing is moved or cancelled. The save counts them again and says how many. They're then flagged in **Upcoming appointment warnings** (booked) and on the **recurring sessions** (now, or "from Jan 5" when the hours change later). Sessions already outside aren't listed again; checks switched off in Settings don't count.
 - **Saving:** changes are a draft. **Save availability** stores the selected schedule's hours at once (replace-all for that schedule) and **Discard** drops it. Closing the tab with unsaved changes asks first.
 - **Add location:** choose from the locations seen on Clockify sessions in the last year (the session location field), or "Any location". It then opens Monday's hours.
 - **Location is checked:** a session at a location their hours that day don't name (when the hours name one) is flagged "Works at Brampton then" in the booking list, the session form and the calendars' red outline. "Any location" hours match everywhere. Booking fills Location from where their hours put them, else the primary location.
 - **Primary location:** one per person, across schedules. The first named location given hours becomes primary. The primary must have hours in some schedule; deleting the last hours there clears it.
+- **Preferred location:** hours at "Any location" have a **Prefers** picker (or *No preference*). It is the same primary location, so it can then be any location seen on sessions in the last year. Booking fills it in; sessions elsewhere aren't flagged. The header shows "Any location, prefers Mississauga".
 - **States:**
   - Empty: "No availability set", with **Add hours** for editors. Saving then creates an ongoing schedule.
   - A schedule with no hours: "No hours in this schedule".
@@ -80,7 +83,7 @@ It also sets who is starting, leaving or can be booked (scheduling plan, step 3)
 - **States:** empty, loading, error.
 
 ## Data model (`apps/api/migrations/0016_staff_profile.sql`)
-- `staff.primary_location`: text, nullable.
+- `staff.primary_location`: text, nullable. Kept while they have hours there or at any location (`dropUnusedPrimary`).
 - `staff_availability`: `staff_id`, `location` (null = any), `weekday` (ISO 1 = Monday … 7 = Sunday), `start_time`, `end_time`, `created_by`, timestamps.
   - A schedule template, not PHI.
   - Saving replaces all of a member's rows in one transaction.
@@ -99,9 +102,11 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 | GET | `/api/staff/:id` | `staff.read` | One `StaffMember` (same shape as the list, which now carries `hoursSchedules: [{ startsOn, endsOn }]` for the badge). 404 if unknown. |
 | PUT | `/api/staff/:id/details` | `staff.edit` | Body `{ jobTitle, clinicStartOn, careerStart: { year, month } \| null, lastDay?, bookingStatus?, statusNote? }` (the last three are kept when left out). 400 when the last day is before they joined. Returns the `StaffMember` (now with `lastDay`, `bookingStatus`, `statusNote`). |
 | PUT | `/api/staff/:id/details` | `staff.edit` | Also takes `fullName` (string or null; kept when left out); `changed` includes `fullName`. `StaffMember.fullName` is returned everywhere staff are listed. |
-| PUT | `/api/staff/:id/week-hours` | `staff.edit` | Body `{ minWeekHours, maxWeekHours }`, each a number of hours (half hours, 0–80) or null for no limit; min ≤ max, max > 0, else 400. Audited as `staff.details_updated` with `{ changed: ['weekHours'] }` (nothing when unchanged). Returns the `StaffMember` (with `minWeekHours`, `maxWeekHours`). |
+| PUT | `/api/staff/:id/booking-status` | `staff.edit` or `staff.scheduling` (the assistant) | Body `{ bookingStatus }`. The status alone; the profile's form saves it with the other details. `409 inactive` for someone inactive. Audited as `staff.details_updated` with `{ changed: ['bookingStatus'] }`. |
+| PUT | `/api/staff/:id/week-hours` | `staff.edit` or `staff.scheduling` | Body `{ minWeekHours, maxWeekHours }`, each a number of hours (half hours, 0–80) or null for no limit; min ≤ max, max > 0, else 400. Audited as `staff.details_updated` with `{ changed: ['weekHours'] }` (nothing when unchanged). Returns the `StaffMember` (with `minWeekHours`, `maxWeekHours`). |
 | GET | `/api/staff/:id/availability` | `staff.read` | `{ schedules: [{ id, label, startsOn, endsOn, blocks }], primaryLocation, knownLocations }`, earliest first. |
-| POST | `/api/staff/:id/availability/schedules` | `staff.edit` | Body `{ label, startsOn, endsOn, blocks, primaryLocation }`. Adds a schedule; returns the availability. 400 on overlapping hours, end before start, or a primary location without hours; 409 when the dates overlap another schedule. Up to 20 per person. |
+| POST | `/api/staff/:id/availability/schedules` | `staff.edit` | Body `{ label, startsOn, endsOn, blocks, primaryLocation }`. Adds a schedule; returns the availability. 400 on overlapping hours, end before start, or a primary location without hours there or at any location; 409 when the dates overlap another schedule. Up to 20 per person. The answer also has `outside: { booked, drafts, standing }`: sessions the save left outside the hours. |
+| POST, PUT | the same two, with `?preview=true` | `staff.edit` | Same body and checks, nothing saved. Returns `{ booked, drafts, standing, sessions }`: the counts, and up to 100 sessions (day, times, client, service, location, `problem`). Booked ones are listed with `appointments.read`, drafts and standing with `schedule.plan`; the counts cover all. |
 | PUT | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Same body. Replaces that schedule's dates and hours. 404 if unknown. |
 | DELETE | `/api/staff/:id/availability/schedules/:scheduleId` | `staff.edit` | Deletes it and its hours; returns the availability. |
 | GET | `/api/staff/:id/time-off` | `staff.read` | `{ timeOff }`, newest start first. |
@@ -112,7 +117,8 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 
 ## Access & audit
 - Audited, with ids and counts only:
-  - `staff.availability_schedule_added` and `staff.availability_updated` `{ scheduleId, blocks, locations, minutesPerWeek }`.
+  - `staff.availability_schedule_added` and `staff.availability_updated` `{ scheduleId, blocks, locations, minutesPerWeek, outside }`.
+  - `staff.availability_previewed` `{ scheduleId?, booked, drafts, standing, listed }`: the preview shows client names, so it is audited, with counts only.
   - `staff.availability_schedule_deleted` `{ scheduleId, blocks }`.
   - `staff.time_off_created` `{ timeOffId, kind, days, timeBlocks }`.
   - `staff.time_off_updated` `{ timeOffId, changed }` (`times` when the time blocks change).
@@ -121,7 +127,7 @@ Shared schemas: `packages/shared/src/staff-profile.ts`.
 - Session reads on the profile go through `calendar.viewed`, which records `staffId`, because client names are PHI.
 - Availability and time off are workforce data, not PHI.
 - The staff id in the URL is not PHI. Client ids are never put in URLs.
-- Tests: `apps/api/test/staff-profile.test.ts`, `apps/api/test/hours-coverage.test.ts` (which schedule applies, the badge logic).
+- Tests: `apps/api/test/staff-profile.test.ts`, `apps/api/test/hours-coverage.test.ts` (which schedule applies, the badge logic), `apps/api/test/hours-outside.test.ts` (sessions outside new hours, in the preview and both warnings lists; preferred location).
 
 ## Notes
 - Availability locations are the free-text values of Clockify's location field.

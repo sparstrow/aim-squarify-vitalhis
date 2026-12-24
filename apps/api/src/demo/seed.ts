@@ -12,6 +12,7 @@ import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { migrate } from '../db/migrate.ts';
 import { createUser } from '../users/create.ts';
+import { seedChat } from './chat.ts';
 import { DEMO_WORKSPACE, demoEnv } from './env.ts';
 
 const env = demoEnv();
@@ -63,10 +64,13 @@ const ownerId = await createUser(db, { email, name: 'Dev Owner', role: 'owner', 
   if (hash) await q(`UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING id`, [hash, ownerId]);
 }
 
+// A made-up second owner, for scripts and tools that take the screenshots. The demo database is local only.
+await createUser(db, { email: 'demo@example.test', name: 'Demo Manager', role: 'owner', password: 'demo-clinic-local' }, { userId: null, via: 'cli' });
+
 // ---------------------------------------------------------------- clinic
 await q(`INSERT INTO clockify_workspaces (id, name) VALUES ($1, 'Demo Clinic')`, [DEMO_WORKSPACE]);
-await q(`INSERT INTO clinic_settings (id, where_they_work, updated_by) VALUES (true, true, $1)
-         ON CONFLICT (id) DO UPDATE SET where_they_work = true`, [ownerId]);
+await q(`INSERT INTO clinic_settings (id, where_they_work, ai_chat, updated_by) VALUES (true, true, true, $1)
+         ON CONFLICT (id) DO UPDATE SET where_they_work = true, ai_chat = true`, [ownerId]);
 
 const disc: Record<string, string> = {};
 for (const name of ['ABA', 'Speech', 'OT'])
@@ -81,6 +85,7 @@ const SERVICES: [string, string | null, 'client' | 'internal', number][] = [
   ['Occupational Therapy - Clinic', 'OT', 'client', 15000],
   ['Assessment - OT', 'OT', 'client', 18000],
   ['Therapy Assistance', null, 'client', 4500],
+  ['Social Skills Group', 'ABA', 'client', 4000],
   ['Admin Hours', null, 'internal', 0],
 ];
 const svc: Record<string, string> = {};
@@ -153,6 +158,11 @@ const STAFF: StaffSeed[] = [
   { name: 'Front Desk', title: 'Office Coordinator', location: 'Main Clinic', services: ['Admin Hours'], settings: ['clinic'], hours: null, week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 3 },
   // Mornings only, so sick-day cover has one session with someone free and one without.
   { name: 'Tess Nolan', title: 'Behaviour Therapist', location: 'Main Clinic', services: ['ABA Direct - Clinic'], settings: ['clinic'], hours: [10, 20], week: clinicDays('08:30', '13:00', 'Main Clinic'), startedYearsAgo: 1 },
+  // Not a person: the shared account group program clients are booked under (Settings: Group program accounts).
+  { name: 'Group Programs', title: 'Shared account', location: 'Main Clinic', services: ['Social Skills Group'], settings: ['clinic'], hours: null, week: clinicDays('15:00', '18:00', 'Main Clinic', [1]), startedYearsAgo: 1 },
+  // Two more supervisors: one to hand clients to, and one who has left with clients still theirs.
+  { name: 'Marcus Bell', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic', 'online'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), startedYearsAgo: 2 },
+  { name: 'Dana Whitfield', title: 'Clinical Supervisor (BCBA)', location: 'Main Clinic', services: ['ABA Supervision'], settings: ['clinic'], hours: [20, 30], week: clinicDays('09:00', '17:00', 'Main Clinic'), lastDay: addDays(today, -4), startedYearsAgo: 4 },
 ];
 const staff: Record<string, { id: string; user: string }> = {};
 for (const [i, s] of STAFF.entries()) {
@@ -251,6 +261,10 @@ const STANDING: Standing[] = [
   ['MR', 'ABA Direct - Clinic', 'Alex Rivera', [1, 3], '13:00', 120, 'Main Clinic', 'Room 1'],
   // Fridays Mason shares Leo with Hana: a dyad.
   ['MR', 'ABA Direct - Clinic', 'Leo Martin', [5], '13:00', 120, 'Main Clinic', 'Room 2'],
+  // Mondays: three clients at once in the social skills group, under the shared account.
+  ['AT', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
+  ['KB', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
+  ['MR', 'Social Skills Group', 'Group Programs', [1], '16:00', 90, 'Main Clinic', 'Room 2'],
 ];
 const clientServices = new Set<string>();
 const addClientService = async (c: string, s: string) => {
@@ -258,6 +272,7 @@ const addClientService = async (c: string, s: string) => {
   clientServices.add(`${c}|${s}`);
   await q(`INSERT INTO client_services (client_id, service_id, created_by, source) VALUES ($1, $2, $3, 'user') RETURNING client_id AS id`, [C(c).id, svc[s], ownerId]);
 };
+await q(`UPDATE clinic_settings SET group_staff_ids = ARRAY[$1::uuid] WHERE id RETURNING id::text AS id`, [staff['Group Programs']!.id]);
 const startsOn = addDays(lastMonday, -56);
 for (const [c, s, st, days, start, minutes, l, room] of STANDING) {
   await addClientService(c, s);
@@ -312,7 +327,7 @@ await q(`INSERT INTO client_goals (client_id, service_id, unit, amount, session_
 
 // ---------------------------------------------------------------- sessions (what Clockify would hold)
 let entryNo = 0;
-async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null } = {}) {
+async function entry(c: string | null, service: string, st: string, date: string, start: string, minutes: number, l: string | null, room: string | null, opts: { tags?: string[]; billable?: boolean; status?: string | null; type?: 'Standing' | 'One-time' | 'Coverage'; covers?: string } = {}) {
   entryNo++;
   const s = staff[st]!;
   const cl = c ? C(c) : null;
@@ -336,14 +351,16 @@ async function entry(c: string | null, service: string, st: string, date: string
       { customFieldId: 'demo-location-field', value: l },
       { customFieldId: 'demo-room-field', value: room },
       ...(status ? [{ customFieldId: 'demo-status-field', value: status }] : []),
+      ...(opts.type ? [{ customFieldId: 'demo-type-field', value: opts.type }] : []),
     ],
   };
   await q(
     `INSERT INTO clockify_time_entries (workspace_id, clockify_id, clockify_user_id, user_name, clockify_project_id, project_name, clockify_task_id, task_name,
-       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo') RETURNING id`,
-    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw],
+       start_at, end_at, duration_seconds, billable, rate_cents, amount_cents, currency, tags, location, room, session_status, raw, source_hash, session_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'CAD', $15, $16, $17, $18, $19, 'demo', $20) RETURNING id`,
+    [DEMO_WORKSPACE, clockifyId, s.user, st, projectId, projectName, taskId, service, startAt, endAt, minutes * 60, billable, raw.rate, raw.amount, tags, l, room, status, raw, opts.type ?? null],
   );
+  if (opts.covers) await q(`INSERT INTO session_coverage (entry_id, covered_staff_id, created_by) SELECT id, $2, $3 FROM clockify_time_entries WHERE clockify_id = $1 RETURNING entry_id AS id`, [clockifyId, staff[opts.covers]!.id, ownerId]);
   return clockifyId;
 }
 // Last week and this week follow the standing plan, with a few real-life changes.
@@ -352,21 +369,29 @@ for (const monday of [lastMonday, thisMonday]) {
     for (const wd of days) {
       const date = dayOf(monday, wd);
       if (monday === thisMonday && c === 'KB' && wd === 4) {
-        await entry(c, s, st, date, start, minutes, l, room, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false });
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'Cancellation - More than 24hr Notice (Non-Billable)', billable: false, type: 'Standing' });
         continue;
       }
       if (monday === lastMonday && c === 'DB' && wd === 2) {
-        await entry(c, s, st, date, start, minutes, l, room, { status: 'No Show' });
+        await entry(c, s, st, date, start, minutes, l, room, { status: 'No Show', type: 'Standing' });
         continue;
       }
-      await entry(c, s, st, date, start, minutes, l, room);
+      // Alex was off last Thursday: Tess had Ben.
+      if (monday === lastMonday && c === 'BC' && s === 'ABA Direct - Clinic' && wd === 4) {
+        await entry(c, s, 'Tess Nolan', date, start, minutes, l, room, { type: 'Coverage', covers: 'Alex Rivera' });
+        continue;
+      }
+      await entry(c, s, st, date, start, minutes, l, room, { type: 'Standing' });
     }
   for (let wd = 1; wd <= 5; wd++) await entry(null, 'Admin Hours', 'Front Desk', dayOf(monday, wd), '09:00', 480, 'Main Clinic', null);
 }
 // A one-off assessment this week (still to be confirmed), and older sessions for a client who has since stopped.
-await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed' });
+await entry('LC', 'Assessment - OT', 'Sam Okafor', dayOf(thisMonday, 5), '14:00', 90, 'Main Clinic', 'Gym', { status: 'To Be Confirmed', type: 'One-time' });
 // Tess has covered for Ava before; the family asks for her first.
-await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1');
+await entry('AT', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, -7), 5), '09:00', 180, 'Main Clinic', 'Room 1', { type: 'Coverage', covers: 'Alex Rivera' });
+// Lily comes to Tess most weeks, and nobody has made it a standing session.
+await addClientService('LC', 'ABA Direct - Clinic');
+for (const n of [-14, -7, 0]) await entry('LC', 'ABA Direct - Clinic', 'Tess Nolan', dayOf(addDays(lastMonday, n + 7), 1), '11:15', 60, 'Main Clinic', 'Room 1');
 // Flags: Ava's family hears before a change, and only Alex or Tess may see her for ABA.
 await q(`UPDATE clients SET notice_before_change = true WHERE id = $1 RETURNING id`, [C('AT').id]);
 for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickly with her']] as const)
@@ -374,6 +399,12 @@ for (const [who, note] of [['Alex Rivera', null], ['Tess Nolan', 'Settles quickl
 // Jade has a different therapist for each service: Sam is kept for OT, and Jordan is preferred for speech.
 for (const [service, who, keep, note] of [['Occupational Therapy - Clinic', 'Sam Okafor', true, null], ['Speech Therapy - Clinic', 'Jordan Lee', false, 'Settles well with her']] as const)
   await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [C('JW').id, svc[service], staff[who]!.id, keep, note, ownerId]);
+// Each client's ABA Supervision has one supervisor, and only they do it. Dana has left: Kai and Mason need someone new.
+await addClientService('KB', 'ABA Supervision');
+await addClientService('MR', 'ABA Supervision');
+for (const [c, who] of [['AT', 'Priya Shah'], ['HI', 'Priya Shah'], ['KB', 'Dana Whitfield'], ['MR', 'Dana Whitfield']] as const)
+  await q(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, created_by) VALUES ($1, $2, $3, true, $4) RETURNING id`, [C(c).id, svc['ABA Supervision'], staff[who]!.id, ownerId]);
+await q(`UPDATE staff SET active = false, last_day_done = last_day WHERE id = $1 RETURNING id`, [staff['Dana Whitfield']!.id]);
 // Grouping: Jade and Liam are siblings; Jade's OT and speech belong on one day.
 await q(`UPDATE clients SET sibling_group = gen_random_uuid() WHERE id = $1 RETURNING id`, [C('JW').id]);
 await q(`UPDATE clients SET sibling_group = (SELECT sibling_group FROM clients WHERE id = $2) WHERE id = $1 RETURNING id`, [C('LW').id, C('JW').id]);
@@ -404,6 +435,44 @@ await timeOff('Alex Rivera', 'vacation', dayOf(nextMonday, 3), dayOf(nextMonday,
 await timeOff('Priya Shah', 'training', dayOf(thisMonday, 4), dayOf(thisMonday, 4), 'approved', 'Workshop', ['13:00', '17:00']);
 await timeOff('Jordan Lee', 'personal', dayOf(nextMonday, 5), dayOf(nextMonday, 5), 'pending', null);
 await timeOff('Sam Okafor', 'sick', dayOf(nextMonday, 2), dayOf(nextMonday, 2), 'pending', 'Appointment in the morning', ['09:00', '12:00']);
+// Grace is off the week after next: Omar already has Ella's Tuesday, and Thursday still needs someone.
+const graceWeek = addDays(nextMonday, 7);
+await timeOff('Grace Kim', 'vacation', dayOf(graceWeek, 2), dayOf(graceWeek, 4), 'approved', null);
+await entry('EF', 'ABA Direct - In home', 'Omar Haddad', dayOf(graceWeek, 2), '15:00', 120, null, null, { status: 'Scheduled', type: 'Coverage', covers: 'Grace Kim' });
+await entry('EF', 'ABA Direct - In home', 'Grace Kim', dayOf(graceWeek, 4), '15:00', 120, null, null, { status: 'Scheduled', type: 'Standing' });
+// Alex is off that Monday too, and it's mostly sorted out: one session still needs a decision.
+const alexOff = dayOf(graceWeek, 1);
+await timeOff('Alex Rivera', 'personal', alexOff, alexOff, 'approved', null);
+const offStatus = { status: 'Therapist time off', billable: false, type: 'Standing' } as const;
+const abaClinic = 'ABA Direct - Clinic';
+const mainRoom = ['Main Clinic', 'Room 1'] as const;
+const decided = async (original: string, action: 'cover' | 'move' | 'declined', replacement: string | null) =>
+  q(
+    `INSERT INTO session_time_off_decisions (entry_id, action, replacement_id, decided_by)
+     SELECT o.id, $2, r.id, $4 FROM clockify_time_entries o LEFT JOIN clockify_time_entries r ON r.clockify_id = $3 WHERE o.clockify_id = $1 RETURNING entry_id AS id`,
+    [original, action, replacement, ownerId],
+  );
+await entry('CN', abaClinic, 'Alex Rivera', alexOff, '13:00', 120, ...mainRoom, offStatus);
+await decided(
+  await entry('BC', abaClinic, 'Alex Rivera', alexOff, '11:15', 60, ...mainRoom, offStatus),
+  'cover',
+  await entry('BC', abaClinic, 'Tess Nolan', alexOff, '11:15', 60, ...mainRoom, { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(
+  await entry('KB', abaClinic, 'Alex Rivera', alexOff, '09:00', 120, ...mainRoom, offStatus),
+  'cover',
+  await entry('KB', abaClinic, 'Leo Martin', dayOf(graceWeek, 3), '10:00', 120, 'Main Clinic', 'Room 2', { type: 'Coverage', covers: 'Alex Rivera' }),
+);
+await decided(await entry('MR', abaClinic, 'Alex Rivera', alexOff, '15:15', 60, ...mainRoom, offStatus), 'declined', null);
+await decided(
+  await entry('HI', abaClinic, 'Alex Rivera', alexOff, '16:30', 60, ...mainRoom, offStatus),
+  'move',
+  await entry('HI', abaClinic, 'Alex Rivera', dayOf(graceWeek, 5), '15:00', 60, ...mainRoom, { type: 'One-time' }),
+);
+// Jordan asked for that Thursday, and two sessions are booked then: approving asks what to do with them.
+await timeOff('Jordan Lee', 'vacation', dayOf(graceWeek, 4), dayOf(graceWeek, 4), 'pending', null);
+await entry('FW', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '14:00', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
+await entry('BC', 'Speech Therapy - Clinic', 'Jordan Lee', dayOf(graceWeek, 4), '15:15', 60, 'West Clinic', 'Speech Room', { type: 'Standing' });
 // A sick call today, for "Also off" on sick-day cover.
 await timeOff('Jordan Lee', 'sick', today, today, 'approved', null);
 await q(`INSERT INTO client_time_off (client_id, starts_on, ends_on, reason, note, created_by, updated_by) VALUES ($1, $2, $3, 'vacation', 'Family holiday', $4, $4) RETURNING id`,
@@ -436,7 +505,7 @@ for (const r of standingRows) {
 await q(`UPDATE staff_availability_schedules SET locked_until = ends_on WHERE label = 'This term' RETURNING id`);
 await q(`UPDATE staff SET user_id = $1 WHERE id = $2 RETURNING id`, [ownerId, staff['Omar Haddad']!.id]);
 const omarFrom = addDays(nextMonday, 14);
-// Booked in one go with "Repeats weekly": one recurring series (the repeat symbol, docs/recurring-appointments).
+// Booked in one go before weekly bookings made standing sessions: an old series, which "Add to standing sessions" turns into one.
 const imSeries = String(await one(`SELECT gen_random_uuid() AS id`));
 for (let w = 2; w <= 5; w++)
   for (const wd of [1, 3]) {
@@ -502,8 +571,19 @@ for (const wd of [1, 2, 3, 4]) {
   }
 }
 
+// ---------------------------------------------------------------- a session for a service not offered
+// Tess takes one in-home session, which isn't on her services.
+const coverDay = dayOf(nextMonday, 2);
+await entry('EF', 'ABA Direct - In home', 'Tess Nolan', coverDay, '10:00', 120, null, null, { status: 'Scheduled', type: 'One-time' });
+await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id, details) VALUES ($1, 'service_not_offered', 'staff', $2, $3, $4) RETURNING id`, [
+  DEMO_WORKSPACE, staff['Tess Nolan']!.id, svc['ABA Direct - In home'], JSON.stringify({ sessions: 1, firstOn: coverDay, lastOn: coverDay }),
+]);
+
 // ---------------------------------------------------------------- a service to review
 await q(`INSERT INTO notifications (workspace_id, kind, subject_type, subject_id, service_id) VALUES ($1, 'service_review', 'client', $2, $3) RETURNING id`, [DEMO_WORKSPACE, C('OC').id, svc['Speech Therapy - Clinic']]);
+
+// ---------------------------------------------------------------- team chat
+await seedChat(db);
 
 await db.end();
 console.log(`Demo database ${dbName} is ready: ${Object.keys(staff).length} staff, ${CLIENTS.length} clients, ${entryNo} sessions. Week of ${thisMonday}.`);

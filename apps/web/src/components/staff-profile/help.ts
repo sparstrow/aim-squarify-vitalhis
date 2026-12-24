@@ -31,7 +31,7 @@ export const STAFF_HELP = {
   },
   hoursBadge: {
     title: 'Hours badge',
-    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. Add another schedule to clear it.',
+    body: 'Appears when the weekly hours on the Availability tab are running out or haven’t started: for example “Hours end Dec 31” or “No hours after Nov 30”. How soon it shows is in Settings → Scheduling rules. Add another schedule to clear it.',
     note: 'Only shown for active staff who have had hours set.',
   },
   clinicStart: {
@@ -127,11 +127,20 @@ export const STAFF_HELP = {
   },
   primaryLocation: {
     title: 'Primary location',
-    body: 'Their main place of work. When booking a session for them, the location is filled in from their hours that day, or from this one if the hours don’t say. A person has one primary location, and it must have hours.',
+    body: 'Their main place of work. When booking a session for them, the location is filled in from their hours that day, or from this one if the hours don’t say. A person has one primary location, and they must have hours there or at any location.',
   },
   anyLocation: {
     title: 'Any location',
     body: 'Hours that aren’t tied to one place. They match sessions at every location, so those sessions are never flagged for the wrong place.',
+  },
+  preferredLocation: {
+    title: 'Preferred location',
+    body: 'For someone who can work at any location but would rather be at one. Booking a session for them fills in this location. You can still book them at another one, without a warning.',
+  },
+  hoursOutside: {
+    title: 'Sessions outside these hours',
+    body: 'Sessions still to come that fit this person’s hours before, and won’t after you save. Saving changes only the hours. The sessions are listed under Upcoming appointment warnings, and recurring sessions show the warning in the client’s agreed schedule.',
+    note: 'Sessions that were already outside their hours aren’t listed again.',
   },
   oneLocationPerDay: {
     title: 'One location per day',
@@ -152,8 +161,22 @@ export const STAFF_HELP = {
   },
   services: {
     title: 'Services offered',
-    body: 'The client services this person provides. Pick them in the list and press Save services.',
-    note: 'Only people who can edit staff can change it.',
+    body: 'The client services this person provides, kept by hand. Pickers list only these, and a session for another service, or outside its dates, gets a warning. When a session is booked for one that isn’t here, a notification asks whether to add it or ignore it as a one-off.',
+    note: 'Only people who can edit staff can change it. The number under each one shows how much it’s used.',
+  },
+  serviceDates: {
+    title: 'First and last day',
+    body: 'When they offer this service, both days included. Leave one empty for no limit. Set a last day when they stop, rather than removing the service, so it stays here as Ended. Remove one only when it’s here by mistake.',
+  },
+  serviceHandOver: {
+    title: 'Clients who need someone else',
+    body: 'Clients with a recurring session with this person for a service they’re stopping, or who have only them for it. Switch hands them to another therapist from the day after. Clients they only covered aren’t listed.',
+    note: 'You can do it later from the Clients tab.',
+  },
+  servicesOutside: {
+    title: 'Sessions for a service they won’t offer then',
+    body: 'Sessions still to come for a service this person offers now, and won’t on that day after you save. Saving changes only their services. The sessions are listed under Upcoming appointment warnings, and recurring sessions show the warning in the client’s agreed schedule.',
+    note: 'Sessions already outside their services aren’t listed again.',
   },
   upcomingTimeOff: {
     title: 'Upcoming time off',
@@ -182,7 +205,7 @@ export const STAFF_HELP = {
   },
   bookedSessions: {
     title: 'Sessions booked then',
-    body: 'How many of this person’s sessions in Clockify fall during this time off (only inside the time blocks, for part of a day). Move or cancel them before approving. It’s a count only; open the calendar to see them.',
+    body: 'How many of this person’s sessions in Clockify fall during this time off (only inside the time blocks, for part of a day), and what was decided for them: “2 sessions to decide, 3 covered, 1 not covered”. Not covered means the family didn’t want cover, or the session was cancelled. Find cover lists who could take each one still to decide.',
     note: 'Not shown on declined time off.',
   },
   awayNow: {

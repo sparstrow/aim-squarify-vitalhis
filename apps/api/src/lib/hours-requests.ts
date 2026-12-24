@@ -1,5 +1,10 @@
-import type { HoursRequest } from '@vitalhis/shared';
+import { availabilityChecks, availabilityConflict, toMinutes, type AvailabilitySchedule, type HoursPreview, type HoursRequest } from '@vitalhis/shared';
+import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
+import { nextWeekday } from './agreed-schedule.ts';
+import { loadClinicSettings } from './clinic-settings.ts';
+import { localSpan } from './clinic-time.ts';
+import { byKindAndDate, clock, countOutside, plannedSessions } from './planned-sessions.ts';
 
 /**
  * New hours therapists send (scheduling plan step 9): schedules with status pending, approved or
@@ -82,4 +87,153 @@ export async function loadHoursRequests(q: DbClient, tz: string, where: string, 
     outsideSessions: r.outside_sessions,
     lockedUntil: r.locked_until,
   }));
+}
+
+/** PUT /api/staff/:id/availability/from-date. `warnings`: what no longer fits. */
+export interface ReplacedHours {
+  schedules: AvailabilitySchedule[];
+  warnings: string[];
+}
+
+export const addDays = (d: string, n: number) => {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+
+/** Approved schedules of these staff, with hours, earliest first. */
+export async function approvedSchedules(q: DbClient, staffIds: string[]): Promise<(AvailabilitySchedule & { staffId: string })[]> {
+  if (!staffIds.length) return [];
+  const { rows } = await q.query<{ id: string; staff_id: string; label: string | null; starts_on: string | null; ends_on: string | null; locked_until: string | null; blocks: AvailabilitySchedule['blocks'] }>(
+    `SELECT s.id, s.staff_id, s.label, to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
+            to_char(s.locked_until, 'YYYY-MM-DD') AS locked_until,
+            coalesce((SELECT json_agg(json_build_object('location', a.location, 'weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5))
+                                      ORDER BY a.location NULLS FIRST, a.weekday, a.start_time)
+                        FROM staff_availability a WHERE a.schedule_id = s.id), '[]'::json) AS blocks
+       FROM staff_availability_schedules s
+      WHERE s.staff_id = ANY($1::uuid[]) AND s.status = 'approved'
+      ORDER BY s.starts_on NULLS FIRST, s.created_at`,
+    [staffIds],
+  );
+  return rows.map((r) => ({ id: r.id, staffId: r.staff_id, label: r.label, startsOn: r.starts_on, endsOn: r.ends_on, lockedUntil: r.locked_until, blocks: r.blocks }));
+}
+
+/** The latest lock that hasn't ended on schedules overlapping [from, to]. */
+export const lockOn = (schedules: AvailabilitySchedule[], from: string, to: string | null) =>
+  schedules
+    .filter((s) => s.lockedUntil && s.lockedUntil >= from && (s.endsOn === null || s.endsOn >= from) && (to === null || s.startsOn === null || s.startsOn <= to))
+    .map((s) => s.lockedUntil!)
+    .sort()
+    .at(-1) ?? null;
+
+/**
+ * Make room for new hours on [S, E]: schedules before are cut short, ones inside are removed, one
+ * spanning it is split.
+ */
+export async function clearDates(tx: DbClient, staffId: string, S: string, E: string | null, userId: string) {
+  const changes = { shortened: 0, removed: 0, split: 0 };
+  const overlapping = (await approvedSchedules(tx, [staffId])).filter(
+    (o) => (o.endsOn === null || o.endsOn >= S) && (E === null || o.startsOn === null || o.startsOn <= E),
+  );
+  for (const o of overlapping) {
+    const before = o.startsOn === null || o.startsOn < S;
+    const after = E !== null && (o.endsOn === null || o.endsOn > E);
+    if (before && after) {
+      const { rows: copy } = await tx.query<{ id: string }>(
+        `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, locked_until, created_by)
+         SELECT staff_id, label, $2::date, ends_on, locked_until, $3 FROM staff_availability_schedules WHERE id = $1 RETURNING id`,
+        [o.id, addDays(E!, 1), userId],
+      );
+      await tx.query(
+        `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
+         SELECT staff_id, $2, location, weekday, start_time, end_time, $3 FROM staff_availability WHERE schedule_id = $1`,
+        [o.id, copy[0]!.id, userId],
+      );
+      await tx.query(`UPDATE staff_availability_schedules SET ends_on = $2::date WHERE id = $1`, [o.id, addDays(S, -1)]);
+      changes.split++;
+    } else if (before) {
+      await tx.query(`UPDATE staff_availability_schedules SET ends_on = $2::date WHERE id = $1`, [o.id, addDays(S, -1)]);
+      changes.shortened++;
+    } else if (after) {
+      await tx.query(`UPDATE staff_availability_schedules SET starts_on = $2::date WHERE id = $1`, [o.id, addDays(E!, 1)]);
+      changes.shortened++;
+    } else {
+      await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [o.id]);
+      await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [o.id]);
+      changes.removed++;
+    }
+  }
+  return changes;
+}
+
+export async function insertBlocks(tx: DbClient, staffId: string, scheduleId: string, blocks: AvailabilitySchedule['blocks'], userId: string) {
+  if (!blocks.length) return;
+  await tx.query(
+    `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
+     SELECT $1, $2, u.location, u.weekday, u.start_time::time, u.end_time::time, $3
+       FROM unnest($4::text[], $5::smallint[], $6::text[], $7::text[]) AS u(location, weekday, start_time, end_time)`,
+    [staffId, scheduleId, userId, blocks.map((b) => b.location), blocks.map((b) => b.weekday), blocks.map((b) => `${b.start}:00`), blocks.map((b) => `${b.end}:00`)],
+  );
+}
+
+/** The primary location only stays while they have hours there, or hours that aren't tied to a place. */
+export const dropUnusedPrimary = (tx: DbClient, staffId: string) =>
+  tx.query(
+    `UPDATE staff SET primary_location = NULL
+      WHERE id = $1 AND primary_location IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM staff_availability a WHERE a.staff_id = $1 AND (a.location IS NULL OR a.location = staff.primary_location))`,
+    [staffId],
+  );
+
+type OutsideSession = HoursPreview['sessions'][number];
+
+/** Someone's client sessions ahead, from a day (to a day), that fit their hours now and wouldn't after a change. */
+export async function sessionsOutside(
+  q: DbClient,
+  config: Config,
+  staffId: string,
+  from: string,
+  to: string | null,
+  before: readonly AvailabilitySchedule[],
+  after: readonly AvailabilitySchedule[],
+): Promise<OutsideSession[]> {
+  const settings = await loadClinicSettings(q);
+  const checks = availabilityChecks(settings);
+  const problem = (date: string, startMin: number, endMin: number, location: string | null): OutsideSession['problem'] | null => {
+    const span = { date, weekday: new Date(`${date}T00:00:00Z`).getUTCDay() || 7, startMin, endMin };
+    const check = (s: readonly AvailabilitySchedule[]) => availabilityConflict(s, [], span, location, null, checks);
+    const now = check(before) ? null : check(after);
+    return now?.kind === 'outside_hours' || now?.kind === 'wrong_location' ? now.kind : null;
+  };
+  const planned = await plannedSessions(q, config, staffId, from, to);
+  const out: OutsideSession[] = [];
+  const add = (kind: OutsideSession['kind'], date: string, startMin: number, endMin: number, r: { client: string; service: string; location: string | null }) => {
+    const why = problem(date, startMin, endMin, r.location);
+    if (why) out.push({ kind, date, start: clock(startMin), end: clock(endMin), client: r.client, service: r.service, location: r.location, problem: why });
+    return !!why;
+  };
+  for (const r of planned.booked) {
+    const s = localSpan(r.startAt, r.endAt, config.timeZone);
+    add('booked', s.date, s.startMin, s.endMin, r);
+  }
+  for (const r of planned.drafts) add('draft', r.date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r);
+  // A standing session goes on for ever: look at its first date after each day the hours change.
+  const turns = [from, ...[...before, ...after].map((s) => s.startsOn).filter((d): d is string => !!d && d > from)].sort();
+  for (const r of planned.standing)
+    for (const d of turns) {
+      const date = nextWeekday(d > r.startsOn ? d : r.startsOn, r.weekday);
+      if ((to && date > to) || (r.endsOn && date > r.endsOn)) continue;
+      if (add('standing', date, toMinutes(r.start), toMinutes(r.start) + r.minutes, r)) break;
+    }
+  return out.sort(byKindAndDate);
+}
+
+/** The same, as lines for the assistant's connector: counts only. */
+export async function hoursBreaks(...args: Parameters<typeof sessionsOutside>): Promise<string[]> {
+  const n = countOutside(await sessionsOutside(...args));
+  return [
+    n.booked > 0 && `Booked sessions outside the new hours: ${n.booked}`,
+    n.drafts > 0 && `Draft sessions outside the new hours: ${n.drafts}`,
+    n.standing > 0 && `Recurring sessions outside the new hours: ${n.standing}`,
+  ].filter((x): x is string => !!x);
 }

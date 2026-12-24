@@ -8,7 +8,7 @@ import type { DbClient } from '../db/pool.ts';
  * and audit.
  */
 
-/** Active staff in `workspaceId` who provide the assistant service (on their services, or a session of it in the last 180 days). */
+/** Active staff in `workspaceId` who provide the assistant service (on their services and not ended, or, when it was never on them, a session of it in the last 180 days). */
 export async function loadAssistantProviders(q: DbClient, workspaceId: string): Promise<{ id: string; name: string }[]> {
   const rules = await loadNameRules(q);
   const { rows } = await q.query<{ id: string; name: string }>(
@@ -24,6 +24,7 @@ export async function loadAssistantProviders(q: DbClient, workspaceId: string): 
               JOIN services sv ON sv.id = ss.service_id
              WHERE ss.staff_id = st.id
                AND ss.deleted_at IS NULL
+               AND (ss.ends_on IS NULL OR ss.ends_on >= current_date - 1) -- a day's slack for the time zone
                AND ${normNameSql('sv.name')} = $2
           )
           OR EXISTS (
@@ -34,6 +35,11 @@ export async function loadAssistantProviders(q: DbClient, workspaceId: string): 
                AND e.deleted_in_source_at IS NULL
                AND ${normNameSql('e.task_name')} = $2
                AND e.start_at >= now() - interval '180 days'
+          )
+          -- Taken off their services, or ended: past sessions don't bring them back.
+          AND NOT EXISTS (
+            SELECT 1 FROM staff_services ss JOIN services sv ON sv.id = ss.service_id
+             WHERE ss.staff_id = st.id AND ${normNameSql('sv.name')} = $2
           )
         )
       ORDER BY lower(st.name), st.id`,

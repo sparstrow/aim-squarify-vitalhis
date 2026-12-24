@@ -143,14 +143,14 @@ export function CalendarToolbar(props: {
  * The calendar body beside the appointment details pane. `openId` = the session shown in the pane;
  * Edit opens the same slide-over form as the Appointments page (edit permission required there).
  */
-export function CalendarWithPane({ openId, onClose, children }: { openId: string | null; onClose: () => void; children: ReactNode }) {
+export function CalendarWithPane({ openId, onClose, onOpen, children }: { openId: string | null; onClose: () => void; onOpen: (id: string) => void; children: ReactNode }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   // contain:size: the box takes the space left on screen instead of growing with its content, so
   // only the grid (and the pane) scroll, not the whole page.
   return (
     <div className="flex flex-1 gap-4 max-md:min-h-0 md:min-h-80 md:[contain:size]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} />}
+      {openId && <AppointmentDetailsPane key={openId} id={openId} onClose={onClose} onEdit={() => setEditingId(openId)} onOpen={onOpen} />}
       {/* A therapist change replaces the session: its old details are gone, so the pane closes. */}
       <AppointmentEditSheet id={editingId} open={!!editingId} onClose={() => setEditingId(null)} onReplaced={(oldId) => oldId === openId && onClose()} />
     </div>

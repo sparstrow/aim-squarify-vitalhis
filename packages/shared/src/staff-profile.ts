@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { notOfferedSchema } from './offered-services.ts';
 import { DYAD_REFUSALS } from './dyad.ts';
 import { BOOKING_STATUSES, STATUS_NOTE_MAX, WORK_SETTINGS } from './staff.ts';
 import { travelGapSchema } from './travel.ts';
@@ -53,7 +54,10 @@ export const AVAILABILITY_MAX_SCHEDULES = 20;
 export const availabilitySchema = z.object({
   /** Earliest first (a schedule with no start comes first). */
   schedules: z.array(availabilityScheduleSchema),
-  /** Shown as PRIMARY on the profile; a location with hours in some schedule, or null. */
+  /**
+   * Their main or preferred location, filled in when booking if the hours don't name one: a location
+   * with hours in some schedule, or any known one when they have "any location" hours. Or null.
+   */
   primaryLocation: z.string().nullable(),
   /** Locations seen on synced sessions in the last year (to offer when adding one), by name. */
   knownLocations: z.array(z.string()),
@@ -71,7 +75,7 @@ export type AvailabilityPreference = z.infer<typeof availabilityPreferenceSchema
 /**
  * Create or replace one schedule: its dates and all its hours. Hours on the same weekday may not
  * overlap, even at different locations (one person, one place). The server also checks the dates
- * don't overlap another schedule, and that the primary location has hours somewhere.
+ * don't overlap another schedule, and that they have hours at the primary location (or anywhere).
  */
 export const availabilityScheduleInputSchema = z
   .object({
@@ -106,6 +110,51 @@ function checkSchedule(u: { startsOn: string | null; endsOn: string | null; bloc
     }
   }
 }
+
+/** What a save of someone's hours leaves outside them: sessions ahead that fitted before. */
+const hoursOutsideCounts = {
+  booked: z.number().int(),
+  drafts: z.number().int(),
+  standing: z.number().int(),
+};
+export const hoursOutsideSchema = z.object(hoursOutsideCounts);
+export type HoursOutside = z.infer<typeof hoursOutsideSchema>;
+
+/** Sessions listed by name in the preview; the counts always cover them all. */
+export const HOURS_OUTSIDE_LISTED = 100;
+
+/**
+ * POST/PUT …/availability/schedules?preview=true: the same checks as saving, with nothing saved. A
+ * warning only: saving is never refused for it. `sessions` holds what the account may see (booked:
+ * all sessions; drafts and standing: planning), standing first, then by date.
+ */
+export const hoursPreviewSchema = z.object({
+  ...hoursOutsideCounts,
+  sessions: z.array(
+    z.object({
+      kind: z.enum(['standing', 'booked', 'draft']),
+      /** The day it's on; for a standing session, the first one that no longer fits. */
+      date: z.string(),
+      start: z.string(),
+      end: z.string(),
+      client: z.string(),
+      service: z.string(),
+      location: z.string().nullable(),
+      problem: z.enum(['outside_hours', 'wrong_location']),
+    }),
+  ),
+});
+export type HoursPreview = z.infer<typeof hoursPreviewSchema>;
+
+/** PUT /api/staff/:id/services?preview=true: the same for a change to the services they offer. */
+export const servicesPreviewSchema = z.object({
+  ...hoursOutsideCounts,
+  sessions: z.array(hoursPreviewSchema.shape.sessions.element.omit({ problem: true })),
+});
+export type ServicesPreview = z.infer<typeof servicesPreviewSchema>;
+
+/** A saved schedule: the availability after it, and what is now outside the hours. */
+export type AvailabilitySaved = Availability & { outside: HoursOutside };
 
 // ─── New hours sent by a therapist (scheduling plan step 9) ───
 
@@ -194,6 +243,23 @@ export const myHoursInputSchema = z
   .strict()
   .superRefine(checkSchedule);
 export type MyHoursInput = z.input<typeof myHoursInputSchema>;
+
+/** PUT /api/staff/:id/availability/from-date: new weekly hours from a day (to a day), replacing what was set for those dates. */
+export const replaceHoursInputSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .max(60)
+      .nullish()
+      .transform((v) => v || null),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date().nullable(),
+    blocks: z.array(availabilityBlockSchema).min(1, 'Add the hours they can work.').max(AVAILABILITY_MAX_BLOCKS),
+  })
+  .strict()
+  .superRefine(checkSchedule);
+export type ReplaceHoursInput = z.input<typeof replaceHoursInputSchema>;
 
 // ─── Which schedule applies when ───
 
@@ -292,8 +358,14 @@ export const timeOffSchema = z.object({
   days: z.number().int(),
   /** Time blocks on a single day ("HH:MM", end up to "24:00"), earliest first; empty = the whole day(s). */
   hours: z.array(z.object({ start: z.string(), end: z.string() })),
-  /** The staff member's sessions during it (inside its time blocks), to move before it starts; 0 once it's over. Count only. */
+  /** The staff member's sessions during it (inside its time blocks) with nothing decided yet; 0 once it's over. Count only. */
   bookedSessions: z.number().int(),
+  /** Their sessions during it that somebody else already has, or that moved to another day. Count only; 0 once it's over. */
+  coveredSessions: z.number().int(),
+  /** Their sessions during it with no cover because the family didn't want it, or cancelled it. Count only; 0 once it's over. */
+  declinedSessions: z.number().int(),
+  /** The next day during it they still have a session on, where cover is needed first. */
+  nextBookedOn: z.string().nullable(),
   /** The day it was asked for (YYYY-MM-DD): entered by the team, else the day it was added. */
   requestedOn: z.string(),
   /** Days between asking (requestedOn) and its first day: under the clinic's notice days is short notice. */
@@ -467,6 +539,9 @@ export const staffDetailsUpdateSchema = z
   .refine((d) => !d.lastDay || !d.clinicStartOn || d.clinicStartOn <= d.lastDay, { message: 'The last day can’t be before they joined.', path: ['lastDay'] });
 export type StaffDetailsUpdate = z.input<typeof staffDetailsUpdateSchema>;
 
+/** The day they joined the clinic alone, so the assistant can set it without the rest of the profile. null = not set. */
+export const staffClinicStartUpdateSchema = z.object({ clinicStartOn: isoDate.nullable() });
+
 /**
  * What saving a last day did on its own, to tell the user: booking moved (from Open to No new
  * clients; for a last day already past, to Not bookable), and for a past last day they were set
@@ -476,6 +551,10 @@ export const lastDayEffectsSchema = z.object({
   bookingFrom: z.enum(BOOKING_STATUSES).nullable(),
   setInactive: z.boolean(),
   accountTurnedOff: z.boolean(),
+  /** Clients only they have, or with a standing session with them, and nobody to take over yet (0 for someone who can’t plan schedules). */
+  clientsToHandOver: z.number().int(),
+  /** Others who see them without a standing session (coverage left out): to check by hand. */
+  clientsToCheck: z.number().int(),
 });
 export type LastDayEffects = z.infer<typeof lastDayEffectsSchema>;
 
@@ -588,11 +667,22 @@ export function workLocationAt(schedules: readonly ScheduleHours[], span: LocalS
   return blocksAt(schedules, span).find((b) => b.location)?.location ?? null;
 }
 
+/** Checks the clinic can switch off (Settings, Scheduling rules). Left out = on. */
+export interface AvailabilityChecks {
+  /** The weekly hours. */
+  hours: boolean;
+  /** Where those hours are. */
+  workLocation: boolean;
+  /** Time off that isn't approved yet. */
+  pendingTimeOff: boolean;
+}
+
 /**
  * Why someone can't take a session at this time, or null. Before their first day or after their
  * last first; then time off; then the weekly hours of
  * the schedule in effect that day, but only when there is one with hours (else nothing to check);
  * then, when the session's `location` is known, whether those hours are at that location.
+ * `checks`: the ones the clinic switched off are skipped.
  */
 export function availabilityConflict(
   schedules: readonly ScheduleHours[],
@@ -600,11 +690,13 @@ export function availabilityConflict(
   span: LocalSpan,
   location?: string | null,
   employment?: Employment | null,
+  checks?: AvailabilityChecks,
 ): AvailabilityConflict | null {
   const away = employmentOn(employment, span.date);
   if (away) return { kind: 'not_employed', when: away, date: away === 'before_start' ? employment!.startsOn! : employment!.lastDay! };
   // A session of no length still counts if it starts inside the time off.
-  const off = timeOffOn(timeOff, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
+  const counted = checks?.pendingTimeOff === false ? timeOff.filter((t) => t.status === 'approved') : timeOff;
+  const off = timeOffOn(counted, span.date, [span.startMin, Math.max(span.endMin, span.startMin + 1)]);
   if (off) {
     const { startsOn, endsOn, hours } = off;
     return { kind: 'time_off', status: off.status === 'approved' ? 'approved' : 'pending', startsOn, endsOn, hours };
@@ -613,11 +705,12 @@ export function availabilityConflict(
   if (!blocks.length) return null;
   const day = dayIntervals(blocks, span.weekday);
   if (day.some(([a, b]) => a <= span.startMin && span.endMin <= b)) {
-    if (!location?.trim()) return null;
+    if (!location?.trim() || checks?.workLocation === false) return null;
     const here = blocksAt(schedules, span);
     if (here.some((b) => !b.location || normLocation(b.location) === normLocation(location))) return null;
     return { kind: 'wrong_location', locations: [...new Set(here.map((b) => b.location!))] };
   }
+  if (checks?.hours === false) return null;
   const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   return { kind: 'outside_hours', hours: day.map(([a, b]) => ({ start: hhmm(a), end: hhmm(b) })) };
 }
@@ -685,12 +778,16 @@ export const availabilityCheckSchema = z.object({
   outsideAvailability: z.boolean(),
   /** The session's setting when they don't work in it (their settings are set and it isn't one). */
   wrongSetting: z.enum(WORK_SETTINGS).nullable(),
+  /** The therapist doesn't offer the session's service that day (a warning, never a refusal). */
+  notOffered: notOfferedSchema.nullable(),
   /** The therapist and client are on the clients-to-avoid list (saving is refused). */
   excluded: z.boolean(),
   /** A male therapist with a female client, and the clinic's gender rule is on (a new pair is refused). */
   genderRule: z.boolean(),
   /** The client keeps their therapist and this isn't them: who they keep. */
   keep: z.array(z.string()).nullable(),
+  /** Whose standing session with this client and service it is then (our staff id), or null: suggests who's covered. */
+  standingStaffId: z.string().uuid().nullable(),
   /** The time or client is changing for a family that wants notice. */
   notice: z.boolean(),
 });
@@ -733,6 +830,8 @@ export const availabilityCheckManySchema = z.object({
       clientAway: z.boolean(),
       /** The client's service (projectId and service sent) is on hold, or this time is after it ended. */
       serviceHold: serviceHoldCheckSchema,
+      /** The therapist doesn't offer the service (sent) on this day. */
+      notOffered: notOfferedSchema.nullable(),
       /** The clinic is closed then: the holiday's name (booking is refused). */
       closed: z.string().nullable(),
       /** The client (projectId sent) can't come then (their availability is set and doesn't cover it). */
@@ -741,6 +840,8 @@ export const availabilityCheckManySchema = z.object({
       onHold: z.boolean(),
       /** Another session of theirs at a different location is too close to travel (null: fine, or not checked). */
       travel: travelGapSchema.nullable(),
+      /** Whose standing session with this client and service it is then (our staff id), or null. */
+      standingStaffId: z.string().uuid().nullable(),
       /** Where their hours put them at this time, else their primary location (fills the form's Location). */
       workLocation: z.string().nullable(),
     }),

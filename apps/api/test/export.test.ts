@@ -320,8 +320,8 @@ beforeAll(async () => {
   const otId = await sid('OT - Clinic');
   await t.app.inject({ method: 'PUT', url: `/api/clients/${alphaId}/services`, headers: owner, payload: { serviceIds: [speechId, otId] } });
   await t.app.inject({ method: 'PUT', url: `/api/clients/${betaId}/services`, headers: owner, payload: { serviceIds: [] } });
-  await t.app.inject({ method: 'PUT', url: `/api/staff/${anaId}/services`, headers: owner, payload: { serviceIds: [speechId, otId] } });
-  await t.app.inject({ method: 'PUT', url: `/api/staff/${benId}/services`, headers: owner, payload: { serviceIds: [] } });
+  await t.app.inject({ method: 'PUT', url: `/api/staff/${anaId}/services`, headers: owner, payload: { services: [{ id: speechId }, { id: otId }] } });
+  await t.app.inject({ method: 'PUT', url: `/api/staff/${benId}/services`, headers: owner, payload: { services: [] } });
 
   // Give Ana a full_name and linked app account; mark Ben inactive.
   const therUserId = (await t.db.query<{ id: string }>(`SELECT id FROM users WHERE email = $1`, [THERAPIST.email])).rows[0]!.id;
@@ -441,14 +441,14 @@ describe('clients export', () => {
     const res = await exportClients({ scope: 'selected', columns: ['name', 'dyad', 'goal', 'standing', 'gender', 'availability', 'missing'], ids: [alphaId] });
     await t.db.query(`UPDATE clients SET dyad = NULL, gender = NULL WHERE id = $1`, [alphaId]);
     const [header, row] = parseXlsx(res.rawPayload).rows;
-    expect(header!.map((c) => c?.value)).toEqual(['Client', 'Dyad', 'Weekly goal', 'Standing sessions', 'Gender', 'Client availability', 'Missing information']);
+    expect(header!.map((c) => c?.value)).toEqual(['Client', 'Dyad', 'Weekly goal', 'Recurring sessions', 'Gender', 'Client availability', 'Missing information']);
     expect(row!.slice(1).map((c) => c?.value)).toEqual([
       'No, the parents said no',
       'Not set',
       'Not set',
       'Female',
       'Not set',
-      'Parent email, Weekly goal, Standing sessions, Client availability, Session days',
+      'Parent email, Weekly goal, Recurring sessions, Client availability, Session days',
     ]);
   });
 

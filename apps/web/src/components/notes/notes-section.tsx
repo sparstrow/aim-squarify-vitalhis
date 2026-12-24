@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 import { NOTES_HELP } from './help';
 
 /**
- * Append-only notes thread on a client, staff member, location or service.
+ * Append-only notes thread on a client, staff member, location, service or appointment.
  * Notes are stamped with author + time and can never be edited or deleted — only marked invalid
  * once, with a permanent reason (by the author or a user with users.manage).
  */

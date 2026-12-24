@@ -4,7 +4,7 @@
 Some clients take services at different clinics, for example ABA at one and OT at the other. In the **Services** table (top of the profile's **Agreed schedule** tab, and the client details pane), the **Different locations per service** switch (off by default, under the table) adds a **Location** column. Switching it on opens a pop-up asking where they have each service: a location, or **No fixed location** for in-home and online; nothing is saved until each has an answer. Adding a service then asks for its location too. Switching it off saves at once and keeps the locations for next time.
 
 - **Booking:** picking the service fills in its location, over where the therapist's hours put them. Choosing another one shows a warning; nothing is blocked.
-- **Standing sessions:** a new one fills in the location; one somewhere else is marked to check.
+- **Recurring sessions:** a new one fills in the location; one somewhere else is marked to check.
 - **Therapist assistant:** the assistant's session is booked at the same location as the therapist's, so Therapy Assistance has no location of its own.
 - **Rates** are not changed. They still come from Clockify.
 

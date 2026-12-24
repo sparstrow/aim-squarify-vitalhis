@@ -2,6 +2,8 @@ import {
   availabilityConflict,
   clientAwayAt,
   isAssistantService,
+  notOffered,
+  clashingSessions,
   pairing,
   type DyadSetting,
   type DyadSide,
@@ -21,11 +23,12 @@ import { HttpError } from './errors.ts';
 import { addDaysIso } from './agreed-schedule.ts';
 import { clinicToday } from './clinic-time.ts';
 import { byClient, loadClientTimeOff } from './client-time-off.ts';
-import { keptInstead, loadClientFlags } from './client-flags.ts';
+import { keptInstead, loadClientFlags, staffRowOnSql } from './client-flags.ts';
 import { cancelledSql, loadClinicSettings, loadNameRules, workSettingsSql } from './clinic-settings.ts';
 import { excludedSql } from './exclusions.ts';
 import { genderBlockedSql } from './gender-rule.ts';
 import { loadDyadServices } from './dyad.ts';
+import { loadOffers } from './staff-offers.ts';
 import { loadScheduleHours, timeOffHoursSql } from '../routes/staff-profile.ts';
 
 /**
@@ -56,7 +59,6 @@ interface StaffRow {
   last_day: string | null;
   min_week_hours: number | null;
   max_week_hours: number | null;
-  offers: boolean;
   excluded: boolean;
   gender_rule: boolean;
   one_location: boolean;
@@ -152,7 +154,8 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   const slotHours = (endMin - startMin) / 60;
   const cover = !!q.cover;
   const rules = await loadNameRules(db);
-  const travelGap = (await loadClinicSettings(db)).travelGapMinutes;
+  const { travelGapMinutes: travelGap, groupStaffIds } = await loadClinicSettings(db);
+  const groupAccounts = new Set(groupStaffIds);
 
   const {
     rows: [service],
@@ -160,31 +163,33 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
   if (!service) throw new HttpError(404, 'not_found', 'This service no longer exists. Pick another.');
   const setting = sessionSetting(service.name, [], rules);
 
+  // Covering an assistant's session: the family's preferred assistants, not the therapists of the service.
+  const preferredAssistants = cover && isAssistantService(service.name, rules);
   const { rows: staff } = await db.query<StaffRow>(
     `SELECT st.id, st.name, st.job_title, st.workspace_id, st.clockify_user_id, st.booking_status,
             ${workSettingsSql('st.work_settings')} AS work_settings,
             to_char(st.clinic_start_on, 'YYYY-MM-DD') AS starts_on, to_char(st.last_day, 'YYYY-MM-DD') AS last_day, st.one_location_per_day AS one_location,
             st.min_week_hours::float8 AS min_week_hours, st.max_week_hours::float8 AS max_week_hours,
-            EXISTS (SELECT 1 FROM staff_services ss WHERE ss.staff_id = st.id AND ss.service_id = $2 AND ss.deleted_at IS NULL) AS offers,
-            ($3::uuid IS NOT NULL AND ${excludedSql('st.id', '$3::uuid')}) AS excluded,
-            ($3::uuid IS NOT NULL AND ${genderBlockedSql('st.id', '$3::uuid')}) AS gender_rule,
-            ($4::text IS NOT NULL AND EXISTS (
+            ($2::uuid IS NOT NULL AND ${excludedSql('st.id', '$2::uuid')}) AS excluded,
+            ($2::uuid IS NOT NULL AND ${genderBlockedSql('st.id', '$2::uuid')}) AS gender_rule,
+            ($3::text IS NOT NULL AND EXISTS (
               SELECT 1 FROM clockify_time_entries e
                WHERE e.workspace_id = st.workspace_id AND e.clockify_user_id = st.clockify_user_id
-                 AND e.clockify_project_id = $4 AND e.deleted_in_source_at IS NULL)) AS sees_client,
-            ($3::uuid IS NOT NULL AND EXISTS (
-              SELECT 1 FROM ${cover && isAssistantService(service.name, rules) ? 'client_preferred_assistants p' : 'client_service_staff p'}
-               WHERE p.staff_id = st.id AND p.client_id = $3::uuid AND p.deleted_at IS NULL${cover && isAssistantService(service.name, rules) ? '' : ' AND p.service_id = $2'})) AS preferred
+                 AND e.clockify_project_id = $3 AND e.deleted_in_source_at IS NULL)) AS sees_client,
+            ($2::uuid IS NOT NULL AND EXISTS (
+              SELECT 1 FROM ${preferredAssistants ? 'client_preferred_assistants p' : 'client_service_staff p'}
+               WHERE p.staff_id = st.id AND p.client_id = $2::uuid AND p.deleted_at IS NULL${preferredAssistants ? '' : ` AND p.service_id = $4 AND ${staffRowOnSql('p', '$5::date')}`})) AS preferred
        FROM staff st
       WHERE st.active AND st.deleted_at IS NULL AND st.workspace_id = ANY($1::text[])
       ORDER BY lower(st.name)`,
-    [ws, q.serviceId, client?.id ?? null, client?.clockify_project_id ?? null],
+    [ws, client?.id ?? null, client?.clockify_project_id ?? null, ...(preferredAssistants ? [] : [q.serviceId, dates[0]])],
   );
   const ids = staff.map((s) => s.id);
   const flags = client ? (await loadClientFlags(db, [], [client.id])).of(client.id) : undefined;
 
   // One query at a time (the pool is shared with the other routes).
   const schedules = await loadScheduleHours(db, ids);
+  const offers = await loadOffers(db, ids);
   const { rows: off } = await db.query<{ staff_id: string; starts_on: string; ends_on: string; hours: { start: string; end: string }[]; status: TimeOffStatus }>(
     `SELECT t.staff_id, to_char(t.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(t.ends_on, 'YYYY-MM-DD') AS ends_on,
             ${timeOffHoursSql('t')} AS hours, t.status
@@ -344,19 +349,28 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         if (date && !had.dates.includes(date)) had.dates.push(date);
       } else problems.set(p.kind, { ...p, dates: date ? [date] : [] });
     };
-    if (!s.offers) add({ kind: 'no_service', dates: [] });
+    // Here a service has to be on their list: with none listed, they aren't suggested.
+    const theirs = offers.get(s.id)?.filter((o) => o.serviceId === q.serviceId) ?? [];
+    const offered = dates.map((date) => theirs.length > 0 && !notOffered(theirs, q.serviceId, date));
+    if (!offered.includes(true)) add({ kind: 'no_service', dates: [] });
     if (s.booking_status === 'not_bookable') add({ kind: 'not_bookable', dates: [] });
     if (client && s.booking_status === 'no_new_clients' && !s.sees_client) add({ kind: 'new_client', dates: [] });
     if (s.excluded) add({ kind: 'excluded', dates: [] });
     if (s.gender_rule) add({ kind: 'gender_rule', dates: [] });
-    const keep = keptInstead(flags, s.id, service, rules);
-    if (keep) add({ kind: 'keep_therapist', dates: [], names: keep });
+    // Per day: a switch to another therapist can fall between the dates.
+    const keeps = dates.map((date) => ({ date, names: keptInstead(flags, s.id, service, rules, date) }));
+    const everyDay = keeps.every((k) => k.names);
+    for (const k of keeps) if (k.names) add({ kind: 'keep_therapist', dates: [], names: k.names }, everyDay ? undefined : k.date);
     const wrong = settingMismatch(setting, s.work_settings);
     if (wrong) add({ kind: 'wrong_setting', dates: [], setting: wrong });
 
     let fitsDays = 0;
     for (const date of dates) {
-      let ok = true;
+      let ok = !keeps.find((k) => k.date === date)?.names;
+      if (offered.includes(true) && !offered[dates.indexOf(date)]) {
+        ok = false;
+        add({ kind: 'no_service', dates: [] }, date);
+      }
       const span = { date, weekday: isoWeekday(date), startMin, endMin };
       const c = availabilityConflict(mine, timeOff, span, q.location, { startsOn: s.starts_on, lastDay: s.last_day });
       if (c) {
@@ -382,7 +396,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
           add({ kind: 'travel_gap', dates: [], travel: { location: travel.location, gap: travel.gap, needed: travel.needed, side: travel.side, ...(travel.oneLocation ? { oneLocation: true } : {}) } }, date);
         }
       }
-      const there = bookedOn(s, date);
+      const there = clashingSessions(groupAccounts.has(s.id), client?.id, bookedOn(s, date), (b) => b.clientId);
       if (date === dates[0]) bookings.set(s.id, there);
       if (there.length) {
         ok = false;
@@ -414,7 +428,7 @@ export async function evaluateSlot(db: DbClient, config: Config, q: SlotQuery): 
         if (!had) add({ kind: 'over_max', dates: [], weekHours: round1(booked + slotHours), max: s.max_week_hours }, date);
         else add(had, date);
       }
-      if (held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
+      if (!groupAccounts.has(s.id) && held.some((h) => h.staff_id === s.id && h.weekday === isoWeekday(date))) {
         ok = false;
         add({ kind: 'on_hold', dates: [] }, date);
       }

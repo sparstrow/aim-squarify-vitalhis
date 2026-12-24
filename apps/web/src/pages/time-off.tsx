@@ -13,7 +13,7 @@ import { Combobox } from '@/components/appointment-panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
-import { BackToWaitingButton, BookedSessionsBadge, DecisionButtons, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
+import { BackToWaitingButton, BookedSessionsBadge, DecisionButtons, FindCoverLink, TimeOffDialog, TimeOffStatusBadge, invalidateTimeOff, rangeText, todayIso } from '@/components/staff-profile/time-off';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
 import { HoursRequestsCard, MyHoursCard, ShortNoticeBadge } from '@/components/hours/hours';
@@ -158,7 +158,7 @@ function Requests() {
             ) : (
               <ul className="divide-y rounded-lg border">
                 {query.data.pending.map((r) => (
-                  <RequestRow key={r.id} r={r} action={<DecisionButtons entry={r} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />} />
+                  <RequestRow key={r.id} r={r} action={<DecisionButtons entry={r} staffId={r.staff.id} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />} />
                 ))}
               </ul>
             )}
@@ -179,7 +179,7 @@ function Requests() {
                             {r.decidedBy && ` by ${r.decidedBy}`}
                             {r.decidedAt && `, ${decidedFmt(r.decidedAt)}`}
                           </span>
-                          <BackToWaitingButton entry={r} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />
+                          <BackToWaitingButton entry={r} staffId={r.staff.id} label={`${r.staff.name}, ${TIME_OFF_LABELS[r.kind]} from ${r.startsOn}`} />
                         </span>
                       }
                     />
@@ -207,6 +207,7 @@ function RequestRow({ r, action }: { r: TimeOffRequest; action: ReactNode }) {
           {r.status === 'declined' && <TimeOffStatusBadge status="declined" />}
           <ShortNoticeBadge noticeDays={r.noticeDays} status={r.status} />
           <BookedSessionsBadge t={r} />
+          <FindCoverLink staffId={r.staff.id} t={r} />
         </p>
         <p className="text-xs text-muted-foreground tabular-nums">{rangeText(r)}</p>
         {r.note && (

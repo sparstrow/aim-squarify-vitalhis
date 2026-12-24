@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarDays, Check, ChevronsUpDown, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog, UserRound } from 'lucide-react';
+import { CalendarClock, CalendarDays, Clock, History, KeyRound, Loader2, Stethoscope, ToggleRight, UserCog, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   ROLE_LABELS,
@@ -10,22 +9,18 @@ import {
   type StaffMember,
   type StaffSession,
   type StaffSessionsResponse,
-  type ServiceReviewAction,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DetailRow, TagPicker } from '@/components/appointment-panel';
-import { servicesQuery } from '@/components/client-panel';
+import { DetailRow } from '@/components/appointment-panel';
 import { SidePane } from '@/components/side-pane';
-import { ServiceBadge, ServiceBadgeList, ServiceLegend, ServiceReviewList, ServiceStateIcon, serviceHint } from '@/components/service-badge';
 import { ErrorState } from '@/components/states';
 import { AccessSection } from '@/components/staff-access';
 import { useManageableRoles } from '@/components/users/account-bits';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
 import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
@@ -33,6 +28,7 @@ import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from '@/components/staff-profile/help';
+import { ServicesEditorBody, useServicesEditor } from '@/components/staff-profile/services-offered';
 
 /** Staff table cells and the staff details pane. */
 
@@ -91,91 +87,6 @@ export function StatusCell({ member, canEdit }: { member: StaffMember; canEdit: 
         <SelectItem value="inactive">Inactive</SelectItem>
       </SelectContent>
     </Select>
-  );
-}
-
-export function ServiceChips({ services }: { services: StaffMember['services'] }) {
-  return <ServiceBadgeList services={services} max={2} />;
-}
-
-/** Services this staff member offers. Picks are saved when the list closes. */
-export function ServicesCell({ member, canEdit }: { member: StaffMember; canEdit: boolean }) {
-  const replaceMember = useReplaceMember();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string[]>([]);
-  const services = useQuery({ ...servicesQuery, enabled: canEdit && open });
-  const save = useMutation({
-    mutationFn: (serviceIds: string[]) => api<StaffMember>(`/staff/${member.id}/services`, { method: 'PUT', body: { serviceIds } }),
-    onSuccess: (updated) => {
-      replaceMember(updated);
-      toast.success(`Saved services for ${member.name}`);
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const title = member.services.map((s) => s.name).join(', ') || undefined;
-  if (!canEdit) {
-    return (
-      <span className="block" title={title}>
-        <ServiceChips services={member.services} />
-      </span>
-    );
-  }
-  const current = member.services.map((s) => s.id);
-  // Offered client services, plus any already picked that are no longer offered.
-  const options = [
-    ...(services.data?.services ?? []).filter((s) => s.kind === 'client' && s.active).map((s) => ({ id: s.id, name: s.name })),
-    ...member.services.filter((m) => !services.data?.services.some((s) => s.id === m.id && s.kind === 'client' && s.active)),
-  ];
-  const onOpenChange = (next: boolean) => {
-    if (next) setDraft(current);
-    else {
-      const changed = draft.length !== current.length || draft.some((id) => !current.includes(id));
-      if (changed) save.mutate(draft);
-    }
-    setOpen(next);
-  };
-  const toggle = (id: string) => setDraft((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 w-full justify-between gap-1 px-1.5 font-normal"
-          disabled={save.isPending}
-          title={title}
-          aria-label={`Services offered by ${member.name}`}
-        >
-          <ServiceChips services={member.services} />
-          <ChevronsUpDown className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-0" align="start">
-        <Command>
-          <CommandInput placeholder="Search services…" />
-          <CommandList>
-            {services.isPending ? (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">Loading services…</p>
-            ) : services.isError ? (
-              <p className="px-3 py-6 text-center text-sm text-destructive">Couldn’t load services.</p>
-            ) : (
-              <>
-                <CommandEmpty>No match.</CommandEmpty>
-                <CommandGroup>
-                  {options.map((o) => (
-                    <CommandItem key={o.id} value={`${o.name} ${o.id}`} onSelect={() => toggle(o.id)}>
-                      <Check className={cn(draft.includes(o.id) ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
-                      {o.name}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </>
-            )}
-          </CommandList>
-        </Command>
-        <p className="border-t px-3 py-2 text-xs text-muted-foreground">Saved when you close this list.</p>
-      </PopoverContent>
-    </Popover>
   );
 }
 
@@ -261,108 +172,6 @@ function SessionList({ sessions, empty }: { sessions: StaffSession[]; empty: str
   );
 }
 
-/** Picks for a member's services, saved together; also the per-service review (keep / remove). */
-export function useServicesEditor(member: StaffMember, canEdit: boolean) {
-  const replaceMember = useReplaceMember();
-  const queryClient = useQueryClient();
-  const services = useQuery({ ...servicesQuery, enabled: canEdit });
-
-  const saved = member.services.map((s) => s.id);
-  const savedKey = saved.join();
-  const [picked, setPicked] = useState<string[]>(saved);
-  // A save from the table cell (or here) resets the picks to what is stored.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setPicked(saved), [savedKey]);
-  const dirty = picked.length !== saved.length || picked.some((id) => !saved.includes(id));
-
-  const options = [
-    ...(services.data?.services ?? []).filter((s) => s.kind === 'client' && s.active).map((s) => ({ id: s.id, name: s.name })),
-    ...member.services.filter((m) => !services.data?.services.some((s) => s.id === m.id && s.kind === 'client' && s.active)),
-  ];
-
-  const save = useMutation({
-    mutationFn: (serviceIds: string[]) => api<StaffMember>(`/staff/${member.id}/services`, { method: 'PUT', body: { serviceIds } }),
-    onSuccess: (updated) => {
-      replaceMember(updated);
-      toast.success('Services saved');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  const review = useMutation({
-    mutationFn: ({ serviceId, action }: { serviceId: string; action: ServiceReviewAction['action'] }) =>
-      api<StaffMember>(`/staff/${member.id}/services/${serviceId}/review`, { method: 'POST', body: { action } }),
-    onSuccess: (updated, { action }) => {
-      replaceMember(updated);
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      toast.success(action === 'remove' ? 'Service removed' : 'Service kept');
-    },
-    onError: (err) => toast.error(err.message),
-  });
-  return {
-    member,
-    canEdit,
-    services,
-    options,
-    picked,
-    setPicked,
-    dirty,
-    reset: () => setPicked(saved),
-    save: () => save.mutate(picked),
-    saving: save.isPending,
-    review,
-  };
-}
-export type ServicesEditor = ReturnType<typeof useServicesEditor>;
-
-/** Services offered: a picker (or the list, read-only), services to review, and the legend. */
-export function ServicesEditorBody({ editor, id }: { editor: ServicesEditor; id: string }) {
-  const { member, canEdit, services, options, picked, setPicked, saving, review } = editor;
-  const linked = (sid: string) => member.services.find((s) => s.id === sid);
-  return (
-    <>
-      {canEdit ? (
-        services.isError ? (
-          <ErrorState message={services.error.message} onRetry={() => void services.refetch()} />
-        ) : (
-          <TagPicker
-            id={id}
-            fill="services"
-            value={picked}
-            options={options}
-            onChange={setPicked}
-            tagDecor={(sid) => {
-              const l = linked(sid);
-              return l
-                ? { icon: <ServiceStateIcon service={l} />, title: serviceHint(l), className: l.needsReview ? 'bg-warning/15 text-amber-800 dark:text-warning' : undefined }
-                : undefined;
-            }}
-            placeholder={services.isPending ? 'Loading services…' : 'Pick services'}
-            searchPlaceholder="Search services…"
-            unknownLabel="Unknown service"
-            disabled={services.isPending || saving}
-          />
-        )
-      ) : member.services.length ? (
-        <div className="flex flex-wrap gap-1">
-          {member.services.map((s) => (
-            <ServiceBadge key={s.id} service={s} className="max-w-full" />
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-muted-foreground">None picked yet.</p>
-      )}
-      <ServiceReviewList
-        services={member.services}
-        canEdit={canEdit}
-        pendingId={review.isPending ? (review.variables?.serviceId ?? null) : null}
-        onReview={(serviceId, action) => review.mutate({ serviceId, action })}
-      />
-      <ServiceLegend />
-      <p className="text-xs text-muted-foreground">Kept in VitalHIS only; Clockify isn’t changed.</p>
-    </>
-  );
-}
-
 /** Beside the Staff table: status, services offered, app account, and the member's sessions. */
 export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { member: StaffMember; canEdit: boolean; onClose: () => void; onOpenProfile: () => void }) {
   const sessions = useQuery({
@@ -384,7 +193,7 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
             <Button variant="outline" onClick={editor.reset} disabled={!editor.dirty || editor.saving}>
               Reset
             </Button>
-            <Button onClick={editor.save} disabled={!editor.dirty || editor.saving}>
+            <Button onClick={editor.save} disabled={!editor.canSave}>
               {editor.saving && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save services
             </Button>
@@ -419,6 +228,8 @@ export function StaffDetailsPane({ member, canEdit, onClose, onOpenProfile }: { 
           </Label>
           <ServicesEditorBody editor={editor} id="staff-pane-services" />
         </section>
+
+        <RecordChats type="staff" id={member.id} label={member.fullName ?? member.name} />
 
         <NotesSection entityType="staff" entityId={member.id} recordName={member.fullName ?? member.name} />
 

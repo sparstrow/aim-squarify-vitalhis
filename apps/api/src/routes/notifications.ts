@@ -6,6 +6,7 @@ import {
   notificationsQuerySchema,
   notificationSettingsUpdateSchema,
   NOTIFICATION_SETTING_KINDS,
+  type Notification,
   type NotificationSettings,
   type StaffLeftAccount,
   type NotificationResolution,
@@ -15,7 +16,7 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission, requireSettingsView } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 
 /**
@@ -42,8 +43,8 @@ interface Row {
   subject_type: 'client' | 'staff';
   subject_id: string;
   subject_name: string | null;
-  kind: 'service_review' | 'staff_left' | 'client_left' | 'service_resume';
-  details: { lastDay: string; resumeOn?: string; account?: StaffLeftAccount; accountTurnedOff?: boolean } | null;
+  kind: Notification['kind'];
+  details: { lastDay: string; resumeOn?: string; account?: StaffLeftAccount; accountTurnedOff?: boolean; sessions?: number; firstOn?: string; lastOn?: string } | null;
   service_id: string | null;
   service_name: string | null;
   link_source: 'user' | 'sessions' | null;
@@ -126,6 +127,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
             ? { lastDay: r.details.lastDay, account: r.details.account ?? (r.details.accountTurnedOff ? 'turned_off' : 'none') }
             : null,
         resumeOn: r.kind === 'service_resume' ? (r.details?.resumeOn ?? null) : null,
+        notOffered: r.kind === 'service_not_offered' && r.details ? { sessions: r.details.sessions!, firstOn: r.details.firstOn!, lastOn: r.details.lastOn! } : null,
         link: r.kind === 'service_review' && r.link_source
           ? {
               source: r.link_source,
@@ -144,7 +146,7 @@ export async function notificationRoutes(app: FastifyInstance, { config, db }: {
   // ─── Notification settings (Settings page): clinic-wide, owners and admins ───
 
   const manage = requireAllPermissions(db, ['users.manage', 'settings.access']);
-  app.get('/api/notification-settings', { preHandler: manage }, async () => loadSettings(db));
+  app.get('/api/notification-settings', { preHandler: requireSettingsView(db, ['users.manage', 'settings.access']) }, async () => loadSettings(db));
 
   app.put('/api/notification-settings', { preHandler: manage }, async (req) => {
     const { settings } = notificationSettingsUpdateSchema.parse(req.body);

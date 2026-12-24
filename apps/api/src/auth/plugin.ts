@@ -6,15 +6,36 @@ import type { Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { forbidden, HttpError, unauthorized } from '../lib/errors.ts';
 import { lookupSession, type AuthedUser } from './sessions.ts';
+import { lookupApiKey } from './api-keys.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    auth: { user: AuthedUser; tokenHash: string } | null;
+    /** Who is calling: a browser session (tokenHash), or a program with an API key (apiKeyId, tokenHash ''). */
+    auth: { user: AuthedUser; tokenHash: string; apiKeyId?: string } | null;
   }
 }
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export const CSRF_HEADER = 'x-vitalhis-csrf';
+/** The assistant's connector (docs/assistant-connector). */
+export const CONNECTOR_PATH = '/api/mcp';
+
+/** Changes any signed-in reader can make in the app, which a program only gets to look at. */
+const KEY_VIEW_ONLY = [/^\/api\/notes\/(?!query$|export$)/, /^\/api\/notifications\/:id\/dismiss$/, /^\/api\/table-views/];
+
+/**
+ * What a key can never do, whatever its permissions: delete (planning and editing clients would
+ * otherwise include it), except sessions, which have their own Delete permission; and the changes above.
+ */
+function refusedForKeys(method: string, url: string | undefined): boolean {
+  if (!url || !UNSAFE_METHODS.has(method) || url === CONNECTOR_PATH) return false;
+  // Taking a service off hold is a DELETE too, but it removes nothing.
+  if (method === 'DELETE') return url !== '/api/appointments/:id' && url !== '/api/clients/:id/services/:serviceId/hold';
+  return url === '/api/standing-sessions/bulk-delete' || KEY_VIEW_ONLY.some((r) => r.test(url));
+}
+
+/** A well-formed key: the prefix and 32 random bytes in base64url. Only these are audited when refused. */
+const API_KEY_SHAPE = /^vhk_[A-Za-z0-9_-]{43}$/;
 
 export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInstance, { config, db }) => {
   app.decorateRequest('auth', null);
@@ -23,8 +44,31 @@ export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInst
     // CSRF: browsers can't add a custom header to a cross-site request without a
     // CORS preflight, which only our own web origin passes. Together with the
     // SameSite=Strict cookie this blocks forged state-changing requests.
-    if (UNSAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== '1') {
+    // The connector takes API keys only (never the cookie), so there is nothing to forge there.
+    if (UNSAFE_METHODS.has(req.method) && req.headers[CSRF_HEADER] !== '1' && req.routeOptions.url !== CONNECTOR_PATH) {
       throw new HttpError(403, 'csrf_failed', 'Request blocked. Reload the page and try again.');
+    }
+
+    // A program calling with an API key (docs/api-keys). It never falls back to a cookie.
+    // Other schemes (such as a proxy's Basic sign-in) are left alone.
+    const authorization = req.headers.authorization;
+    if (authorization?.startsWith('Bearer ')) {
+      const key = authorization.slice('Bearer '.length).trim();
+      const found = await lookupApiKey(db, key);
+      if (found.status === 'valid') {
+        req.auth = { user: found.user, tokenHash: '', apiKeyId: found.keyId };
+        if (refusedForKeys(req.method, req.routeOptions.url)) {
+          await writeAudit(db, { ...auditContext(req), action: 'access.denied', outcome: 'denied', metadata: { reason: 'not_for_keys', route: req.routeOptions.url } });
+          throw forbidden();
+        }
+        return;
+      }
+      // A key that looks real but isn't valid (revoked, expired, account off) is worth a record.
+      // The key itself is never stored, not even its prefix.
+      if (API_KEY_SHAPE.test(key)) {
+        await writeAudit(db, { ...auditContext(req), action: 'auth.api_key.rejected', outcome: 'failure' });
+      }
+      throw unauthorized();
     }
 
     const token = req.cookies[config.cookie.name];
@@ -79,6 +123,15 @@ export function requireAllPermissions(db: Db, permissions: readonly Permission[]
       });
       throw forbidden();
     }
+  };
+}
+
+/** Route guard for looking at a Settings page: whoever manages it, or an account that may only view Settings. */
+export function requireSettingsView(db: Db, manage: readonly Permission[]) {
+  const managing = requireAllPermissions(db, manage);
+  return async (req: FastifyRequest) => {
+    if (req.auth?.user.permissions.includes('settings.read')) return;
+    await managing(req);
   };
 }
 

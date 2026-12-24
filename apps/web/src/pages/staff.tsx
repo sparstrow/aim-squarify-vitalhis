@@ -51,6 +51,7 @@ import {
   weekHoursLabel,
   WORK_SETTING_LABELS,
   WORK_SETTINGS,
+  notEnded,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -111,8 +112,9 @@ import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { HoursBadge, LEAVING_SOON_DAYS, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
-import { AccountCell, ServicesCell, SessionCell, STATUS_LABEL, StaffDetailsPane, staffQuery, StatusBadge, StatusCell } from '@/components/staff-panel';
+import { HoursBadge, StaffStatusBadges, leavingState } from '@/components/staff-profile/hours-badge';
+import { ServicesCell } from '@/components/staff-profile/services-offered';
+import { AccountCell, SessionCell, STATUS_LABEL, StaffDetailsPane, staffQuery, StatusBadge, StatusCell } from '@/components/staff-panel';
 
 const STAFF_GROUP_BY = ['none', 'status'] as const;
 type StaffGroupBy = (typeof STAFF_GROUP_BY)[number];
@@ -217,6 +219,7 @@ export function StaffPage() {
 
   const settings = useClinicSettings();
   const whereTheyWork = settings.data?.whereTheyWork ?? false;
+  const leavingSoonDays = settings.data?.leavingSoonDays ?? 0;
   const today = todayIso();
   const missingOf = useCallback((s: StaffMember) => staffMissing(s, { today, whereTheyWork }), [today, whereTheyWork]);
   const missingLabels = (s: StaffMember) => missingOf(s).map((k) => STAFF_MISSING_LABELS[k]);
@@ -292,8 +295,8 @@ export function StaffPage() {
       name: { kind: 'text', getValue: (s) => s.name },
       status: { kind: 'text', getValue: (s) => (s.active ? 'active' : 'inactive') },
       booking: { kind: 'text', getValue: (s) => s.bookingStatus },
-      leaving: { kind: 'text', getValue: (s) => leavingState(s) ?? 'staying' },
-      services: { kind: 'list', getValue: (s) => s.services.map((x) => x.name) },
+      leaving: { kind: 'text', getValue: (s) => leavingState(s, leavingSoonDays) ?? 'staying' },
+      services: { kind: 'list', getValue: (s) => notEnded(s.services, today).map((x) => x.name) },
       account: { kind: 'text', getValue: (s) => s.user?.name ?? null },
       serviceCheck: { kind: 'text', getValue: (s) => (s.services.some((x) => x.needsReview) ? 'needs_review' : 'ok') },
       gender: { kind: 'text', getValue: (s) => (s.gender ? GENDER_LABELS[s.gender] : GENDER_NOT_SET) },
@@ -308,7 +311,7 @@ export function StaffPage() {
       recentHours: { kind: 'number', getValue: (s) => s.recentSeconds / 3600 },
       nextSession: { kind: 'date', getValue: (s) => localDay(s.nextSessionAt) },
     }),
-    [missingOf, today],
+    [missingOf, today, leavingSoonDays],
   );
 
   const fieldLabels = useMemo<Record<string, string>>(
@@ -379,11 +382,11 @@ export function StaffPage() {
         icon: History,
         ops: ['is', 'is_not'],
         options: [
-          { value: 'leaving_soon', label: `Leaving soon (${LEAVING_SOON_DAYS} days)`, count: all.filter((s) => leavingState(s) === 'leaving_soon').length },
-          { value: 'left', label: 'Last day passed', count: all.filter((s) => leavingState(s) === 'left').length },
+          { value: 'leaving_soon', label: `Leaving soon (${leavingSoonDays} days)`, count: all.filter((s) => leavingState(s, leavingSoonDays) === 'leaving_soon').length },
+          { value: 'left', label: 'Last day passed', count: all.filter((s) => leavingState(s, leavingSoonDays) === 'left').length },
         ],
       },
-      { key: 'services', label: 'Service', kind: 'enum', icon: Stethoscope, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => s.services.map((x) => x.name), 'No services') },
+      { key: 'services', label: 'Service', kind: 'enum', icon: Stethoscope, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => notEnded(s.services, today).map((x) => x.name), 'No services') },
       { key: 'account', label: 'App account', kind: 'enum', icon: UserCog, ops: ['is', 'is_not', 'is_empty', 'is_not_empty'], options: counted((s) => (s.user ? [s.user.name] : []), 'No account') },
       {
         key: 'serviceCheck',
@@ -463,7 +466,7 @@ export function StaffPage() {
       case 'account':
         return s.user?.name ?? null;
       case 'services':
-        return s.services.map((x) => x.name).sort().join(', ') || null;
+        return notEnded(s.services, todayIso()).map((x) => x.name).sort().join(', ') || null;
       case 'lastSession':
         return s.lastSessionAt;
       case 'nextSession':
@@ -841,7 +844,7 @@ export function StaffPage() {
   };
 
   const toStaffCard = (s: StaffMember): ProfileCardItem => {
-    const servicesText = s.services.map((x) => x.name).join(', ');
+    const servicesText = notEnded(s.services, todayIso()).map((x) => x.name).join(', ');
     const footerRight = s.nextSessionAt
       ? {
           label: 'Next session',

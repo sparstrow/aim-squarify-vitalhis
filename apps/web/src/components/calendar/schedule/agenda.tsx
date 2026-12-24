@@ -2,8 +2,10 @@ import { format } from 'date-fns';
 import type { CalendarResponse, CalendarSession, ClosedDay } from '@vitalhis/shared';
 import { awayText, clientDay, type ClientDays } from '@/components/calendar/client-days';
 import { closedLabel, closedOnDay, closedTitle, hasClinicClosure } from '@/components/calendar/closed-days';
+import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
-import { toneFor } from '@/lib/calendar';
+import { insteadText, outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
+import { counted, toneFor } from '@/lib/calendar';
 import { formatTimeRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -35,7 +37,7 @@ export function Agenda({
         <section key={format(day, 'yyyy-MM-dd')} aria-label={format(day, 'EEEE, MMM d')}>
           <h2 className="sticky top-0 z-10 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-b bg-muted px-3 py-1.5 text-xs font-semibold">
             <span>
-              {format(day, 'EEEE, MMM d')} · {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}
+              {format(day, 'EEEE, MMM d')} · {counted(sessions).length} {counted(sessions).length === 1 ? 'session' : 'sessions'}
             </span>
             {dayClosed.map((c, i) => (
               <span
@@ -60,10 +62,10 @@ export function Agenda({
             {sessions.map((s) => {
               const place = [s.location, s.room].filter(Boolean).join(' · ');
               const kind = s.status?.kind ?? null;
-              const cancelled = kind === 'cancelled';
+              const cancelled = kind === 'cancelled' && !s.timeOff;
               const unconfirmed = kind === 'unconfirmed';
               const other = kind === 'other';
-              const statusMark = cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
+              const statusMark = s.timeOff ? s.status!.label : cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : null;
               return (
               <li key={s.id}>
                 <button
@@ -84,7 +86,13 @@ export function Agenda({
                   <span className={cn('min-w-0 break-words font-medium', cancelled && 'line-through')}>
                     {client ? (s.staffName ?? 'No therapist') : (s.clientName ?? 'No client')}
                   </span>
+                  <RecurringMark kind={s.recurring} />
                   {statusMark && kind && <SessionStatusBadge status={{ label: statusMark, kind }} />}
+                  {s.timeOff ? (
+                    <span className={cn('text-xs font-medium', outcomeTone(s.timeOff))}>{outcomeText(s.timeOff, s.startAt)}</span>
+                  ) : (
+                    s.insteadOf && <span className="text-xs text-muted-foreground">{insteadText(s.insteadOf, s.startAt)}</span>
+                  )}
                   <span className="min-w-0 break-words text-muted-foreground">{s.serviceName ?? 'No service'}</span>
                   {!client && s.staffName && <span className="min-w-0 break-words text-muted-foreground">{s.staffName}</span>}
                   {place && <span className="min-w-0 break-words text-xs text-muted-foreground md:ml-auto">{place}</span>}

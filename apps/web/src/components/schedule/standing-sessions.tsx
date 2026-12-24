@@ -9,6 +9,7 @@ import {
   GOAL_SESSION_LENGTHS,
   NEEDS_ASSISTANT_TEXT,
   isAssistantService,
+  notOfferedText,
   isOtherLocation,
   usualLocationText,
   WEEKDAYS,
@@ -17,7 +18,6 @@ import {
   standingMinutesInWeek,
   standingSessionInputSchema,
   type AgreedSchedule,
-  type AvailabilityConflict,
   type ClientGoal,
   type StandingSession,
   type StandingSessionInput,
@@ -25,6 +25,7 @@ import {
   GENDER_RULE_TEXT, CLIENT_EXCLUDED_TEXT,
   OUTSIDE_AVAILABILITY_TEXT,
   DYAD_TEXT,
+  keepTherapistText,
   dyadRefusedText,
   isWarningNote,
   NOTICE_TEXT, groupingText,
@@ -37,13 +38,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Combobox } from '@/components/appointment-panel';
-import { narrowToService } from '@/lib/service-therapists';
+import { narrowToService, narrowToTherapist } from '@/lib/service-therapists';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { PlacePicker } from '@/components/locations/place-picker';
 import { progressText } from '@/components/schedule/goal-progress';
 import { TimeField } from '@/components/time-field';
 import { api } from '@/lib/api';
 import { useCanTouchMade, useMadePrompt } from '@/components/made-sessions-dialog';
+import { useClinicSettings } from '@/lib/clinic-settings';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -63,7 +65,7 @@ const shortDate = (iso: string) =>
     day: 'numeric',
     year: 'numeric',
   }).format(dateOf(iso));
-const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
+export const dayName = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2024, 0, w)); // Jan 1 2024 was a Monday
 const dayShort = (w: number) => new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2024, 0, w));
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m: number) =>
@@ -100,13 +102,15 @@ export function warningText(w: StandingWarning): string {
     case 'new_client':
       return 'Takes no new clients';
     case 'therapist_clash':
-      return `Therapist has ${w.count === 1 ? 'another standing session' : `${w.count} other standing sessions`} then`;
+      return `Therapist has ${w.count === 1 ? 'another recurring session' : `${w.count} other recurring sessions`} then`;
     case 'client_clash':
-      return 'Client has another standing session then';
+      return 'Client has another recurring session then';
     case 'travel_gap':
       return travelGapText(w);
     case 'dyad':
       return DYAD_TEXT;
+    case 'keep_therapist':
+      return keepTherapistText(w.names);
     case 'sibling_apart':
     case 'not_stacked':
     case 'split_days':
@@ -115,6 +119,8 @@ export function warningText(w: StandingWarning): string {
       return dyadRefusedText(w.by);
     case 'no_hours':
       return 'No hours set to check against';
+    case 'hours_change':
+      return `${w.problem === 'wrong_location' ? 'Therapist works elsewhere then' : 'Outside their hours'} from ${shortDate(w.from)}`;
     case 'service_held':
     case 'service_ended':
       return serviceWarningText(w);
@@ -122,6 +128,8 @@ export function warningText(w: StandingWarning): string {
       return `Client away then (${CLIENT_AWAY_REASON_LABELS[w.reason]})`;
     case 'wrong_setting':
       return wrongSettingText(w.setting);
+    case 'service_not_offered':
+      return notOfferedText(w);
     case 'client_excluded':
       return CLIENT_EXCLUDED_TEXT;
     case 'gender_rule':
@@ -131,19 +139,21 @@ export function warningText(w: StandingWarning): string {
     case 'other_location':
       return usualLocationText(w.location);
     case 'needs_assistant':
-      return `${NEEDS_ASSISTANT_TEXT}: add a standing therapist assistant session at the same time`;
+      return `${NEEDS_ASSISTANT_TEXT}: add a recurring therapist assistant session at the same time`;
     default:
-      return conflictText(w as AvailabilityConflict);
+      // No cast: a new warning kind without words above fails the typecheck instead of crashing the page.
+      return conflictText(w);
   }
 }
 
 /** "Standing sessions give 4 of 6 h", for a goal, in the week it's in effect from today. */
 export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: readonly StandingSession[] }) {
+  const tolerance = useClinicSettings().data?.goalToleranceMinutes;
   const today = isoToday();
   const [from, to] = weekOf(goal.startsOn > today ? goal.startsOn : today);
   const minutes = standingMinutesInWeek(standing, goal.serviceId, from, to);
-  if (!minutes.length) return <p className="text-xs text-muted-foreground">No standing sessions for this yet.</p>;
-  const p = goalProgress(goal, minutes);
+  if (!minutes.length) return <p className="text-xs text-muted-foreground">No recurring sessions for this yet.</p>;
+  const p = goalProgress(goal, minutes, tolerance);
   return (
     <p
       className={cn(
@@ -153,7 +163,7 @@ export function StandingTally({ goal, standing }: { goal: ClientGoal; standing: 
     >
       {p.status === 'met' && <Check className="size-3.5" aria-hidden="true" />}
       <HelpTarget help={SCHEDULE_HELP.tally}>
-        Standing sessions give {progressText(p, goal.unit)}
+        Recurring sessions give {progressText(p, goal.unit)}
         {p.status === 'over' && ' (over)'}
         {p.lengthDiffers && goal.sessionMinutes && ` · not all ${minutesText(goal.sessionMinutes)}`}
       </HelpTarget>
@@ -185,7 +195,7 @@ export function StandingList({
     <div className="space-y-2">
       {current.length === 0 ? (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
-          No standing sessions yet. Add how the goal is normally booked, one weekly session at a time.
+          No recurring sessions yet. Add how the goal is normally booked, one weekly session at a time.
         </p>
       ) : (
         <ul className="space-y-2">{current.map(card)}</ul>
@@ -193,7 +203,7 @@ export function StandingList({
       {past.length > 0 && (
         <>
           <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast}>
-            {showPast ? 'Hide' : 'Show'} ended standing sessions ({past.length})
+            {showPast ? 'Hide' : 'Show'} ended recurring sessions ({past.length})
           </Button>
           {showPast && <ul className="space-y-2 opacity-75">{past.map(card)}</ul>}
         </>
@@ -245,7 +255,7 @@ function StandingCard({
           ))}
         </div>
         <div className="flex shrink-0 gap-1">
-          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${dayName(s.weekday)} standing session`}>
+          <Button variant="ghost" size="icon" className="size-8" onClick={onEdit} aria-label={`Edit the ${dayName(s.weekday)} recurring session`}>
             <Pencil aria-hidden="true" />
           </Button>
           <Button
@@ -253,8 +263,8 @@ function StandingCard({
             size="icon"
             className="size-8 text-muted-foreground hover:text-destructive"
             disabled={deleting}
-            onClick={() => window.confirm('Remove this standing session? Use an end date instead if the schedule just changed.') && onDelete()}
-            aria-label={`Remove the ${dayName(s.weekday)} standing session`}
+            onClick={() => window.confirm('Remove this recurring session? Use an end date instead if the schedule just changed.') && onDelete()}
+            aria-label={`Remove the ${dayName(s.weekday)} recurring session`}
           >
             {deleting ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
           </Button>
@@ -297,6 +307,7 @@ export function StandingForm({
             name: standing.staffName,
             bookingStatus: 'open' as const,
             serviceIds: [] as string[],
+            serviceDates: [],
           },
         ]
       : schedule.staff;
@@ -336,6 +347,8 @@ export function StandingForm({
   // The room picker shows space on the next date this session falls on.
   const today = isoToday();
   const day = startsOn ? nextOn(startsOn > today ? startsOn : today, Number(weekday)) : null;
+  // Pickers list who offers the service on that date.
+  const onDay = day ? format(day, 'yyyy-MM-dd') : today;
   const first =
     day && /^\d\d:\d\d$/.test(start) ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Number(start.slice(0, 2)), Number(start.slice(3, 5))) : null;
   const firstEnd = first && Number(minutes) > 0 ? new Date(first.getTime() + Number(minutes) * 60_000) : null;
@@ -357,7 +370,7 @@ export function StandingForm({
       onSaved(next);
       void queryClient.invalidateQueries({ queryKey: ['week-goals'] });
       void queryClient.invalidateQueries({ queryKey: ['standing-sessions'] });
-      toast.success(standing ? 'Standing session saved' : 'Standing session added');
+      toast.success(standing ? 'Recurring session saved' : 'Recurring session added');
       // Sessions already made from it keep their old values unless the person changes them too.
       if (standing && canTouchMade) madePrompt.ask({ standingSessionIds: [standing.id], from: startsOn > isoToday() ? startsOn : isoToday(), mode: 'update' });
       else onDone();
@@ -387,15 +400,20 @@ export function StandingForm({
         {!inDialog && (
           <h3 className="flex items-center gap-2 text-sm font-medium">
             <Repeat className="size-4 text-primary" aria-hidden="true" />
-            {standing ? 'Edit standing session' : 'New standing session'}
+            {standing ? 'Edit recurring session' : 'New recurring session'}
           </h3>
         )}
 
         <div className="space-y-2">
           <Label htmlFor={`${ids}-service`}>Service</Label>
-          <Select
+          <Combobox
+            id={`${ids}-service`}
             value={serviceId}
-            onValueChange={(id) => {
+            options={services}
+            narrow={narrowToTherapist(staff, staffId, onDay)}
+            placeholder="Pick a service"
+            searchPlaceholder="Search services…"
+            onChange={(id) => {
               setServiceId(id);
               const usual = usualFor(id);
               if (usual && isOtherLocation(location, usual.clockifyValue)) {
@@ -406,18 +424,7 @@ export function StandingForm({
               const agreed = schedule.goals.find((g) => g.serviceId === id && (g.endsOn === null || g.endsOn >= isoToday()))?.sessionMinutes;
               if (!standing && agreed) setMinutes(String(agreed));
             }}
-          >
-            <SelectTrigger id={`${ids}-service`} className="w-full">
-              <SelectValue placeholder="Pick a service" />
-            </SelectTrigger>
-            <SelectContent>
-              {services.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         </div>
 
         <div className="space-y-2">
@@ -428,7 +435,7 @@ export function StandingForm({
           <Combobox
             id={`${ids}-staff`}
             value={staffId}
-            narrow={narrowToService(staff, [serviceId])}
+            narrow={narrowToService(staff, [serviceId], onDay)}
             options={staff
               .filter((s) => s.bookingStatus !== 'not_bookable')
               .map((s) => ({
@@ -557,7 +564,7 @@ export function StandingForm({
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other standing
+          Kept in VitalHIS only; nothing is booked in Clockify. After saving, it’s checked against the therapist’s hours, location, last day and other recurring
           sessions.
         </p>
         {save.isError && (
@@ -572,7 +579,7 @@ export function StandingForm({
         </Button>
         <Button type="submit" disabled={!check.success || save.isPending}>
           {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-          {standing ? 'Save' : 'Add standing session'}
+          {standing ? 'Save' : 'Add recurring session'}
         </Button>
       </div>
       {madePrompt.element}

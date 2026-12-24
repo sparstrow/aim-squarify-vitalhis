@@ -3,6 +3,8 @@ import { usualLocationSchema } from './service-locations.ts';
 import { filterTreeSchema } from './table-filter.ts';
 import { BOOKING_STATUSES, WORK_SETTINGS } from './staff.ts';
 import { SESSION_STATUS_KINDS } from './name-rules.ts';
+import { sessionTypeChange, sessionTypeFields } from './session-type.ts';
+import { timeOffFields } from './time-off-sessions.ts';
 
 /**
  * Appointments = sessions logged in Clockify and synced into the app.
@@ -16,13 +18,13 @@ export const APPOINTMENT_TABS = ['all', 'billable', 'non_billable'] as const;
 export type AppointmentTab = (typeof APPOINTMENT_TABS)[number];
 
 /** `startTime` / `endTime` are clinic clock times ("HH:MM"); `amount` is in dollars and needs billing access. */
-export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
+export const APPOINTMENT_FILTER_FIELDS = ['client', 'service', 'staff', 'location', 'room', 'status', 'type', 'coveringFor', 'billable', 'tags', 'startTime', 'endTime', 'duration', 'amount', 'date'] as const;
 export type AppointmentFilterField = (typeof APPOINTMENT_FILTER_FIELDS)[number];
 
-export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'status', 'date', 'billable'] as const;
+export const APPOINTMENT_GROUP_BY = ['none', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'date', 'billable'] as const;
 export type AppointmentGroupBy = (typeof APPOINTMENT_GROUP_BY)[number];
 
-export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'billable', 'tags', 'duration', 'amount'] as const;
+export const APPOINTMENT_SORT_KEYS = ['start', 'startTime', 'endTime', 'client', 'service', 'staff', 'location', 'room', 'status', 'type', 'billable', 'tags', 'duration', 'amount'] as const;
 export type AppointmentSortKey = (typeof APPOINTMENT_SORT_KEYS)[number];
 
 export const appointmentFilterTreeSchema = filterTreeSchema(APPOINTMENT_FILTER_FIELDS);
@@ -91,6 +93,8 @@ export const appointmentSchema = z.object({
   assistantMissing: z.boolean().optional(),
   /** Part of a recurring series (left out when it isn't). */
   recurring: z.enum(SERIES_KINDS).optional(),
+  ...sessionTypeFields,
+  ...timeOffFields,
 });
 export type Appointment = z.infer<typeof appointmentSchema>;
 
@@ -159,6 +163,10 @@ export const appointmentsFacetsResponseSchema = z.object({
   location: z.array(facetBucketSchema),
   room: z.array(facetBucketSchema),
   status: z.array(facetBucketSchema),
+  /** Values are SESSION_TYPES; null = not set. */
+  type: z.array(facetBucketSchema),
+  /** Coverage only: whose session it was (null = not known). */
+  coveringFor: z.array(facetBucketSchema),
   tags: z.array(facetBucketSchema),
   startTime: z.array(facetBucketSchema),
   endTime: z.array(facetBucketSchema),
@@ -245,6 +253,7 @@ export const appointmentUpdateSchema = z
      * created for them and the old one deleted. Needs appointments.create and appointments.delete too.
      */
     staffId: z.string().uuid().optional(),
+    ...sessionTypeChange,
   })
   .refine((u) => new Date(u.start) < new Date(u.end), { message: 'end must be after start', path: ['end'] })
   .refine((u) => new Date(u.end).getTime() - new Date(u.start).getTime() <= 24 * 3_600_000, {
@@ -269,6 +278,7 @@ export const appointmentBulkChangesSchema = z
     location: optionalText.optional(),
     room: optionalText.optional(),
     status: z.string().trim().min(1).max(100).optional(),
+    ...sessionTypeChange,
     tags: z.object({ mode: z.enum(TAG_MODES), tagIds: z.array(clockifyId).max(50) }).optional(),
   })
   .refine((c) => Object.values(c).some((v) => v !== undefined), { message: 'pick at least one field to change' })
@@ -329,11 +339,25 @@ export const editOptionsSchema = z.object({
   statuses: z.array(z.string()),
   /** The one a new session gets unless another is picked; null when the field isn't set up. */
   defaultStatus: z.string().nullable(),
+  /** The Session Type field is set up in Clockify, so a type can be picked. */
+  typesOn: z.boolean(),
+  /** Active therapists, by name: who a session can cover for. */
+  therapists: z.array(namedOptionSchema),
 });
 export type EditOptions = z.infer<typeof editOptionsSchema>;
 export const serviceOptionsSchema = z.object({
   /** `usualLocation`: where this client has the service (locations per service), when set. */
   services: z.array(namedOptionSchema.extend({ usualLocation: usualLocationSchema.optional() })),
+  /**
+   * Ids (from `services`) of the services the client takes on their profile. Null when the client has
+   * none recorded (or isn't in our records), so the picker doesn't narrow by client.
+   */
+  clientTakes: z.array(z.string()).nullable(),
+  /**
+   * Ids of the services the therapist (`staffId` in the query) offers. Null when no therapist was
+   * asked for or they have none recorded, so the picker doesn't narrow by therapist.
+   */
+  staffOffers: z.array(z.string()).nullable(),
 });
 export type ServiceOptions = z.infer<typeof serviceOptionsSchema>;
 
@@ -365,7 +389,23 @@ export const appointmentCreateSchema = z
     room: optionalText,
     /** Left out: the default status. */
     status: z.string().trim().min(1).max(100).optional(),
+    /** Left out: Standing with `standing`, One-time for a single session, else not set. */
+    ...sessionTypeChange,
     sessions: z.array(sessionTime).min(1).max(APPOINTMENT_CREATE_MAX),
+    /**
+     * "Repeats weekly": makes a standing session per weekday and joins `sessions` (the first weeks) to it;
+     * the "Make sessions ahead" job makes the later weeks. Needs schedule.plan. Dates are clinic-local.
+     */
+    standing: z
+      .object({
+        /** ISO weekdays, 1 = Monday. */
+        weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+        startsOn: z.iso.date(),
+        endsOn: z.iso.date().nullable(),
+        /** Dates left out on purpose: never made later either. */
+        skip: z.array(z.iso.date()).max(APPOINTMENT_CREATE_MAX),
+      })
+      .optional(),
   })
   .superRefine((c, ctx) => {
     const spans = c.sessions.map((t) => [new Date(t.start).getTime(), new Date(t.end).getTime()] as const).sort((a, b) => a[0] - b[0]);
@@ -402,6 +442,8 @@ export type AppointmentCreateResult = z.infer<typeof appointmentCreateResultSche
 
 /** Who sessions can be booked for: active staff with a Clockify user, by name. */
 export const createOptionsSchema = z.object({
+  /** The "Make sessions ahead" job is switched on: weekly sessions keep being made after the first weeks. */
+  autoSessionsOn: z.boolean(),
   /** bookingStatus: not_bookable staff are only offered when searched for. */
   /** workSettings: Clinic, In-home…; the picker sorts those who work in the service's setting first. */
   staff: z.array(z.object({ id: z.string().uuid(), name: z.string(), workspaceId: z.string(), bookingStatus: z.enum(BOOKING_STATUSES), workSettings: z.array(z.enum(WORK_SETTINGS)) })),

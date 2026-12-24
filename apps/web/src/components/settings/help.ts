@@ -9,7 +9,7 @@ export const SETTINGS_HELP = {
   },
   page: {
     title: 'Scheduling rules',
-    body: 'Clinic-wide rules for booking, standing sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
+    body: 'Clinic-wide rules for booking, recurring sessions and drafts: which checks are on, how much notice is needed, how long proposals hold, and how therapist assistants attend.',
     note: 'Owners and admins can change them. Every change is in the audit log.',
   },
   features: {
@@ -18,7 +18,7 @@ export const SETTINGS_HELP = {
   },
   whereTheyWork: {
     title: 'Where they work',
-    body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, standing and draft sessions.',
+    body: 'The Where they work card on staff profiles, and the warnings when a session is in a setting (Clinic, In-home, Online, Community, School) the therapist doesn’t work in: in booking, the session form, calendars, recurring and draft sessions.',
     note: 'While off, settings already ticked are kept and come back when it’s switched on.',
   },
   siblingsTogether: {
@@ -26,14 +26,76 @@ export const SETTINGS_HELP = {
     body: 'Linked brothers and sisters are picked up at the same time, so no child waits for the other and the family isn’t billed for waiting. Any services can fill the time, and they can arrive at different times.',
     note: 'Link siblings on a client’s profile. Warnings only; nothing is blocked.',
   },
+  appointmentWarnings: {
+    title: 'Appointment warnings',
+    body: 'Which checks give a warning, in booking, the session form, calendars, drafts, recurring sessions, programs and the upcoming warnings on profiles. Switch one off if the clinic doesn’t work that way.',
+    note: 'Double bookings (except on Group program accounts), approved time off, last days, paused services, full rooms and holidays are always checked. The Slot Finder and Recommend schedule still look for people who work then.',
+  },
+  checkHours: {
+    title: 'Therapist’s hours',
+    body: 'Warns when a session is outside the therapist’s weekly hours, or when they have no hours set to check against.',
+    note: 'Hours are on the Availability tab of a staff profile.',
+  },
+  checkWorkLocation: {
+    title: 'Where the therapist is',
+    body: 'Warns when a session is at one location while the therapist’s hours at that time are at another.',
+  },
+  checkPendingTimeOff: {
+    title: 'Time off waiting for approval',
+    body: 'Warns about time off a therapist has asked for that nobody has approved or declined yet. Approved time off always gives a warning.',
+  },
+  checkClientAvailability: {
+    title: 'When the client can come',
+    body: 'Warns when a session is outside the times the client can come. Clients with no times set aren’t checked.',
+    note: 'The times are on the Availability tab of a client profile.',
+  },
+  warningWeeks: {
+    title: 'Upcoming warnings: weeks ahead',
+    body: 'How many weeks of appointments the Upcoming appointment warnings on client and staff profiles look through, starting today.',
+  },
+  groupAccounts: {
+    title: 'Group program accounts',
+    body: 'When clients of a group program are booked under one shared account (the therapist who runs it is booked separately), put that account here. Any number of clients can then be booked under it at the same time without a double-booking warning, in booking, calendars, drafts, recurring sessions and the Slot Finder.',
+    note: 'Only for shared accounts, not for a therapist who sees clients. The same client twice at one time is still flagged, and so is a client who is with someone else then.',
+  },
+  groupAccountRemove: {
+    title: 'Taking an account off',
+    body: 'The app checks this account like any therapist again, so sessions with different clients at the same time can show as double-booked. They stay as they are; find them with the Has warnings filter on Appointments and under To check on Weekly recurring sessions.',
+  },
+  timeWindows: {
+    title: 'Limits and reminders',
+    body: 'How far ahead the app looks, how early it reminds you, and how exact booked time has to be.',
+  },
+  goalToleranceMinutes: {
+    title: 'Goal tolerance',
+    body: 'How many minutes the booked time in a week may be over or under a client’s goal and still count as met. The same is allowed on the agreed session length.',
+    note: 'Clockify times often drift by a minute or two.',
+  },
+  proposalCheckWeeks: {
+    title: 'Proposal check weeks',
+    body: 'How many weeks a proposed or recommended schedule is checked over, so time off, a last day or sessions already booked in those weeks count.',
+  },
+  resumeReminderDays: {
+    title: 'Paused service reminder',
+    body: 'How many days before a paused service is due back the reminder to confirm with the family appears.',
+    note: 'Each pause is reminded once.',
+  },
+  leavingSoonDays: {
+    title: 'Leaving soon',
+    body: 'How many days before their last day a therapist counts as Leaving soon in the Staff page filter.',
+  },
+  hoursEndSoonDays: {
+    title: 'Hours end soon',
+    body: 'How many days before a therapist’s weekly hours run out the “Hours end” badge shows on the Staff page and their profile.',
+  },
   autoSessionWeeks: {
     title: 'Weeks of sessions ahead',
-    body: 'How many weeks ahead the Make sessions ahead job creates sessions from standing sessions. It runs on the schedule set in Scheduled jobs.',
+    body: 'How many weeks ahead the Make sessions ahead job creates sessions from recurring sessions. It runs on the schedule set in Scheduled jobs.',
     note: 'It leaves out clinic holidays and client time off, and clients who haven’t started, have finished, or are on hold.',
   },
   travelGapMinutes: {
     title: 'Travel time between locations',
-    body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, standing sessions and the Slot Finder.',
+    body: 'How many minutes a therapist needs to get from one clinic location to another. When someone works at more than one location, a session at a different location than their nearest session that day, with less time than this between them, is flagged. It shows in booking, the session form, drafts, recurring sessions and the Slot Finder.',
     note: 'Set 0 to turn the travel warning off. Warnings only; nothing is blocked.',
   },
   therapistAssistant: {
@@ -87,6 +149,39 @@ export const SETTINGS_HELP = {
     title: 'Holiday status',
     body: 'The exact Session Status name used when marking already-booked sessions on a clinic holiday in Settings → Holidays.',
     note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, the mark button on Holidays tells you so.',
+  },
+  therapistOffStatus: {
+    title: 'Therapist time off status',
+    body: 'The exact Session Status name for a session its therapist is away for. It stays on the calendar, isn’t billed, and shows who covers it.',
+    note: 'Must match a choice in Clockify’s Session Status field. If it doesn’t, sessions can’t be marked and the pop-up says so.',
+  },
+  therapistCancelStatuses: {
+    title: 'Therapist cancelled: statuses starting with',
+    body: 'When a covering session gets one of these, its therapist couldn’t come, so the client needs someone again: the original session goes back to “Needs a decision”. Any other cancellation counts as the family’s.',
+  },
+  markTimeOffSessions: {
+    title: 'Mark sessions during time off',
+    body: 'Make sessions ahead, and publishing a week, also make the sessions of a therapist who is on approved time off. With this on, those get the status “Therapist time off”: not billed, and waiting for you to decide who covers them.',
+    note: 'Off: they’re made as normal sessions with a warning. Time off still waiting for approval never marks anything; when it’s approved, a pop-up offers to.',
+  },
+  regularWeeks: {
+    title: 'Regular without a recurring session',
+    body: 'On a therapist’s Clients tab, a client with a recurring session is always regular. With this on, so is one who had a session with them in at least this many of the last 4 weeks. Regular clients are the ones offered for a switch when the therapist leaves or stops a service.',
+    note: 'Coverage doesn’t count. A cancelled session does, and a week with a clinic closure isn’t held against anyone. Off: only recurring sessions count.',
+  },
+  sessionTypeRules: {
+    title: 'Session type',
+    body: 'Which option in Clockify’s Session Type field means Recurring (called Standing in Clockify), One-time and Coverage. The app saves the first match and reads any of them.',
+    note: 'Change these only if the options in Clockify are renamed. If none match, a type can’t be picked here.',
+  },
+  coverageTags: {
+    title: 'Coverage: tags',
+    body: 'Sessions with one of these tags, and nothing in the Session Type field, count as coverage. For sessions from before the field. The app never adds these tags.',
+  },
+  therapyRules: {
+    title: 'Therapies',
+    body: 'Words in a discipline’s or service’s name that say which therapy it is. Used by the session days set on a client (stack therapies on one day, or OT and speech apart from ABA) to warn when a session breaks it.',
+    note: 'The discipline is read first, then the service name. Whole words only: “OT” doesn’t match “Other”.',
   },
   feeServices: {
     title: 'Other fees: services starting with',

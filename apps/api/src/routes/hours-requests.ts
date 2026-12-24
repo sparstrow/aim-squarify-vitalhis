@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { TIME_OFF_DECIDED_DAYS, availabilityMinutes, myHoursInputSchema, timeOffDecisionSchema, type AvailabilitySchedule, type HoursRequests, type MyHours } from '@vitalhis/shared';
+import { AVAILABILITY_MAX_SCHEDULES, TIME_OFF_DECIDED_DAYS, availabilityMinutes, myHoursInputSchema, replaceHoursInputSchema, timeOffDecisionSchema, type HoursRequests, type MyHours } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
-import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
+import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import { clinicToday } from '../lib/clinic-time.ts';
 import { loadClinicSettings } from '../lib/clinic-settings.ts';
-import { loadHoursRequests } from '../lib/hours-requests.ts';
+import { addDays, approvedSchedules, clearDates, dropUnusedPrimary, hoursBreaks, insertBlocks, loadHoursRequests, lockOn, type ReplacedHours } from '../lib/hours-requests.ts';
 
 /**
  * New hours (scheduling plan step 9): a therapist sends a new weekly schedule from a date, the same
@@ -20,39 +20,10 @@ import { loadHoursRequests } from '../lib/hours-requests.ts';
  */
 
 const idParams = z.object({ id: z.string().uuid() });
+const saveQuery = z.object({ unlessLocked: z.stringbool().default(false) });
 const notFound = () => new HttpError(404, 'not_found', 'These new hours no longer exist. Reload the page.');
 
-const addDays = (d: string, n: number) => {
-  const t = new Date(`${d}T12:00:00Z`);
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
-};
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-
-/** Approved schedules of these staff, with hours, earliest first. */
-async function approvedSchedules(q: DbClient, staffIds: string[]): Promise<(AvailabilitySchedule & { staffId: string })[]> {
-  if (!staffIds.length) return [];
-  const { rows } = await q.query<{ id: string; staff_id: string; label: string | null; starts_on: string | null; ends_on: string | null; locked_until: string | null; blocks: AvailabilitySchedule['blocks'] }>(
-    `SELECT s.id, s.staff_id, s.label, to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(s.ends_on, 'YYYY-MM-DD') AS ends_on,
-            to_char(s.locked_until, 'YYYY-MM-DD') AS locked_until,
-            coalesce((SELECT json_agg(json_build_object('location', a.location, 'weekday', a.weekday, 'start', left(a.start_time::text, 5), 'end', left(a.end_time::text, 5))
-                                      ORDER BY a.location NULLS FIRST, a.weekday, a.start_time)
-                        FROM staff_availability a WHERE a.schedule_id = s.id), '[]'::json) AS blocks
-       FROM staff_availability_schedules s
-      WHERE s.staff_id = ANY($1::uuid[]) AND s.status = 'approved'
-      ORDER BY s.starts_on NULLS FIRST, s.created_at`,
-    [staffIds],
-  );
-  return rows.map((r) => ({ id: r.id, staffId: r.staff_id, label: r.label, startsOn: r.starts_on, endsOn: r.ends_on, lockedUntil: r.locked_until, blocks: r.blocks }));
-}
-
-/** The latest lock that hasn't ended on schedules overlapping [from, to]. */
-const lockOn = (schedules: AvailabilitySchedule[], from: string, to: string | null) =>
-  schedules
-    .filter((s) => s.lockedUntil && s.lockedUntil >= from && (s.endsOn === null || s.endsOn >= from) && (to === null || s.startsOn === null || s.startsOn <= to))
-    .map((s) => s.lockedUntil!)
-    .sort()
-    .at(-1) ?? null;
 
 export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: { config: Config; db: Db }) {
   const ws = config.clockify.workspaceIds;
@@ -159,7 +130,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
 
   // ─── The scheduling team ───
 
-  app.get('/api/hours/requests', { preHandler: requirePermission(db, 'time_off.approve') }, async () => {
+  app.get('/api/hours/requests', { preHandler: requirePermission(db, ['time_off.approve', 'time_off.read']) }, async () => {
     const [pending, decided] = await Promise.all([
       loadHoursRequests(db, tz, `h.status = 'pending'`, [ws]),
       loadHoursRequests(db, tz, `h.status <> 'pending' AND h.decided_at > now() - make_interval(days => $2)`, [ws, TIME_OFF_DECIDED_DAYS], 'h.decided_at DESC, h.id LIMIT 200'),
@@ -189,42 +160,7 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
       const { rows: again } = await tx.query<{ status: string }>(`SELECT status FROM staff_availability_schedules WHERE id = $1`, [id]);
       if (again[0]?.status !== 'pending') throw new HttpError(409, 'already_decided', 'Someone already decided these hours. Reload the page.');
 
-      const changes = { shortened: 0, removed: 0, split: 0 };
-      if (decision === 'approved') {
-        const S = cur.starts_on;
-        const E = cur.ends_on;
-        const overlapping = (await approvedSchedules(tx, [cur.staff_id])).filter(
-          (o) => (o.endsOn === null || o.endsOn >= S) && (E === null || o.startsOn === null || o.startsOn <= E),
-        );
-        for (const o of overlapping) {
-          const before = o.startsOn === null || o.startsOn < S;
-          const after = E !== null && (o.endsOn === null || o.endsOn > E);
-          if (before && after) {
-            const { rows: copy } = await tx.query<{ id: string }>(
-              `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, locked_until, created_by)
-               SELECT staff_id, label, $2::date, ends_on, locked_until, $3 FROM staff_availability_schedules WHERE id = $1 RETURNING id`,
-              [o.id, addDays(E!, 1), req.auth!.user.id],
-            );
-            await tx.query(
-              `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
-               SELECT staff_id, $2, location, weekday, start_time, end_time, $3 FROM staff_availability WHERE schedule_id = $1`,
-              [o.id, copy[0]!.id, req.auth!.user.id],
-            );
-            await tx.query(`UPDATE staff_availability_schedules SET ends_on = $2::date WHERE id = $1`, [o.id, addDays(S, -1)]);
-            changes.split++;
-          } else if (before) {
-            await tx.query(`UPDATE staff_availability_schedules SET ends_on = $2::date WHERE id = $1`, [o.id, addDays(S, -1)]);
-            changes.shortened++;
-          } else if (after) {
-            await tx.query(`UPDATE staff_availability_schedules SET starts_on = $2::date WHERE id = $1`, [o.id, addDays(E!, 1)]);
-            changes.shortened++;
-          } else {
-            await tx.query(`DELETE FROM staff_availability WHERE schedule_id = $1`, [o.id]);
-            await tx.query(`DELETE FROM staff_availability_schedules WHERE id = $1`, [o.id]);
-            changes.removed++;
-          }
-        }
-      }
+      const changes = decision === 'approved' ? await clearDates(tx, cur.staff_id, cur.starts_on, cur.ends_on, req.auth!.user.id) : { shortened: 0, removed: 0, split: 0 };
       await tx.query(`UPDATE staff_availability_schedules SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`, [id, decision, req.auth!.user.id]);
       await writeAudit(tx, {
         ...auditContext(req),
@@ -238,14 +174,47 @@ export async function hoursRequestRoutes(app: FastifyInstance, { config, db }: {
     const [decided] = await loadHoursRequests(db, tz, `h.id = $2`, [ws, id]);
     return decided;
   });
-}
+  // ─── New hours from a day, without a request ───
 
-async function insertBlocks(tx: DbClient, staffId: string, scheduleId: string, blocks: AvailabilitySchedule['blocks'], userId: string) {
-  if (!blocks.length) return;
-  await tx.query(
-    `INSERT INTO staff_availability (staff_id, schedule_id, location, weekday, start_time, end_time, created_by)
-     SELECT $1, $2, u.location, u.weekday, u.start_time::time, u.end_time::time, $3
-       FROM unnest($4::text[], $5::smallint[], $6::text[], $7::text[]) AS u(location, weekday, start_time, end_time)`,
-    [staffId, scheduleId, userId, blocks.map((b) => b.location), blocks.map((b) => b.weekday), blocks.map((b) => `${b.start}:00`), blocks.map((b) => `${b.end}:00`)],
-  );
+  /**
+   * New weekly hours from a day (to a day), replacing what was set for those dates the way approving a
+   * request does; earlier hours are kept. Returns the schedules, and warnings: sessions ahead that no
+   * longer fit (they are kept, and flagged wherever they show) and a lock. `unlessLocked` (the
+   * assistant's connector) saves nothing when the clinic locked the hours.
+   */
+  app.put('/api/staff/:id/availability/from-date', { preHandler: requirePermission(db, ['staff.edit', 'staff.hours']) }, async (req): Promise<ReplacedHours> => {
+    const { id } = idParams.parse(req.params);
+    const { unlessLocked } = saveQuery.parse(req.query);
+    const input = replaceHoursInputSchema.parse(req.body);
+    if (input.startsOn < clinicToday(tz)) throw new HttpError(400, 'bad_date', 'New hours can start today at the earliest.');
+    return withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(`SELECT 1 FROM staff WHERE id = $1 AND deleted_at IS NULL AND workspace_id = ANY($2::text[]) FOR UPDATE`, [id, ws]);
+      if (!rowCount) throw new HttpError(404, 'not_found', 'This staff member no longer exists.');
+      const before = await approvedSchedules(tx, [id]);
+      const lock = lockOn(before, input.startsOn, input.endsOn);
+      const changes = await clearDates(tx, id, input.startsOn, input.endsOn, req.auth!.user.id);
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO staff_availability_schedules (staff_id, label, starts_on, ends_on, created_by) VALUES ($1, $2, $3::date, $4::date, $5) RETURNING id`,
+        [id, input.label, input.startsOn, input.endsOn, req.auth!.user.id],
+      );
+      const sid = rows[0]!.id;
+      await insertBlocks(tx, id, sid, input.blocks, req.auth!.user.id);
+      const after = await approvedSchedules(tx, [id]);
+      if (after.length > AVAILABILITY_MAX_SCHEDULES) {
+        throw new HttpError(400, 'too_many_schedules', `Up to ${AVAILABILITY_MAX_SCHEDULES} schedules per person. Delete an old one first.`);
+      }
+      await dropUnusedPrimary(tx, id);
+      const warnings = [...(lock ? [`Their hours are locked until ${fmt(lock)}`] : []), ...(await hoursBreaks(tx, config, id, input.startsOn, input.endsOn, before, after))];
+      if (unlessLocked && lock) throw new HttpError(409, 'hours_locked', `Not saved. Their hours are locked until ${fmt(lock)}.`);
+      await writeAudit(tx, {
+        ...auditContext(req),
+        action: 'staff.availability_schedule_added',
+        outcome: 'success',
+        entityType: 'staff',
+        entityId: id,
+        metadata: { scheduleId: sid, blocks: input.blocks.length, minutesPerWeek: availabilityMinutes(input.blocks), ...changes, warnings: warnings.length },
+      });
+      return { schedules: after.map(({ staffId: _s, ...rest }) => rest), warnings };
+    });
+  });
 }

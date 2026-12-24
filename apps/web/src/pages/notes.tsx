@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Calendar, Download, FileText, MapPin, NotebookPen, Search, Stethoscope, UserCog, UserRound, X, type LucideIcon } from 'lucide-react';
+import { Calendar, Download, FileText, NotebookPen, Plus, Search, UserRound, X } from 'lucide-react';
 import {
   can,
   countFilterConditions,
@@ -30,9 +30,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { FilterChips, FilterMenu, PhoneSort, RowCards, SortHeader, StatusTabs, type FilterFieldDef } from '@/components/data-table';
 import { ExportDialog, type ExportScopeOption } from '@/components/export/export-dialog';
 import { HelpTarget } from '@/components/help/help-target';
+import { AddNoteDialog } from '@/components/notes/add-note-dialog';
 import { NOTES_HELP } from '@/components/notes/help';
+import { NOTE_ENTITY_ICONS, NoteRecordCell } from '@/components/notes/record-cell';
 import { PhoneMore } from '@/components/phone-more';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
+import { OverviewWithAppointment } from '@/components/upcoming-warnings';
 import { ApiRequestError, api, apiBlob } from '@/lib/api';
 import { useOpenClientProfile } from '@/lib/client-profile';
 import { formatDate, formatRelative, formatTime } from '@/lib/format';
@@ -44,13 +47,6 @@ const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 const ALL_AUTHORS = 'all';
 
 type StatusFilter = 'all' | NoteStatus;
-
-const ENTITY_ICONS: Record<NoteEntityType, LucideIcon> = {
-  client: UserRound,
-  staff: UserCog,
-  location: MapPin,
-  service: Stethoscope,
-};
 
 const initials = (name: string) =>
   name
@@ -69,7 +65,7 @@ const NOTE_FILTERS: FilterFieldDef<NoteFilterField>[] = [
 ];
 
 const COLUMNS: { key: NoteSortKey; label: string; className: string }[] = [
-  { key: 'record', label: 'Record', className: 'w-48' },
+  { key: 'record', label: 'Record', className: 'w-56' },
   { key: 'type', label: 'Type', className: 'w-28' },
   { key: 'note', label: 'Note', className: 'min-w-72' },
   { key: 'addedBy', label: 'Added by', className: 'w-44' },
@@ -82,6 +78,7 @@ const PHONE_COLUMNS = COLUMNS.map((c) => ({ key: c.key, label: c.label, width: 0
 const NOTE_EXPORT_COLUMNS = [
   { key: 'record', label: 'Record' },
   { key: 'type', label: 'Type' },
+  { key: 'session', label: 'Appointment time' },
   { key: 'note', label: 'Note' },
   { key: 'author', label: 'Added by' },
   { key: 'createdAt', label: 'Date & time' },
@@ -98,7 +95,11 @@ export function NotesPage() {
   const { data: session } = useSession();
   const navigate = useNavigate();
   const openClientProfile = useOpenClientProfile();
+  const queryClient = useQueryClient();
   const [exportOpen, setExportOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  /** The appointment open beside the table. */
+  const [openAppointment, setOpenAppointment] = useState<string | null>(null);
 
   // Filters live in state only and are sent in the POST body so search text never sits in a URL.
   const [search, setSearch] = useState('');
@@ -164,16 +165,10 @@ export function NotesPage() {
   const hasFilters = !!search.trim() || selectedTypes.length > 0 || status !== 'all' || authorId !== ALL_AUTHORS || hasColumnFilter;
 
   const renderCellContent = (key: string, n: NoteWithEntity) => {
-    const Icon = ENTITY_ICONS[n.entity.type];
     const invalid = n.status === 'invalid';
     switch (key) {
       case 'record':
-        return (
-          <span className="flex items-center gap-2">
-            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate">{n.entity.name}</span>
-          </span>
-        );
+        return <NoteRecordCell entity={n.entity} />;
       case 'type':
         return (
           <Badge variant="outline" className="font-normal">
@@ -237,7 +232,7 @@ export function NotesPage() {
             All types
           </Button>
           {availableTypes.map((t) => {
-            const Icon = ENTITY_ICONS[t];
+            const Icon = NOTE_ENTITY_ICONS[t];
             const active = selectedTypes.includes(t);
             return (
               <Button
@@ -274,6 +269,12 @@ export function NotesPage() {
     });
   };
 
+  const closeAppointment = () => {
+    setOpenAppointment(null);
+    // It may have been moved, replaced or deleted from the pane.
+    void queryClient.invalidateQueries({ queryKey: ['notes-query'] });
+  };
+
   const openRecord = (entity: NoteWithEntity['entity']) => {
     switch (entity.type) {
       case 'client':
@@ -288,6 +289,10 @@ export function NotesPage() {
       case 'service':
         void navigate({ to: '/services', search: { service: entity.id } });
         return;
+      case 'appointment':
+        // Its id stays out of the URL, so it opens here instead of on Appointments.
+        if (!entity.session?.deleted) setOpenAppointment(entity.id);
+        return;
     }
   };
 
@@ -298,7 +303,6 @@ export function NotesPage() {
         title="Notes"
         description="Every note across the records you can read, newest first unless you sort a column. Click a row to open its record."
         actions={
-          counts || canExport ? (
             <div className="flex flex-wrap items-center gap-2">
               {counts && (
                 <div className="flex flex-wrap items-center gap-2" aria-live="polite">
@@ -334,8 +338,11 @@ export function NotesPage() {
                   </HelpTarget>
                 </span>
               )}
+              <Button type="button" size="sm" className="h-8 gap-1.5 text-xs" disabled={availableTypes.length === 0} onClick={() => setAdding(true)}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                Add note
+              </Button>
             </div>
-          ) : undefined
         }
       />
 
@@ -436,10 +443,11 @@ export function NotesPage() {
           </EmptyState>
         ) : (
           <EmptyState icon={<NotebookPen />} title="No notes yet">
-            Notes added on clients, staff, locations and services appear here.
+            Notes on clients, staff, locations, services and appointments appear here. Click Add note to write the first one.
           </EmptyState>
         )
       ) : (
+        <OverviewWithAppointment openId={openAppointment} onClose={closeAppointment}>
         <Card className="gap-0 overflow-hidden py-0">
           {phone ? (
             <div className={cn('transition-opacity duration-(--dur-fast)', query.isPlaceholderData && 'opacity-60')}>
@@ -485,7 +493,6 @@ export function NotesPage() {
                     </TableRow>
                   ))
                 : notes.map((n) => {
-                    const Icon = ENTITY_ICONS[n.entity.type];
                     const invalid = n.status === 'invalid';
                     return (
                       <TableRow
@@ -500,11 +507,8 @@ export function NotesPage() {
                           }
                         }}
                       >
-                        <TableCell className="max-w-52 font-medium">
-                          <span className="flex items-center gap-2">
-                            <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            <span className="truncate">{n.entity.name}</span>
-                          </span>
+                        <TableCell className="max-w-60 font-medium">
+                          <NoteRecordCell entity={n.entity} />
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="font-normal">
@@ -562,7 +566,14 @@ export function NotesPage() {
             </p>
           )}
         </Card>
+        </OverviewWithAppointment>
       )}
+      <AddNoteDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        types={availableTypes}
+        initialType={(selectedTypes.length === 1 ? selectedTypes[0] : availableTypes[0]) ?? 'client'}
+      />
       {canExport && (
         <ExportDialog
           open={exportOpen}

@@ -139,7 +139,7 @@ describe('name rules setting', () => {
     // Services fill skips the clinic's own fee names.
     const svc = (await t.db.query<{ id: string }>(`INSERT INTO services (workspace_id, name, kind) VALUES ($1, 'Parking fee', 'client') RETURNING id`, [WS])).rows[0]!.id;
     expect(svc).toBeTruthy();
-    const filled = await withTransaction(t.db, (tx) => fillServicesFromReport(tx, WS, [{ project_id: 'p1', user_id: 'u1', task_name: 'Parking Fee' }], 'test'));
+    const filled = await withTransaction(t.db, (tx) => fillServicesFromReport(tx, WS, [{ project_id: 'p1', task_name: 'Parking Fee' }], 'test'));
     expect(filled.fees).toBe(1);
     expect(filled.matched).toBe(0);
 

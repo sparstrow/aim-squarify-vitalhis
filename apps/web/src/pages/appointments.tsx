@@ -29,6 +29,7 @@ import {
   Users,
   X,
   Link2Off,
+  Repeat,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -58,6 +59,9 @@ import {
   type SyncStatus,
   type TableView,
   type TableViewConfig,
+  SESSION_TYPE_LABELS,
+  SESSION_TYPE_NOT_SET,
+  type SessionType,
 } from '@vitalhis/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +75,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { AppointmentDetailsPane, AppointmentEditSheet, AssistantMissingBadge } from '@/components/appointment-panel';
 import { RecurringMark } from '@/components/series-scope';
 import { SessionStatusBadge } from '@/components/session-status';
+import { outcomeText, outcomeTone } from '@/components/time-off-sessions/text';
 import { BulkDeleteDialog } from '@/components/bulk-delete-dialog';
 import { useNewSession } from '@/components/appointment-create';
 import { BulkEditPanel } from '@/components/bulk-edit-panel';
@@ -112,12 +117,14 @@ import { cn } from '@/lib/utils';
 import type { HelpEntry } from '@/components/help/types';
 import { HelpTarget } from '@/components/help/help-target';
 import { APPOINTMENTS_HELP } from '@/components/appointments-help';
+import { SessionTypeBadge } from '@/components/session-type';
 
 /** Column headers that explain themselves with an ⓘ, beside the sort button. */
 const COLUMN_HELP: Record<string, HelpEntry> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
   status: APPOINTMENTS_HELP.status,
+  type: APPOINTMENTS_HELP.sessionType,
   billable: APPOINTMENTS_HELP.billable,
   tags: APPOINTMENTS_HELP.tags,
 };
@@ -363,6 +370,7 @@ const GROUP_BY_LABELS: Record<AppointmentGroupBy, string> = {
   location: 'Location',
   room: 'Room',
   status: 'Status',
+  type: 'Session type',
   date: 'Date',
   billable: 'Billable',
 };
@@ -378,6 +386,8 @@ const FIELD_LABELS: Record<AppointmentFilterField, string> = {
   location: 'Location',
   room: 'Room',
   status: 'Status',
+  type: 'Session type',
+  coveringFor: 'Covering for',
   billable: 'Billable',
   duration: 'Duration',
   date: 'Date',
@@ -404,6 +414,8 @@ function groupKeyOfRow(groupBy: AppointmentGroupBy, row: Appointment): string | 
       return row.room || null;
     case 'status':
       return row.status?.label ?? null;
+    case 'type':
+      return row.type ?? null;
     case 'date':
       return toInputDate(new Date(row.startAt));
     case 'billable':
@@ -551,6 +563,7 @@ export function AppointmentsPage() {
       ...(locationsOn ? [{ key: 'location', label: 'Location', width: 136, sortKey: 'location' }] : []),
       ...(roomsOn ? [{ key: 'room', label: 'Room', width: 112, sortKey: 'room' }] : []),
       { key: 'status', label: 'Status', width: 212, sortKey: 'status' },
+      { key: 'type', label: 'Session type', width: 196, sortKey: 'type' },
       ...(seesBillable ? [{ key: 'billable', label: 'Billable', width: 116, sortKey: 'billable' as const }] : []),
       { key: 'tags', label: 'Tags', width: 168, sortKey: 'tags' },
       { key: 'duration', label: 'Duration', width: 96, align: 'end', sortKey: 'duration' },
@@ -640,6 +653,14 @@ export function AppointmentsPage() {
       ...(locationsOn ? [{ key: 'location' as const, label: 'Location', kind: 'enum' as const, icon: MapPin, options: toOptions(facets.data?.location) }] : []),
       ...(roomsOn ? [{ key: 'room' as const, label: 'Room', kind: 'enum' as const, icon: DoorOpen, options: toOptions(facets.data?.room, true) }] : []),
       { key: 'status', label: 'Status', kind: 'enum', icon: CircleDot, options: toOptions(facets.data?.status) },
+      {
+        key: 'type',
+        label: 'Session type',
+        kind: 'enum',
+        icon: Repeat,
+        options: (facets.data?.type ?? []).map((b) => ({ value: b.value ?? '', label: b.value ? SESSION_TYPE_LABELS[b.value as SessionType] : SESSION_TYPE_NOT_SET, count: b.count })),
+      },
+      { key: 'coveringFor', label: 'Covering for', kind: 'enum', icon: Users, options: toOptions(facets.data?.coveringFor).filter((o) => o.value !== '') },
       ...(seesBillable
         ? [
             {
@@ -1011,7 +1032,18 @@ export function AppointmentsPage() {
       case 'room':
         return <NotSetBadge value={a.room} />;
       case 'status':
-        return <SessionStatusBadge status={a.status} />;
+        return a.timeOff ? (
+          <span className="flex min-w-0 flex-col items-start gap-0.5">
+            <SessionStatusBadge status={a.status} />
+            <span className={cn('max-w-full truncate text-xs', outcomeTone(a.timeOff))} title={outcomeText(a.timeOff, a.startAt)}>
+              {outcomeText(a.timeOff, a.startAt)}
+            </span>
+          </span>
+        ) : (
+          <SessionStatusBadge status={a.status} />
+        );
+      case 'type':
+        return <SessionTypeBadge t={a} />;
       case 'billable':
         return a.billable === null ? null : <BillableBadge billable={a.billable} />;
       case 'tags':
@@ -1030,7 +1062,7 @@ export function AppointmentsPage() {
   };
 
   const groupHeading = (key: string | null): string =>
-    key === null ? 'Not set' : effectiveGroupBy === 'billable' ? (key === 'true' ? 'Billable' : 'Non-billable') : effectiveGroupBy === 'date' ? formatDateGroupKey(key) : key;
+    key === null ? 'Not set' : effectiveGroupBy === 'type' ? SESSION_TYPE_LABELS[key as SessionType] : effectiveGroupBy === 'billable' ? (key === 'true' ? 'Billable' : 'Non-billable') : effectiveGroupBy === 'date' ? formatDateGroupKey(key) : key;
 
   // Phone cards: date and time are one prominent line, and a session with no client is headed by its service.
   const whenShown = frozen.ordered.some((c) => c.key === 'date' || c.key === 'start' || c.key === 'end');
@@ -1647,6 +1679,7 @@ export function AppointmentsPage() {
                   id={openId}
                   onClose={() => setOpenId(null)}
                   onEdit={() => setEditingId(openId)}
+                  onOpen={setOpenId}
                 />
               )}
             </div>

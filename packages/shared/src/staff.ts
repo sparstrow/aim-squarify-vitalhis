@@ -42,6 +42,10 @@ export const staffWorkSettingsUpdateSchema = z.object({
 });
 export type StaffWorkSettingsUpdate = z.input<typeof staffWorkSettingsUpdateSchema>;
 
+/** PUT /api/staff/:id/booking-status: only that, for an account that can't change the rest of the profile. */
+export const staffBookingStatusUpdateSchema = z.object({ bookingStatus: z.enum(BOOKING_STATUSES) }).strict();
+export type StaffBookingStatusUpdate = z.infer<typeof staffBookingStatusUpdateSchema>;
+
 /** Window for the "recent work" columns. */
 export const STAFF_RECENT_DAYS = 30;
 
@@ -114,9 +118,31 @@ export const staffSessionsResponseSchema = z.object({
 });
 export type StaffSessionsResponse = z.infer<typeof staffSessionsResponseSchema>;
 
-/** Replace the services a staff member offers. */
-export const staffServicesUpdateSchema = z.object({ serviceIds: z.array(z.string().uuid()).max(100) });
-export type StaffServicesUpdate = z.infer<typeof staffServicesUpdateSchema>;
+// ─── Services offered: kept by hand, each with an optional first and last day ───
+
+/** The services on a profile that haven't ended by a day (one that starts later still counts). */
+export const notEnded = <T extends { endedOn: string | null }>(services: readonly T[], today: string): T[] => services.filter((s) => !s.endedOn || s.endedOn >= today);
+
+const serviceDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
+
+/** PUT /api/staff/:id/services: the whole list, replacing what is saved. `?preview=true` checks without saving. */
+export const staffServicesUpdateSchema = z
+  .object({
+    services: z
+      .array(
+        z
+          .object({ id: z.string().uuid(), startsOn: serviceDay, endsOn: serviceDay })
+          .refine((s) => !s.startsOn || !s.endsOn || s.startsOn <= s.endsOn, { message: 'The last day can’t be before the first.', path: ['endsOn'] }),
+      )
+      .max(100)
+      .refine((v) => new Set(v.map((s) => s.id)).size === v.length, 'Each service once.'),
+  })
+  .strict();
+export type StaffServicesUpdate = z.input<typeof staffServicesUpdateSchema>;
+
+/** From a notification: the service goes on their list (no dates), or the sessions were a one-off. */
+export const notOfferedActionSchema = z.object({ action: z.enum(['add', 'ignore']) });
+export type NotOfferedAction = z.infer<typeof notOfferedActionSchema>;
 
 /** Link a staff member to an app account, or unlink with null. */
 export const staffUserLinkSchema = z.object({ userId: z.string().uuid().nullable() });

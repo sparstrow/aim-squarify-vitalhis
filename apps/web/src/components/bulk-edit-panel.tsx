@@ -11,6 +11,7 @@ import type {
   ServiceOptions,
   StatusPreview,
   StatusPreviewResponse,
+  SessionType,
 } from '@vitalhis/shared';
 import { TAG_MODES } from '@vitalhis/shared';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -26,14 +27,16 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Combobox, NO_SERVICE, TagPicker } from '@/components/appointment-panel';
 import { StatusSelect, statusPreviewMessage } from '@/components/session-status';
+import { SessionTypeField } from '@/components/session-type';
 import { api, ApiRequestError } from '@/lib/api';
 import { useClinicSettings } from '@/lib/clinic-settings';
 import { formatDate, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
+import { narrowServices } from '@/lib/service-therapists';
 import { cn } from '@/lib/utils';
 
-type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'tags';
-const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', tags: 'Tags' };
+type Field = 'billable' | 'client' | 'location' | 'room' | 'status' | 'type' | 'tags';
+const FIELD_LABELS: Record<Field, string> = { billable: 'Billable', client: 'Client & service', location: 'Location', room: 'Room', status: 'Status', type: 'Session type', tags: 'Tags' };
 const TAG_MODE_LABELS: Record<(typeof TAG_MODES)[number], string> = { add: 'Add these tags', remove: 'Remove these tags', replace: 'Replace all tags with' };
 
 interface FormState {
@@ -44,18 +47,22 @@ interface FormState {
   location: string;
   room: string;
   status: string;
+  type: SessionType | null;
+  coveringFor: string | null;
   tagMode: (typeof TAG_MODES)[number];
   tagIds: string[];
 }
 
 const EMPTY: FormState = {
-  on: { billable: false, client: false, location: false, room: false, status: false, tags: false },
+  on: { billable: false, client: false, location: false, room: false, status: false, type: false, tags: false },
   billable: false,
   clientId: '',
   serviceId: null,
   location: '',
   room: '',
   status: '',
+  type: 'one_time',
+  coveringFor: null,
   tagMode: 'add',
   tagIds: [],
 };
@@ -74,6 +81,10 @@ function toChanges(f: FormState): { changes: AppointmentBulkChanges } | { missin
     if (!f.status) return { missing: 'Pick a status' };
     c.status = f.status;
   }
+  if (f.on.type && f.type !== 'standing') {
+    c.type = f.type;
+    c.coveringFor = f.type === 'coverage' ? f.coveringFor : null;
+  }
   if (f.on.tags) {
     if (f.tagMode !== 'replace' && !f.tagIds.length) return { missing: 'Pick tags' };
     c.tags = { mode: f.tagMode, tagIds: f.tagIds };
@@ -88,6 +99,7 @@ const BULK_FIELD_HELP: Partial<Record<Field, HelpEntry>> = {
   location: APPOINTMENTS_HELP.location,
   room: APPOINTMENTS_HELP.room,
   status: APPOINTMENTS_HELP.statusBulk,
+  type: APPOINTMENTS_HELP.sessionType,
   tags: APPOINTMENTS_HELP.bulkTags,
 };
 
@@ -202,6 +214,9 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
     enabled: open && !!ws && form.on.client && !!form.clientId,
     staleTime: 5 * 60_000,
   });
+  // Several therapists can be in the selection, so services follow the client only.
+  const narrowed = narrowServices(services.data, form.clientId);
+  const servicesNarrow = narrowed && { ...narrowed, keep: (id: string) => id === NO_SERVICE || narrowed.keep(id) };
   const filterOptions = queryClient.getQueryData<AppointmentFilterOptions>(['appointments', 'filter-options']);
 
   const rowIds = rows.map((r) => r.id);
@@ -334,25 +349,16 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                     <Label htmlFor={`${ids}-service`} className="sr-only">
                       Service
                     </Label>
-                    <Select
+                    <Combobox
+                      id={`${ids}-service`}
                       value={form.serviceId ?? NO_SERVICE}
-                      onValueChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
+                      options={[{ id: NO_SERVICE, name: 'No service' }, ...(services.data?.services ?? [])]}
+                      narrow={servicesNarrow}
+                      placeholder="Pick a service"
+                      searchPlaceholder="Search services…"
+                      onChange={(v) => set({ serviceId: v === NO_SERVICE ? null : v })}
                       disabled={!form.clientId || services.isPending}
-                    >
-                      <SelectTrigger id={`${ids}-service`} className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_SERVICE}>
-                          <span className="text-muted-foreground">No service</span>
-                        </SelectItem>
-                        {(services.data?.services ?? []).map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
                   </>
                 )}
               </FieldBlock>
@@ -402,6 +408,13 @@ export function BulkEditPanel({ rows, open, onClose }: { rows: Appointment[]; op
                   >
                     {statusPreviewNote?.text ?? ''}
                   </p>
+                </FieldBlock>
+              )}
+
+              {options.data?.typesOn && (
+                <FieldBlock id={ids} field="type" on={form.on.type} onToggle={(on) => toggle('type', on)}>
+                  <SessionTypeField type={form.type} coveringFor={form.coveringFor} therapists={options.data.therapists} therapistId={null} onChange={set} hideLabel />
+                  <p className="text-xs text-muted-foreground">Sessions of a recurring session keep the type they have.</p>
                 </FieldBlock>
               )}
 

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Bell, CalendarClock, CalendarDays, CalendarX2, History, Link2, Lock, Stethoscope, UserRound, UserX, Users, UsersRound } from 'lucide-react';
@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { SectionTabs } from '@/components/section-tabs';
 import { ClientContactsSection } from '@/components/client-contacts';
+import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { AvoidListCard } from '@/components/exclusions/avoid-list-card';
 import { CareStatusMenu, ClientFlagsSection, LastDayValue, PriceGroupSection, StartDateValue, SessionDate, clientDetailQuery } from '@/components/client-panel';
@@ -19,6 +20,7 @@ import { standingToCheck } from '@/components/schedule/standing-sessions';
 import { ProposalTab } from '@/components/schedule-proposals/proposal-tab';
 import { HelpTarget } from '@/components/help/help-target';
 import { CLIENTS_HELP } from '@/components/clients-help';
+import { TherapistLeftCard } from '@/components/caseload/therapist-left-card';
 import { ClientMissingCard, openFill } from '@/components/missing-info';
 import { GenderValue } from '@/components/gender/gender-value';
 import { GENDER_HELP } from '@/components/gender/help';
@@ -27,6 +29,7 @@ import type { HelpEntry } from '@/components/help/types';
 import { ApiRequestError } from '@/lib/api';
 import { takeClientHandoff, useProfileClientId, type ClientProfileTab } from '@/lib/client-profile';
 import { cn } from '@/lib/utils';
+import { OverviewWithAppointment, UpcomingWarningsCard } from '@/components/upcoming-warnings';
 import { useCan, useCanAny } from '@/lib/session';
 import { listState, useProfileList } from '@/lib/profile-list';
 import { usePhone } from '@/lib/use-media';
@@ -172,6 +175,7 @@ function Profile({ c, tab: requested, onTab }: { c: ClientDetail; tab: ClientPro
     const header = phone ? 'details' : tab;
     const tabs: Record<ClientMissing, ClientProfileTab> = {
       services: canPlan ? 'agreed' : 'services',
+      therapistLeft: 'overview',
       serviceLocation: 'agreed',
       goal: 'agreed',
       standing: 'agreed',
@@ -452,16 +456,26 @@ function AttentionStrip({ c, toCheck, canPlan, onTab }: { c: ClientDetail; toChe
 }
 
 function OverviewTab({ c, toCheck, canPlan, onTab, onFill }: { c: ClientDetail; toCheck: number; canPlan: boolean; onTab: (t: ClientProfileTab) => void; onFill: (key: ClientMissing) => void }) {
+  // Has a card of its own, naming who left.
+  const missing = c.missing.filter((k) => k !== 'therapistLeft');
+  const [openId, setOpenId] = useState<string | null>(null);
   return (
-    <div className="space-y-4">
+    <OverviewWithAppointment openId={openId} onClose={() => setOpenId(null)}>
+      <TherapistLeftCard c={c} />
       <AttentionStrip c={c} toCheck={toCheck} canPlan={canPlan} onTab={onTab} />
-      {c.missing.length > 0 && <ClientMissingCard missing={c.missing} onFill={onFill} />}
+      {canPlan && <UpcomingWarningsCard person={{ kind: 'client', id: c.id }} openId={openId} onOpen={setOpenId} />}
+      {missing.length > 0 && <ClientMissingCard missing={missing} onFill={onFill} />}
+      <Card className="has-[[data-slot=card-content]:empty]:hidden">
+        <CardContent className="max-md:px-4">
+          <RecordChats type="client" id={c.id} label={c.name} />
+        </CardContent>
+      </Card>
       <Card>
         <CardContent className="max-md:px-4">
           <NotesSection entityType="client" entityId={c.id} recordName={c.name} />
         </CardContent>
       </Card>
-    </div>
+    </OverviewWithAppointment>
   );
 }
 

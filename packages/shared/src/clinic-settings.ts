@@ -3,6 +3,14 @@ import { ASSISTANT_COVERAGE } from './assistant.ts';
 import { nameRulesSchema } from './name-rules.ts';
 import { statusBillingSchema } from './status-billing.ts';
 import { TRAVEL_GAP_MAX } from './travel.ts';
+import type { AvailabilityChecks } from './staff-profile.ts';
+import { WARNINGS_MAX_WEEKS } from './session-warnings.ts';
+
+/** The recent weeks looked at for a therapist's regular clients. */
+export const REGULAR_WEEKS_OF = 4;
+
+/** Most accounts the group program list can hold. */
+export const GROUP_ACCOUNTS_MAX = 20;
 
 /** Clinic-wide switches for features (Settings page). Not PHI. */
 export const clinicSettingsSchema = z.object({
@@ -19,12 +27,50 @@ export const clinicSettingsSchema = z.object({
   autoSessionWeeks: z.number().int().min(1).max(12),
   /** Minutes a therapist needs to travel between two clinic locations; 0 turns the travel warning off. */
   travelGapMinutes: z.number().int().min(0).max(TRAVEL_GAP_MAX),
+  /**
+   * Which checks give a warning on appointments (booked, draft and standing sessions, and booking).
+   * Off: not checked. The Slot Finder and Recommend schedule still look for people who work then.
+   */
+  checkHours: z.boolean(),
+  /** A session at another location than the therapist's hours at that time. */
+  checkWorkLocation: z.boolean(),
+  /** Time off that isn't approved yet. Approved time off is always checked. */
+  checkPendingTimeOff: z.boolean(),
+  /** A session outside when the client can come. */
+  checkClientAvailability: z.boolean(),
+  /** Weeks ahead a profile's upcoming appointment warnings cover. */
+  warningWeeks: z.number().int().min(1).max(WARNINGS_MAX_WEEKS),
+  /** Minutes booked time may be from a goal (or a session from its agreed length) and still count as met. */
+  goalToleranceMinutes: z.number().int().min(0).max(60),
+  /** Weeks a proposed or recommended schedule is checked over, from its planning week. */
+  proposalCheckWeeks: z.number().int().min(1).max(12),
+  /** Days before a paused service's return date the reminder to confirm with the family is raised. */
+  resumeReminderDays: z.number().int().min(1).max(60),
+  /** Days before their last day a therapist counts as "Leaving soon". */
+  leavingSoonDays: z.number().int().min(1).max(180),
+  /** Days before a therapist's weekly hours run out the "Hours end" badge shows. */
+  hoursEndSoonDays: z.number().int().min(1).max(180),
+  /**
+   * A client without a standing session counts as a therapist's regular client when seen in at least
+   * this many of the last REGULAR_WEEKS_OF weeks (coverage doesn't count). 0 = off.
+   */
+  regularWeeks: z.number().int().min(0).max(REGULAR_WEEKS_OF),
+  /** Sessions made during approved time off (Make sessions ahead, publishing a week) get the "Therapist time off" status. */
+  markTimeOffSessions: z.boolean(),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */
   siblingsTogether: z.boolean(),
   /** A male therapist isn't booked with a female client (gender.ts). People with no gender set aren't checked. */
   genderRule: z.boolean(),
+  /**
+   * Accounts (our staff ids) that group program clients are booked under. Not one person: several
+   * clients at the same time isn't a double-booking (see clashingSessions).
+   */
+  groupStaffIds: z
+    .array(z.string().uuid())
+    .max(GROUP_ACCOUNTS_MAX)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'The same account is listed twice' }),
   /** Ask VitalHIS, the AI chat. Off until the clinic has an agreement with the AI provider. */
   aiChat: z.boolean(),
   /** How the app reads Clockify service and tag names (assistant service, cancellations, settings). */
@@ -34,6 +80,26 @@ export const clinicSettingsSchema = z.object({
 });
 export type ClinicSettings = z.infer<typeof clinicSettingsSchema>;
 
+/** The therapist checks that are on, for `availabilityConflict`. */
+export const availabilityChecks = (s: Pick<ClinicSettings, 'checkHours' | 'checkWorkLocation' | 'checkPendingTimeOff'>): AvailabilityChecks => ({
+  hours: s.checkHours,
+  workLocation: s.checkWorkLocation,
+  pendingTimeOff: s.checkPendingTimeOff,
+});
+
 /** Change one or more switches; left out = unchanged. nameRules and statusBilling are replaced as a whole. */
 export const clinicSettingsUpdateSchema = clinicSettingsSchema.partial().strict();
 export type ClinicSettingsUpdate = z.infer<typeof clinicSettingsUpdateSchema>;
+
+/** POST /api/settings/group-accounts/preview: what taking an account off the group program list would flag. */
+export const groupAccountPreviewRequestSchema = z.object({ staffId: z.string().uuid() }).strict();
+/** The account's sessions ahead that are at the same time as another client's. Counts only. */
+export const groupAccountImpactSchema = z.object({
+  /** Booked in Clockify, not cancelled, not started yet. */
+  booked: z.number().int(),
+  /** Draft sessions not published yet. */
+  drafts: z.number().int(),
+  /** Recurring sessions that haven't ended. */
+  standing: z.number().int(),
+});
+export type GroupAccountImpact = z.infer<typeof groupAccountImpactSchema>;

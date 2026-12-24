@@ -26,7 +26,7 @@ import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns
 import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
 import { slotDefaults, useNewSession } from '@/components/appointment-create';
 import { EmptyState, ErrorState, NoAccess } from '@/components/states';
-import { dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
+import { counted, dayKey, isToday, useCalendar, useCalendarKeys, weekDays, weekStart } from '@/lib/calendar';
 import { HelpTarget } from '@/components/help/help-target';
 import { CALENDAR_HELP } from '@/components/calendar/help';
 import { formatHours } from '@/lib/format';
@@ -83,7 +83,7 @@ function writeStoredMode(mode: StaffMode) {
 /** Total completed duration in seconds for a list of sessions; skips running timers (no endAt). */
 function completedSeconds(sessions: CalendarSession[]): number {
   let seconds = 0;
-  for (const s of sessions) {
+  for (const s of counted(sessions)) {
     if (!s.endAt) continue;
     const diff = (new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 1000;
     if (diff > 0) seconds += diff;
@@ -119,7 +119,7 @@ function WeekHoursGoal({ seconds, min, max }: { seconds: number; min: number | n
 }
 
 function formatSessionSummary(sessions: CalendarSession[]): string {
-  const count = sessions.length;
+  const count = counted(sessions).length;
   const noun = count === 1 ? 'session' : 'sessions';
   return `${count.toLocaleString()} ${noun} · ${formatHours(completedSeconds(sessions))}`;
 }
@@ -651,7 +651,7 @@ export function StaffViewPage() {
         ) : (
           /* contain:size pins the grid to the remaining viewport height on md+ so only the matrix / time grid scrolls. */
           <div className="flex flex-1 flex-col max-md:min-h-0 md:min-h-80 md:[contain:size]">
-            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)}>
+            <CalendarWithPane openId={openId} onClose={() => setOpenId(null)} onOpen={setOpenId}>
               <AvailabilityProvider data={data}>
               {query.isPending ? (
                 <StaffViewSkeleton mode={mode} />

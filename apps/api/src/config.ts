@@ -37,6 +37,7 @@ const envSchema = z.object({
   CLOCKIFY_LOCATION_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_ROOM_FIELD_ID: z.string().max(64).optional(),
   CLOCKIFY_STATUS_FIELD_ID: z.string().max(64).optional(),
+  CLOCKIFY_TYPE_FIELD_ID: z.string().max(64).optional(),
   CLINIC_TIME_ZONE: z.string().default('America/Toronto'),
   // Invite emails. Without SMTP_URL nothing is sent and the invite link is shown to the owner to share.
   SMTP_URL: z.string().optional(),
@@ -49,6 +50,11 @@ const envSchema = z.object({
   AI_BASE_URL: z.union([z.literal(''), z.string().url()]).optional(),
   /** Questions each person can ask per day (clinic time). */
   AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(50),
+  // Phone alerts for Team chat (web push). Both keys together; without them no alerts are sent.
+  PUSH_PUBLIC_KEY: z.string().max(200).optional(),
+  PUSH_PRIVATE_KEY: z.string().max(200).optional(),
+  /** Where the push services can reach whoever runs the server: a mailto: or https: address. */
+  PUSH_CONTACT: z.union([z.literal(''), z.string().regex(/^(mailto:|https:\/\/)/)]).optional(),
   /** Where the web app is served, for links in emails. Defaults to the first WEB_ORIGIN. */
   APP_URL: z.union([z.literal(''), z.string().url()]).optional(),
 });
@@ -74,6 +80,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   // Client names travel in these requests: never in the clear, except to a model on this machine.
   if (ai.baseUrl && !ai.baseUrl.startsWith('https://') && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(ai.baseUrl).hostname)) {
     throw new Error('AI_BASE_URL must use https.');
+  }
+  const push = { publicKey: e.PUSH_PUBLIC_KEY?.trim() || null, privateKey: e.PUSH_PRIVATE_KEY?.trim() || null, contact: e.PUSH_CONTACT?.trim() || null };
+  if ((push.publicKey || push.privateKey || push.contact) && !(push.publicKey && push.privateKey && push.contact)) {
+    throw new Error('Set PUSH_PUBLIC_KEY, PUSH_PRIVATE_KEY and PUSH_CONTACT together, or leave all three empty.');
   }
   return {
     env: e.NODE_ENV,
@@ -118,6 +128,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       locationFieldId: e.CLOCKIFY_LOCATION_FIELD_ID?.trim() || null,
       roomFieldId: e.CLOCKIFY_ROOM_FIELD_ID?.trim() || null,
       statusFieldId: e.CLOCKIFY_STATUS_FIELD_ID?.trim() || null,
+      typeFieldId: e.CLOCKIFY_TYPE_FIELD_ID?.trim() || null,
     },
     timeZone: e.CLINIC_TIME_ZONE,
     mail: {
@@ -125,6 +136,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       from: e.MAIL_FROM?.trim() || 'VitalHIS <no-reply@localhost>',
     },
     ai: { ...ai, dailyLimit: e.AI_DAILY_LIMIT },
+    push: push.publicKey && push.privateKey && push.contact ? { publicKey: push.publicKey, privateKey: push.privateKey, contact: push.contact } : null,
     webDist: e.WEB_DIST?.trim() || null,
     appUrl: (e.APP_URL || e.WEB_ORIGIN.split(',')[0]!.trim()).replace(/\/+$/, ''),
   };

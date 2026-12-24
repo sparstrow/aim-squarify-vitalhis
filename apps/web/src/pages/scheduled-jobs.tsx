@@ -44,7 +44,7 @@ const CONFIRM: Partial<Record<JobId, { when: 'on' | 'off'; title: string; body: 
   auto_sessions: {
     when: 'on',
     title: 'Turn on Make sessions ahead?',
-    body: 'Sessions will be created in Clockify for the coming weeks from every client’s standing sessions. Check the Standing sessions page first.',
+    body: 'Sessions will be created in Clockify for the coming weeks from every client’s recurring sessions. Check the Weekly recurring sessions page first.',
     action: 'Turn on',
   },
 };

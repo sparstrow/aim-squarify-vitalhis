@@ -7,6 +7,7 @@ import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { requirePermission } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
 import { findClient, loadSchedule } from '../lib/agreed-schedule.ts';
 import { isExcluded } from '../lib/exclusions.ts';
 import { genderBlocked, isGenderBlocked } from '../lib/gender-rule.ts';
@@ -122,8 +123,8 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
         if (isAssistantService(service.name, rules)) throw new HttpError(400, 'assistant_service', 'The therapist assistant’s service goes where the session is, so it has no therapist of its own.');
       }
       const { rows: current } = await tx.query<{ id: string; service_id: string; staff_id: string; keep: boolean; note: string | null }>(
-        `SELECT id, service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL`,
-        [id],
+        `SELECT id, service_id, staff_id, keep, note FROM client_service_staff WHERE client_id = $1 AND deleted_at IS NULL AND (ends_on IS NULL OR ends_on >= $2::date)`,
+        [id, clinicToday(config.timeZone)],
       );
       const have = new Map(current.map((r) => [`${r.service_id}|${r.staff_id}`, r]));
       const want = new Map(input.rows.map((r) => [`${r.serviceId}|${r.staffId}`, r]));
@@ -137,9 +138,9 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       const staffIds = [...new Set(added.map((r) => r.staffId))];
       if (staffIds.length) {
         const { rows: ok } = await tx.query<{ id: string; service_id: string }>(
-          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL
+          `SELECT st.id, ss.service_id FROM staff st JOIN staff_services ss ON ss.staff_id = st.id AND ss.deleted_at IS NULL AND (ss.ends_on IS NULL OR ss.ends_on >= $3::date)
             WHERE st.id = ANY($1::uuid[]) AND st.workspace_id = $2 AND st.active AND st.deleted_at IS NULL`,
-          [staffIds, client.workspace_id],
+          [staffIds, client.workspace_id, clinicToday(config.timeZone)],
         );
         const offers = new Set(ok.map((r) => `${r.id}|${r.service_id}`));
         if (added.some((r) => !offers.has(`${r.staffId}|${r.serviceId}`))) throw new HttpError(400, 'bad_choice', 'Pick therapists who offer that service.');
@@ -147,6 +148,9 @@ export async function clientAvailabilityRoutes(app: FastifyInstance, { config, d
       for (const r of added) if (await isExcluded(tx, r.staffId, id)) throw new HttpError(409, 'client_excluded', 'This therapist is on the client’s avoid list.');
       for (const r of added) if (await isGenderBlocked(tx, r.staffId, id)) throw genderBlocked();
       if (removed.length) await tx.query(`UPDATE client_service_staff SET deleted_at = now() WHERE id = ANY($1::uuid[])`, [removed.map((r) => r.id)]);
+      // Someone who had the service before and is back: their ended row makes way.
+      for (const r of added)
+        await tx.query(`UPDATE client_service_staff SET deleted_at = now() WHERE client_id = $1 AND service_id = $2 AND staff_id = $3 AND deleted_at IS NULL`, [id, r.serviceId, r.staffId]);
       for (const r of added)
         await tx.query(`INSERT INTO client_service_staff (client_id, service_id, staff_id, keep, note, created_by) VALUES ($1, $2, $3, $4, $5, $6)`, [
           id,

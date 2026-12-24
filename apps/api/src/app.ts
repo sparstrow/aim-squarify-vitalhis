@@ -28,6 +28,7 @@ import { hoursRequestRoutes } from './routes/hours-requests.ts';
 import { clientGoalRoutes } from './routes/client-goals.ts';
 import { clientContactRoutes } from './routes/client-contacts.ts';
 import { standingSessionRoutes } from './routes/standing-sessions.ts';
+import { caseloadRoutes } from './routes/caseload.ts';
 import { standingSessionListRoutes } from './routes/standing-session-list.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
 import { programRoutes } from './routes/programs.ts';
@@ -49,6 +50,9 @@ import { clientAvailabilityRoutes } from './routes/client-availability.ts';
 import { scheduleProposalRoutes } from './routes/schedule-proposals.ts';
 import { notesRoutes } from './routes/notes.ts';
 import { aiChatRoutes } from './routes/ai-chat.ts';
+import { connectorRoutes } from './routes/connector.ts';
+import { chatRoutes } from './routes/chat.ts';
+import { createPushSender, type PushSender } from './lib/push.ts';
 import { createAi, type Ai } from './lib/ai.ts';
 import { createMailer, type Mailer } from './mail/mailer.ts';
 
@@ -59,6 +63,7 @@ export async function buildApp({
   clockify,
   mailer,
   ai,
+  push,
 }: {
   config: Config;
   db: Db;
@@ -70,6 +75,8 @@ export async function buildApp({
   mailer?: Mailer | null;
   /** The AI behind Ask VitalHIS. Defaults to the configured provider; tests and the demo pass a stand-in. */
   ai?: Ai | null;
+  /** Sends phone alerts for Team chat. Defaults to web push when configured; tests pass a stand-in. */
+  push?: PushSender | null;
 }) {
   const clockifyClient =
     clockify !== undefined
@@ -160,6 +167,7 @@ export async function buildApp({
   await app.register(clientRoutes, { config, db });
   await app.register(staffRoutes, { config, db });
   await app.register(staffProfileRoutes, { config, db });
+  await app.register(caseloadRoutes, { config, db });
   await app.register(locationRoutes, { config, db });
   await app.register(holidayRoutes, { config, db, clockify: clockifyClient });
   await app.register(timeOffRoutes, { config, db });
@@ -185,6 +193,8 @@ export async function buildApp({
   await app.register(scheduleProposalRoutes, { config, db });
   await app.register(notesRoutes, { config, db });
   await app.register(aiChatRoutes, { config, db, ai: ai !== undefined ? ai : createAi(config) });
+  await app.register(connectorRoutes, { config, db });
+  await app.register(chatRoutes, { config, db, push: push !== undefined ? push : createPushSender(config) });
   const inviteMailer = mailer !== undefined ? mailer : createMailer(config);
   await app.register(accessRoutes, { config, db, mailer: inviteMailer });
   await app.register(userRoutes, { config, db, mailer: inviteMailer });

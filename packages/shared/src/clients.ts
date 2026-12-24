@@ -3,6 +3,7 @@ import { DYAD_SETTINGS } from './dyad.ts';
 import { GENDERS } from './gender.ts';
 import { clientFlagsSchema } from './client-flags.ts';
 import { SESSION_DAYS, clientGroupingSchema } from './grouping.ts';
+import { therapistLeftSchema } from './caseload.ts';
 import { CLIENT_MISSING } from './client-missing.ts';
 import type { GoalUnit } from './schedule.ts';
 import { filterTreeSchema } from './table-filter.ts';
@@ -131,7 +132,9 @@ export const linkedServiceSchema = serviceSchema.extend({
   addedBy: z.string().nullable(),
   /** Paused (clients only): `until` is the day the family expects to restart, or null when not known yet. Staff services are always null. */
   hold: z.object({ until: z.string().nullable() }).nullable(),
-  /** The last day of the service when it has ended (clients only), kept as history. */
+  /** The first day a therapist offers it (staff only); null = no limit. Client services are always null. */
+  startsOn: z.string().nullable(),
+  /** The last day of the service: a client's that has ended, kept as history, or a therapist's (can be ahead). */
   endedOn: z.string().nullable(),
 });
 export type LinkedService = z.infer<typeof linkedServiceSchema>;
@@ -156,8 +159,6 @@ export const serviceEndSchema = z.object({
 export type ServiceEnd = z.infer<typeof serviceEndSchema>;
 export const serviceEndPreviewRequestSchema = z.object({ endedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 export const serviceHoldPreviewRequestSchema = serviceHoldSchema.pick({ until: true });
-/** Days before a held service's return date that the reminder to confirm with the family is raised. A policy value: could be a setting. */
-export const RESUME_REMINDER_DAYS = 7;
 
 export const servicesResponseSchema = z.object({ services: z.array(serviceSchema) });
 export type ServicesResponse = z.infer<typeof servicesResponseSchema>;
@@ -303,6 +304,8 @@ export type ClientRate = z.infer<typeof clientRateSchema>;
 
 export const clientDetailSchema = clientSchema.extend({
   flags: clientFlagsSchema,
+  /** Services whose kept therapist has left with nobody taking over. */
+  therapistLeft: z.array(therapistLeftSchema),
   grouping: clientGroupingSchema,
   /** Sessions in the last 12 months, and the 10 most recent. */
   sessionsLastYear: z.number().int(),

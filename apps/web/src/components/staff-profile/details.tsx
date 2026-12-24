@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { CalendarX2, Loader2 } from 'lucide-react';
+import { AlertTriangle, CalendarX2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BOOKING_STATUSES,
@@ -16,6 +16,7 @@ import {
   type LastDayEffects,
   type StaffDetailsUpdate,
   type StaffMember,
+  needsSwitch,
 } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -23,7 +24,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useReplaceMember } from '@/components/staff-panel';
+import { SwitchDialog, caseloadQuery } from '@/components/caseload/switch-dialog';
 import { api } from '@/lib/api';
+import { useCan } from '@/lib/session';
 import { cn } from '@/lib/utils';
 import { HelpTarget } from '@/components/help/help-target';
 import { STAFF_HELP } from './help';
@@ -51,6 +54,7 @@ type Mode = 'start' | 'years';
 
 export function DetailsDialog({ member, onClose }: { member: StaffMember; onClose: () => void }) {
   const replaceMember = useReplaceMember();
+  const canPlan = useCan('schedule.plan');
   const today = new Date();
   const thisYear = today.getFullYear();
   const [fullName, setFullName] = useState(member.fullName ?? '');
@@ -110,8 +114,11 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
   const lastDayNew = !!lastDay && lastDay !== member.lastDay;
   const lastDayPast = lastDayNew && lastDay < format(today, 'yyyy-MM-dd');
   const closesBooking = !lastDayPast && lastDayNew && member.active && member.bookingStatus === 'open' && bookingStatus === 'open';
+  // Clients who have only them: said before saving, and offered to be switched after.
+  const caseload = useQuery({ ...caseloadQuery(member.id), enabled: canPlan && lastDayNew });
+  const toHandOver = new Set(caseload.data?.rows.filter((r) => r.keep && !r.endsOn).map((r) => r.clientId)).size;
   const bookingLocked = !member.active || lastDayPast;
-  if (effects) return <LastDayDone name={member.name} {...effects} onClose={onClose} />;
+  if (effects) return <LastDayDone staffId={member.id} name={member.name} {...effects} onClose={onClose} />;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (valid && !save.isPending) save.mutate();
@@ -159,6 +166,12 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
               Leave empty if they aren’t leaving. Saving one sets booking to No new clients; the day after it, they’re set to inactive and Not bookable, and their
               app account is turned off. A date already past does all of that when you save.
             </p>
+            {lastDayNew && toHandOver > 0 && (
+              <p role="alert" className="flex items-start gap-1.5 rounded-md border border-warning/50 bg-warning/10 px-2.5 py-2 text-xs">
+                <AlertTriangle className="mt-px size-3.5 shrink-0 text-amber-800 dark:text-warning" aria-hidden="true" />
+                {toHandOver === 1 ? '1 client has' : `${toHandOver} clients have`} only {member.name} for a service, with nobody to take over. After saving you can switch them.
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -303,8 +316,12 @@ export function DetailsDialog({ member, onClose }: { member: StaffMember; onClos
 }
 
 /** The pop-up after saving a last day: what the app changed on its own. */
-function LastDayDone({ name, effects, lastDay, bookingTo, onClose }: { name: string; effects: LastDayEffects; lastDay: string; bookingTo: BookingStatus; onClose: () => void }) {
+function LastDayDone({ staffId, name, effects, lastDay, bookingTo, onClose }: { staffId: string; name: string; effects: LastDayEffects; lastDay: string; bookingTo: BookingStatus; onClose: () => void }) {
   const day = format(new Date(`${lastDay}T12:00:00`), 'MMM d, yyyy');
+  const [switching, setSwitching] = useState(false);
+  const n = effects.clientsToHandOver;
+  const check = effects.clientsToCheck;
+  if (switching) return <SwitchDialog staffId={staffId} only={needsSwitch} onClose={onClose} />;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -334,11 +351,26 @@ function LastDayDone({ name, effects, lastDay, bookingTo, onClose }: { name: str
               The day after it, the app sets them to <strong>inactive</strong> and Not bookable, turns their app account off and notifies owners and admins.
             </li>
           )}
+          {n > 0 && (
+            <li>
+              <strong>{n === 1 ? '1 client needs' : `${n} clients need`}</strong> someone else: they have a recurring session with them, or only them for a service. {effects.setInactive ? 'Clients with only them show' : 'Once they’ve left, clients with only them show'} an issue on their Overview until someone is chosen.
+            </li>
+          )}
+          {check > 0 && (
+            <li>
+              <strong>{check === 1 ? '1 more client sees' : `${check} more clients see`}</strong> them without a recurring session. Check {check === 1 ? 'it' : 'them'} on the Clients tab. Clients they only covered aren’t counted.
+            </li>
+          )}
         </ul>
         <DialogFooter>
-          <Button onClick={onClose} autoFocus>
-            OK
+          <Button variant={n > 0 ? 'outline' : 'default'} onClick={onClose} autoFocus={n === 0}>
+            {n > 0 ? 'Later' : 'OK'}
           </Button>
+          {n > 0 && (
+            <Button onClick={() => setSwitching(true)} autoFocus>
+              Switch clients
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

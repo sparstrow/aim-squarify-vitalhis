@@ -1448,6 +1448,15 @@ describe('programs & events (step 2: review fixes, booking & checks)', () => {
     expect(cA1.warnings!.some((w) => w.kind === 'dyad' || w.kind === 'room_full')).toBe(false);
     expect(cC1.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'staff_booked' }), { kind: 'camp_overlap' }]));
 
+    // Ann as a group program account: her other session and several clients at once are fine; everything else is still checked.
+    await t.db.query(`UPDATE clinic_settings SET group_staff_ids = ARRAY[$1::uuid]`, [staffAnn]);
+    const dGroup = (await req('GET', `/api/programs/${prog.id}`, h.scheduler!)).json() as ProgramDetail;
+    const annGroup = dGroup.days[0]!.staff.find((s) => s.staffId === staffAnn)!.warnings!.map((w) => w.kind);
+    const cAGroup = dGroup.days[0]!.clients.find((c) => c.clientId === clientA)!.warnings!.map((w) => w.kind);
+    expect(annGroup).toContain('outside_hours');
+    expect([...annGroup, ...cAGroup]).not.toContain('staff_booked');
+    await t.db.query(`UPDATE clinic_settings SET group_staff_ids = '{}'`);
+
     // 2. Remove Ann's external busy entry, set dyad = 'yes' on BOTH clientA and clientC -> BOTH come out as 'dyad'!
     await t.db.query(`UPDATE clockify_time_entries SET deleted_in_source_at = now() WHERE clockify_id = 'ext-ann-busy'`);
     await t.db.query(`UPDATE clients SET dyad = 'yes' WHERE id = ANY($1::uuid[])`, [[clientA, clientC]]);

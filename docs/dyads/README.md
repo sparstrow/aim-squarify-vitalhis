@@ -9,7 +9,7 @@ Two sessions on one therapist are a dyad only when the clients are different, bo
 
 | Where | Dyad | Refused |
 |---|---|---|
-| Standing sessions, agreed schedule | a "Dyad" note, not counted under To check | "Therapist double-booked" plus "Can't be a dyad" |
+| Recurring sessions, agreed schedule | a "Dyad" note, not counted under To check | "Therapist double-booked" plus "Can't be a dyad" |
 | Week drafts | a "Dyad" note | the same, on the draft session |
 | Booking and editing a session | a "Dyad" note instead of "Already has a session then" | the warning plus who said no |
 | Schedule proposals | "Dyad" on the session, not "Already booked then" | "Already booked then" |
@@ -36,6 +36,7 @@ Two sessions on one therapist are a dyad only when the clients are different, bo
 
 ## Notes
 - The clinic's past Clockify data shows dyads only happen in `ABA Direct - Clinic` and at home for siblings (`ABA Direct - In home`). Speech, OT, ABA Supervision, and group programs (Clockify project "Group Programs": Summer Camp, School Skills, Christmas Group, Homework and Habits Club, School Readiness) are not dyads.
+- Group program clients booked under a shared account aren't a dyad or a double-booking once the account is on the **Group program accounts** list: see [settings](../settings/README.md).
 - There is no setting on a therapist for dyads: whether to do one is decided on the spot. The Slot Finder only says when it's possible, and the therapist stays under Almost fits.
 - Recommend schedule doesn't offer dyads: it only places sessions with a free therapist.
 - Room space already counted a dyad as one session (same therapist).

@@ -32,7 +32,7 @@ export const CALENDAR_HELP = {
   },
   weekSummary: {
     title: 'Totals for this range',
-    body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. It follows your search and filters.',
+    body: 'How many sessions are shown, and their total hours. Sessions still running (no end time yet) are counted but add no hours until they finish. Sessions marked “Therapist time off” aren’t counted: the ones booked in their place are. It follows your search and filters.',
   },
   clientSummary: {
     title: 'Totals for this week',
@@ -45,6 +45,11 @@ export const CALENDAR_HELP = {
   timerRunning: {
     title: 'Timer running',
     body: 'A dashed outline means the session has no end time yet: the timer is still running in Clockify. It shows its real length once it is stopped.',
+  },
+  repeats: {
+    title: 'Repeats weekly',
+    body: 'The repeat symbol in the corner of a session means it is part of a recurring session, so it happens every week.',
+    note: 'Very narrow cards in the Schedule leave the symbol out: hover one to see it. To make a session repeat, open it and click Add to recurring sessions.',
   },
   unavailable: {
     title: 'Unavailable',

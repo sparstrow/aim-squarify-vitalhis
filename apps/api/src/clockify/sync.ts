@@ -8,6 +8,9 @@ import type { DbClient } from '../db/pool.ts';
 import { syncStaff } from './staff.ts';
 import { fillServicesFromReport } from './services-fill.ts';
 import { refreshServiceState } from './service-usage.ts';
+import { dropStaleCoverage } from '../lib/session-type.ts';
+import { dropStaleTimeOff } from '../lib/time-off-sessions.ts';
+import { loadNameRules } from '../lib/clinic-settings.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -35,7 +38,6 @@ export interface WorkspaceSyncResult {
   staffRenamed: number;
   /** Services added to clients and staff from this run's sessions. */
   clientServicesAdded: number;
-  staffServicesAdded: number;
   /** Review notifications opened and closed. */
   reviewsOpened: number;
   reviewsResolved: number;
@@ -168,19 +170,19 @@ const customFieldText = (param: string) => `NULLIF(regexp_replace(trim((
     )), '[[:space:]]+', ' ', 'g'), '')`;
 
 /**
- * Re-derives location ($2), room ($3) and session_status ($4) from every entry in the workspace ($1),
+ * Re-derives location ($2), room ($3), session_status ($4) and session_type ($5) from every entry in the workspace ($1),
  * so a changed field id, or a value filled in later in Clockify, shows up on the next sync.
  * Only rows that differ are written.
  */
 const CUSTOM_FIELDS_SQL = `
   UPDATE clockify_time_entries t
-     SET location = d.loc, room = d.room, session_status = d.status
+     SET location = d.loc, room = d.room, session_status = d.status, session_type = d.type
     FROM (
-      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status
+      SELECT id, ${customFieldText('$2')} AS loc, ${customFieldText('$3')} AS room, ${customFieldText('$4')} AS status, ${customFieldText('$5')} AS type
         FROM clockify_time_entries
        WHERE workspace_id = $1
     ) d
-   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status)`;
+   WHERE t.id = d.id AND (t.location IS DISTINCT FROM d.loc OR t.room IS DISTINCT FROM d.room OR t.session_status IS DISTINCT FROM d.status OR t.session_type IS DISTINCT FROM d.type)`;
 
 const RECORD_COLUMNS = `
   clockify_id text, clockify_user_id text, user_name text, clockify_project_id text, project_name text,
@@ -412,7 +414,7 @@ export async function syncWorkspace(
   opts: SyncOptions,
 ): Promise<WorkspaceSyncResult> {
   const { db } = deps;
-  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, staff: 0, staffAdded: 0, staffRenamed: 0, clientServicesAdded: 0, staffServicesAdded: 0, reviewsOpened: 0, reviewsResolved: 0, error: null };
+  const result: WorkspaceSyncResult = { workspaceId, status: 'skipped', fetched: 0, inserted: 0, updated: 0, removed: 0, clients: 0, staff: 0, staffAdded: 0, staffRenamed: 0, clientServicesAdded: 0, reviewsOpened: 0, reviewsResolved: 0, error: null };
 
   // One sync per workspace at a time, across all server instances and the CLI.
   const lockClient = await db.connect();
@@ -490,23 +492,24 @@ export async function syncWorkspace(
           result.removed = removed.rowCount ?? 0;
           // Location, room and status come from custom fields: re-derive them for the whole workspace,
           // so existing rows follow a change of field id.
-          await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId]);
+          await client.query(CUSTOM_FIELDS_SQL, [workspaceId, deps.config.clockify.locationFieldId, deps.config.clockify.roomFieldId, deps.config.clockify.statusFieldId, deps.config.clockify.typeFieldId]);
+          await dropStaleCoverage(client, workspaceId);
+          await dropStaleTimeOff(client, workspaceId, await loadNameRules(client));
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;
           result.staffAdded = staff.added;
           result.staffRenamed = staff.renamed;
-          // Services the sessions use are added to the client and the staff member (never removed);
-          // then usage is recounted and review notifications opened or closed.
+          // Services the sessions use are added to the client (never removed); then usage is recounted
+          // and notifications about services opened or closed (therapists' services are kept by hand).
           const filled = await fillServicesFromReport(
             client,
             workspaceId,
-            all.map((r) => ({ project_id: r.clockify_project_id, user_id: r.clockify_user_id, task_name: r.task_name })),
+            all.map((r) => ({ project_id: r.clockify_project_id, task_name: r.task_name })),
             'sync',
           );
           result.clientServicesAdded = filled.clients.added;
-          result.staffServicesAdded = filled.staff.added;
-          const reviews = await refreshServiceState(client, workspaceId);
+          const reviews = await refreshServiceState(client, workspaceId, deps.config.timeZone);
           result.reviewsOpened = reviews.opened;
           result.reviewsResolved = reviews.resolved;
           await client.query(
@@ -524,7 +527,7 @@ export async function syncWorkspace(
             outcome: 'success',
             entityType: 'clockify_workspace',
             entityId: workspaceId,
-            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients, staff: result.staff, staffAdded: result.staffAdded, staffRenamed: result.staffRenamed, clientServicesAdded: result.clientServicesAdded, staffServicesAdded: result.staffServicesAdded, reviewsOpened: result.reviewsOpened, reviewsResolved: result.reviewsResolved },
+            metadata: { trigger: opts.trigger, fetched: result.fetched, inserted: result.inserted, updated: result.updated, removed: result.removed, invalid, clients: result.clients, staff: result.staff, staffAdded: result.staffAdded, staffRenamed: result.staffRenamed, clientServicesAdded: result.clientServicesAdded, reviewsOpened: result.reviewsOpened, reviewsResolved: result.reviewsResolved },
           });
           await client.query('COMMIT');
         } catch (err) {

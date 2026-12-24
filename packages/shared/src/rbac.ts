@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { API_KEY_PERMISSIONS } from './api-keys.ts';
 
 /**
  * Role-based access control. The permissions and their defaults live here; what each role actually
@@ -9,7 +10,7 @@ import { z } from 'zod';
  * Add a permission here when a feature needs one, describe it in PERMISSION_INFO, and grant it in a
  * migration (and DEFAULT_GRANTS).
  */
-export const ROLES = ['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff'] as const;
+export const ROLES = ['owner', 'admin', 'admin_no_billing', 'accountant', 'scheduler', 'staff', 'assistant'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -19,6 +20,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   accountant: 'Accountant',
   scheduler: 'Scheduler',
   staff: 'Therapist',
+  assistant: 'Assistant',
 };
 
 /** Who each role is for. What it can do is on the Roles & access page, since that can be changed. */
@@ -29,6 +31,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   accountant: 'Billing.',
   scheduler: 'Front desk and scheduling coordinator.',
   staff: 'Therapists.',
+  assistant: 'A program that signs in with an API key, such as the AI assistant. Never changes Settings or deletes.',
 };
 
 export const PERMISSIONS = [
@@ -45,12 +48,20 @@ export const PERMISSIONS = [
   'services.edit',
   'staff.read',
   'staff.edit',
+  /** Change therapists' weekly hours, and nothing else about staff. Only for the Assistant role. */
+  'staff.hours',
+  /** Change therapists' services (with dates), weekly hours limits, where they work, booking status and the day they joined, and nothing else about staff. Only for the Assistant role. */
+  'staff.scheduling',
   'locations.read',
   'locations.edit',
   /** Ask for one's own time off (the staff member the account is linked to); it waits for approval. */
   'time_off.request',
   /** Approve or decline time off requests. */
   'time_off.approve',
+  /** See everyone's time off and hours requests without deciding them. Only for the Assistant role. */
+  'time_off.read',
+  /** Enter and change staff time off, always waiting for approval. Only for the Assistant role. */
+  'time_off.edit',
   'clockify.sync',
   /** Scheduling assistant: clients' agreed schedules (goals), standing sessions and weekly drafts. */
   'schedule.plan',
@@ -66,10 +77,18 @@ export const PERMISSIONS = [
   'users.manage',
   /** The whole Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Owner and Admin only. */
   'settings.access',
+  /** Look at Settings (users, roles, notifications, scheduled jobs) without changing anything. Only for the Assistant role. */
+  'settings.read',
   /** Download tables as Excel files. */
   'data.export',
   /** Ask VitalHIS: the read-only AI chat. It answers from what the person can already see. */
   'ai_chat.use',
+  /** Team chat: message people and take part in groups. */
+  'chat.use',
+  /** Start a new group. */
+  'chat.create_groups',
+  /** Read any chat in the clinic without being in it. The owner's only. */
+  'chat.read_all',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -82,6 +101,7 @@ export const PERMISSION_GROUPS = [
   { key: 'time_off', label: 'Time off' },
   { key: 'scheduling', label: 'Scheduling' },
   { key: 'billing', label: 'Billing' },
+  { key: 'chat', label: 'Team chat' },
   { key: 'ai', label: 'Ask VitalHIS' },
   { key: 'admin', label: 'Administration' },
 ] as const;
@@ -95,7 +115,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'See own sessions only',
     hint: 'Only the sessions of the staff member their account is linked to.',
   },
-  'appointments.create': { group: 'sessions', label: 'Book sessions', hint: 'One or a repeating series, for any therapist. Saved to Clockify.' },
+  'appointments.create': { group: 'sessions', label: 'Book sessions', hint: 'For any therapist, saved to Clockify. Repeating one every week also needs Plan schedules.' },
   'appointments.edit': { group: 'sessions', label: 'Edit sessions', hint: 'Changes are saved to Clockify.' },
   'appointments.delete': { group: 'sessions', label: 'Delete sessions', hint: 'Deletes them in Clockify.' },
   'clockify.sync': { group: 'sessions', label: 'Sync from Clockify', hint: 'The Sync now button.' },
@@ -105,6 +125,8 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'services.edit': { group: 'services', label: 'Edit services and disciplines', hint: 'Service type and discipline; add, rename and delete disciplines.' },
   'staff.read': { group: 'staff', label: 'See staff', hint: 'The Staff page.' },
   'staff.edit': { group: 'staff', label: 'Edit staff', hint: 'Active, details, services offered. Linking an app account also needs Manage accounts and access.' },
+  'staff.hours': { group: 'staff', label: 'Edit therapists’ hours', hint: 'Only their weekly hours: not services, accounts or time off. For the Assistant role.' },
+  'staff.scheduling': { group: 'staff', label: 'Edit therapists’ scheduling details', hint: 'Only the services they offer, weekly hours limits, where they work, booking status and the day they joined the clinic: not the rest of their profile, last day or account. For the Assistant role.' },
   'locations.read': { group: 'locations', label: 'See locations', hint: 'Locations, rooms, hours, and how full rooms get.' },
   'locations.edit': { group: 'locations', label: 'Edit locations', hint: 'Add and change locations, units, rooms, hours and clinic holidays.' },
   'time_off.request': {
@@ -113,10 +135,12 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'For the staff member their account is linked to. Requests wait for approval.',
   },
   'time_off.approve': { group: 'time_off', label: 'Approve time off', hint: 'Approve or decline requests. Sees everyone’s requests.' },
+  'time_off.read': { group: 'time_off', label: 'View time off requests', hint: 'Sees everyone’s requests, without approving or declining. For the Assistant role.' },
+  'time_off.edit': { group: 'time_off', label: 'Enter staff time off', hint: 'Adds and changes it as waiting for approval: someone who can approve decides. For the Assistant role.' },
   'schedule.plan': {
     group: 'scheduling',
     label: 'Plan schedules',
-    hint: 'Clients’ agreed schedules (weekly goals), standing sessions and weekly drafts. Drafts are never shown to therapists.',
+    hint: 'Clients’ agreed schedules (weekly goals), recurring sessions and weekly drafts. Drafts are never shown to therapists.',
   },
   'schedule.publish': { group: 'scheduling', label: 'Publish weeks to Clockify', hint: 'Creates a reviewed week’s draft sessions in Clockify.' },
   'billing.status': {
@@ -136,6 +160,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Settings access',
     hint: 'Open the Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Only Owners and Admins.',
   },
+  'settings.read': { group: 'admin', label: 'View Settings', hint: 'Users, roles, notification settings and scheduled jobs, without changing them. For the Assistant role.' },
   'audit.read': { group: 'admin', label: 'See the audit log', hint: 'Who did what, and when.' },
   'data.export': { group: 'admin', label: 'Export to Excel', hint: 'Download tables as Excel files. Each download is in the audit log.' },
   'ai_chat.use': {
@@ -143,6 +168,9 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Ask questions',
     hint: 'The AI chat. It only reads, and only what this role can already see: no dollar values without “See dollar values”.',
   },
+  'chat.use': { group: 'chat', label: 'Use Team chat', hint: 'Message anyone in the clinic and take part in groups.' },
+  'chat.create_groups': { group: 'chat', label: 'Create groups', hint: 'Start a new group. Its admins choose who is in it.' },
+  'chat.read_all': { group: 'chat', label: 'Read every chat', hint: 'Reads chats they aren’t in, without posting. Only Owners, and each time is in the audit log.' },
 };
 
 /** A permission is only useful together with these; granting it grants them too. */
@@ -153,12 +181,18 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'clients.edit': ['clients.read'],
   'services.edit': ['services.read'],
   'staff.edit': ['staff.read'],
+  'staff.hours': ['staff.read'],
+  'staff.scheduling': ['staff.read'],
   'locations.edit': ['locations.read'],
   'billing.read': ['billing.status'],
   'billing.edit': ['billing.read', 'billing.status'],
   'time_off.approve': ['staff.read'],
+  'time_off.read': ['staff.read'],
+  'time_off.edit': ['staff.read'],
   'schedule.plan': ['appointments.read', 'clients.read', 'staff.read'],
   'schedule.publish': ['schedule.plan', 'appointments.read', 'appointments.create', 'clients.read', 'staff.read'],
+  'chat.create_groups': ['chat.use'],
+  'chat.read_all': ['chat.use'],
   // The Access section and invites live on staff profiles.
   'users.manage': ['staff.read'],
 };
@@ -175,6 +209,9 @@ export function permissionDependents(permission: Permission): Permission[] {
   return PERMISSIONS.filter((p) => PERMISSION_REQUIRES[p]?.includes(permission));
 }
 
+/** Everyone who works here can chat and start groups. */
+const CHAT: readonly Permission[] = ['chat.use', 'chat.create_groups'];
+
 const SCHEDULER: readonly Permission[] = [
   'appointments.read',
   'appointments.create',
@@ -188,26 +225,48 @@ const SCHEDULER: readonly Permission[] = [
   'billing.status',
 ];
 
-/** Everything (seeing all sessions makes appointments.read_own moot). The owner always holds this. */
-export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own');
+/** Narrower versions of a wider permission, for the Assistant role only. Everyone else uses the wider one. */
+export const NARROWER_THAN = { 'settings.read': 'settings.access', 'time_off.read': 'time_off.approve', 'time_off.edit': 'time_off.approve', 'staff.hours': 'staff.edit', 'staff.scheduling': 'staff.edit' } as const satisfies Partial<Record<Permission, Permission>>;
+const ASSISTANT_ONLY = Object.keys(NARROWER_THAN) as (keyof typeof NARROWER_THAN)[];
+
+/** Whether a role can do what this permission allows, by holding it or the wider one that includes it. */
+export const covers = (granted: readonly Permission[], p: Permission): boolean =>
+  granted.includes(p) || (p in NARROWER_THAN && granted.includes(NARROWER_THAN[p as keyof typeof NARROWER_THAN]));
+
+/** Everything (seeing all sessions makes appointments.read_own moot, and so on). The owner always holds this. */
+export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'appointments.read_own' && !(p in NARROWER_THAN));
 
 /** Billing: whether sessions are billable, and dollar values. */
 export const BILLING_PERMISSIONS: readonly Permission[] = PERMISSIONS.filter((p) => PERMISSION_INFO[p].group === 'billing');
 
+/** Reading other people's chats is for the clinic's owners alone. */
+const OWNER_ONLY: readonly Permission[] = ['chat.read_all'];
+
 /** What a role can never be given, whatever is ticked. */
 export const NEVER_GRANTED: Partial<Record<Role, readonly Permission[]>> = {
-  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access'],
+  admin: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  admin_no_billing: [...BILLING_PERMISSIONS, 'settings.access', ...ASSISTANT_ONLY, ...OWNER_ONLY],
+  accountant: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  scheduler: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  staff: [...ASSISTANT_ONLY, ...OWNER_ONLY],
+  // Never more than an API key can carry, so this role can look at Settings but never change them.
+  assistant: ALL_PERMISSIONS.filter((p) => !(API_KEY_PERMISSIONS as readonly Permission[]).includes(p)),
 };
 
 /** What each role starts with (migration 0015), and what "Reset to default" goes back to. */
 export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
-  admin: ALL_PERMISSIONS,
+  admin: ALL_PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
   admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
-  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use'],
-  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use']),
+  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use', ...CHAT],
+  scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use'],
+  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', ...CHAT],
+  // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
+  assistant: normalizePermissions([
+    'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'staff.scheduling', 'locations.read',
+    'time_off.read', 'time_off.edit', 'schedule.plan', 'billing.status', 'billing.read', 'settings.read', 'audit.read',
+  ]),
 };
 
 /** The owner's access can't be edited, so there is always someone who can fix the others. */
@@ -240,9 +299,6 @@ interface Actor {
   permissions: readonly Permission[];
 }
 
-/** Seeing every session covers seeing one's own; anything else has to be held itself. */
-const covers = (granted: readonly Permission[], p: Permission) => can(granted, p) || (p === 'appointments.read_own' && can(granted, 'appointments.read'));
-
 /**
  * Giving a role (an invite, a new account, a set-up link, a role change): only one whose every
  * permission this person holds too, so nobody can hand themselves more access through another
@@ -251,7 +307,8 @@ const covers = (granted: readonly Permission[], p: Permission) => can(granted, p
 export function canAssignRole(actor: Actor, target: Role, targetPermissions: readonly Permission[]): boolean {
   if (!can(actor.permissions, 'users.manage')) return false;
   if (target === 'owner') return actor.role === 'owner';
-  return targetPermissions.every((p) => covers(actor.permissions, p));
+  // Seeing every session includes seeing one's own.
+  return targetPermissions.every((p) => covers(actor.permissions, p) || (p === 'appointments.read_own' && can(actor.permissions, 'appointments.read')));
 }
 
 /**
@@ -297,7 +354,7 @@ const grantList = z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).optional(
 /** Replace what one or more roles can do. Missing roles are left alone. */
 export const rolesUpdateSchema = z.object({
   grants: z
-    .object({ owner: grantList, admin: grantList, admin_no_billing: grantList, accountant: grantList, scheduler: grantList, staff: grantList } satisfies Record<Role, unknown>)
+    .object({ owner: grantList, admin: grantList, admin_no_billing: grantList, accountant: grantList, scheduler: grantList, staff: grantList, assistant: grantList } satisfies Record<Role, unknown>)
     .strict(),
 });
 export type RolesUpdate = z.infer<typeof rolesUpdateSchema>;

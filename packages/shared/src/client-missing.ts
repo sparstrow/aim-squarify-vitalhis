@@ -8,6 +8,7 @@ import type { CareStatus } from './clients.ts';
  */
 export const CLIENT_MISSING = [
   'services',
+  'therapistLeft',
   'contact',
   'gender',
   'startDate',
@@ -22,11 +23,12 @@ export type ClientMissing = (typeof CLIENT_MISSING)[number];
 
 export const CLIENT_MISSING_LABELS: Record<ClientMissing, string> = {
   services: 'Services',
+  therapistLeft: 'Replacement therapist',
   contact: 'Parent email',
   gender: 'Gender',
   startDate: 'Start date',
   goal: 'Weekly goal',
-  standing: 'Standing sessions',
+  standing: 'Recurring sessions',
   serviceLocation: 'Service location',
   availability: 'Client availability',
   dyad: 'Dyad',
@@ -36,6 +38,7 @@ export const CLIENT_MISSING_LABELS: Record<ClientMissing, string> = {
 /** What the gap does to the schedule, in one line. */
 export const CLIENT_MISSING_WHY: Record<ClientMissing, string> = {
   services: 'No sessions can be planned until the app knows what they take.',
+  therapistLeft: 'The only therapist they have for a service has left, and nobody has taken over.',
   contact: 'There’s no address to write to when a session changes.',
   gender: 'The rule on male therapists and female clients can’t be checked.',
   startDate: 'They haven’t had a session yet, so nothing says when sessions can begin.',

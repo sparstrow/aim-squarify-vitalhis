@@ -2,6 +2,10 @@ import type { HelpMap } from '@/components/help/types';
 
 /** ⓘ help for sick-day cover. */
 export const COVER_HELP = {
+  covered: {
+    title: 'Already covered',
+    body: 'Their sessions that day that somebody else already has: marked Coverage for them, or from their recurring session and given to another therapist.',
+  },
   page: {
     title: 'Sick-day cover',
     body: 'Pick a therapist and a day to see each of their sessions and who else could take it.',
@@ -61,6 +65,10 @@ export const COVER_HELP = {
   clinicClosed: {
     title: 'Clinic closed',
     body: 'The clinic is closed then for a holiday, so there is nothing to cover.',
+  },
+  decided: {
+    title: 'Decided',
+    body: 'Their sessions that day marked “Therapist time off” with a decision made: covered, moved to another day, or not covered because the family didn’t want it or the clinic cancelled it.',
   },
   outsideTimeOff: {
     title: 'Outside their time off',

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import type { ClientsOrderQuery } from '@vitalhis/shared';
 import { rememberProfileList } from '@/lib/profile-list';
+import { randomId } from './utils';
 
 /**
  * Client profile (/clients/profile). A client id is PHI-linked, so it never goes in the URL: it rides
@@ -53,7 +54,7 @@ export function openClientProfileInNewTab(clientId: string) {
     pending.delete(token);
     return id;
   };
-  const token = crypto.randomUUID();
+  const token = randomId();
   pending.set(token, clientId);
   setTimeout(() => pending.delete(token), HANDOFF_TTL_MS);
   // Not noopener: the new tab needs its opener to fetch the id. Same origin only.

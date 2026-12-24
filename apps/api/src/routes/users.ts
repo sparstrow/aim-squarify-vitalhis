@@ -12,7 +12,7 @@ import {
 import type { Config } from '../config.ts';
 import { withTransaction, type Db, type DbClient } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
-import { requireAllPermissions, requirePermission } from '../auth/plugin.ts';
+import { requireAllPermissions, requirePermission, requireSettingsView } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { changeAccount, issueInvite, needAccount, needRole } from '../users/invites.ts';
@@ -87,7 +87,7 @@ export async function userRoutes(app: FastifyInstance, { config, db, mailer }: {
     return rows[0];
   }
 
-  app.get('/api/users', { preHandler: manage }, async () => {
+  app.get('/api/users', { preHandler: requireSettingsView(db, ['users.manage', 'settings.access']) }, async () => {
     const { rows } = await db.query<{ id: string; email: string; role: Role; expires_at: Date; staff_id: string; staff_name: string }>(
       `SELECT i.id, i.email, i.role, i.expires_at, s.id AS staff_id, s.name AS staff_name
          FROM user_invites i JOIN staff s ON s.id = i.staff_id AND s.deleted_at IS NULL AND s.workspace_id = ANY($1::text[])

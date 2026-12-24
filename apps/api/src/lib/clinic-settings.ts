@@ -1,7 +1,9 @@
 import {
+  DEFAULT_GOAL_TOLERANCE,
   DEFAULT_NAME_RULES,
   DEFAULT_TRAVEL_GAP,
   DEFAULT_STATUS_BILLING,
+  cancelledStatusNames,
   nameRulesSchema,
   normName,
   statusBillingSchema,
@@ -32,14 +34,27 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     proposal_hold_days: number;
     auto_session_weeks: number;
     travel_gap_minutes: number;
+    check_hours: boolean;
+    check_work_location: boolean;
+    check_pending_time_off: boolean;
+    check_client_availability: boolean;
+    warning_weeks: number;
+    goal_tolerance_minutes: number;
+    proposal_check_weeks: number;
+    resume_reminder_days: number;
+    leaving_soon_days: number;
+    hours_end_soon_days: number;
     assistant_coverage: AssistantCoverage;
     siblings_together: boolean;
     ai_chat: boolean;
     gender_rule: boolean;
+    regular_weeks: number;
+    mark_time_off_sessions: boolean;
+    group_staff_ids: string[];
     name_rules: unknown;
     status_billing: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, group_staff_ids, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -47,6 +62,19 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     proposalHoldDays: rows[0]?.proposal_hold_days ?? 14,
     autoSessionWeeks: rows[0]?.auto_session_weeks ?? 5,
     travelGapMinutes: rows[0]?.travel_gap_minutes ?? DEFAULT_TRAVEL_GAP,
+    checkHours: rows[0]?.check_hours ?? true,
+    checkWorkLocation: rows[0]?.check_work_location ?? true,
+    checkPendingTimeOff: rows[0]?.check_pending_time_off ?? true,
+    checkClientAvailability: rows[0]?.check_client_availability ?? true,
+    warningWeeks: rows[0]?.warning_weeks ?? 4,
+    goalToleranceMinutes: rows[0]?.goal_tolerance_minutes ?? DEFAULT_GOAL_TOLERANCE,
+    proposalCheckWeeks: rows[0]?.proposal_check_weeks ?? 4,
+    resumeReminderDays: rows[0]?.resume_reminder_days ?? 7,
+    leavingSoonDays: rows[0]?.leaving_soon_days ?? 30,
+    hoursEndSoonDays: rows[0]?.hours_end_soon_days ?? 21,
+    regularWeeks: rows[0]?.regular_weeks ?? 0,
+    markTimeOffSessions: rows[0]?.mark_time_off_sessions ?? true,
+    groupStaffIds: rows[0]?.group_staff_ids ?? [],
     assistantCoverage: rows[0]?.assistant_coverage ?? 'whole',
     siblingsTogether: rows[0]?.siblings_together ?? true,
     aiChat: rows[0]?.ai_chat ?? false,
@@ -94,7 +122,7 @@ export function startsWithAnySql(expr: string, prefixes: readonly string[]): str
 
 /** SQL: is this Clockify entry a cancelled session? Same rule as `isCancelledSession`. */
 export const cancelledSql = (alias: string, rules: NameRules) =>
-  `(${startsWithAnySql(`${alias}.session_status`, rules.cancelledStatuses)} OR ${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)} OR EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', rules.cancellationTags)}))`;
+  `(${startsWithAnySql(`${alias}.session_status`, cancelledStatusNames(rules))} OR ${startsWithAnySql(`${alias}.task_name`, rules.cancellationServices)} OR EXISTS (SELECT 1 FROM unnest(${alias}.tags) AS tg(name) WHERE ${startsWithAnySql('tg.name', rules.cancellationTags)}))`;
 
 /**
  * Therapist work settings as the checks see them: none while "Where they work" is

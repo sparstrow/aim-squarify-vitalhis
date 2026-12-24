@@ -6,6 +6,7 @@ import { ClockifyError, type ApiEntry, type ClockifyClient, type EntryUpdate } f
 import { mirrorCreatedEntry } from '../clockify/mirror.ts';
 import { norm, roomOccupancy } from '../routes/locations.ts';
 import { closedMessage } from './holidays.ts';
+import { saveCoverage } from './session-type.ts';
 
 /**
  * Books one session in Clockify: checks for a live duplicate in our mirror, optionally checks room
@@ -42,6 +43,9 @@ export interface BookSessionInput {
   customFields: EntryUpdate['customFields'];
   /** The session status sent in `customFields`, for our mirror. */
   status: string | null;
+  /** The Session Type option sent in `customFields`, for our mirror, and who the session covers for. */
+  type?: string | null;
+  coveredStaffId?: string | null;
   /** The clinic holiday this session falls in, if any: an entry already in Clockify is still found, a new one is refused. */
   closed?: ClosedDay;
   /** Check room capacity before creating (default true). Programs skip this. */
@@ -70,6 +74,8 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
     room,
     customFields,
     status,
+    type = null,
+    coveredStaffId = null,
     closed,
     checkRoom = true,
     onCreated,
@@ -146,7 +152,9 @@ export async function bookSession(input: BookSessionInput): Promise<BookSessionR
       location,
       room,
       status,
+      type,
     });
+    if (coveredStaffId) await saveCoverage(tx, newId, coveredStaffId, req.auth!.user.id);
     await writeAudit(tx, {
       ...auditContext(req),
       action: 'appointment.created',

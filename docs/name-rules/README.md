@@ -13,7 +13,10 @@ Clockify has no field for "this is the therapist assistant's service", "this ses
 | **Session settings: tags** | Community: Community · School: School | Same, and checked first. |
 | **Completed status** (exact name) | Completed | The [Session Status](../session-status/README.md) that means "went as planned". Upcoming sessions with it show as Scheduled. |
 | **Cancelled statuses: starting with** | Cancellation, Free Emergency Cancellation, Therapist Cancellation, Holiday | Session Status values starting with one of these count as cancelled (no cover needed, therapist is free, ignored in draft and sibling checks). |
+| **Therapies** (whole words, per therapy) | ABA: ABA, Behavior, Behaviour, Behavioral, Behavioural · OT: Occupational, OT · Speech: Speech, SLP | Which therapy a service is (`therapyWords`), for the session-day warnings: the discipline is read first, then the service name. Rules saved before this existed use the defaults. |
 | **Unconfirmed statuses: starting with** | To Be Confirmed | Session Status values starting with one of these mean the session still needs confirmation from the family or therapist. |
+| **Session type** (exact names, per type) | Recurring: Standing · One-time: One-time · Coverage: Coverage | Which option of Clockify's Session Type field means what ([session type](../session-type/README.md)). The first name that matches is the one saved. |
+| **Coverage: tags** | Coverage | Older sessions with this tag count as coverage. The app never adds it. |
 | **Holiday status** (exact name) | Holiday | The [Session Status](../session-status/README.md) sessions get when marked for a clinic holiday on Settings → Holidays (see [holidays](../holidays/README.md)). |
 
 Matching ignores case and punctuation: everything that isn't a letter or digit counts as one space (`normName`), so "In-home", "in home" and "IN HOME" are the same. Each field is a comma-separated list, saved when it loses focus; an invalid entry (empty, punctuation only, over 60 characters, more than 20 words) goes back to the saved value. **Restore defaults** puts every rule back.
@@ -21,7 +24,7 @@ Matching ignores case and punctuation: everything that isn't a letter or digit c
 The defaults are exactly what the code read before, so nothing changed for the clinic when this shipped. (One small difference: a service starting "Cancellation" but not "Cancellation fee" now gets its setting read like any other service.)
 
 ## Data model
-`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, and `holidayStatus` in migration 0064), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
+`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, `holidayStatus` in migration 0064, and `therapistOffStatus` and `therapistCancelStatuses` in migration 0089), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
 
 Shared (`packages/shared/src/name-rules.ts`): `NameRules`, `DEFAULT_NAME_RULES`, `normName`, `isAssistantService(name, rules)`, `isCancelledSession(service, tags, rules, status)`, `shownStatus(session, rules)`, `SESSION_STATUS_KINDS`, `isFeeService(name, rules)`, `sessionSetting(service, tags, rules)`. Every helper takes the rules explicitly: there is no fixed name left in code.
 

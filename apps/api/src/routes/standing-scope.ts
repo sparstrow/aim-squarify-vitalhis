@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import {
   canAll,
+  isTherapistOff,
   type AppointmentDetail,
   type AppointmentSeries,
   type ClinicSettings,
@@ -16,6 +17,7 @@ import {
   type StandingMadeQuery,
   type StandingMadeResponse,
 } from '@vitalhis/shared';
+import type { SessionType } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import type { ClockifyClient, EntryUpdate } from '../clockify/client.ts';
 import { bookSession } from '../lib/book-session.ts';
@@ -30,8 +32,11 @@ import { addDaysIso } from '../lib/agreed-schedule.ts';
 import { clinicToday, localSpan } from '../lib/clinic-time.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
 import { bookedOfEntry, loadBooked, relinkBooked } from '../lib/booked-series.ts';
-import { loadClinicSettings } from '../lib/clinic-settings.ts';
+import { loadClinicSettings, loadNameRules } from '../lib/clinic-settings.ts';
+import { loadSessionTypes, standingTherapist, type TypeLabels } from '../lib/session-type.ts';
 import { rowStatus } from '../lib/session-status.ts';
+import { followReplacement } from '../lib/time-off-sessions.ts';
+import { unmarkOff } from './time-off-sessions.ts';
 import {
   changeStandingFrom,
   clockOf,
@@ -99,6 +104,10 @@ export interface EditKit {
   queueSync(req: FastifyRequest, delaySeconds?: number): Promise<unknown> | undefined;
   clockify(): ClockifyClient;
   tags(workspaceId: string): Promise<{ id: string; name: string }[]>;
+  /** The clinic's Session Type options in Clockify. */
+  typeLabels(workspaceId: string): Promise<TypeLabels>;
+  /** The status new sessions get. */
+  defaultStatus(workspaceId: string): Promise<string | null>;
   /** Refuses (audited) a session that is locked or changed in Clockify since the last sync. */
   preflight(req: FastifyRequest, row: EntryRow): Promise<void>;
   detail(req: FastifyRequest, row: EntryRow, settings: ClinicSettings): Promise<AppointmentDetail>;
@@ -206,6 +215,22 @@ export function createStandingScope(kit: EditKit) {
   }
 
   /**
+   * What a session is once someone else has it. One day of a standing session given to another
+   * therapist is coverage for that session's own; back with them, it's standing again. `whole`: the
+   * standing session itself changes hands, so it stays standing. Otherwise what the form said, or as it was.
+   */
+  async function typeForNewTherapist(row: EntryRow, staffId: string, picked: { type?: SessionType | null; coveringFor?: string | null } = {}, whole = false): Promise<Pick<Target, 'type' | 'coveringFor'>> {
+    const own = await standingTherapist(db, row.clockify_id);
+    if (own) return whole || own.id === staffId ? { type: 'standing', coveringFor: null } : { type: 'coverage', coveringFor: own.id };
+    if (picked.type !== undefined) return { type: picked.type, coveringFor: picked.type === 'coverage' ? (picked.coveringFor ?? null) : null };
+    const now = (await loadSessionTypes(db, [row.id], await loadNameRules(db), tz)).get(row.id);
+    const covered = picked.coveringFor !== undefined ? picked.coveringFor : (now?.coveringFor?.id ?? null);
+    // Back with the one who was covered: not coverage any more.
+    if (covered === staffId) return { type: null, coveringFor: null };
+    return { type: now?.type ?? null, coveringFor: now?.type === 'coverage' ? covered : null };
+  }
+
+  /**
    * Changes a session's therapist: Clockify can't move an entry to another user, so the session is created
    * for the new therapist (same client, service, times, tags, billing and custom fields, with `target`'s
    * changes) and then the old one is deleted. A failed create deletes nothing. The draft row follows the new
@@ -215,6 +240,8 @@ export function createStandingScope(kit: EditKit) {
   async function recreate(req: FastifyRequest, row: EntryRow, target: Target, staffId: string, extra: Record<string, unknown>): Promise<{ status: 'updated'; row: EntryRow; oldKept: boolean }> {
     await requirePermission(db, 'appointments.create')(req);
     await requirePermission(db, 'appointments.delete')(req);
+    // The old therapist's time off doesn't go with it: for someone else it's a normal session.
+    if (isTherapistOff(target.status, await loadNameRules(db))) target = unmarkOff(row, await kit.defaultStatus(row.workspace_id), target);
     const { rows } = await db.query<{ id: string; name: string; clockify_user_id: string }>(
       `SELECT id, name, clockify_user_id FROM staff WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND active`,
       [staffId, row.workspace_id],
@@ -246,6 +273,10 @@ export function createStandingScope(kit: EditKit) {
     setField(config.clockify.locationFieldId, target.location);
     setField(config.clockify.roomFieldId, target.room);
     setField(config.clockify.statusFieldId, target.status);
+    const typeName = target.type === undefined ? row.session_type : target.type ? (await kit.typeLabels(row.workspace_id))[target.type] : null;
+    setField(config.clockify.typeFieldId, typeName);
+    const coveredStaffId = target.coveringFor ?? null;
+    if (coveredStaffId === st.id) throw new HttpError(400, 'covers_self', 'A therapist can’t cover for themselves. Pick who was away.');
     const customFields: EntryUpdate['customFields'] = [...fields].map(([customFieldId, value]) => ({ customFieldId, value }));
 
     const userId = req.auth!.user.id;
@@ -266,6 +297,8 @@ export function createStandingScope(kit: EditKit) {
       room: target.room,
       customFields,
       status: target.status,
+      type: typeName,
+      coveredStaffId,
       onCreated: async (created) => {
         // Keep the link first: from here the job must never make this session again.
         await db.query(`UPDATE draft_sessions SET clockify_entry_id = $2, staff_id = $3, updated_by = $4 WHERE clockify_entry_id = $1 AND deleted_at IS NULL`, [row.clockify_id, created.id, st.id, userId]);
@@ -275,6 +308,15 @@ export function createStandingScope(kit: EditKit) {
     });
     if (res.status === 'duplicate') throw new HttpError(409, 'duplicate', res.message);
     if (res.status === 'failed') throw new HttpError(res.code === 'clockify_failed' ? 502 : 409, res.code, res.message);
+    // The new session takes the old one's place, so its notes go with it.
+    await withTransaction(db, async (tx) => {
+      await followReplacement(tx, row.id, res.id);
+      const { rowCount } = await tx.query(`UPDATE notes SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
+      if (rowCount) await writeAudit(tx, { ...auditContext(req), action: 'notes.moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: rowCount, from: row.id } });
+      // Cards of it in Team chat keep opening the right session.
+      const cards = await tx.query(`UPDATE chat_message_records SET entity_id = $2 WHERE entity_type = 'appointment' AND entity_id = $1`, [row.id, res.id]);
+      if (cards.rowCount) await writeAudit(tx, { ...auditContext(req), action: 'chat.records_moved', outcome: 'success', entityType: 'appointment', entityId: res.id, metadata: { count: cards.rowCount, from: row.id } });
+    });
     const fresh = await kit.loadRow(res.id);
     let oldKept = false;
     try {
@@ -287,7 +329,7 @@ export function createStandingScope(kit: EditKit) {
   }
 
   /** Write one made session's new state to Clockify (the rules of a single edit), then its draft row. */
-  async function changeMade(req: FastifyRequest, row: EntryRow, ch: MadeChanges, settings: ClinicSettings, extra: Record<string, unknown>) {
+  async function changeMade(req: FastifyRequest, row: EntryRow, ch: MadeChanges, settings: ClinicSettings, extra: Record<string, unknown>, whole: boolean) {
     if (!row.end_at) throw new HttpError(409, 'running', 'This session is still running in Clockify.');
     const span = localSpan(row.start_at, row.end_at, tz);
     const date = ch.weekday !== undefined ? addDaysIso(span.date, ch.weekday - span.weekday) : ch.dayShift ? shiftInWeek(span.date, ch.dayShift) : span.date;
@@ -317,7 +359,7 @@ export function createStandingScope(kit: EditKit) {
     let live = row;
     let status: 'updated' | 'unchanged' | 'updated_old_kept';
     if (ch.staff && ch.staff.clockifyUserId !== row.clockify_user_id) {
-      const out = await recreate(req, row, target, ch.staff.id, extra);
+      const out = await recreate(req, row, { ...target, ...(await typeForNewTherapist(row, ch.staff.id, {}, whole)) }, ch.staff.id, extra);
       live = out.row;
       status = out.oldKept ? 'updated_old_kept' : 'updated';
     } else {
@@ -529,7 +571,7 @@ export function createStandingScope(kit: EditKit) {
     // The session itself: a new therapist means a new entry, anything else an update.
     const applyOrigin = async (): Promise<{ status: 'updated' | 'unchanged' | 'updated_old_kept'; row: EntryRow }> => {
       if (!a.staff) return kit.apply(req, row, target, settings, extra);
-      const out = await recreate(req, row, target, a.staff.id, extra);
+      const out = await recreate(req, row, { ...target, ...(await typeForNewTherapist(row, a.staff.id, {}, wholeSeries)) }, a.staff.id, extra);
       return { status: out.oldKept ? 'updated_old_kept' : 'updated', row: out.row };
     };
     if (originIn) {
@@ -562,14 +604,14 @@ export function createStandingScope(kit: EditKit) {
         ...(ch.room !== undefined ? { room: ch.room } : {}),
       };
       if (ch.service && !patch.serviceId) {
-        throw new HttpError(400, 'service_unknown', 'The standing session needs a service the clinic knows. Change this session only.');
+        throw new HttpError(400, 'service_unknown', 'The recurring session needs a service the clinic knows. Change this session only.');
       }
       if (patchedFields(patch).length) {
         // "All events" changes it from today; "following" from this session's date (or its new one, if earlier).
         const from = a.scope === 'all' ? clinicToday(tz) : newSpan.date < oldDate ? newSpan.date : oldDate;
         standingChange = await withTransaction(db, async (tx) => {
           const st = await loadStandingRow(tx, standing.id, true);
-          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
+          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The recurring session was removed. Reload the page.');
           const out = await changeStandingFrom(tx, req, st, from, patch, extra);
           await followStanding(tx, userId, st.id, out.standingId, from, patch);
           return out.kind;
@@ -598,7 +640,7 @@ export function createStandingScope(kit: EditKit) {
       await runAll(sorted, ordered, async (r) => {
         const entry = rows.get(r.id);
         if (!entry) return tally.fail('not_found');
-        await count(req, tally, () => changeMade(req, entry, ch, settings, extra));
+        await count(req, tally, () => changeMade(req, entry, ch, settings, extra, wholeSeries));
       });
     } else {
       tally.unchanged += others.length;
@@ -654,7 +696,7 @@ export function createStandingScope(kit: EditKit) {
         const from = scope === 'all' ? clinicToday(tz) : date;
         const txOut = await withTransaction(db, async (tx) => {
           const st = await loadStandingRow(tx, s.standing.id, true);
-          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The standing session was removed. Reload the page.');
+          if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'The recurring session was removed. Reload the page.');
           const kind = await endStandingFrom(tx, req, st, from, extra);
           return { kind, dropped: await dropDraftsFrom(tx, userId, st.id, from) };
         });
@@ -758,10 +800,10 @@ export function createStandingScope(kit: EditKit) {
     await runAll(sorted, false, async (entry) => {
       await count(req, tally, async () => {
         const link = await standingOfEntry(db, entry.clockify_id);
-        if (!link) throw new HttpError(400, 'not_standing', 'This session isn’t made from a standing session.');
+        if (!link) throw new HttpError(400, 'not_standing', 'This session isn’t made from a recurring session.');
         if (body.mode === 'delete') return delOne(req, entry, extra);
         const st = await loadStandingRow(db, link.standingId);
-        if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'Its standing session was removed.');
+        if (!st || st.deleted) throw new HttpError(409, 'not_standing', 'Its recurring session was removed.');
         return changeMade(
           req,
           entry,
@@ -776,6 +818,7 @@ export function createStandingScope(kit: EditKit) {
           },
           settings,
           extra,
+          true,
         );
       });
     });
@@ -792,5 +835,5 @@ export function createStandingScope(kit: EditKit) {
     return result;
   }
 
-  return { series, preview, update, remove, madeList, applyMade, staffChange, recreate, staffOf };
+  return { series, preview, update, remove, madeList, applyMade, staffChange, recreate, typeForNewTherapist, staffOf };
 }
