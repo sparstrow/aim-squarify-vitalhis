@@ -14,8 +14,11 @@ VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, clie
 | Direction | One way. Once VitalHIS keeps the sessions, the sync must not run again. |
 | Invoicing | Built into VitalHIS, so staff with the Accountant role can use it. The local invoicing app stays in use until the new one has matched it for one or two weeks. |
 | Invoices are sent by | Square, as today. |
-| Pay rates | Per therapist and per service, with a start date. |
-| Dyads | The therapist is paid 1.5 times the session's pay rate. |
+| Pay types | Some therapists are contractors, some are salaried employees. Contractors have pay rates per service, with a start date. |
+| Pay days | Contractors are paid twice a month: the 15th and the last day. |
+| Dyads | The therapist is paid 1.5 times the session's pay rate, for the shared time only. |
+| Late cancellation or no-show | The client is charged either way. The therapist is paid only for clinic work they do instead. |
+| AP | What the clinic owes contractors. No supplier bills for now. |
 | Staff access | Given once the owner is confident in the scheduling side. |
 
 ## Where Clockify is used today
@@ -100,15 +103,29 @@ The local app currently turns a cancellation into a normal session with half the
 **Access:** new permissions to see, prepare and send invoices, given to Owner and Accountant by default. Never to Admin (no billing).
 
 ## Step 4: Pay rates, cost and profit
-**Pay rates**
+**Pay type**
+- Each therapist's profile says **Contractor** or **Salaried**, with a start date, because people can move from one to the other.
+- A salaried therapist has no service rates and isn't in the contractor pay run. Their sessions show *Salaried* instead of a cost, and totals say how many sessions have no cost, so profit isn't overstated without anyone noticing.
+
+**Pay rates (contractors)**
 - One hourly rate per therapist **per service**, with a start date. Supervision, admin hours and therapist assistant work are services too, so each has its own rate.
 - A missing rate shows as *Pay rate missing*. It is never treated as zero.
 
 **Dyads**
 - One therapist with two clients at the same time is paid **1.5 × the session's pay rate once**, not once per client. For 2 hours at $30, that is $90 in total, not $60 or $120.
 - The 1.5 is a clinic setting. VitalHIS already knows which sessions are dyads ([dyads](dyads/README.md)), and pay uses the same rule.
-- When one session is longer than the other, only the shared time is paid at 1.5. The rest is paid at the normal rate.
+- When one session is longer than the other, only the shared time is paid at 1.5. The rest is paid at the normal rate. For a 3-hour and a 2-hour session at $30, that is 2 h × $45 + 1 h × $30 = $120.
 - To show profit per client, a dyad's cost is split equally between the two sessions.
+
+**Late cancellations and no-shows**
+| What happened | Client | Therapist |
+|---|---|---|
+| The therapist came in and did clinic work instead | Charged as the cancellation policy says | Paid for the clinic work, for the time they did it |
+| The therapist was told beforehand and stayed home | Charged as the cancellation policy says | Not paid |
+
+- The cancelled session itself never pays the therapist. The clinic work is its own time entry (*Clinic tasks*, an internal service like Admin hours), linked to the cancelled session. So 3 cancelled hours with 1 hour of clinic work pays 1 hour.
+- If one client of a dyad cancels, the other session is paid at the normal rate, because there is no shared time.
+- A late cancellation with no clinic work entered is listed for a check before the pay run, so nobody is missed.
 
 **Cost and profit**
 - Cost = paid hours × pay rate. Profit = amount − cost. This is pay only, without rent, taxes or benefits, and the help text says so.
@@ -117,11 +134,13 @@ The local app currently turns a cancellation into a normal session with half the
 **Access:** a separate permission for pay, Owner only by default. The owner can give it to an accountant on Roles & access. `billing.read` alone never shows pay. Every view and change is audited.
 
 ## Step 5: What we owe therapists (AP)
-- **Pay periods:** for each therapist, sessions, supervision and admin hours, dyad pay and the total.
+- **Contractors only.** Salaried employees are paid outside VitalHIS.
+- **Two pay periods a month:** the 1st to the 15th, and the 16th to the last day. The pay days are a clinic setting.
+- For each contractor: sessions, supervision, admin hours and clinic tasks, dyad pay and the total.
 - **Check, approve, mark as paid**, with an Excel export for payroll. An approved period is locked, and a later correction goes into the next one.
-- Until the timer exists, supervision and admin hours come from the Clockify kiosk through the sync.
+- Until the timer exists, supervision, admin hours and clinic tasks come from the Clockify kiosk through the sync.
 - VitalHIS works out and records what is owed. It doesn't send money or calculate payroll taxes.
-- Supplier bills (rent, materials) are not included unless the owner asks for them.
+- Supplier bills (rent, materials) are not included for now.
 
 ## Step 6: Adding people and services in VitalHIS
 - **Add client:** name, contacts, price group and only the services they take. No long list of tasks per client.
@@ -131,7 +150,7 @@ The local app currently turns a cancellation into a normal session with half the
 
 ## Step 7: Staff accounts and the timer
 - Therapists sign in with their own account and see only their own sessions, as the Therapist role already does.
-- **Timer:** choose a client and *Supervision*, or *Admin hours*, then start and stop. Only one timer can run at a time.
+- **Timer:** choose a client and *Supervision*, or *Admin hours* or *Clinic tasks*, then start and stop. Clinic tasks can be linked to the cancelled session they replace. Only one timer can run at a time.
 - **Forgotten clock-out:** a timer running longer than a limit (a clinic setting) is flagged. The person suggests the right time and a manager approves it.
 - Before the switch, finished time is saved to Clockify like any other session, so the kiosk can be retired early.
 - A therapist never sees prices, pay rates or other people's hours.
@@ -174,9 +193,8 @@ None of these block steps 1 and 2.
 |---|---|---|---|
 | 1 | What does AccessOAP accept for late cancellations, and how must they be worded? | Shown as a late cancellation at 50% | Step 3 |
 | 2 | Is the 50% the same for every service? | Yes, as in the local app today | Step 2 |
-| 3 | Is a therapist paid for a late cancellation or no-show, and how much? | Shown as *to decide*, not guessed | Step 4 |
-| 4 | Dyad pay: 1.5 in total, only for the shared time? | Yes | Step 4 |
-| 5 | How often are therapists paid, and are they employees or contractors? | Every two weeks, export only | Step 5 |
-| 6 | Does AP include supplier bills? | No, therapists only | Step 5 |
-| 7 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |
-| 8 | Must clocking in happen at the clinic (a shared tablet), or on any device? | Any device, own account | Step 7 |
+| 3 | Which rate pays for clinic tasks after a cancellation: the cancelled session's, or the admin rate? | The therapist's admin rate | Step 4 |
+| 4 | Should salaried therapists' sessions have a cost, for example an hourly cost the owner enters? | No, shown as *Salaried* | Step 4 |
+| 5 | On pay day, are sessions up to and including that day paid? | Yes | Step 5 |
+| 6 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |
+| 7 | Must clocking in happen at the clinic (a shared tablet), or on any device? | Any device, own account | Step 7 |
