@@ -582,7 +582,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
   tool({
     name: 'find_sessions',
     title: 'Find sessions',
-    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet.`,
+    description: `Sessions between two dates (both included, at most ${MAX_DAYS_SEARCHED} days). Search narrows by client, therapist or service name. needsDecision lists only the sessions whose therapist is on time off and nobody has decided what happens yet. totals gives the hours of every session that matches, cancelled ones included, split into billable and non-billable, and the billable amount.`,
     needs: ['appointments.read'],
     readOnly: true,
     input: z.object({
@@ -612,7 +612,19 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
         const open = r.appointments.filter((a) => a.timeOff?.state === 'undecided');
         return { total: open.length, shown: open.length, sessions: open.map((a) => shownSession(ctx.config, a)) };
       }
-      return { total: r.summary.count, shown: r.appointments.length, sessions: r.appointments.map((a) => shownSession(ctx.config, a)) };
+      const hours = (seconds: number) => Math.round(seconds / 36) / 100;
+      const { totalSeconds, billableSeconds, billableAmountCents, currency } = r.summary;
+      return {
+        total: r.summary.count,
+        // For every session that matches, not just those shown. Billable and money only with their permissions.
+        totals: {
+          hours: hours(totalSeconds),
+          ...(billableSeconds === null ? {} : { billableHours: hours(billableSeconds), nonBillableHours: hours(totalSeconds - billableSeconds) }),
+          ...(can(ctx.req.auth!.user.permissions, 'billing.read') ? { billableAmount: billableAmountCents / 100, currency } : {}),
+        },
+        shown: r.appointments.length,
+        sessions: r.appointments.map((a) => shownSession(ctx.config, a)),
+      };
     },
   }),
   tool({

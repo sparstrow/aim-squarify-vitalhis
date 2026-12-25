@@ -179,6 +179,8 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
             ...(money ? { billableSessionsTotal: r.summary.billableAmountCents / 100, currency: r.summary.currency } : {}),
             ...(r.own ? { note: r.own.linkedStaff ? 'Only this person’s own sessions are included.' : 'This account isn’t linked to a staff member, so it has no sessions.' } : {}),
             ...(r.groups ? { groups: all ? [...groups].map(([n, g]) => ({ name: n, sessions: g.sessions, hours: hours(g.seconds) })) : r.groups.map((g) => ({ name: g.key, sessions: g.count, hours: hours(g.totalSeconds) })) } : {}),
+            // As on Appointments: every session that matches, cancelled ones too. Not sent without billing.status.
+            ...(r.summary.billableSeconds === null ? {} : { billableHoursIncludingCancelled: hours(r.summary.billableSeconds), nonBillableHoursIncludingCancelled: hours(r.summary.totalSeconds - r.summary.billableSeconds) }),
             sessions: r.appointments.slice(0, MAX_SESSIONS).map((a) => ({
               date: local(a.startAt).date,
               start: local(a.startAt).time,

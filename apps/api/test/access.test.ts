@@ -106,6 +106,7 @@ describe('dollar values by role', () => {
     expect(sched.appointments).toHaveLength(1);
     expect(sched.appointments[0].amountCents).toBeNull();
     expect(sched.summary.billableAmountCents).toBe(0);
+    expect(sched.summary.billableSeconds).toBe(sched.summary.totalSeconds);
     const acct = (await req('POST', '/api/appointments/query', h.accountant!, q)).json();
     expect(acct.appointments[0].amountCents).toBe(18000);
     expect(acct.summary.billableAmountCents).toBe(18000);

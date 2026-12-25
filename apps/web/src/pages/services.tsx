@@ -86,7 +86,7 @@ import { NotesSection } from '@/components/notes/notes-section';
 import { SidePane } from '@/components/side-pane';
 import { EmptyState, ErrorState, NoAccess, PageHeader } from '@/components/states';
 import { api, apiBlob } from '@/lib/api';
-import { formatMoney } from '@/lib/format';
+import { Money } from '@/lib/amounts';
 import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { openShortcutsDialog } from '@/lib/shortcuts';
@@ -556,7 +556,7 @@ function ServiceDetailsPane({
               {rates.map((g) => (
                 <li key={g.id} className="flex items-baseline justify-between gap-2 px-3 py-1.5">
                   <span className="truncate">{g.name}</span>
-                  <span className="shrink-0 tabular-nums">{formatMoney(service.rates[g.id]!, service.currency)}</span>
+                  <span className="shrink-0 tabular-nums"><Money cents={service.rates[g.id]!} currency={service.currency} /></span>
                 </li>
               ))}
             </ul>
@@ -1084,7 +1084,7 @@ export function ServicesPage() {
       return cents === undefined ? (
         <span className="text-muted-foreground">—</span>
       ) : (
-        <span className="whitespace-nowrap tabular-nums">{formatMoney(cents, s.currency)}</span>
+        <span className="whitespace-nowrap tabular-nums"><Money cents={cents} currency={s.currency} /></span>
       );
     }
     if (colKey === 'sessions') {

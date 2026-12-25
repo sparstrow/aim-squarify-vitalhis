@@ -1,5 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router';
-import { ChevronDown, ChevronRight, Command, LogOut, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, Command, Eye, EyeOff, LogOut, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react';
 import { allowedTo, ROLE_LABELS } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,7 +15,8 @@ import {
 import { ProfilePager } from '@/components/profile-pager';
 import { NotificationBell } from '@/components/notification-bell';
 import { SETTINGS_AREAS } from '@/components/settings/nav';
-import { useSession } from '@/lib/session';
+import { toggleAmountsHidden, useAmountsHidden } from '@/lib/amounts';
+import { useCan, useSession } from '@/lib/session';
 import { openCommandPalette, openShortcutsDialog } from '@/lib/shortcuts';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -78,6 +79,8 @@ export function UserMenu({
 }) {
   const { data } = useSession();
   const { theme, setTheme } = useTheme();
+  const seesMoney = useCan('billing.read');
+  const amountsHidden = useAmountsHidden();
   if (!data) return null;
   const { user } = data;
   const initials = user.name.split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -137,11 +140,44 @@ export function UserMenu({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
+        {seesMoney && (
+          <>
+            <DropdownMenuItem onSelect={toggleAmountsHidden}>
+              {amountsHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />} {amountsHidden ? 'Show amounts' : 'Hide amounts'}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={onSignOut}>
           <LogOut aria-hidden="true" /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * Hides every dollar value on screen, for sharing it. Stays clearly on while amounts are hidden, so
+ * nobody wonders where they went. Only for people who can see them.
+ */
+function AmountsButton() {
+  const seesMoney = useCan('billing.read');
+  const hidden = useAmountsHidden();
+  if (!seesMoney) return null;
+  const label = hidden ? 'Show amounts' : 'Hide amounts';
+  return (
+    <Button
+      type="button"
+      variant={hidden ? 'secondary' : 'ghost'}
+      size={hidden ? 'default' : 'icon'}
+      onClick={toggleAmountsHidden}
+      aria-label={label}
+      title={`${label} (Shift+H)`}
+      className={cn(hidden && 'gap-2 px-2.5')}
+    >
+      {hidden ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+      {hidden && <span className="hidden text-xs font-medium xl:inline">Amounts hidden</span>}
+    </Button>
   );
 }
 
@@ -207,6 +243,7 @@ export function TopBar({ nav, onSignOut }: { nav: readonly { to: string; label: 
         >
           <Command aria-hidden="true" />
         </Button>
+        <AmountsButton />
         <Button
           type="button"
           variant="ghost"

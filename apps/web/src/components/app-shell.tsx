@@ -22,6 +22,7 @@ import { api } from '@/lib/api';
 import { useChatLive, useUnreadChats } from '@/lib/chat';
 import { stopAlertsHere } from '@/lib/chat-alerts';
 import { useIdleLogout } from '@/lib/idle';
+import { toggleAmountsHidden } from '@/lib/amounts';
 import { useCan, useSession } from '@/lib/session';
 import { timeOffSummaryQuery } from '@/pages/time-off';
 import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
@@ -202,6 +203,7 @@ function useDesktop() {
 export function AppShell() {
   const { data } = useSession();
   const { resolved, setTheme } = useTheme();
+  const seesMoney = useCan('billing.read');
   const signOut = useSignOut();
   const desktop = useDesktop();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -232,6 +234,12 @@ export function AppShell() {
         e.preventDefault();
         setTheme(resolved === 'dark' ? 'light' : 'dark');
       }
+      // Works with a dialog or panel open too: that is when an amount may need hiding fast.
+      if (seesMoney && !e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'h') {
+        if (isTypingTarget(e.target)) return;
+        e.preventDefault();
+        toggleAmountsHidden();
+      }
     };
     window.addEventListener(TOGGLE_SIDEBAR_EVENT, onToggleSidebar);
     window.addEventListener('keydown', onKey);
@@ -239,7 +247,7 @@ export function AppShell() {
       window.removeEventListener(TOGGLE_SIDEBAR_EVENT, onToggleSidebar);
       window.removeEventListener('keydown', onKey);
     };
-  }, [resolved, setTheme]);
+  }, [resolved, setTheme, seesMoney]);
   useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   const open = !desktop || pinned || peek;

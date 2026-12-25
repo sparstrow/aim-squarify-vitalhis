@@ -1,6 +1,6 @@
 # Standalone plan: moving off Clockify
 
-Written 2026-12-25. Nothing here is built yet. Update the status table as steps ship.
+Written 2026-12-25. Update the status table as steps ship.
 
 ## Goal
 VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, client invoices (AR) and what the clinic owes therapists (AP). Clockify and the local invoicing app are then no longer needed.
@@ -15,6 +15,7 @@ VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, clie
 | Invoicing | Built into VitalHIS, so staff with the Accountant role can use it. The local invoicing app stays in use until the new one has matched it for one or two weeks. |
 | Invoices are sent by | Square, as today. |
 | Pay types | Some therapists are contractors, some are salaried employees. Contractors have pay rates per service, with a start date. |
+| Salaried therapists | Their sessions show *Salaried* instead of a cost. |
 | Pay days | Contractors are paid twice a month: the 15th and the last day. |
 | Dyads | The therapist is paid 1.5 times the session's pay rate, for the shared time only. |
 | Late cancellation or no-show | The client is charged either way. The therapist is paid only for clinic work they do instead. |
@@ -40,11 +41,11 @@ Every feature must work in both modes. A new feature reads sessions, clients, st
 ## Order
 | Step | What | Works before the switch? | Status |
 |---|---|---|---|
-| 1 | Hide amounts; billable and non-billable hours | Yes | Not started |
+| 1 | Hide amounts; billable and non-billable hours | Yes | Built |
 | 2 | Prices and session amounts in VitalHIS, compared with Clockify | Yes | Not started |
 | 3 | Client invoices (AR) | Yes | Not started |
 | 4 | Pay rates, cost and profit | Yes | Not started |
-| 5 | What we owe therapists (AP) | Yes | Not started |
+| 5 | What we owe therapists (AP) | Yes | On hold: the owner will decide the details when the clinic starts using it |
 | 6 | Add clients, therapists, services and choice lists | Built early, turned on by the switch | Not started |
 | 7 | Staff accounts and the timer | Yes | Not started |
 | 8 | Rehearse, then switch | – | Not started |
@@ -55,8 +56,8 @@ Each step ships on its own, with tests, docs and a guide, before the next one st
 ---
 
 ## Step 1: Money on screen
-- **Hide amounts:** one button in the top bar hides every dollar value in the app for that person, for example while sharing a screen. It stays hidden until they show it again. This is for display only. Who may see money at all is still decided by `billing.read` on the server.
-- **Totals on Appointments:** total hours, billable hours, non-billable hours and the billable amount, for whatever week or filter is chosen. Total hours and the billable amount are already there.
+- **Hide amounts:** one button in the top bar hides every dollar value in the app, for example while sharing a screen. It stays hidden in that browser until it's shown again. This is for display only. Who may see money at all is still decided by `billing.read` on the server. See [top-bar](top-bar/README.md#hide-amounts).
+- **Totals on Appointments:** total hours, billable hours, non-billable hours and the billable amount, for whatever week or filter is chosen. See [appointments](appointments/README.md).
 
 ## Step 2: Prices and session amounts
 **Prices**
@@ -134,6 +135,8 @@ The local app currently turns a cancellation into a normal session with half the
 **Access:** a separate permission for pay, Owner only by default. The owner can give it to an accountant on Roles & access. `billing.read` alone never shows pay. Every view and change is audited.
 
 ## Step 5: What we owe therapists (AP)
+**On hold** until the clinic is ready to use it. What's below is the starting point, not a final design.
+
 - **Contractors only.** Salaried employees are paid outside VitalHIS.
 - **Two pay periods a month:** the 1st to the 15th, and the 16th to the last day. The pay days are a clinic setting.
 - For each contractor: sessions, supervision, admin hours and clinic tasks, dyad pay and the total.
@@ -193,8 +196,7 @@ None of these block steps 1 and 2.
 |---|---|---|---|
 | 1 | What does AccessOAP accept for late cancellations, and how must they be worded? | Shown as a late cancellation at 50% | Step 3 |
 | 2 | Is the 50% the same for every service? | Yes, as in the local app today | Step 2 |
-| 3 | Which rate pays for clinic tasks after a cancellation: the cancelled session's, or the admin rate? | The therapist's admin rate | Step 4 |
-| 4 | Should salaried therapists' sessions have a cost, for example an hourly cost the owner enters? | No, shown as *Salaried* | Step 4 |
-| 5 | On pay day, are sessions up to and including that day paid? | Yes | Step 5 |
-| 6 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |
-| 7 | Must clocking in happen at the clinic (a shared tablet), or on any device? | Any device, own account | Step 7 |
+| 3 | Which rate pays for clinic tasks after a cancellation: the cancelled session's, or the admin rate? | Open. The owner will decide when AP is used | Step 5 |
+| 4 | On pay day, are sessions up to and including that day paid? | Yes | Step 5 |
+| 5 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |
+| 6 | Must clocking in happen at the clinic (a shared tablet), or on any device? | Any device, own account | Step 7 |

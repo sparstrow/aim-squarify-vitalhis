@@ -336,9 +336,10 @@ export async function appointmentRoutes(
       rowParams,
     );
 
-    const { rows: totals } = await db.query<{ count: number; total_seconds: string; billable_cents: string; currency: string | null }>(
+    const { rows: totals } = await db.query<{ count: number; total_seconds: string; billable_seconds: string; billable_cents: string; currency: string | null }>(
       `SELECT count(*)::int AS count,
               coalesce(sum(duration_seconds), 0)::bigint AS total_seconds,
+              coalesce(sum(duration_seconds) FILTER (WHERE billable), 0)::bigint AS billable_seconds,
               coalesce(sum(amount_cents) FILTER (WHERE billable), 0)::bigint AS billable_cents,
               CASE WHEN count(DISTINCT currency) = 1 THEN min(currency) END AS currency
          FROM clockify_time_entries e WHERE ${built.tabWhere}`,
@@ -446,7 +447,13 @@ export async function appointmentRoutes(
       })),
       page: q.page,
       pageSize: q.pageSize,
-      summary: { count: t.count, totalSeconds: Number(t.total_seconds), billableAmountCents: money ? Number(t.billable_cents) : 0, currency: t.currency },
+      summary: {
+        count: t.count,
+        totalSeconds: Number(t.total_seconds),
+        billableSeconds: billable ? Number(t.billable_seconds) : null,
+        billableAmountCents: money ? Number(t.billable_cents) : 0,
+        currency: t.currency,
+      },
       tabCounts,
       ...(groups ? { groups } : {}),
       ...(own ? { own: { linkedStaff: await linkedStaffCount(ownUserId) } } : {}),

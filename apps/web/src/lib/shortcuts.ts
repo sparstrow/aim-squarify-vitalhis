@@ -25,6 +25,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['⌘', 'K'], alt: ['Ctrl', 'K'], desc: 'Open command palette — jump to any page or action' },
       { keys: ['?'], desc: 'Open this keyboard shortcuts reference' },
       { keys: ['Shift', 'D'], desc: 'Toggle light / dark theme' },
+      { keys: ['Shift', 'H'], desc: 'Hide or show amounts', note: 'If you can see dollar values' },
       { keys: ['⌘', 'B'], alt: ['Ctrl', 'B'], desc: 'Collapse or expand the sidebar' },
       { keys: ['Esc'], desc: 'Close the open dialog, sheet, menu, or panel' },
     ],

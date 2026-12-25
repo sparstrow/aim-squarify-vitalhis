@@ -790,6 +790,7 @@ export const GUIDES: Guide[] = [
     ],
     situations: [
       { when: 'A new session, or a new time, service or place, has a warning (time off, double booking, client away…)', shows: 'Claude saves nothing and tells you the warnings. Someone on the team makes the change in the app.' },
+      { when: 'You ask how many hours there were last week', shows: 'The total for every session that matches, split into billable and non-billable, and the billable amount. Cancelled sessions count, as on Appointments.' },
       { when: 'It cancels a session', shows: 'The session’s status changes, and your cancellation rules apply. The session isn’t deleted.' },
       { when: 'It sets a last day, or puts a client on hold, while sessions are still planned', shows: 'Nothing is saved. Claude tells you how many sessions are planned.' },
       { when: 'It adds or changes a client’s time off', shows: 'It’s saved. Sessions already booked then are kept and flagged, and Claude tells you how many.' },
@@ -1057,6 +1058,39 @@ export const GUIDES: Guide[] = [
       { when: 'The session wasn’t made from a recurring session', shows: 'No question: only that session changes, as before.' },
       { when: 'You change the status of several sessions', shows: 'Each goes through the cancellation policy, as if you had changed them one by one.' },
       { when: 'You can’t plan schedules', shows: 'No question: your change reaches only this session.' },
+    ],
+  },
+  {
+    id: 'totals-and-hidden-amounts',
+    area: 'Calendar and sessions',
+    title: 'See billable hours, and hide amounts while you share your screen',
+    summary:
+      'Appointments shows the hours of the sessions you picked, split into billable and non-billable, and what they come to. When other people can see your screen, one button hides every dollar value in the app.',
+    who: 'Totals: everyone who sees sessions. Amounts and the hide button: people who can see dollar values',
+    steps: [
+      {
+        text: 'Open Appointments and pick the dates, for example Last week. The line above the sessions shows the Total, Billable and Non-billable hours and the Amount. It counts every session that matches, not just the ones on this page.',
+        shot: { src: 'appointments-totals.png', caption: 'The totals for this week, above the sessions.' },
+      },
+      {
+        text: 'Narrow it down with the search box, the Billable and Non-billable tabs or Filter, for example to one therapist. The totals follow.',
+      },
+      {
+        text: 'Before you share your screen, click the eye at the top (or press Shift+H). On a phone, open the menu, tap your name and choose Hide amounts.',
+        shot: { src: 'amounts-hidden.png', caption: 'The crossed-out eye means amounts are hidden.' },
+      },
+      {
+        text: 'Every dollar value now shows as dots, on every page: sessions, rates on Services and a client’s Billing tab. Click the eye again to show them.',
+        shot: { src: 'amounts-hidden-services.png', caption: 'Services with the rates hidden.' },
+      },
+    ],
+    situations: [
+      { when: 'You reload the page, open another tab or come back tomorrow', shows: 'Amounts stay hidden in this browser until you show them again.' },
+      { when: 'You compare the totals with Clockify', shows: 'Pick the same dates and they should match Clockify’s detailed report after the latest sync. Cancelled sessions count in both.' },
+      { when: 'You can’t see dollar values', shows: 'No Amount and no eye button. There is nothing to hide.' },
+      { when: 'You can’t see what is billable', shows: 'Only the Total hours.' },
+      { when: 'You export to Excel while amounts are hidden', shows: 'The file still has the amounts. Don’t open it while you share your screen.' },
+      { when: 'Someone typed an amount in a note or a chat message', shows: 'It isn’t hidden: only the app’s own amounts and Ask VitalHIS answers are.' },
     ],
   },
   {
@@ -2330,11 +2364,11 @@ export const GUIDES: Guide[] = [
         shot: { src: 'top-bar.png', caption: 'The bar at the top on a computer: breadcrumb on the left, tools and account on the right.' },
       },
       {
-        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the light/dark button and the notification bell.',
+        text: 'Click Search pages… (or press Ctrl+K, or ⌘+K on a Mac) to jump to any page you can open, switch theme or sign out. Next to it are the keyboard shortcuts button, the eye that hides dollar values (if you can see them), the light/dark button and the notification bell.',
       },
       {
-        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme or sign out.',
-        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme and Sign out.' },
+        text: 'Click your name on the far right to open your account menu, where you can switch between light and dark theme, hide amounts or sign out.',
+        shot: { src: 'top-bar-account.png', caption: 'The account menu, with theme, Hide amounts and Sign out.' },
       },
     ],
     situations: [

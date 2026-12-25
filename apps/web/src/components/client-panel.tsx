@@ -28,7 +28,8 @@ import { ClientContactsSection } from '@/components/client-contacts';
 import { RecordChats } from '@/components/chat/record-chats';
 import { NotesSection } from '@/components/notes/notes-section';
 import { api } from '@/lib/api';
-import { formatDate, formatDuration, formatMoney, formatRelative, formatTimeRange } from '@/lib/format';
+import { Money } from '@/lib/amounts';
+import { formatDate, formatDuration, formatRelative, formatTimeRange } from '@/lib/format';
 import { useCan } from '@/lib/session';
 
 export { servicesQuery } from '@/components/client-services';
@@ -120,9 +121,9 @@ export function PriceGroupSection({ c }: { c: ClientDetail }) {
               <li key={r.serviceId} className="flex items-baseline justify-between gap-2 px-3 py-1.5 max-md:flex-wrap">
                 <span className="min-w-0 truncate">{r.serviceName}</span>
                 <span className="shrink-0 tabular-nums">
-                  {formatMoney(r.rateCents, r.currency)}
+                  <Money cents={r.rateCents} currency={r.currency} />
                   {r.groupRateCents !== null && r.groupRateCents !== r.rateCents && (
-                    <span className="ml-1 text-xs text-muted-foreground">(group {formatMoney(r.groupRateCents, r.currency)})</span>
+                    <span className="ml-1 text-xs text-muted-foreground">(group <Money cents={r.groupRateCents} currency={r.currency} />)</span>
                   )}
                 </span>
               </li>

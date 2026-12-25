@@ -130,6 +130,8 @@ describe('sessions', () => {
     expect(body.appointments).toHaveLength(3);
     for (const a of body.appointments) expect(a).toMatchObject({ billable: null, amountCents: null });
     expect(body.summary.billableAmountCents).toBe(0);
+    // Billable hours would say which sessions are billable.
+    expect(body.summary.billableSeconds).toBeNull();
     expect(body.tabCounts).toEqual({ all: 3, billable: 0, non_billable: 0 });
     expect(body.appointments.map((a: { tags: string[] }) => a.tags)).toEqual([[], ['Coverage'], ['Cancellation - 24hr Notice']]);
 

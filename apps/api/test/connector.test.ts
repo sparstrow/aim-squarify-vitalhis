@@ -226,6 +226,8 @@ describe('sessions', () => {
   it('finds sessions in clinic time, with billable and without the session’s notes', async () => {
     const r = await use('find_sessions', { from: SOON, to: SOON });
     expect(r.total).toBe(1);
+    expect(r.totals.billableHours).toBeGreaterThan(0);
+    expect(r.totals.billableHours + r.totals.nonBillableHours).toBeCloseTo(r.totals.hours, 2);
     expect(r.sessions[0]).toMatchObject({ date: SOON, client: 'Client Alpha (CA)', billable: true });
     expect(JSON.stringify(r)).not.toMatch(/Private/);
   });
