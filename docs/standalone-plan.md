@@ -1,0 +1,182 @@
+# Standalone plan: moving off Clockify
+
+Written 2026-12-25. Nothing here is built yet. Update the status table as steps ship.
+
+## Goal
+VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, client invoices (AR) and what the clinic owes therapists (AP). Clockify and the local invoicing app are then no longer needed.
+
+## Decisions
+| Decision | Choice |
+|---|---|
+| Codebase | One app on `main`. No second version, no long-lived standalone branch. |
+| Database | The live database stays. A separate copy is only for rehearsals and is thrown away. |
+| How we change over | A server switch that says where sessions are kept: Clockify (today) or VitalHIS. |
+| Direction | One way. Once VitalHIS keeps the sessions, the sync must not run again. |
+| Invoicing | Built into VitalHIS, so staff with the Accountant role can use it. The local invoicing app stays in use until the new one has matched it for one or two weeks. |
+| Invoices are sent by | Square, as today. |
+| Pay rates | Per therapist and per service, with a start date. |
+| Dyads | The therapist is paid 1.5 times the session's pay rate. |
+| Staff access | Given once the owner is confident in the scheduling side. |
+
+## Where Clockify is used today
+| What | Today | Standalone |
+|---|---|---|
+| Booking, changing, deleting sessions | Saved to Clockify, then copied to our table | Saved to our table |
+| New clients, therapists, services, prices | Only the sync creates them | Added in VitalHIS |
+| Session amounts | Worked out by Clockify, filled in by the sync | Worked out by VitalHIS |
+| Choices for status, session type and tags | Read from Clockify | Kept in VitalHIS |
+| Supervision and admin hours | Clockify kiosk | Timer in VitalHIS |
+| Invoices | Local app reads Clockify and creates them in Square | VitalHIS creates them in Square |
+| Cost and profit | Clockify's "Show cost / Show profit" | Pay rates in VitalHIS |
+
+All Clockify calls go through one interface (`ClockifyClient` in `apps/api/src/clockify/client.ts`). The demo clinic already replaces it with a stand-in that keeps sessions in its own database (`apps/api/src/demo/clockify.ts`). The standalone version starts from that idea.
+
+## Rule while both modes exist
+Every feature must work in both modes. A new feature reads sessions, clients, staff and prices from our own tables, and never calls Clockify except through `ClockifyClient`.
+
+## Order
+| Step | What | Works before the switch? | Status |
+|---|---|---|---|
+| 1 | Hide amounts; billable and non-billable hours | Yes | Not started |
+| 2 | Prices and session amounts in VitalHIS, compared with Clockify | Yes | Not started |
+| 3 | Client invoices (AR) | Yes | Not started |
+| 4 | Pay rates, cost and profit | Yes | Not started |
+| 5 | What we owe therapists (AP) | Yes | Not started |
+| 6 | Add clients, therapists, services and choice lists | Built early, turned on by the switch | Not started |
+| 7 | Staff accounts and the timer | Yes | Not started |
+| 8 | Rehearse, then switch | – | Not started |
+| 9 | Clean up | After | Not started |
+
+Each step ships on its own, with tests, docs and a guide, before the next one starts.
+
+---
+
+## Step 1: Money on screen
+- **Hide amounts:** one button in the top bar hides every dollar value in the app for that person, for example while sharing a screen. It stays hidden until they show it again. This is for display only. Who may see money at all is still decided by `billing.read` on the server.
+- **Totals on Appointments:** total hours, billable hours, non-billable hours and the billable amount, for whatever week or filter is chosen. Total hours and the billable amount are already there.
+
+## Step 2: Prices and session amounts
+**Prices**
+- Price groups (Brampton, Mississauga) and their hourly rate per service are edited in VitalHIS. Clients with custom rates keep them.
+- Each rate has a **start date**, so a price change doesn't alter earlier sessions.
+- A client's profile lists only the services they take. The rate comes from their price group, or from their own custom rate when there is one.
+- Until the switch, Clockify stays the source of prices and VitalHIS shows where the two differ. Editing opens at the switch.
+
+**Amounts**
+- Amount = billed hours × the rate on the session's date. The rate and amount are saved on the session.
+- Once a session is on a sent invoice, its amount no longer changes.
+- **Late cancellations** are charged at a percentage of the normal rate. The percentage is a clinic setting, 50% today. This replaces the separate "Cancellation Fee" tasks, which exist only because Clockify couldn't charge half. Old sessions that used those tasks stay as they are.
+- The existing [cancellation policy](cancellation-policy/README.md) still decides whether a cancellation is free, not billed or charged.
+
+**Proof:** a weekly check page compares our amount with Clockify's for every session and lists the differences. Several weeks in a row with no unexplained difference is a condition for the switch.
+
+## Step 3: Client invoices (AR)
+Brings the weekly billing run from the local app into VitalHIS.
+
+**Weekly run**
+1. Choose the week. VitalHIS lists billable sessions not yet invoiced.
+2. **Review:** time rounded to 15 minutes, possible duplicates, late cancellations, sessions with no price, clients with no Square customer. Each problem must be fixed or accepted.
+3. **Prepare:** one invoice per client and discipline (ABA, OT, Speech, Respite), one line per service and date, with the title, description and due days from settings.
+4. **Create drafts in Square**, check them, then send.
+5. **Follow up:** paid, unpaid, overdue and credits, read back from Square.
+
+**Improvements over the local app**
+- Billed hours are kept on the invoice line. The session keeps its real time, so shortening a bill never changes the schedule or the therapist's hours.
+- Clients are linked to their Square customer once, by id, not matched by name each week.
+- Invoice lines are written directly with their name, hours and rate. No weekly list of product codes has to be created in Square.
+- Each invoice has a fixed request key, so pressing the button twice or retrying can't create it twice.
+- A session can be on only one live invoice.
+
+**How a late cancellation appears on an invoice**
+The line says what it is, for example *Late cancellation – ABA (Clinic), Mar 23, 3 h at 50%*. The family pays the same total as today.
+
+The local app currently turns a cancellation into a normal session with half the hours, so that families can claim it from government funding. **VitalHIS won't do that.** An invoice used for a funding claim would then say therapy was delivered when it wasn't, which puts both the family and the clinic at risk if it's reviewed. The owner should ask AccessOAP what is allowed for cancellations. If they accept a certain wording, it becomes the invoice wording setting.
+
+**Trial, one or two weeks**
+- VitalHIS prepares the invoices but **can't send** them. The local app keeps sending.
+- VitalHIS compares its invoices with the ones in Square: clients, hours, amounts. Late cancellations are compared by total, since their wording differs on purpose.
+- When a week matches, sending is turned on in VitalHIS and the local app stops. The two never send for the same week.
+
+**Access:** new permissions to see, prepare and send invoices, given to Owner and Accountant by default. Never to Admin (no billing).
+
+## Step 4: Pay rates, cost and profit
+**Pay rates**
+- One hourly rate per therapist **per service**, with a start date. Supervision, admin hours and therapist assistant work are services too, so each has its own rate.
+- A missing rate shows as *Pay rate missing*. It is never treated as zero.
+
+**Dyads**
+- One therapist with two clients at the same time is paid **1.5 × the session's pay rate once**, not once per client. For 2 hours at $30, that is $90 in total, not $60 or $120.
+- The 1.5 is a clinic setting. VitalHIS already knows which sessions are dyads ([dyads](dyads/README.md)), and pay uses the same rule.
+- When one session is longer than the other, only the shared time is paid at 1.5. The rest is paid at the normal rate.
+- To show profit per client, a dyad's cost is split equally between the two sessions.
+
+**Cost and profit**
+- Cost = paid hours × pay rate. Profit = amount − cost. This is pay only, without rent, taxes or benefits, and the help text says so.
+- Appointments gets the choice **Amount / Cost / Profit / Hidden**, with totals for the chosen filter.
+
+**Access:** a separate permission for pay, Owner only by default. The owner can give it to an accountant on Roles & access. `billing.read` alone never shows pay. Every view and change is audited.
+
+## Step 5: What we owe therapists (AP)
+- **Pay periods:** for each therapist, sessions, supervision and admin hours, dyad pay and the total.
+- **Check, approve, mark as paid**, with an Excel export for payroll. An approved period is locked, and a later correction goes into the next one.
+- Until the timer exists, supervision and admin hours come from the Clockify kiosk through the sync.
+- VitalHIS works out and records what is owed. It doesn't send money or calculate payroll taxes.
+- Supplier bills (rent, materials) are not included unless the owner asks for them.
+
+## Step 6: Adding people and services in VitalHIS
+- **Add client:** name, contacts, price group and only the services they take. No long list of tasks per client.
+- **Add therapist** and **add service**, and edit the choices for session status, session type and tags.
+- Before the switch these stay off in live, because a client that isn't in Clockify can't be booked there. They're used in the demo clinic and the rehearsal copy.
+- New records get our own made-up id in the existing `clockify_…` id columns (letters and numbers only, because booking refuses dashes), so existing features keep working.
+
+## Step 7: Staff accounts and the timer
+- Therapists sign in with their own account and see only their own sessions, as the Therapist role already does.
+- **Timer:** choose a client and *Supervision*, or *Admin hours*, then start and stop. Only one timer can run at a time.
+- **Forgotten clock-out:** a timer running longer than a limit (a clinic setting) is flagged. The person suggests the right time and a manager approves it.
+- Before the switch, finished time is saved to Clockify like any other session, so the kiosk can be retired early.
+- A therapist never sees prices, pay rates or other people's hours.
+
+## Step 8: Rehearse, then switch
+**Rehearsal**
+1. Copy the live database to a separate, equally protected one. It holds real client data.
+2. Remove the Clockify, Square, email and phone-alert settings from it, so it can't touch real sessions, bill a family or message anyone.
+3. Turn the switch on and work through a normal week: book, change, cancel, make sessions ahead, timer, invoices, pay.
+4. Compare the results with live. Fix, make a fresh copy and repeat until it's clean. Nothing from the copy is ever moved to live.
+
+**Ready when**
+- [ ] Amounts have matched Clockify for several weeks (step 2).
+- [ ] Invoices are sent from VitalHIS (step 3).
+- [ ] Nobody uses the kiosk or Clockify's reports any more.
+- [ ] A full rehearsal has passed.
+- [ ] A database backup has been restored successfully as a test.
+- [ ] The health-privacy agreement with the database and server hosts is settled. VitalHIS will be the only record.
+
+**Switch day**, at the start of a week, after the last week is invoiced:
+1. Ask everyone to stop making changes. Back up the database.
+2. Run one last sync over the **whole history**. The regular one looks back only 60 days by default.
+3. Compare session counts, hours and amounts per month with Clockify.
+4. Turn the switch on and the sync off. Make Clockify read-only.
+5. Book, change and cancel one test session.
+
+**Protection:** once VitalHIS keeps the sessions, the server refuses to run the sync, even by hand. Otherwise the sync would mark every session missing from Clockify as removed.
+
+**Going back** means first copying the sessions made since the switch into Clockify. Decide within the first week. Keep Clockify read-only for at least one full billing period.
+
+## Step 9: Clean up
+After the first full billing period: remove the sync and the Clockify settings, rename the `clockify_…` tables and columns, and update the help texts, guides and procedures that mention Clockify. The local invoicing app is archived.
+
+---
+
+## To decide
+None of these block steps 1 and 2.
+
+| # | Question | Planned unless you say otherwise | Needed for |
+|---|---|---|---|
+| 1 | What does AccessOAP accept for late cancellations, and how must they be worded? | Shown as a late cancellation at 50% | Step 3 |
+| 2 | Is the 50% the same for every service? | Yes, as in the local app today | Step 2 |
+| 3 | Is a therapist paid for a late cancellation or no-show, and how much? | Shown as *to decide*, not guessed | Step 4 |
+| 4 | Dyad pay: 1.5 in total, only for the shared time? | Yes | Step 4 |
+| 5 | How often are therapists paid, and are they employees or contractors? | Every two weeks, export only | Step 5 |
+| 6 | Does AP include supplier bills? | No, therapists only | Step 5 |
+| 7 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |
+| 8 | Must clocking in happen at the clinic (a shared tablet), or on any device? | Any device, own account | Step 7 |

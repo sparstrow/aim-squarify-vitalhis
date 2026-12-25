@@ -14,6 +14,11 @@ The user decides which features are needed, one by one. Build only what they ask
 - `packages/shared` — Zod schemas, types, RBAC (`rbac.ts`) used by both sides.
 - pnpm workspaces. Background jobs (Clockify sync) will use `pg-boss` when that feature lands.
 
+## Moving off Clockify: every feature works in both modes
+VitalHIS will replace Clockify (`docs/standalone-plan.md`): one codebase, the same live database, and a one-way server switch for where sessions are kept. Until then:
+- New features read sessions, clients, staff and prices from our own tables, and reach Clockify only through `ClockifyClient` (`apps/api/src/clockify/client.ts`), never directly.
+- When a step of the plan ships or a decision changes, update the plan in the same change.
+
 ## Database: portable Postgres
 Supabase is used **only as a hosted Postgres** today; the plan is to move to AWS RDS. So:
 - No Supabase Auth, PostgREST/supabase-js, Edge Functions, Storage, Realtime, or `auth.uid()` RLS.

@@ -70,5 +70,6 @@ One folder per feature. Each README covers: Overview, Data model, API, Access & 
 | Gender rule: a male therapist isn’t booked with a female client (clinic switch, on by default); gender on client and staff profiles, refused in every booking path, warnings on sessions that already break it, and a pop-up before a change that affects sessions | Built | [gender-rule](gender-rule/README.md) |
 | Session type (Recurring, One-time, Coverage), who was covered, and the therapist's Clients tab grouped into regular clients and coverage only, linked to ending a service, a last day, sick-day cover and time off | Built | [session-type](session-type/README.md), [caseload](caseload/README.md) |
 | Scheduling plan (therapist limits and client time off): steps 1–3, client time off, where they work, clients to avoid and notice rules / new hours built; the email-file import is on hold; Slot Finder (step 10) built; next caseload, travel and Schedule Proposals | Planned | [scheduling-plan](scheduling-plan.md) |
+| Standalone plan: moving off Clockify in steps (amounts, client invoices, therapist pay, adding clients and staff, the timer, then a one-way switch) with one codebase and the same database | Plan | [standalone-plan](standalone-plan.md) |
 
 The spec for the old prototype is in [`prototype/docs`](../prototype/docs/README.md), for reference only.
