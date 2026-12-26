@@ -12,6 +12,11 @@ export const USERS_HELP = {
     body: 'Decides what this person can see and change. What each role can do is set on Roles & access.',
     note: 'Only an owner can give or change the Owner role, and you can’t change your own. You can only give a role whose access you have yourself.',
   },
+  ownName: {
+    title: 'Your name',
+    body: 'How you appear to everyone else in VitalHIS, such as in Team chat and beside the changes you make.',
+    note: 'It doesn’t change the name on a staff profile or in Clockify.',
+  },
   status: {
     title: 'Status',
     body: '“Active” can sign in. “Waiting” hasn’t chosen a password yet. “Invited” was invited from a staff profile and hasn’t accepted. “Turned off” can’t sign in, but nothing is deleted.',

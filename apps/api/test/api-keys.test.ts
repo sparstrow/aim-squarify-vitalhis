@@ -74,6 +74,13 @@ describe('API keys', () => {
     await t.db.query('UPDATE users SET is_active = true WHERE email = $1', [SERVICE.email]);
   });
 
+  it('can’t change the name of the account it acts for', async () => {
+    const k = await createApiKey(t.db, { email: SERVICE.email, name: 'Rename' });
+    const res = await t.app.inject({ method: 'PUT', url: '/api/auth/name', headers: { ...bearer(k.key), ...CSRF }, payload: { name: 'Someone Else' } });
+    expect(res.statusCode).toBe(403);
+    expect((await get('/api/auth/session', bearer(k.key))).json().user.name).toBe(SERVICE.name);
+  });
+
   it('still needs the CSRF header for changes, and leaves cookie sign-in and Basic headers alone', async () => {
     const k = await createApiKey(t.db, { email: SERVICE.email, name: 'CSRF' });
     expect((await t.app.inject({ method: 'POST', url: '/api/auth/logout', headers: bearer(k.key) })).statusCode).toBe(403);

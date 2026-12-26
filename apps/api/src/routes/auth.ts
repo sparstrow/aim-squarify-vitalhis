@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { loginRequestSchema, type SessionResponse } from '@vitalhis/shared';
+import { loginRequestSchema, ownNameSchema, type SessionResponse } from '@vitalhis/shared';
 import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
@@ -111,6 +111,18 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
     }
     clearSessionCookie(reply, config);
     return reply.code(204).send();
+  });
+
+  // Your own name only: role and access are changed by someone else, on the Users page.
+  app.put('/api/auth/name', { preHandler: requireAuth }, async (req) => {
+    const { name } = ownNameSchema.parse(req.body);
+    const { user } = req.auth!;
+    await withTransaction(db, async (tx) => {
+      const { rowCount } = await tx.query(`UPDATE users SET name = $2 WHERE id = $1 AND name <> $2`, [user.id, name]);
+      if (!rowCount) return;
+      await writeAudit(tx, { ...auditContext(req), action: 'user.updated', outcome: 'success', entityType: 'user', entityId: user.id, metadata: { changed: ['name'], via: 'self' } });
+    });
+    return sessionBody(db, { ...user, name });
   });
 
   app.get('/api/auth/session', { preHandler: requireAuth }, async (req) => sessionBody(db, req.auth!.user));

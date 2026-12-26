@@ -9,11 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { HelpTarget } from '@/components/help/help-target';
-import { lockedRoleReason, looksLikeEmail, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
+import { lockedRoleReason, looksLikeEmail, ownRoleReason, RoleSelect, ShareLink, ROLE_NOT_YOURS, useAssignableRoles, useManageableRoles, useRoles } from '@/components/users/account-bits';
 import { USERS_HELP } from '@/components/users/help';
 import { api } from '@/lib/api';
 import { formatDate, formatRelative } from '@/lib/format';
-import { useSession } from '@/lib/session';
+import { useChangeOwnName, useSession } from '@/lib/session';
 
 export const usersKey = ['users'] as const;
 
@@ -189,6 +189,7 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
       else done(body.isActive ? 'Account turned on' : 'Account turned off. They were signed out.');
     },
   });
+  const ownName = useChangeOwnName(() => done('Your name was changed'));
   const newLink = useMutation({
     mutationFn: () => api<UserLinkResult>(`/users/${user.id}/link`, { method: 'POST' }),
     onSuccess: (res) => {
@@ -200,8 +201,8 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
     mutationFn: () => api<void>(`/users/${user.id}`, { method: 'DELETE' }),
     onSuccess: () => done(`${user.name} removed`),
   });
-  const pending = update.isPending || newLink.isPending || remove.isPending;
-  const error = update.error ?? newLink.error ?? remove.error;
+  const pending = update.isPending || ownName.isPending || newLink.isPending || remove.isPending;
+  const error = update.error ?? ownName.error ?? newLink.error ?? remove.error;
   const errorLine = error && (
     <p role="alert" className="text-sm text-destructive">
       {error.message}
@@ -215,7 +216,9 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
   const canSave = name.trim().length > 0 && Object.keys(change).length > 0 && !pending;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (canSave) update.mutate(change);
+    if (!canSave) return;
+    if (self) ownName.mutate(name.trim());
+    else update.mutate(change);
   };
 
   const body = () => {
@@ -248,11 +251,11 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
           <DialogDescription className="break-words">{user.email}</DialogDescription>
         </DialogHeader>
         {(self || (locked && rolesLoaded)) && (
-          <p className="text-sm text-muted-foreground">{self ? 'This is your account: another owner or admin has to change it.' : lockedRoleReason(user.role)}</p>
+          <p className="text-sm text-muted-foreground">{self ? ownRoleReason(user.role) : lockedRoleReason(user.role)}</p>
         )}
         <div className="space-y-2">
           <Label htmlFor="user-name">Name</Label>
-          <Input id="user-name" autoComplete="off" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={locked} />
+          <Input id="user-name" autoComplete="off" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={locked && !self} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="user-role">
@@ -292,11 +295,11 @@ export function UserDialog({ user, onClose }: { user: UserAccount; onClose: () =
         {errorLine}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            {locked ? 'Close' : 'Cancel'}
+            {locked && !self ? 'Close' : 'Cancel'}
           </Button>
-          {!locked && (
+          {(!locked || self) && (
             <Button type="submit" disabled={!canSave}>
-              {update.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {(update.isPending || ownName.isPending) && <Loader2 className="animate-spin" aria-hidden="true" />}
               Save
             </Button>
           )}

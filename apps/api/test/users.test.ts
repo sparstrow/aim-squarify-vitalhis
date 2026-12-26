@@ -157,6 +157,25 @@ describe('users page', () => {
     expect((await add('cy@example.test')).statusCode).toBe(201);
   });
 
+  it('lets anyone change their own name, and nothing else', async () => {
+    const id = (await t.db.query(`SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL`, [SCHEDULER.email])).rows[0].id;
+    const changes = async () => Number((await t.db.query(`SELECT count(*) FROM audit_log WHERE action = 'user.updated' AND entity_id = $1`, [id])).rows[0].count);
+    const res = await req('PUT', '/api/auth/name', h.scheduler!, { name: '  Sched Two ' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user).toMatchObject({ id, name: 'Sched Two', role: 'scheduler' });
+    expect((await req('GET', '/api/auth/session', h.scheduler!)).json().user.name).toBe('Sched Two');
+    expect(await lastAudit('user.updated')).toEqual({ entity_type: 'user', entity_id: id, metadata: { changed: ['name'], via: 'self' } });
+    // The same name again changes nothing, so it leaves no record.
+    const before = await changes();
+    await req('PUT', '/api/auth/name', h.scheduler!, { name: 'Sched Two' });
+    expect(await changes()).toBe(before);
+    for (const body of [{ name: '   ' }, { name: 'x'.repeat(201) }, {}, { name: 'Sneaky', role: 'owner' }, { name: 'Sneaky', id: NOBODY }])
+      expect((await req('PUT', '/api/auth/name', h.scheduler!, body)).statusCode).toBe(400);
+    expect((await req('PUT', '/api/auth/name', CSRF, { name: 'Nobody' })).statusCode).toBe(401);
+    expect((await req('PUT', '/api/auth/name', { cookie: h.scheduler!.cookie! }, { name: 'Forged' })).statusCode).toBe(403);
+    expect((await req('GET', '/api/auth/session', h.scheduler!)).json().user).toMatchObject({ name: 'Sched Two', role: 'scheduler' });
+  });
+
   it('protects owners and your own account', async () => {
     const id = async (email: string) => (await t.db.query(`SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL`, [email])).rows[0].id;
     const owner = await id(OWNER.email);

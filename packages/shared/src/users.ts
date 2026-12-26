@@ -53,3 +53,7 @@ export const userUpdateSchema = z
   .object({ name: userNameSchema.optional(), role: z.enum(ROLES).optional(), isActive: z.boolean().optional() })
   .refine((u) => Object.values(u).some((v) => v !== undefined), { message: 'Pick a change.' });
 export type UserUpdate = z.infer<typeof userUpdateSchema>;
+
+/** Anyone signed in may change their own name; never their own role or access. */
+export const ownNameSchema = z.object({ name: userNameSchema }).strict();
+export type OwnName = z.infer<typeof ownNameSchema>;

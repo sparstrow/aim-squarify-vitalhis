@@ -63,7 +63,7 @@ Everyone who can sign in, connected to a staff member or not, with search and th
 - **Statuses:** Active; Waiting (no password yet, with the link's end date); Turned off; Invited (an open invite from a staff profile, with no account until it's accepted).
 - A therapist who isn't connected shows an amber **Connect on Staff**.
 - Click a name to change the name or role (Save / Cancel), get a **New set-up link** (the old one stops), **Turn off account** / turn it back on, or **Remove**. Remove is only for accounts without a password yet: it stops the link, disconnects staff and frees the email.
-- Your own account, and Owner accounts for an admin, are view only.
+- On your own account you can change only your name (`PUT /api/auth/name`, also **Change name** in everyone's account menu). Owner accounts are view only for an admin.
 - Email can't be changed here: remove and re-add someone who is waiting, or use `pnpm user:update`.
 
 ### Access section (staff profile; owner and admin only)
@@ -147,6 +147,7 @@ The permission keys, their labels (`PERMISSION_INFO`), what each needs (`PERMISS
 | POST | `/api/users` | `users.manage` | Body `{ name, email, role }`. Returns 201 `{ user, emailSent, link }`. 409 `email_taken` / `already_invited`; 403 `owner_only`. |
 | POST | `/api/users/:id/link` | `users.manage` | A new set-up link; the old one stops. 201 like above. 409 `already_set_up` / `turned_off`. |
 | PATCH | `/api/users/:id` | `users.manage` | Body `{ name?, role?, isActive? }`. Returns the user. 403 `self` / `owner_only`. |
+| PUT | `/api/auth/name` | signed in | Body `{ name }`, nothing else. Changes the caller's own name and returns the session. 400 for a blank name. Refused for API keys. |
 | DELETE | `/api/users/:id` | `users.manage` | Remove an account with no password yet (soft delete). 204; 409 `already_set_up`. |
 | GET | `/api/roles` | `users.manage` | `{ roles: [{ role, label, description, permissions, defaults, locked, accounts }] }`. |
 | PUT | `/api/roles` | `users.manage` | Body `{ grants: { scheduler?: [...], ... } }` replaces those roles' permissions (required ones are added). 403 `role_locked` for Owner, 403 `self_lockout` for removing `users.manage` from your own role, 403 `never_granted` / `billing_only` for billing ticks (see Admin (no billing)). Returns the roles. |
@@ -166,7 +167,7 @@ The token travels only in POST bodies, never in a URL path or query. Error messa
   - `invite.accepted`, together with `user.created` `{ role, via: 'invite' }`, `staff.updated` `{ changed: ['user'], via: 'invite' }` and `auth.login.succeeded` `{ via: 'invite' }`.
   - `invite.rejected` `{ reason }` for bad or expired links.
   - `user.role_changed` `{ from, to, staffId }` (no `staffId` from the Users page; the same for turning off and on).
-  - `user.updated` `{ changed: ['name'] }` and `user.removed` `{ unlinkedStaffIds }`. Users page accounts also write `user.created` `{ role, via: 'app' }`, and `invite.created` / `invite.accepted` on the user.
+  - `user.updated` `{ changed: ['name'] }` (plus `via: 'self'` for your own name) and `user.removed` `{ unlinkedStaffIds }`. Users page accounts also write `user.created` `{ role, via: 'app' }`, and `invite.created` / `invite.accepted` on the user.
   - `user.deactivated` `{ staffId, sessionsRevoked }`.
   - `user.reactivated`.
   - `role.permissions_changed` `{ role, added, removed }` (permission keys), one per changed role.

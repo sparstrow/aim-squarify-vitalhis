@@ -1,4 +1,4 @@
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { allowedTo, can, canAll, type Permission, type SessionResponse } from '@vitalhis/shared';
 import { api, ApiRequestError } from './api';
 
@@ -26,6 +26,19 @@ export function forgetEverything(queryClient: QueryClient) {
 
 export function useSession() {
   return useQuery(sessionQuery);
+}
+
+/** Change your own name. It shows everywhere right away. */
+export function useChangeOwnName(onDone: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api<SessionResponse>('/auth/name', { method: 'PUT', body: { name } }),
+    onSuccess: (session) => {
+      queryClient.setQueryData(sessionQuery.queryKey, session);
+      for (const queryKey of [['users'], ['staff'], ['chats']]) void queryClient.invalidateQueries({ queryKey });
+      onDone();
+    },
+  });
 }
 
 /** UI-only check for showing or hiding things. The API enforces the real rule. */
