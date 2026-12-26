@@ -1,4 +1,4 @@
-import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, Clock, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, TimerReset, type LucideIcon } from 'lucide-react';
+import { Bell, Building2, CalendarCog, CalendarOff, CalendarX2, Clock, Receipt, KeyRound, ScrollText, ShieldCheck, Sparkles, SlidersHorizontal, Tags, TimerReset, type LucideIcon } from 'lucide-react';
 import { allowedTo, type Permission } from '@vitalhis/shared';
 
 /**
@@ -14,6 +14,7 @@ export type SettingsPath =
   | '/settings/scheduling'
   | '/settings/holidays'
   | '/settings/cancellations'
+  | '/settings/invoices'
   | '/settings/notifications'
   | '/settings/name-rules'
   | '/settings/ask-vitalhis';
@@ -95,6 +96,10 @@ export const SETTINGS_AREAS: SettingsArea[] = [
             keywords: 'cancellation policy billing session status free emergency late fee no show 24h notice',
           },
         ],
+      },
+      {
+        label: 'Billing',
+        pages: [{ to: '/settings/invoices', label: 'Invoices', icon: Receipt, permission: 'users.manage', keywords: 'invoice square title due days round rounding description registration number service names groups tags billing' }],
       },
       {
         label: 'Communications',

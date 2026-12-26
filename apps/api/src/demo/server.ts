@@ -8,6 +8,7 @@ import { loadConfig } from '../config.ts';
 import { createPool } from '../db/pool.ts';
 import { buildApp } from '../app.ts';
 import { demoClockify } from './clockify.ts';
+import { demoSquare } from './square.ts';
 import { demoEnv } from './env.ts';
 import { demoAi } from './ai.ts';
 import { createAi } from '../lib/ai.ts';
@@ -39,7 +40,7 @@ const jobs: Pick<Jobs, 'requestClockifySync' | 'applySchedules' | 'requestRun'> 
   },
 };
 // The provider in apps/api/.env when there is one, else a stand-in.
-const app = await buildApp({ config, db, clockify, jobs, ...(createAi(config) ? {} : { ai: demoAi }) });
+const app = await buildApp({ config, db, clockify, jobs, square: demoSquare(db), ...(createAi(config) ? {} : { ai: demoAi }) });
 const shutdown = async () => {
   await app.close();
   await db.end();

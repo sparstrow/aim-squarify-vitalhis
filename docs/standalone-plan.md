@@ -12,12 +12,13 @@ VitalHIS runs the clinic by itself: sessions, clients, prices, staff hours, clie
 | Database | The live database stays. A separate copy is only for rehearsals and is thrown away. |
 | How we change over | A server switch that says where sessions are kept: Clockify (today) or VitalHIS. |
 | Direction | One way. Once VitalHIS keeps the sessions, the sync must not run again. |
-| Invoicing | Built into VitalHIS, so staff with the Accountant role can use it. The local invoicing app stays in use until the new one has matched it for one or two weeks. |
+| Invoicing | Built into VitalHIS, so staff with the Accountant role can use it. The local invoicing app stays in use until the new one replaces it. The two can run side by side: VitalHIS won’t make an invoice that is already in Square. |
 | Invoices are sent by | Square, as today. |
 | Pay types | Some therapists are contractors, some are salaried employees. Contractors have pay rates per service, with a start date. |
 | Salaried therapists | Their sessions show *Salaried* instead of a cost. |
 | Pay days | Contractors are paid twice a month: the 15th and the last day. |
 | Dyads | The therapist is paid 1.5 times the session's pay rate, for the shared time only. |
+| Late cancellations on invoices | On a separate fee invoice, not on the therapy invoice. Looked at again once invoicing is fully in VitalHIS. |
 | Late cancellation or no-show | The client is charged either way. The therapist is paid only for clinic work they do instead. |
 | AP | What the clinic owes contractors. No supplier bills for now. |
 | Staff access | Given once the owner is confident in the scheduling side. |
@@ -43,7 +44,7 @@ Every feature must work in both modes. A new feature reads sessions, clients, st
 |---|---|---|---|
 | 1 | Hide amounts; billable and non-billable hours | Yes | Built |
 | 2 | Prices and session amounts in VitalHIS, compared with Clockify | Yes | Built, price editing moved to step 6 |
-| 3 | Client invoices (AR) | Yes | Not started |
+| 3 | Client invoices (AR) | Yes | Built. Needs the Square keys on the live server |
 | 4 | Pay rates, cost and profit | Yes | Not started |
 | 5 | What we owe therapists (AP) | Yes | On hold: the owner will decide the details when the clinic starts using it |
 | 6 | Add clients, therapists, services and choice lists | Built early, turned on by the switch | Not started |
@@ -77,7 +78,7 @@ Built: dated prices, amounts, the late cancellation percentage and the weekly ch
 **Proof:** a weekly check page compares our amount with Clockify's for every session and lists the differences. Several weeks in a row with no unexplained difference is a condition for the switch.
 
 ## Step 3: Client invoices (AR)
-Brings the weekly billing run from the local app into VitalHIS.
+Built: the weekly billing run from the local app, in VitalHIS. See [invoices](invoices/README.md). Not included yet: the local app’s customer page with balances and credit limits, and its spreadsheet export.
 
 **Weekly run**
 1. Choose the week. VitalHIS lists billable sessions not yet invoiced.
@@ -94,16 +95,16 @@ Brings the weekly billing run from the local app into VitalHIS.
 - A session can be on only one live invoice.
 
 **How a late cancellation appears on an invoice**
-The line says what it is, for example *Late cancellation – ABA (Clinic), Mar 23, 3 h at 50%*. The family pays the same total as today.
+On an invoice of their own, as a fee: *Late cancellation or no-show fee - ABA Services (Clinic) - March 23 2026*. The therapy invoice doesn’t mention them. The family pays the same total as today.
 
-The local app currently turns a cancellation into a normal session with half the hours, so that families can claim it from government funding. **VitalHIS won't do that.** An invoice used for a funding claim would then say therapy was delivered when it wasn't, which puts both the family and the clinic at risk if it's reviewed. The owner should ask AccessOAP what is allowed for cancellations. If they accept a certain wording, it becomes the invoice wording setting.
+**Rule:** an invoice line never says therapy was delivered when it wasn't. Whatever a session is called in Settings, a late cancellation or no-show is billed as a fee.
 
-**Trial, one or two weeks**
-- VitalHIS prepares the invoices but **can't send** them. The local app keeps sending.
-- VitalHIS compares its invoices with the ones in Square: clients, hours, amounts. Late cancellations are compared by total, since their wording differs on purpose.
-- When a week matches, sending is turned on in VitalHIS and the local app stops. The two never send for the same week.
+**Changing over**
+1. Put the Square **test** keys on the server and make one week’s drafts there. No family is billed.
+2. Put the real keys in. For a week the local app has billed, *Update from Square* shows its invoices next to ours, with both amounts.
+3. When they match, bill the next week from VitalHIS and stop using the local app.
 
-**Access:** new permissions to see, prepare and send invoices, given to Owner and Accountant by default. Never to Admin (no billing).
+**Access:** new permissions to see, prepare and send invoices, given to Owner, Admin and Accountant by default. Never to Admin (no billing).
 
 ## Step 4: Pay rates, cost and profit
 **Pay type**
@@ -197,7 +198,7 @@ None of these block steps 1 and 2.
 
 | # | Question | Planned unless you say otherwise | Needed for |
 |---|---|---|---|
-| 1 | What does AccessOAP accept for late cancellations, and how must they be worded? | Shown as a late cancellation at 50% | Step 3 |
+| 1 | How should late cancellation fees be worded? | A separate fee invoice at 50% | Later, once invoicing is fully in VitalHIS |
 | 2 | Is the 50% the same for every service? | Yes, one percentage in Settings | Built that way in step 2 |
 | 3 | Which rate pays for clinic tasks after a cancellation: the cancelled session's, or the admin rate? | Open. The owner will decide when AP is used | Step 5 |
 | 4 | On pay day, are sessions up to and including that day paid? | Yes | Step 5 |
