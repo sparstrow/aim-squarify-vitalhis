@@ -1,10 +1,11 @@
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import type { SessionResponse } from '@vitalhis/shared';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
 import { NotFound } from '@/components/states';
-import { forgetEverything, sessionQuery } from '@/lib/session';
+import { forgetEverything, ownSessionsOnly, sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
@@ -132,9 +133,13 @@ const staffProfileRoute = createRoute({
   component: StaffProfilePage,
 });
 // Calendar screens: no search params; the date and the selected session live in page state.
+// Staff view and Client view compare people: someone who sees only their own sessions has just the calendar.
+const wholeClinicOnly = ({ context }: { context: { session: SessionResponse } }) => {
+  if (ownSessionsOnly(context.session.user.permissions)) throw redirect({ to: '/calendar', replace: true });
+};
 const calendarRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar', component: SchedulePage });
-const calendarStaffRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/staff', component: StaffViewPage });
-const calendarClientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/clients', component: ClientViewPage });
+const calendarStaffRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/staff', beforeLoad: wholeClinicOnly, component: StaffViewPage });
+const calendarClientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/clients', beforeLoad: wholeClinicOnly, component: ClientViewPage });
 // Location and unit ids are settings, not PHI, so they may sit in the URL.
 const locationsRoute = createRoute({
   getParentRoute: () => appRoute,

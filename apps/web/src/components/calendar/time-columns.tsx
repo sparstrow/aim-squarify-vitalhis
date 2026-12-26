@@ -33,6 +33,8 @@ interface Placed {
   /** 0-based lane and lane count in its overlap cluster. */
   lane: number;
   lanes: number;
+  /** Which overlap cluster of the column it is in. */
+  cluster: number;
 }
 
 const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
@@ -58,6 +60,7 @@ export function packColumn(sessions: CalendarSession[], startHour: number, endHo
   const placed: Placed[] = [];
   let cluster: { item: (typeof items)[number]; lane: number }[] = [];
   let clusterEnd = -1;
+  let clusterNo = 0;
   const flush = () => {
     const lanes = Math.max(1, ...cluster.map((c) => c.lane + 1));
     for (const c of cluster) {
@@ -67,8 +70,10 @@ export function packColumn(sessions: CalendarSession[], startHour: number, endHo
         height: Math.max(18, ((c.item.b - c.item.a) / 60) * hourHeight - 2),
         lane: c.lane,
         lanes,
+        cluster: clusterNo,
       });
     }
+    clusterNo++;
     cluster = [];
     clusterEnd = -1;
   };
@@ -164,6 +169,38 @@ function HourBuckets({
   });
 }
 
+/** The least height of a card in a {@link SessionStack}, and of a line of its text once there's room for more than one. */
+const STACK_ROW = 22;
+const STACK_LINE = 14;
+
+/**
+ * Sessions at the same time as one list, over the time they take up: a full-width card each, so every
+ * client's name can be read where cards side by side would be too thin.
+ */
+function SessionStack({ placed, disciplines, fields, onOpen, selectedId }: { placed: Placed[]; disciplines: CalendarResponse['disciplines']; fields: ChipField[]; onOpen: (id: string) => void; selectedId?: string | null }) {
+  const top = Math.min(...placed.map((p) => p.top));
+  const height = Math.max(...placed.map((p) => p.top + p.height)) - top;
+  const lines = Math.floor((height / placed.length - 8) / STACK_LINE);
+  const tall = lines >= 2;
+  return (
+    <div role="group" aria-label={`${placed.length} sessions at the same time`} className="absolute inset-x-0.5 z-[1] flex flex-col gap-0.5 overflow-y-auto" style={{ top: top + 1, height }}>
+      {placed.map((p) => (
+        <SessionChip
+          key={p.s.id}
+          session={p.s}
+          disciplines={disciplines}
+          fields={tall ? fields.slice(0, lines) : ['time', 'client']}
+          onOpen={onOpen}
+          selected={p.s.id === selectedId}
+          compact={!tall}
+          className={cn('flex-1 focus-visible:ring-inset', tall && 'flex flex-col justify-start py-0.5 *:shrink-0')}
+          style={{ minHeight: STACK_ROW }}
+        />
+      ))}
+    </div>
+  );
+}
+
 /**
  * An hour gutter and side-by-side columns of positioned sessions, with a red "now" line in today's
  * column. Used by Schedule (Day / Week: columns = days) and Staff view (Day: columns = staff).
@@ -181,6 +218,8 @@ export function TimeColumns({
   maxLanes,
   onBucketOpen,
   scrollToHour,
+  scrollToFirst,
+  stackLanes,
   onSlotOpen,
 }: {
   columns: TimeColumn[];
@@ -201,6 +240,10 @@ export function TimeColumns({
   onBucketOpen?: (column: TimeColumn, hour: number) => void;
   /** Open scrolled to this hour (instead of now / 8:00). */
   scrollToHour?: number;
+  /** Open scrolled to the earliest session shown (one person's calendar) instead of now / 8:00. */
+  scrollToFirst?: boolean;
+  /** Sessions needing more side-by-side lanes than this are listed under each other instead. */
+  stackLanes?: number;
   /** Clicking empty space in a column: that column, at the quarter hour clicked (minutes after midnight). */
   onSlotOpen?: (column: TimeColumn, minutes: number) => void;
 }) {
@@ -211,6 +254,15 @@ export function TimeColumns({
   const now = useNow();
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledRef = useRef(false);
+  const scrolledFirstRef = useRef(false);
+
+  useEffect(() => {
+    if (!scrollToFirst || scrolledFirstRef.current || !all.length || !scrollRef.current) return;
+    // Once there are sessions: a range still loading has none yet.
+    scrolledFirstRef.current = scrolledRef.current = true;
+    const first = Math.min(...all.map((s) => minutesOfDay(new Date(s.startAt))));
+    scrollRef.current.scrollTop = ((first - 30) / 60 - startHour) * hourHeight;
+  }, [scrollToFirst, all, startHour, hourHeight]);
 
   useEffect(() => {
     if (scrolledRef.current || !scrollRef.current) return;
@@ -252,6 +304,8 @@ export function TimeColumns({
         {/* Columns */}
         {columns.map((c) => {
           const placed = packColumn(c.sessions, startHour, endHour, hourHeight);
+          const stacks = new Map<number, Placed[]>();
+          if (stackLanes !== undefined) for (const p of placed) if (p.lanes > stackLanes) stacks.set(p.cluster, [...(stacks.get(p.cluster) ?? []), p]);
           const crowded = maxLanes !== undefined && placed.some((p) => p.lanes > maxLanes);
           const showNow = c.highlight && nowTop >= 0 && nowTop <= bodyHeight;
           const closedNote = closedAccessibleText(c.closed);
@@ -288,7 +342,8 @@ export function TimeColumns({
                   onOpen={onBucketOpen && ((h) => onBucketOpen(c, h))}
                 />
               )}
-              {!crowded && placed.map((p) => (
+              {!crowded && [...stacks].map(([n, list]) => <SessionStack key={n} placed={list} disciplines={disciplines} fields={fields} onOpen={onOpen} selectedId={selectedId} />)}
+              {!crowded && placed.filter((p) => !stacks.has(p.cluster)).map((p) => (
                 <SessionChip
                   key={p.s.id}
                   session={p.s}
@@ -297,7 +352,7 @@ export function TimeColumns({
                   onOpen={onOpen}
                   selected={p.s.id === selectedId}
                   compact={p.height < 34}
-                  className="absolute z-[1] hover:z-[2] focus-visible:z-[2]"
+                  className={cn('absolute z-[1] flex flex-col justify-start *:shrink-0 hover:z-[2] focus-visible:z-[2]', p.height < 66 && 'py-0.5')}
                   style={{
                     top: p.top + 1,
                     height: p.height,

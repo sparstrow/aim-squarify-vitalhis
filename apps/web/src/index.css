@@ -183,12 +183,13 @@
   }
 }
 
-/* Hours someone can't work (calendars): red diagonal hatching over the grid. */
+/* Hours someone can't work (calendars): red diagonal hatching over the grid. My calendar sets
+   --unavailable to grey: one's own evenings and days off aren't a warning. */
 @utility bg-unavailable {
-  background-color: color-mix(in oklab, var(--destructive) 5%, transparent);
+  background-color: color-mix(in oklab, var(--unavailable, var(--destructive)) 5%, transparent);
   background-image: repeating-linear-gradient(
     135deg,
-    color-mix(in oklab, var(--destructive) 14%, transparent) 0 2px,
+    color-mix(in oklab, var(--unavailable, var(--destructive)) 14%, transparent) 0 2px,
     transparent 2px 9px
   );
 }
