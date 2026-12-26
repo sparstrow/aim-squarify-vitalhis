@@ -267,6 +267,32 @@ export function CancellationsCards({
         </CardContent>
       </Card>
 
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>
+            <HelpTarget help={SETTINGS_HELP.latePercent}>Late cancellation charge</HelpTarget>
+          </CardTitle>
+          <CardDescription>Used in the amounts VitalHIS works out itself (Amounts check), also while the policy above is off. Clockify isn’t changed.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Row
+            id="cancel-late-percent"
+            label="Percentage of the normal price"
+            help={SETTINGS_HELP.latePercent}
+            description="What a client pays for a late cancellation that isn’t free (0–100)."
+          >
+            <NumberField
+              id="cancel-late-percent"
+              value={rules.latePercent}
+              min={0}
+              max={100}
+              disabled={disabled}
+              onSave={(latePercent) => onSave({ ...rules, latePercent })}
+            />
+          </Row>
+        </CardContent>
+      </Card>
+
       <FeeRulesCard rules={rules} disabled={disabled} isDefaultRules={isDefaultRules} onSave={onSave} />
     </div>
   );

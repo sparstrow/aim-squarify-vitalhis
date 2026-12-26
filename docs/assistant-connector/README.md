@@ -31,7 +31,7 @@ Each tool calls the app's own routes with the same key (`apps/api/src/lib/connec
 | `change_therapist_hours` | staff.hours | The whole week from a day on, or between two days; earlier hours are kept |
 | `change_therapist_services` | staff.scheduling | One service a therapist offers: add (with dates), change its first or last day, remove |
 | `change_therapist_scheduling` | staff.scheduling | Weekly hours limits, where they work, booking status, the day they joined |
-| `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, locations, holidays, programs, proposals, draft weeks, settings, users, roles, notification settings, scheduled jobs |
+| `view` | each view's own route | Read-only: profiles, schedules, hours, time off requests, services and rates, price groups, the [amounts check](../amounts-check/README.md) and one of its weeks, locations, holidays, programs, proposals, draft weeks, settings, users, roles, notification settings, scheduled jobs |
 | `view_notes` | clients.read | Notes, 50 at a time |
 | `view_audit_log` | audit.read, settings.read | Who did what and when, 50 at a time |
 

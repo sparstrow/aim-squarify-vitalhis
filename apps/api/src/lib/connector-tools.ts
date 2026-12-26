@@ -426,6 +426,8 @@ const VIEWS = {
   hours_requests: { about: 'requests for new working hours', get: page('/api/hours/requests') },
   services: { about: 'every service, with rates', get: page('/api/services/catalog') },
   price_groups: { about: 'price groups', get: page('/api/price-groups') },
+  amounts_check: { about: 'the last weeks’ session amounts, VitalHIS’s next to Clockify’s (cents), and how many differ', get: page('/api/amounts-check') },
+  amounts_check_week: { about: 'the sessions of one week (its Monday) whose amount differs from Clockify’s, and why', week: true, get: (ctx, a) => call(ctx, 'GET', `/api/amounts-check/weeks/${a.week}`) },
   locations: { about: 'locations, units, rooms and opening hours', get: page('/api/locations') },
   holidays: { about: 'clinic holidays', get: page('/api/holidays') },
   service_list: { about: 'every service’s id and name, for change_client_service', get: page('/api/services') },

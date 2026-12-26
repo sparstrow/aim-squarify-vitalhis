@@ -232,6 +232,13 @@ describe('sessions', () => {
     expect(JSON.stringify(r)).not.toMatch(/Private/);
   });
 
+  it('looks at the amounts check, and at one week of it', async () => {
+    const all = await use('view', { what: 'amounts_check' });
+    expect(all.weeks).toHaveLength(8);
+    expect(await use('view', { what: 'amounts_check_week', week: all.weeks[1].from })).toMatchObject({ week: { from: all.weeks[1].from }, differences: expect.any(Array) });
+    expect((await use('view', { what: 'amounts_check_week' })).error).toMatch(/first day/);
+  });
+
   it('books a session as the assistant, set as not billable', async () => {
     const r = await use('add_sessions', { clientId, staffId, serviceId: 't1', billable: false, sessions: [{ date: dayAt(11), start: '10:00', end: '11:00' }] });
     expect(r).toMatchObject({ saved: true, created: 1 });

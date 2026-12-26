@@ -33,6 +33,7 @@ import { standingSessionListRoutes } from './routes/standing-session-list.ts';
 import { draftWeekRoutes } from './routes/draft-weeks.ts';
 import { programRoutes } from './routes/programs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
+import { amountsCheckRoutes } from './routes/amounts-check.ts';
 import { serviceRoutes } from './routes/services.ts';
 import { calendarRoutes } from './routes/calendar.ts';
 import { tableViewRoutes } from './routes/table-views.ts';
@@ -180,6 +181,7 @@ export async function buildApp({
   await app.register(programRoutes, { config, db, jobs, clockify: clockifyClient });
   await app.register(notificationRoutes, { config, db });
   await app.register(serviceRoutes, { config, db });
+  await app.register(amountsCheckRoutes, { config, db });
   await app.register(calendarRoutes, { config, db });
   await app.register(tableViewRoutes, { db });
   await app.register(rolesRoutes, { config, db });

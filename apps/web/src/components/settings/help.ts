@@ -229,6 +229,11 @@ export const SETTINGS_HELP = {
     body: 'Sessions changed to one of these statuses (such as less than 24 hours’ notice or No Show) are saved as free if the client has one left this month; otherwise they are billed with the matching cancellation fee service.',
     note: 'A session that wasn’t billed to begin with stays non-billable and doesn’t use a free cancellation.',
   },
+  latePercent: {
+    title: 'Late cancellation charge',
+    body: 'What a late cancellation costs, as a percentage of the service’s normal price. At 50, a 3-hour session at $60 an hour costs $90 instead of $180. It’s the same for every service.',
+    note: 'Until the clinic leaves Clockify, the real charge is the price of the Cancellation Fee service there. If you change one, change the other, or the Amounts check shows a difference.',
+  },
   freeCancellations: {
     title: 'Free cancellations',
     body: 'How many late cancellations each client gets without charge per calendar month (in the clinic’s time zone), and which status they are saved under.',

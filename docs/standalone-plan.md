@@ -42,7 +42,7 @@ Every feature must work in both modes. A new feature reads sessions, clients, st
 | Step | What | Works before the switch? | Status |
 |---|---|---|---|
 | 1 | Hide amounts; billable and non-billable hours | Yes | Built |
-| 2 | Prices and session amounts in VitalHIS, compared with Clockify | Yes | Not started |
+| 2 | Prices and session amounts in VitalHIS, compared with Clockify | Yes | Built, price editing moved to step 6 |
 | 3 | Client invoices (AR) | Yes | Not started |
 | 4 | Pay rates, cost and profit | Yes | Not started |
 | 5 | What we owe therapists (AP) | Yes | On hold: the owner will decide the details when the clinic starts using it |
@@ -60,11 +60,13 @@ Each step ships on its own, with tests, docs and a guide, before the next one st
 - **Totals on Appointments:** total hours, billable hours, non-billable hours and the billable amount, for whatever week or filter is chosen. See [appointments](appointments/README.md).
 
 ## Step 2: Prices and session amounts
+Built: dated prices, amounts, the late cancellation percentage and the weekly check. See [amounts-check](amounts-check/README.md). First try, 2026-12-25, on a copy of the dev database (Oct 12 to Dec 28, about 4,100 sessions): 18 differed, 12 because the client has no price group and 6 late cancellations charged in full. No price differed.
+
 **Prices**
 - Price groups (Brampton, Mississauga) and their hourly rate per service are edited in VitalHIS. Clients with custom rates keep them.
 - Each rate has a **start date**, so a price change doesn't alter earlier sessions.
 - A client's profile lists only the services they take. The rate comes from their price group, or from their own custom rate when there is one.
-- Until the switch, Clockify stays the source of prices and VitalHIS shows where the two differ. Editing opens at the switch.
+- Until the switch, Clockify stays the source of prices and VitalHIS shows where the two differ. Editing them here is part of step 6, because the sync would overwrite a change today.
 
 **Amounts**
 - Amount = billed hours × the rate on the session's date. The rate and amount are saved on the session.
@@ -146,6 +148,7 @@ The local app currently turns a cancellation into a normal session with half the
 - Supplier bills (rent, materials) are not included for now.
 
 ## Step 6: Adding people and services in VitalHIS
+- **Edit prices:** a price group's prices and a client's custom rates, each with the day it starts. Changing a client's price group needs a start day too, so amounts already saved don't change.
 - **Add client:** name, contacts, price group and only the services they take. No long list of tasks per client.
 - **Add therapist** and **add service**, and edit the choices for session status, session type and tags.
 - Before the switch these stay off in live, because a client that isn't in Clockify can't be booked there. They're used in the demo clinic and the rehearsal copy.
@@ -195,7 +198,7 @@ None of these block steps 1 and 2.
 | # | Question | Planned unless you say otherwise | Needed for |
 |---|---|---|---|
 | 1 | What does AccessOAP accept for late cancellations, and how must they be worded? | Shown as a late cancellation at 50% | Step 3 |
-| 2 | Is the 50% the same for every service? | Yes, as in the local app today | Step 2 |
+| 2 | Is the 50% the same for every service? | Yes, one percentage in Settings | Built that way in step 2 |
 | 3 | Which rate pays for clinic tasks after a cancellation: the cancelled session's, or the admin rate? | Open. The owner will decide when AP is used | Step 5 |
 | 4 | On pay day, are sessions up to and including that day paid? | Yes | Step 5 |
 | 5 | May an accountant see pay rates? | Only when the owner gives the permission | Step 4 |

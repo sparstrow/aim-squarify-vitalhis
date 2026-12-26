@@ -11,6 +11,8 @@ import { refreshServiceState } from './service-usage.ts';
 import { dropStaleCoverage } from '../lib/session-type.ts';
 import { dropStaleTimeOff } from '../lib/time-off-sessions.ts';
 import { loadNameRules } from '../lib/clinic-settings.ts';
+import { clinicToday } from '../lib/clinic-time.ts';
+import { recordPrices } from '../lib/pricing.ts';
 
 export type SyncTrigger = 'schedule' | 'manual' | 'cli';
 
@@ -496,6 +498,7 @@ export async function syncWorkspace(
           await dropStaleCoverage(client, workspaceId);
           await dropStaleTimeOff(client, workspaceId, await loadNameRules(client));
           await syncClients(client, workspaceId, projects, deps.config.clockify.defaultCurrency);
+          if (projects.length) await recordPrices(client, workspaceId, clinicToday(deps.config.timeZone));
           const staff = await syncStaff(client, workspaceId, all);
           result.staff = staff.seen;
           result.staffAdded = staff.added;

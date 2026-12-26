@@ -549,6 +549,7 @@ export async function publishWeek(
       await withTransaction(db, async (tx) => {
         const entityId = await mirrorCreatedEntry(tx, {
           workspaceId: r.workspace_id,
+          timeZone: config.timeZone,
           created: entry,
           staff: { clockifyUserId: r.clockify_user_id, name: r.staff_name },
           project: project!,

@@ -16,7 +16,7 @@ It can read **every page the person can open**, and nothing else:
 | `who_is_free`, `sick_day_cover` | The Slot Finder's checks, and who could take a therapist's day | `schedule.plan` |
 | `notes` | Notes on the kinds of record they can open | that record's own permission |
 | `audit_log` | Who did what | `audit.read` and `settings.access` |
-| `open_page` | Any other page: services, locations, room use, holidays, programs, schedule proposals, time off and hours requests, their own time off and hours, notifications, Settings, users, roles, notification settings, scheduled jobs | the page's own permission |
+| `open_page` | Any other page: services, the amounts check (with dollar values), locations, room use, holidays, programs, schedule proposals, time off and hours requests, their own time off and hours, notifications, Settings, users, roles, notification settings, scheduled jobs | the page's own permission |
 | `how_to`, `what_to_update` | Steps from a Knowledge center guide or a [scheduling procedure](../procedures/README.md) | – |
 
 A lookup the person can't use isn't offered to the AI, and the route refuses it anyway. **When a page is added to the app, add it here too** (`PAGES` in `apps/api/src/lib/ai-pages.ts`, and its route in `ReadRoute`).

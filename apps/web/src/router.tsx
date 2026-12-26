@@ -25,6 +25,7 @@ import { StandingSessionsPage } from '@/pages/standing-sessions';
 import { ProgramsPage } from '@/pages/programs';
 import { ProgramDetailPage } from '@/pages/program-detail';
 import { ClientsPage } from '@/pages/clients';
+import { AmountsCheckPage } from '@/pages/amounts-check';
 import { ServicesPage } from '@/pages/services';
 import { StaffPage } from '@/pages/staff';
 import { StaffProfilePage } from '@/pages/staff-profile';
@@ -117,6 +118,14 @@ const servicesRoute = createRoute({
   component: ServicesPage,
 });
 
+// The week is a date, so it may sit in the URL.
+const amountsCheckRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/amounts-check',
+  validateSearch: z.object({ week: z.iso.date().optional().catch(undefined) }),
+  component: AmountsCheckPage,
+});
+
 const staffRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/staff',
@@ -206,7 +215,7 @@ const chatRoute = createRoute({
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, amountsCheckRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

@@ -1094,6 +1094,41 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'amounts-check',
+    area: 'Calendar and sessions',
+    title: 'Check that VitalHIS and Clockify agree on the amounts',
+    summary:
+      'VitalHIS works out what each session costs from its own copy of the prices. The Amounts check compares that with Clockify, week by week, and says why a session differs. When several weeks in a row match, VitalHIS is ready to take over the amounts.',
+    who: 'People who can see dollar values and everyone’s sessions',
+    prereqs: [{ text: 'Every client needs a price group, on the Billing tab of their profile. Services shows how many have none, and can assign them for you.' }],
+    steps: [
+      {
+        text: 'Open Amounts check in the sidebar. Each line is a week, Monday to Sunday, with the total in Clockify and in VitalHIS. All match means every session has the same amount.',
+        shot: { src: 'amounts-check-weeks.png', caption: 'The last eight weeks, with the sessions to check.' },
+      },
+      {
+        text: 'Click a week. The sessions that differ are listed under it, grouped by the reason, with what usually fixes it. Click a session for its details, or the arrow for the client’s profile.',
+        shot: { src: 'amounts-check-differences.png', caption: 'Sessions that differ, and why.' },
+      },
+      {
+        text: 'Fix the cause: the client’s price group or the session in VitalHIS, or the price in Clockify. After the next sync, the week is compared again.',
+      },
+      {
+        text: 'Owners and admins: what a late cancellation costs is in Settings → Cancellations, under Late cancellation charge. It starts at 50% of the normal price, for every service.',
+        shot: { src: 'amounts-check-late-percent.png', caption: 'The late cancellation charge in Settings.' },
+      },
+    ],
+    situations: [
+      { when: 'It says No price group or No price for this service', shows: 'VitalHIS has no price for the session, so it’s left out of the VitalHIS total until that’s fixed.' },
+      { when: 'It says Late, charged in full', shows: 'The session has a late cancellation status or tag but is still on its normal service, so Clockify charges the full price.' },
+      { when: 'It says Different price', shows: 'Both prices per hour, side by side. The client may be on the wrong price group, or the price was changed in one place only.' },
+      { when: 'A price changes in Clockify', shows: 'The new price counts from the day the sync sees it. Earlier sessions keep the old one. The Rates list on a service’s details says since when.' },
+      { when: 'A week says some sessions are waiting', shows: 'They were just booked or changed in VitalHIS. They’re compared after the next sync.' },
+      { when: 'You book a session', shows: 'Its amount shows straight away, from VitalHIS’s price. The next sync replaces it with Clockify’s.' },
+      { when: 'You hide amounts', shows: 'The totals and prices turn into dots. The number of sessions to check stays.' },
+    ],
+  },
+  {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
     title: 'Repeat a session every week, and change or delete the series',

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, X, type LucideIcon } from 'lucide-react';
+import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Scale, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, X, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,7 +33,7 @@ import { firstPage, visibleAreas } from '@/components/settings/nav';
 const NOTE_READ_PERMISSIONS = Object.values(NOTE_READ_PERMISSION);
 
 interface NavItem {
-  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/programs' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/staff' | '/time-off' | '/locations' | '/notes' | '/chat' | '/procedures' | '/knowledge';
+  to: '/' | '/calendar' | '/appointments' | '/standing-sessions' | '/programs' | '/slot-finder' | '/cover' | '/schedule-proposals' | '/clients' | '/services' | '/amounts-check' | '/staff' | '/time-off' | '/locations' | '/notes' | '/chat' | '/procedures' | '/knowledge';
   label: string;
   icon: LucideIcon;
   /** Hidden for roles without it. The API enforces it regardless. */
@@ -53,6 +53,7 @@ const NAV: NavItem[] = [
   { to: '/clients', label: 'Clients', icon: Users, permission: 'clients.read' },
   { to: '/schedule-proposals', label: 'Schedule Proposals', icon: CalendarCheck2, permission: 'schedule.plan' },
   { to: '/services', label: 'Services', icon: Stethoscope, permission: 'services.read' },
+  { to: '/amounts-check', label: 'Amounts check', icon: Scale, permission: 'billing.read' },
   { to: '/staff', label: 'Staff', icon: UserCog, permission: 'staff.read' },
   { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
