@@ -265,10 +265,10 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
 
   // ─── The schedule ───
 
-  if (plan) {
+  if (plan || can(granted, 'appointments.read_own')) {
     add(
       'recurring_sessions',
-      'Weekly recurring sessions (the repeating plan): client, therapist, service, weekday, time, place, dates and any warnings. Narrow by client, therapist or service.',
+      `Weekly recurring sessions (the repeating plan)${plan ? '' : ', only this person’s own'}: client, therapist, service, weekday, time, place, dates and any warnings. Narrow by client, therapist or service.`,
       z.object({
         search: nameInput('Client, therapist or service'),
         which: z.enum(['current', 'to_check', 'ended', 'all']).nullish().describe('to_check = with a warning; leave out for current'),
@@ -281,7 +281,9 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
         };
       },
     );
+  }
 
+  if (plan) {
     add(
       'draft_week',
       'One week’s draft schedule: planned sessions, which are booked already, and their warnings. Use it for weeks ahead that aren’t booked yet. Narrow by client or therapist in a busy week.',
@@ -334,7 +336,7 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
         };
       },
     );
-  } else without('recurring sessions, draft weeks, weekly goals and schedule warnings');
+  } else without(`${can(granted, 'appointments.read_own') ? 'other people’s recurring sessions' : 'recurring sessions'}, draft weeks, weekly goals and schedule warnings`);
 
   // ─── Notes and the audit log ───
 

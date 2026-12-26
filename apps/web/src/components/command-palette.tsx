@@ -91,9 +91,8 @@ export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; 
             { to: '/calendar/clients', label: `${p.label}: Client view`, icon: Users, permission: 'appointments.read' },
           ];
         }
-        if (p.to === '/knowledge') return [...EXTRA_PAGES, p];
         return [p];
-      }),
+      }).concat(EXTRA_PAGES),
     [nav],
   );
 

@@ -29,6 +29,7 @@ export interface MatrixRow {
 }
 
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const longDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const dayNum = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 
 /**
@@ -47,6 +48,7 @@ export function WeekMatrix({
   onCellOpen,
   cellOpenLabel = 'New session',
   closed,
+  undated = false,
 }: {
   days: Date[];
   rows: MatrixRow[];
@@ -62,7 +64,10 @@ export function WeekMatrix({
   cellOpenLabel?: string;
   /** Clinic or location closures in the shown week. */
   closed?: readonly ClosedDay[];
+  /** A usual week: weekdays only, no dates. */
+  undated?: boolean;
 }) {
+  const dayText = (d: Date) => (undated ? longDay : dayNum).format(d);
   const phone = usePhone();
   const [selectedDay, setSelectedDay] = useWeekDay(days);
   const daysWithSessions = useMemo(() => {
@@ -79,9 +84,9 @@ export function WeekMatrix({
     const selectedClinicClosed = hasClinicClosure(selectedClosed);
     return (
       <div className="flex flex-col gap-3">
-        <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} hasSessions={daysWithSessions} closed={closed} />
+        <DayStrip days={days} selected={selectedDay} onSelect={setSelectedDay} hasSessions={daysWithSessions} closed={closed} undated={undated} />
         <ClosedDayBanner closed={selectedClosed} />
-        <div className="flex flex-col gap-2" role="list" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} for ${dayNum.format(selectedDay)}`}>
+        <div className="flex flex-col gap-2" role="list" aria-label={`Sessions by ${rowHeaderLabel.toLowerCase()} for ${dayText(selectedDay)}`}>
           {rows.map((r) => {
             const daySessions = r.sessions.filter((s) => dayKey(s.startAt) === selectedKey);
             return (
@@ -130,7 +135,7 @@ export function WeekMatrix({
           return (
             <div key={dayKey(d)} role="columnheader" className={cn('sticky top-0 z-20 min-w-0 border-b border-l bg-muted px-2 py-1.5 text-xs', today && 'text-primary')}>
               <span className="block text-[11px] font-semibold tracking-wider uppercase">{dayName.format(d)}</span>
-              <span className={cn('block tabular-nums', today ? 'font-semibold' : 'text-muted-foreground')}>{dayNum.format(d)}</span>
+              {!undated && <span className={cn('block tabular-nums', today ? 'font-semibold' : 'text-muted-foreground')}>{dayNum.format(d)}</span>}
               <ClosedDayBadges closed={dayClosed} />
             </div>
           );

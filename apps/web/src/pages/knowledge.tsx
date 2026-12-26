@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { EmptyState, PageHeader } from '@/components/states';
+import { EmptyState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
 import { GUIDE_AREAS, GUIDES, type Guide, type GuideShot } from '@vitalhis/shared';
+import { useCan } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +22,8 @@ export function KnowledgePage() {
   const { guide: selected } = useSearch({ from: '/app/knowledge' });
   const navigate = useNavigate({ from: '/knowledge' });
   const phone = usePhone();
+  const allowed = useCan('knowledge.read');
+  const canProcedures = useCan('procedures.read');
   const [query, setQuery] = useState('');
 
   const matches = useMemo(() => {
@@ -44,6 +47,7 @@ export function KnowledgePage() {
   };
   const showList = !phone || !picked;
   const showGuide = !phone || !!picked;
+  if (!allowed) return <NoAccess />;
 
   return (
     <div className="space-y-6">
@@ -52,7 +56,7 @@ export function KnowledgePage() {
         tabTitle={picked ? picked.title : undefined}
         description="How to use VitalHIS, step by step, and what the app shows you along the way."
         help={KNOWLEDGE_HELP.page}
-        actions={
+        actions={canProcedures &&
           <Button asChild variant="outline" size="sm">
             <Link to="/procedures">
               <Workflow aria-hidden="true" />

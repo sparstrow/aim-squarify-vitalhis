@@ -31,6 +31,7 @@ export function DayStrip({
   onSelect,
   hasSessions,
   closed,
+  undated = false,
   className,
 }: {
   days: Date[];
@@ -39,6 +40,8 @@ export function DayStrip({
   /** Local day keys (YYYY-MM-DD) that have at least one session. */
   hasSessions?: ReadonlySet<string>;
   closed?: readonly ClosedDay[];
+  /** A usual week: weekdays only, no dates. */
+  undated?: boolean;
   className?: string;
 }) {
   const selectedKey = dayKey(selected);
@@ -51,7 +54,7 @@ export function DayStrip({
         const hasDot = Boolean(hasSessions?.has(key));
         const dayClosed = closedOnDay(closed, key);
         const clinicClosed = hasClinicClosure(dayClosed);
-        const fullDate = format(d, 'EEEE, MMMM d, yyyy');
+        const fullDate = format(d, undated ? 'EEEE' : 'EEEE, MMMM d, yyyy');
         const label = [fullDate, today && 'today', closedAccessibleText(dayClosed), hasDot && 'has sessions'].filter(Boolean).join(', ');
         return (
           <button
@@ -73,11 +76,11 @@ export function DayStrip({
             )}
           >
             <span className={cn('text-[10px] leading-none font-medium uppercase', isSelected ? 'text-primary-foreground/80' : today ? 'text-primary' : 'text-muted-foreground')}>
-              {format(d, 'EEEEE')}
+              {format(d, undated ? 'EEE' : 'EEEEE')}
             </span>
-            <span className={cn('mt-1 text-sm leading-none tabular-nums', isSelected || today ? 'font-semibold' : 'font-medium')}>
+            {!undated && <span className={cn('mt-1 text-sm leading-none tabular-nums', isSelected || today ? 'font-semibold' : 'font-medium')}>
               {format(d, 'd')}
-            </span>
+            </span>}
             <span
               aria-hidden="true"
               className={cn(

@@ -48,7 +48,7 @@ const NAV: NavItem[] = [
   { to: '/chat', label: 'Team chat', icon: MessagesSquare, permission: 'chat.use' },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/appointments', label: 'Appointments', icon: CalendarClock, permission: APPOINTMENT_READ_PERMISSIONS },
-  { to: '/standing-sessions', label: 'Weekly recurring sessions', icon: Repeat, permission: 'schedule.plan' },
+  { to: '/standing-sessions', label: 'Weekly recurring sessions', icon: Repeat, permission: ['schedule.plan', 'appointments.read_own'] },
   { to: '/programs', label: 'Programs & events', icon: Tent, permission: APPOINTMENT_READ_PERMISSIONS },
   { to: '/slot-finder', label: 'Slot Finder', icon: CalendarSearch, permission: 'schedule.plan' },
   { to: '/cover', label: 'Sick-day cover', icon: UserRoundX, permission: 'schedule.plan' },
@@ -60,8 +60,8 @@ const NAV: NavItem[] = [
   { to: '/time-off', label: 'Time off', icon: TreePalm, permission: ['time_off.request', 'time_off.approve'] },
   { to: '/locations', label: 'Locations', icon: MapPin, permission: 'locations.read' },
   { to: '/notes', label: 'Notes', icon: NotebookPen, permission: NOTE_READ_PERMISSIONS },
-  { to: '/procedures', label: 'Scheduling procedures', icon: Workflow },
-  { to: '/knowledge', label: 'Knowledge center', icon: BookOpen },
+  { to: '/procedures', label: 'Scheduling procedures', icon: Workflow, permission: 'procedures.read' },
+  { to: '/knowledge', label: 'Knowledge center', icon: BookOpen, permission: 'knowledge.read' },
 ];
 
 /** Labels fade out on the collapsed rail but stay in the DOM, so links keep their accessible names. */

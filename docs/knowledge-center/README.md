@@ -1,7 +1,7 @@
 # Knowledge center
 
 ## Overview
-`/knowledge` (sidebar and command palette, everyone signed in): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
+`/knowledge` (sidebar and command palette, `knowledge.read`): step-by-step guides for each part of the app. Each guide has a summary, who it's for, **Steps**, **What you'll see** (situation → what the app shows) and screenshots that open larger on click. Guides are grouped by area and searchable (title, summary, steps and situations). The open guide is in the URL as `?guide=<id>` (an id, never a name).
 
 What to do in a scheduling situation, across several parts of the app, is on [Scheduling procedures](../procedures/README.md), which links to the guides.
 
@@ -24,7 +24,7 @@ None: static content in `packages/shared`, used by the page and by [Ask VitalHIS
 None.
 
 ## Access & audit
-Open to everyone signed in; it shows no data. Guides name made-up people only and contain no PHI.
+`knowledge.read`, on Roles & access: every role but Therapist by default. It gates the page, links to it and Ask VitalHIS's `how_to`. It shows no clinic data, and the guides and pictures are static files of the web app. Guides name made-up people only and contain no PHI.
 
 ## Notes
 - A missing image shows "Screenshot not found" instead of breaking the page; a search with no match says so.

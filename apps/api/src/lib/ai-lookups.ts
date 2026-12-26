@@ -384,30 +384,34 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
 
   addPageLookups(kit, granted);
 
-  add(
-    'how_to',
-    `A step-by-step guide to doing something in the app. Guides: ${GUIDES.map((g) => `${g.id} (${g.title})`).join('; ')}.`,
-    z.object({ guide: z.string().describe('The guide’s id from the list') }),
-    async (i) => {
-      const g = GUIDES.find((x) => x.id === i.guide);
-      if (!g) throw new LookupError('There is no guide with that id.');
-      return {
-        source: { label: g.title, to: '/knowledge', guide: g.id },
-        data: { title: g.title, summary: g.summary, who: g.who, steps: g.steps.map((s) => s.text), situations: g.situations },
-      };
-    },
-  );
+  if (can(granted, 'knowledge.read')) {
+    add(
+      'how_to',
+      `A step-by-step guide to doing something in the app. Guides: ${GUIDES.map((g) => `${g.id} (${g.title})`).join('; ')}.`,
+      z.object({ guide: z.string().describe('The guide’s id from the list') }),
+      async (i) => {
+        const g = GUIDES.find((x) => x.id === i.guide);
+        if (!g) throw new LookupError('There is no guide with that id.');
+        return {
+          source: { label: g.title, to: '/knowledge', guide: g.id },
+          data: { title: g.title, summary: g.summary, who: g.who, steps: g.steps.map((s) => s.text), situations: g.situations },
+        };
+      },
+    );
+  } else unavailable.push('the Knowledge center’s guides');
 
-  add(
-    'what_to_update',
-    `The clinic’s procedure for a scheduling situation: what to update on the therapist profile, the client profile and the schedule, for each way it can go. Situations: ${PROCEDURES.map((p) => `${p.id} (${p.title})`).join('; ')}.`,
-    z.object({ situation: z.string().describe('The situation’s id from the list') }),
-    async (i) => {
-      const p = PROCEDURES.find((x) => x.id === i.situation);
-      if (!p) throw new LookupError('There is no procedure with that id.');
-      return { source: { label: p.title, to: '/procedures', situation: p.id }, data: procedureText(p) };
-    },
-  );
+  if (can(granted, 'procedures.read')) {
+    add(
+      'what_to_update',
+      `The clinic’s procedure for a scheduling situation: what to update on the therapist profile, the client profile and the schedule, for each way it can go. Situations: ${PROCEDURES.map((p) => `${p.id} (${p.title})`).join('; ')}.`,
+      z.object({ situation: z.string().describe('The situation’s id from the list') }),
+      async (i) => {
+        const p = PROCEDURES.find((x) => x.id === i.situation);
+        if (!p) throw new LookupError('There is no procedure with that id.');
+        return { source: { label: p.title, to: '/procedures', situation: p.id }, data: procedureText(p) };
+      },
+    );
+  } else unavailable.push('the scheduling procedures');
 
   return { tools, unavailable, used };
 }

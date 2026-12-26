@@ -1,7 +1,7 @@
 # Scheduling procedures
 
 ## Overview
-`/procedures` (sidebar, command palette and a button on the Knowledge center, everyone signed in): what the admin team does in each scheduling situation. **What happened?** is a tree of situations in groups. Each one opens as a small decision tree: a first box, a question, and a branch per answer. Every box says what to update on the **therapist profile**, the **client profile** and the **schedule**, or that nothing changes there, plus what the app does by itself and which situation comes next. Under the tree: the rules for every situation, a table of every warning with the situation that fixes it, and a suggested weekly check.
+`/procedures` (sidebar, command palette and a button on the Knowledge center, `procedures.read`): what the admin team does in each scheduling situation. **What happened?** is a tree of situations in groups. Each one opens as a small decision tree: a first box, a question, and a branch per answer. Every box says what to update on the **therapist profile**, the **client profile** and the **schedule**, or that nothing changes there, plus what the app does by itself and which situation comes next. Under the tree: the rules for every situation, a table of every warning with the situation that fixes it, and a suggested weekly check.
 
 The open situation is in the URL as `?situation=<id>` (an id, never a name), so a link to it can be shared.
 
@@ -14,7 +14,7 @@ None: static content in `packages/shared/src/procedures.ts`, used by the page, b
 None.
 
 ## Access & audit
-Open to everyone signed in; it shows no data. Made-up names only, no PHI.
+`procedures.read`, on Roles & access: every role but Therapist by default. It gates the page, its links and Ask VitalHIS's `what_to_update`. It's static content that shows no clinic data, so the text itself is in the web app's files. Made-up names only, no PHI.
 
 ## Keeping it up to date
 The team follows these steps, so they change in the same pull request as the app:

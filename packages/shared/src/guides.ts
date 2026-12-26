@@ -933,8 +933,14 @@ export const GUIDES: Guide[] = [
         text: 'Switch on only what should change: therapist, location and room, or the Until date. Then click Update. To end sessions, set their Until date to the last day they happen.',
         shot: { src: 'standing-bulk-edit.png', caption: 'Setting an end date on two sessions.' },
       },
+      {
+        text: 'Click Calendar beside the tabs to see them as a usual week, with a row for each therapist or client. It follows your tab, search and filters. Click a session for its details.',
+        shot: { src: 'recurring-calendar.png', caption: 'The clinic’s usual week, by therapist.' },
+      },
+      { text: 'The same week is on the Calendar, Staff view and Client view: change Booked sessions to Recurring sessions.' },
     ],
     situations: [
+      { when: 'A therapist opens Weekly recurring sessions', shows: 'Only their own, to look at: they can’t change them, and warnings aren’t shown.' },
       { when: 'The schedule changed from a certain date', shows: 'Set an Until date on the old session and add a new one. Remove is only for mistakes.' },
       { when: 'A session has a warning', shows: 'It is listed under To check with the reason. It can still be saved.' },
       { when: 'A client isn’t listed in New recurring session', shows: 'They have no services taken. Add their services on the Clients page first.' },

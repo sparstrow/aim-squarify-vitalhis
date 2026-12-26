@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { format } from 'date-fns';
-import { AlertTriangle, Repeat } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Link2Off, List, Repeat, SearchX } from 'lucide-react';
 import {
   WEEKDAYS,
   isWarningNote,
@@ -21,7 +21,11 @@ import { EmptyState, ErrorState, NoAccess } from '@/components/states';
 import { TimeColumns, type TimeColumn } from '@/components/calendar/time-columns';
 import type { ChipField } from '@/components/calendar/session-chip';
 import { HelpTarget } from '@/components/help/help-target';
-import { OpenClientProfile } from '@/components/open-profile-button';
+import { WeekMatrix, type MatrixRow } from '@/components/calendar/week-matrix';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CALENDAR_HELP } from '@/components/calendar/help';
+import { OpenClientProfile, OpenStaffProfile } from '@/components/open-profile-button';
 import { dayName, shortDate, StandingDetailsPane, StandingFormSheet, standingListKey, StandingRemoveDialog } from '@/components/standing-session-sheets';
 import { standingTimeText, warningText } from '@/components/schedule/standing-sessions';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
@@ -35,9 +39,12 @@ import { cn } from '@/lib/utils';
  * One therapist's or one client's recurring sessions on their profile: the therapist's list (its own
  * tab) and the usual week on the Schedule tab. Both read the Weekly recurring sessions list, and a
  * click opens the same details, edit and remove as that page. schedule.plan only.
+ *
+ * `own`: a therapist's own (My calendar and the page itself), to look at only. `ClinicRecurring` and
+ * `RecurringMatrix` are the whole clinic's usual week, a row per therapist or client.
  */
 
-export type RecurringPerson = { staffId: string } | { clientId: string };
+export type RecurringPerson = { staffId: string } | { clientId: string } | { own: true };
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
 
@@ -45,7 +52,7 @@ export function personRecurringQuery(person: RecurringPerson) {
   return {
     queryKey: [...standingListKey, 'person', person],
     // One person's sessions always fit in the largest page.
-    queryFn: () => api<StandingListResponse>('/standing-sessions/query', { method: 'POST', body: { ...person, tab: 'all', pageSize: 500 } }),
+    queryFn: () => api<StandingListResponse>('/standing-sessions/query', { method: 'POST', body: { ...('own' in person ? {} : person), tab: 'all', pageSize: 500 } }),
   };
 }
 
@@ -80,9 +87,10 @@ function RecurringFrame({
 }: {
   person: RecurringPerson;
   head?: ReactNode;
-  children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void) => ReactNode;
+  children: (rows: StandingListRow[], openId: string | null, open: (id: string) => void, disciplines: CalendarResponse['disciplines']) => ReactNode;
 }) {
-  const allowed = useCan('schedule.plan');
+  const own = 'own' in person;
+  const allowed = useCan(own ? 'appointments.read_own' : 'schedule.plan');
   const query = useQuery({ ...personRecurringQuery(person), enabled: allowed });
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<StandingListRow | null>(null);
@@ -106,22 +114,26 @@ function RecurringFrame({
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-14 w-full" />
         </div>
+      ) : query.data.own?.linkedStaff === 0 ? (
+        <EmptyState icon={<Link2Off />} title="Your account isn’t linked to your name yet">
+          Ask a clinic owner or admin to link your account to your name on the Staff page. Your recurring sessions will show here after that.
+        </EmptyState>
       ) : current.length === 0 ? (
         <EmptyState
           icon={<Repeat />}
           title="No recurring sessions"
-          action={
+          action={own ? undefined :
             <Button asChild variant="outline" size="sm">
               <Link to="/standing-sessions">Weekly recurring sessions</Link>
             </Button>
           }
         >
-          {'staffId' in person ? 'No weekly session is set up with them.' : 'No weekly session is set up for them.'}
+          {own ? 'No weekly session is set up with you.' : 'staffId' in person ? 'No weekly session is set up with them.' : 'No weekly session is set up for them.'}
         </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 gap-3">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children(current, openRow?.id ?? null, setOpenId)}</div>
-          {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} onEdit={() => setEditing(openRow)} onRemove={() => setRemoving([openRow])} />}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children(current, openRow?.id ?? null, setOpenId, query.data.disciplines)}</div>
+          {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} {...(own ? {} : { onEdit: () => setEditing(openRow), onRemove: () => setRemoving([openRow]) })} />}
         </div>
       )}
       <StandingFormSheet target={editing && { row: editing }} onClose={() => setEditing(null)} />
@@ -131,9 +143,11 @@ function RecurringFrame({
 }
 
 /** The therapist profile's Recurring sessions tab: their weekly sessions, day by day. */
-export function TherapistRecurringTab({ staffId }: { staffId: string }) {
+export const TherapistRecurringTab = ({ staffId }: { staffId: string }) => <RecurringList person={{ staffId }} />;
+
+export function RecurringList({ person, head }: { person: RecurringPerson; head?: ReactNode }) {
   return (
-    <RecurringFrame person={{ staffId }}>
+    <RecurringFrame person={person} head={head}>
       {(rows, openId, open) => (
         <Card className="max-w-4xl gap-3">
           <CardHeader>
@@ -203,12 +217,28 @@ function toCalendar(s: StandingListRow): CalendarSession {
   };
 }
 
+/** Which colour is which discipline, for the ones shown. */
+function ColourKey({ rows, disciplines }: { rows: readonly StandingListRow[]; disciplines: CalendarResponse['disciplines'] }) {
+  const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
+  if (!used.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
+      {used.map((d) => (
+        <li key={d.id} className="flex items-center gap-1.5">
+          <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
+          {d.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The Schedule tab's usual week: a column per weekday, no dates. */
-export function RecurringWeek({ person, disciplines, head }: { person: RecurringPerson; disciplines: CalendarResponse['disciplines']; head: ReactNode }) {
-  const fields: ChipField[] = ['time', 'staffId' in person ? 'client' : 'staff', 'service', 'room'];
+export function RecurringWeek({ person, head }: { person: RecurringPerson; head: ReactNode }) {
+  const fields: ChipField[] = ['time', 'clientId' in person ? 'staff' : 'client', 'service', 'room'];
   return (
     <RecurringFrame person={person} head={head}>
-      {(rows, openId, open) => {
+      {(rows, openId, open, disciplines) => {
         const sessions = rows.map(toCalendar);
         // Monday to Friday, and the weekend only when something is on it.
         const columns: TimeColumn[] = WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => ({
@@ -218,23 +248,173 @@ export function RecurringWeek({ person, disciplines, head }: { person: Recurring
           sessions: sessions.filter((_, i) => rows[i]!.weekday === d),
           day: new Date(2024, 0, d),
         }));
-        const used = disciplines.filter((d) => rows.some((r) => r.disciplineId === d.id));
         return (
           <div className="flex min-h-96 flex-1 flex-col gap-2">
-            {used.length > 0 && (
-              <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Colour key">
-                {used.map((d) => (
-                  <li key={d.id} className="flex items-center gap-1.5">
-                    <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
-                    {d.name}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ColourKey rows={rows} disciplines={disciplines} />
             <TimeColumns columns={columns} disciplines={disciplines} fields={fields} onOpen={open} selectedId={openId} hourHeight={64} />
           </div>
         );
       }}
     </RecurringFrame>
   );
+}
+
+export type RecurringBy = 'staff' | 'client';
+
+/** The whole clinic's usual week: a row per therapist or client, a column per weekday, no dates. */
+export function RecurringMatrix({ rows, by, disciplines, onOpen, selectedId }: { rows: readonly StandingListRow[]; by: RecurringBy; disciplines: CalendarResponse['disciplines']; onOpen: (id: string) => void; selectedId: string | null }) {
+  const people = new Map<string, MatrixRow & { minutes: number }>();
+  for (const s of rows) {
+    const [id, name] = by === 'staff' ? [s.staffId, s.staffName] : [s.clientId, s.clientName];
+    const row: MatrixRow & { minutes: number } = people.get(id) ?? { id, label: name, sessions: [], minutes: 0, action: by === 'staff' ? <OpenStaffProfile staffId={id} name={name} /> : <OpenClientProfile clientId={id} name={name} tab="agreed" /> };
+    row.sessions.push(toCalendar(s));
+    row.minutes += s.minutes;
+    people.set(id, row);
+  }
+  const list = [...people.values()].sort((a, b) => a.label.localeCompare(b.label)).map((r) => ({ ...r, sub: `${r.sessions.length} a week · ${formatHours(r.minutes * 60)}` }));
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      <ColourKey rows={rows} disciplines={disciplines} />
+      <WeekMatrix
+        days={WEEKDAYS.filter((d) => d <= 5 || rows.some((r) => r.weekday === d)).map((d) => new Date(2024, 0, d))}
+        rows={list}
+        rowHeaderLabel={by === 'staff' ? 'Therapist' : 'Client'}
+        disciplines={disciplines}
+        fields={['time', by === 'staff' ? 'client' : 'staff', 'service', 'room']}
+        onOpen={onOpen}
+        selectedId={selectedId}
+        undated
+      />
+    </div>
+  );
+}
+
+/** The Calendar pages' "Recurring sessions": everyone's usual week, with a search. schedule.plan only. */
+export function ClinicRecurring({ by: start, head }: { by: RecurringBy; head: ReactNode }) {
+  const [by, setBy] = useState(start);
+  const [search, setSearch] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<StandingListRow | null>(null);
+  const [removing, setRemoving] = useState<StandingListRow[]>([]);
+  const query = useQuery({
+    queryKey: [...standingListKey, 'clinic'],
+    queryFn: () => api<StandingListResponse>('/standing-sessions/query', { method: 'POST', body: { tab: 'current', pageSize: 500 } }),
+  });
+  const words = search.trim().toLowerCase();
+  const all = query.data?.rows ?? [];
+  const rows = words ? all.filter((r) => [r.clientName, r.staffName, r.serviceName].some((x) => x.toLowerCase().includes(words))) : all;
+  const openRow = rows.find((r) => r.id === openId) ?? null;
+  const more = (query.data?.summary.count ?? 0) - all.length;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {head}
+        <RecurringBySelect by={by} onChange={setBy} />
+        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search client, therapist or service" aria-label="Search recurring sessions" className="h-8 w-64 text-xs max-md:w-full" autoComplete="off" />
+        <span className="ml-auto">{query.data ? <Totals rows={rows} /> : <Skeleton className="h-4 w-48" />}</span>
+      </div>
+      {more > 0 && <p className="text-xs text-muted-foreground">{more} more aren’t shown. Use Filter on Weekly recurring sessions to narrow the list.</p>}
+      {query.isError ? (
+        <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : !query.data ? (
+        <Skeleton className="h-96 w-full" />
+      ) : !rows.length ? (
+        <EmptyState icon={words ? <SearchX /> : <Repeat />} title={words ? 'No recurring sessions match' : 'No recurring sessions yet'}>
+          {words ? 'Try another client, therapist or service.' : 'Add them on Weekly recurring sessions, or on a client’s Agreed schedule.'}
+        </EmptyState>
+      ) : (
+        <div className="flex min-h-80 flex-1 gap-3 md:[contain:size]">
+          <RecurringMatrix rows={rows} by={by} disciplines={query.data.disciplines} onOpen={setOpenId} selectedId={openRow?.id ?? null} />
+          {openRow && <StandingDetailsPane key={openRow.id} row={openRow} onClose={() => setOpenId(null)} onEdit={() => setEditing(openRow)} onRemove={() => setRemoving([openRow])} />}
+        </div>
+      )}
+      <StandingFormSheet target={editing && { row: editing }} onClose={() => setEditing(null)} />
+      <StandingRemoveDialog open={removing.length > 0} rows={removing} onClose={() => setRemoving([])} />
+    </div>
+  );
+}
+
+export function RecurringBySelect({ by, onChange }: { by: RecurringBy; onChange: (by: RecurringBy) => void }) {
+  return (
+    <Select value={by} onValueChange={(v) => onChange(v as RecurringBy)}>
+      <SelectTrigger size="sm" className="h-8 text-xs" aria-label="A row for each">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="staff">By therapist</SelectItem>
+        <SelectItem value="client">By client</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** On a calendar: what is booked, or the usual week. */
+export function ShowingSelect({ recurring, onChange }: { recurring: boolean; onChange: (recurring: boolean) => void }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Select value={recurring ? 'recurring' : 'booked'} onValueChange={(v) => onChange(v === 'recurring')}>
+        <SelectTrigger size="sm" className="h-8 text-xs" aria-label="What the calendar shows">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="booked">Booked sessions</SelectItem>
+          <SelectItem value="recurring">Recurring sessions</SelectItem>
+        </SelectContent>
+      </Select>
+      <HelpTarget help={CALENDAR_HELP.showing} label="what the calendar shows">
+        {null}
+      </HelpTarget>
+    </span>
+  );
+}
+
+export type RecurringLayout = 'list' | 'calendar';
+const LAYOUT_KEY = 'vitalhis.standing.layout';
+
+/** List or calendar on the Weekly recurring sessions page, kept in the browser (a display choice, no data). */
+export function useRecurringLayout(fallback: RecurringLayout): [RecurringLayout, (next: RecurringLayout) => void] {
+  const [layout, setLayout] = useState<RecurringLayout>(() => {
+    try {
+      const v = localStorage.getItem(LAYOUT_KEY);
+      return v === 'list' || v === 'calendar' ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  return [
+    layout,
+    (next) => {
+      setLayout(next);
+      try {
+        localStorage.setItem(LAYOUT_KEY, next);
+      } catch {
+        // Storage unavailable: the choice just isn't remembered.
+      }
+    },
+  ];
+}
+
+export function RecurringLayoutSwitch({ value, onChange }: { value: RecurringLayout; onChange: (next: RecurringLayout) => void }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span role="group" aria-label="Show as" className="flex rounded-md border p-0.5">
+        {([['list', 'List', List], ['calendar', 'Calendar', CalendarDays]] as const).map(([key, label, Icon]) => (
+          <Button key={key} type="button" size="sm" variant={value === key ? 'secondary' : 'ghost'} className="h-7 gap-1.5 text-xs" aria-pressed={value === key} onClick={() => onChange(key)}>
+            <Icon className="size-3.5" aria-hidden="true" />
+            {label}
+          </Button>
+        ))}
+      </span>
+      <HelpTarget help={SCHEDULE_HELP.recurringLayout} label="List or Calendar">
+        {null}
+      </HelpTarget>
+    </span>
+  );
+}
+
+/** Weekly recurring sessions for someone who sees only their own: their usual week, to look at. */
+export function MyRecurring() {
+  const [layout, setLayout] = useRecurringLayout('calendar');
+  const head = <RecurringLayoutSwitch value={layout} onChange={setLayout} />;
+  return layout === 'calendar' ? <RecurringWeek person={{ own: true }} head={head} /> : <RecurringList person={{ own: true }} head={head} />;
 }
