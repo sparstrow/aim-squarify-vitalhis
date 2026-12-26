@@ -73,7 +73,7 @@ export const authPlugin = fp<{ config: Config; db: Db }>(async (app: FastifyInst
 
     const token = req.cookies[config.cookie.name];
     if (!token) return;
-    const found = await lookupSession(db, config, token);
+    const found = await lookupSession(db, token);
     if (found.status === 'valid') {
       req.auth = { user: found.user, tokenHash: found.tokenHash };
       return;

@@ -81,9 +81,8 @@ export function ClientViewPage() {
   const query = useCalendar('clients', start, addDays(start, 7), allowed);
   const data = query.data;
   const weekGoals = useWeekGoals(from, allowed && canPlan);
-  const own = !!data?.own;
   // Draft mode (schedule.plan): this week's draft sessions shown with those in Clockify.
-  const draftOn = canPlan && !own && draftMode;
+  const draftOn = canPlan && draftMode;
   const draft = useDraftWeek(from, allowed && draftOn);
   const draftData = draftOn && draft.data?.weekStart === from ? draft.data : undefined;
   const drafts = useMemo(() => unpublished(draftData).map((d) => draftToCalendar(d, rules)), [draftData, rules]);
@@ -153,7 +152,7 @@ export function ClientViewPage() {
         )}
       </span>
     );
-    const goalsOn = canPlan && !own;
+    const goalsOn = canPlan;
     const awayByClient = new Map<string, ClientAway[]>();
     for (const a of data.clientAway) awayByClient.set(a.clientId, [...(awayByClient.get(a.clientId) ?? []), a]);
     const all: MatrixRow[] = data.clients
@@ -197,14 +196,14 @@ export function ClientViewPage() {
     if (noClient.length && (!q || 'no client'.includes(q)) && (!goalsOn || goalFilter === 'all')) all.push({ id: NO_CLIENT_ID, label: 'No client', sub: sub(noClient), sessions: noClient });
     // Listed with no sessions too: a goal this week (the one to book), time off, or a last day this week.
     const marked = (c?: ClientDays) => !!c && (c.away.length > 0 || (!!c.lastDay && c.lastDay >= from && c.lastDay < to));
-    return onlyWithSessions || own ? all.filter((r) => r.sessions.length || marked(r.client) || (goalsOn && goalsByClient.has(r.id))) : all;
-  }, [data, viewSessions, discipline, search, onlyWithSessions, own, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, to, navigate]);
+    return onlyWithSessions ? all.filter((r) => r.sessions.length || marked(r.client) || (goalsOn && goalsByClient.has(r.id))) : all;
+  }, [data, viewSessions, discipline, search, onlyWithSessions, canPlan, canOpenClient, goalFilter, goalsByClient, agreed.open, from, to, navigate]);
 
   if (!allowed) return <NoAccess />;
 
   const shownSessions = rows.flatMap((r) => r.sessions);
   const filtered = search.trim() !== '' || discipline !== ALL || goalFilter !== 'all';
-  const offGoal = canPlan && !own ? rows.filter((r) => goalsByClient.get(r.id)?.some((i) => i.progress.status !== 'met')).length : 0;
+  const offGoal = canPlan ? rows.filter((r) => goalsByClient.get(r.id)?.some((i) => i.progress.status !== 'met')).length : 0;
   const clearSearch = () => setSearch('');
 
   const body = () => {
@@ -237,7 +236,7 @@ export function ClientViewPage() {
           icon={<Users />}
           title="No sessions this week"
           action={
-            onlyWithSessions && !own && data.clients.length > 0 ? (
+            onlyWithSessions && data.clients.length > 0 ? (
               <Button variant="outline" size="sm" onClick={() => setOnlyWithSessions(false)}>
                 Show all clients in care
               </Button>
@@ -296,7 +295,7 @@ export function ClientViewPage() {
               </Select>
               <HelpTarget help={CALENDAR_HELP.discipline} label="the discipline filter"><span className="sr-only">Discipline filter</span></HelpTarget>
             </div>
-            {canPlan && !own && (
+            {canPlan && (
               <div className="flex items-center gap-1 max-md:w-full md:contents">
                 <Select value={goalFilter} onValueChange={(v) => setGoalFilter(v as GoalFilter)}>
                   <SelectTrigger size="sm" className="h-8 w-40 text-xs max-md:flex-1" aria-label="Goals">
@@ -311,17 +310,15 @@ export function ClientViewPage() {
                 <HelpTarget help={CALENDAR_HELP.goalsFilter} label="the goals filter"><span className="sr-only">Goals filter</span></HelpTarget>
               </div>
             )}
-            {!own && (
-              <div className="flex items-center gap-2">
-                <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
-                <HelpTarget help={CALENDAR_HELP.onlyClients}>
-                  <Label htmlFor="only-with-sessions" className="text-xs font-normal">
-                    Only clients with sessions
-                  </Label>
-                </HelpTarget>
-              </div>
-            )}
-            {canPlan && !own && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
+            <div className="flex items-center gap-2">
+              <Switch id="only-with-sessions" checked={onlyWithSessions} onCheckedChange={setOnlyWithSessions} />
+              <HelpTarget help={CALENDAR_HELP.onlyClients}>
+                <Label htmlFor="only-with-sessions" className="text-xs font-normal">
+                  Only clients with sessions
+                </Label>
+              </HelpTarget>
+            </div>
+            {canPlan && <DraftSwitch on={draftMode} onChange={setDraftMode} />}
           </PhoneMore>
           {booking.button}
         </CalendarToolbar>

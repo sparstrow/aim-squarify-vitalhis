@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type RefObject } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search, UserCog, Users, type LucideIcon } from 'lucide-react';
-import { useCan } from '@/lib/session';
+import { useOwnSessionsOnly } from '@/lib/session';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
@@ -20,14 +20,22 @@ const SCREENS: { to: '/calendar' | '/calendar/staff' | '/calendar/clients'; labe
   { to: '/calendar/clients', label: 'Client view', icon: Users },
 ];
 
-/** "Calendar" header with links between Schedule, Staff view and Client view. */
+/**
+ * "Calendar" header with links between Schedule, Staff view and Client view. Someone who sees only
+ * their own sessions gets "My calendar" without the links: the other two views compare people.
+ */
 export function CalendarHeader({ description, actions }: { description: string; actions?: ReactNode }) {
-  // Staff-role accounts see only their own sessions; the client view has nothing to add for them
-  // beyond Schedule, but it still works (rows = clients in their sessions), so all three stay.
-  const seesAll = useCan('appointments.read');
+  const own = useOwnSessionsOnly();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const screen = SCREENS.find((s) => s.to === pathname);
   const tabTitle = screen && screen.to !== '/calendar' ? screen.label : 'Calendar';
+  if (own) {
+    return (
+      <div className="max-md:[&>div>div>p]:hidden">
+        <PageHeader title="My calendar" help={CALENDAR_HELP.mine} description="Your sessions, from Clockify. Click one for details." actions={actions} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <div className="max-md:[&>div>div>p]:hidden">
@@ -35,7 +43,7 @@ export function CalendarHeader({ description, actions }: { description: string; 
           title="Calendar"
           tabTitle={tabTitle}
           help={CALENDAR_HELP.calendar}
-          description={seesAll ? description : `${description} You see only your own sessions.`}
+          description={description}
           actions={actions}
         />
       </div>

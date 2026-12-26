@@ -98,10 +98,18 @@ function FilterList({
   );
 }
 
-/** "Filter" button with a popover of Staff, Discipline and Location checklists. */
-export function FilterPopover({ data, filters, onChange }: { data: CalendarResponse | undefined; filters: ScheduleFilters; onChange: (f: ScheduleFilters) => void }) {
+/** Whether one person's sessions differ enough to filter: more than one discipline or location. */
+const worthFiltering = (sessions: readonly CalendarSession[]) =>
+  new Set(sessions.map((s) => s.disciplineId)).size > 1 || new Set(sessions.map((s) => s.location)).size > 1;
+
+/**
+ * "Filter" button with a popover of Staff, Discipline and Location checklists. `own`: someone's own
+ * calendar, so no Staff list, and no button when their sessions are all of one kind.
+ */
+export function FilterPopover({ data, filters, onChange, own }: { data: CalendarResponse | undefined; filters: ScheduleFilters; onChange: (f: ScheduleFilters) => void; own?: boolean }) {
   const options = optionsFor(data);
   const count = activeFilterCount(filters);
+  if (own && !count && !worthFiltering(data?.sessions ?? [])) return null;
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -112,7 +120,7 @@ export function FilterPopover({ data, filters, onChange }: { data: CalendarRespo
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-4 max-md:max-h-[70dvh] max-md:overflow-y-auto">
-        <FilterList title="Staff" searchable options={options.staff} off={filters.staff} onChange={(staff) => onChange({ ...filters, staff })} />
+        {!own && <FilterList title="Staff" searchable options={options.staff} off={filters.staff} onChange={(staff) => onChange({ ...filters, staff })} />}
         <FilterList title="Discipline" options={options.discipline} off={filters.discipline} onChange={(discipline) => onChange({ ...filters, discipline })} />
         <FilterList title="Location" options={options.location} off={filters.location} onChange={(location) => onChange({ ...filters, location })} />
       </PopoverContent>

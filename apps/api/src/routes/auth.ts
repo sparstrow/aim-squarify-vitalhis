@@ -4,7 +4,7 @@ import type { Config } from '../config.ts';
 import { withTransaction, type Db } from '../db/pool.ts';
 import { auditContext, writeAudit } from '../audit/audit.ts';
 import { burnPasswordCheck, verifyPassword } from '../auth/password.ts';
-import { createSession, revokeSession, type AuthedUser } from '../auth/sessions.ts';
+import { createSession, loadIdleTimeoutSeconds, revokeSession, type AuthedUser } from '../auth/sessions.ts';
 import { loadPermissions } from '../auth/permissions.ts';
 import { clearSessionCookie, requireAuth, setSessionCookie } from '../auth/plugin.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -13,10 +13,10 @@ const INVALID = () => new HttpError(401, 'invalid_credentials', 'Email or passwo
 const LOCKED = () =>
   new HttpError(429, 'account_locked', 'Too many failed attempts. Try again later, or ask an owner to unlock your account.');
 
-export function sessionBody(config: Config, user: AuthedUser): SessionResponse {
+export async function sessionBody(db: Db, user: AuthedUser): Promise<SessionResponse> {
   return {
     user,
-    idleTimeoutSeconds: config.session.idleSeconds,
+    idleTimeoutSeconds: await loadIdleTimeoutSeconds(db),
   };
 }
 
@@ -99,7 +99,7 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
       });
 
       setSessionCookie(reply, config, token);
-      return sessionBody(config, authed);
+      return sessionBody(db, authed);
     },
   );
 
@@ -113,5 +113,5 @@ export async function authRoutes(app: FastifyInstance, { config, db }: { config:
     return reply.code(204).send();
   });
 
-  app.get('/api/auth/session', { preHandler: requireAuth }, async (req) => sessionBody(config, req.auth!.user));
+  app.get('/api/auth/session', { preHandler: requireAuth }, async (req) => sessionBody(db, req.auth!.user));
 }

@@ -1165,6 +1165,42 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    id: 'my-calendar',
+    area: 'Calendar and sessions',
+    title: 'See your own sessions on My calendar',
+    summary:
+      'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to filter or look up first.',
+    who: 'Therapists (accounts that see only their own sessions)',
+    prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
+    steps: [
+      {
+        text: 'Open Calendar in the sidebar. It opens on this week, at your first session. Each card shows the time, the client, the service and the room. Each day says how many sessions you have and for how long.',
+        shot: { src: 'my-calendar-week.png', caption: 'A therapist’s week. On Monday three clients share the same time.' },
+      },
+      {
+        text: 'Look at the line above the calendar for the session you are in now and the next one. Click a name to open it.',
+        shot: { src: 'my-calendar-next.png', caption: 'The next session, with two clients.' },
+      },
+      {
+        text: 'Click a session for its details: location, room, status and conversations about it.',
+        shot: { src: 'my-calendar-details.png', caption: 'The details of a session.' },
+      },
+      {
+        text: 'Pick Day, Week, Month or Agenda at the top right. Agenda is a plain list of the month. The app remembers your choice. The arrows and Today move through the dates.',
+        shot: { src: 'my-calendar-agenda.png', caption: 'Agenda: the month as a list.' },
+      },
+    ],
+    situations: [
+      { when: 'Several clients at the same time', shows: 'Their cards are listed under each other when side by side would cut the names short. Each one says its own time.' },
+      { when: 'Hours outside your weekly hours', shows: 'Grey hatching, and “Not working” on days you don’t work. Your time off is a red band, or amber while it waits for an answer.' },
+      { when: 'A session has a red outline', shows: 'It is in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and tell the scheduling team.' },
+      { when: 'A session is cancelled', shows: 'It stays on the calendar, crossed out and marked Cancelled. It is never shown as the next one.' },
+      { when: 'Nothing is left this week', shows: '“No more sessions this week”, with a link to the next one.' },
+      { when: 'You have sessions in more than one discipline or location', shows: 'A Filter button for them.' },
+      { when: 'The page says your account isn’t linked to Clockify yet', shows: 'No sessions. Ask an owner or admin to link it.' },
+    ],
+  },
+  {
     id: 'recurring-appointments',
     area: 'Calendar and sessions',
     title: 'Repeat a session every week, and change or delete the series',
@@ -1995,7 +2031,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Find your way around Settings',
     summary:
-      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
+      'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles, sign-in security, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
     who: 'Owners and admins only',
     steps: [
       {
@@ -2004,7 +2040,7 @@ export const GUIDES: Guide[] = [
       },
       {
         text: 'The settings menu opens beside the page, with the area name on top and its pages in groups. Click a page to open it; the one you’re on is highlighted.',
-        shot: { src: 'settings-organization.png', caption: 'Organization: People & access, and Security & data.' },
+        shot: { src: 'idle-sign-out-setting.png', caption: 'Organization: People & access, and Security & data.' },
       },
       {
         text: 'To switch area, click the area name (Organization or Configuration) at the top of the settings menu.',
@@ -2020,6 +2056,37 @@ export const GUIDES: Guide[] = [
       { when: 'You open an old link to Users, Roles & access or the Audit log', shows: 'It opens the same page inside Settings.' },
       { when: 'You’re on a phone', shows: 'The settings menu becomes one list above the page, with every page by area.' },
       { when: 'The search matches nothing', shows: '“No settings match” under the box.' },
+    ],
+  },
+  {
+    id: 'idle-sign-out',
+    area: 'Admin',
+    title: 'Change when people are signed out for inactivity',
+    summary:
+      'The app signs people out when nobody has used it for a while, so client information doesn’t stay on an empty desk. It starts at 15 minutes. Owners and admins can make it longer for the whole clinic, or turn it off while setting the app up.',
+    who: 'Owners and admins',
+    steps: [
+      {
+        text: 'Open Settings, choose Organization, then Sign-in security. Pick a time under Time without activity. It is saved right away, for everyone.',
+        shot: { src: 'idle-sign-out-setting.png', caption: 'Settings → Organization → Sign-in security.' },
+      },
+      {
+        text: 'To turn it off, pick Off and confirm. Do this only while setting up: a computer left open then shows client information to anyone.',
+        shot: { src: 'idle-sign-out-confirm.png', caption: 'Turning it off asks first.' },
+      },
+      {
+        text: 'While it’s off, the page shows a warning. Pick a time again before the clinic uses the app every day.',
+        shot: { src: 'idle-sign-out-off.png', caption: 'The reminder while it is off.' },
+      },
+    ],
+    situations: [
+      { when: 'Nobody has touched the app for almost that long', shows: '“You’ll be signed out in 1 minute because of inactivity.” Click Stay signed in, or just move the mouse.' },
+      { when: 'You have several tabs open', shows: 'Using one tab keeps all of them signed in.' },
+      { when: 'You change the time while people are signed in', shows: 'It counts for them too. Tabs already open follow within a few minutes.' },
+      { when: 'It’s off', shows: 'You stay signed in until you sign out or close the browser. There is no daily limit.' },
+      { when: 'A time is set and you’ve been signed in for 12 hours', shows: '“Your session ended. Please sign in again.”, even if you were active.' },
+      { when: 'You sign in again after being signed out', shows: 'Every tab goes back to the page it was on, with fresh information. You only sign in on one of them.' },
+      { when: 'Someone else signs in on that browser', shows: 'All tabs start at Home, not at the pages you had open.' },
     ],
   },
   {

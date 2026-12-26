@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck2, BookOpen, CalendarClock, CalendarDays, CalendarSearch, Repeat, House, MapPin, Menu, MessagesSquare, NotebookPen, PanelLeftClose, PanelLeftOpen, Scale, Settings, ChevronRight, Stethoscope, Tent, TreePalm, UserCog, UserRoundX, Users, Workflow, X, type LucideIcon } from 'lucide-react';
-import { allowedTo, APPOINTMENT_READ_PERMISSIONS, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
+import { allowedTo, APPOINTMENT_READ_PERMISSIONS, DEFAULT_IDLE_SIGN_OUT, NOTE_READ_PERMISSION, type Permission } from '@vitalhis/shared';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -23,6 +23,7 @@ import { useChatLive, useUnreadChats } from '@/lib/chat';
 import { stopAlertsHere } from '@/lib/chat-alerts';
 import { useIdleLogout } from '@/lib/idle';
 import { toggleAmountsHidden } from '@/lib/amounts';
+import { announceSessionChange, leaveForSignIn, useRememberTabUser, useSessionChange, type SignOutReason } from '@/lib/return-to';
 import { useCan, useSession } from '@/lib/session';
 import { timeOffSummaryQuery } from '@/pages/time-off';
 import { hasOpenOverlay, isTypingTarget, TOGGLE_SIDEBAR_EVENT } from '@/lib/shortcuts';
@@ -174,12 +175,13 @@ function SettingsMenu({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
 
 function useSignOut() {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  return async (reason: 'idle' | 'signed-out') => {
+  const router = useRouter();
+  return async (reason: SignOutReason) => {
     if (reason === 'signed-out') await stopAlertsHere().catch(() => {});
-    await api('/auth/logout', { method: 'POST' }).catch(() => {});
-    queryClient.clear();
-    await navigate({ to: '/login', search: { reason } });
+    // Expired: already over, and another tab may have signed in again since.
+    if (reason !== 'expired') await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    await leaveForSignIn(router, queryClient, reason);
+    if (reason === 'signed-out') announceSessionChange();
   };
 }
 
@@ -216,7 +218,13 @@ export function AppShell() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   useChatLive();
-  useIdleLogout(data?.idleTimeoutSeconds ?? 900, () => void signOut('idle'));
+  useIdleLogout(data ? data.idleTimeoutSeconds : DEFAULT_IDLE_SIGN_OUT * 60, (reason) => void signOut(reason));
+  useRememberTabUser(data?.user.id);
+  // Signed out in another tab: this one too. Someone else signed in there: nothing of the last person stays here.
+  useSessionChange((session, was) => {
+    if (!session) void signOut('expired');
+    else if (was && was.user.id !== session.user.id) window.location.assign('/');
+  });
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => localStorage.setItem(PINNED_KEY, pinned ? '1' : '0'), [pinned]);
   useEffect(() => {

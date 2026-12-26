@@ -34,6 +34,13 @@ export function useCan(permission: Permission): boolean {
   return data ? can(data.user.permissions, permission) : false;
 }
 
+/** True if they see only their own sessions (a therapist's account): their calendar is one person's schedule. */
+export function useOwnSessionsOnly(): boolean {
+  const { data } = useSession();
+  return data ? ownSessionsOnly(data.user.permissions) : false;
+}
+export const ownSessionsOnly = (permissions: readonly Permission[]) => can(permissions, 'appointments.read_own') && !can(permissions, 'appointments.read');
+
 /** True if the signed-in user holds every one of the permissions. */
 export function useCanAll(permissions: readonly Permission[]): boolean {
   const { data } = useSession();

@@ -87,8 +87,8 @@ export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; 
         if (p.to === '/calendar') {
           return [
             p,
-            { to: '/calendar/staff', label: `${p.label}: Staff view`, icon: UserCog, permission: APPOINTMENT_READ_PERMISSIONS },
-            { to: '/calendar/clients', label: `${p.label}: Client view`, icon: Users, permission: APPOINTMENT_READ_PERMISSIONS },
+            { to: '/calendar/staff', label: `${p.label}: Staff view`, icon: UserCog, permission: 'appointments.read' },
+            { to: '/calendar/clients', label: `${p.label}: Client view`, icon: Users, permission: 'appointments.read' },
           ];
         }
         if (p.to === '/knowledge') return [...EXTRA_PAGES, p];

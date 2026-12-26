@@ -132,7 +132,7 @@ export function MonthGrid({
                     {off.status === 'approved' ? 'Off' : 'Req'}
                   </span>
                 ) : status?.dayOff ? (
-                  <span className="max-w-full truncate text-[9px] leading-tight font-medium text-destructive/80">{dayOffText(status)}</span>
+                  <span className="max-w-full truncate text-[9px] leading-tight font-medium text-[var(--unavailable,var(--destructive))] opacity-80">{dayOffText(status)}</span>
                 ) : clientStatus ? (
                   <span className={cn('max-w-full truncate text-[9px] leading-tight font-medium', clientStatus.left ? 'text-destructive/80' : 'text-muted-foreground')}>
                     {clientStatus.left ? 'Left' : 'Away'}
@@ -159,7 +159,6 @@ export function MonthGrid({
         <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
           {days.map((d) => {
             const list = byDay.get(dayKey(d)) ?? [];
-            const more = list.length - MAX_CHIPS;
             const inMonth = isSameMonth(d, month);
             const label = format(d, 'EEEE, MMM d');
             const status = dayStatus(av, d);
@@ -167,6 +166,10 @@ export function MonthGrid({
             const clientStatus = clientDay(client, d);
             const dayClosed = closedOnDay(closed, d);
             const clinicClosed = hasClinicClosure(dayClosed);
+            // A holiday or day-off label and the "+N more" line each take a card's place, so the cards keep their height.
+            const room = MAX_CHIPS - (dayClosed.length > 0 || off || status?.dayOff ? 1 : 0);
+            const shown = list.length > room ? room - 1 : room;
+            const more = list.length - shown;
             return (
               <div
                 key={dayKey(d)}
@@ -198,7 +201,7 @@ export function MonthGrid({
                     {TIME_OFF_TEXT[off.status]}
                   </span>
                 ) : (
-                  status?.dayOff && <span className="px-1 text-[10.5px] font-medium text-destructive/80">{dayOffText(status)}</span>
+                  status?.dayOff && <span className="px-1 text-[10.5px] font-medium text-[var(--unavailable,var(--destructive))] opacity-80">{dayOffText(status)}</span>
                 )}
                 <ClientDayLabels status={clientStatus} />
                 {status?.partOff.map((t) => (
@@ -209,8 +212,8 @@ export function MonthGrid({
                     {partOffText(t)}
                   </span>
                 ))}
-                {list.slice(0, MAX_CHIPS).map((s) => (
-                  <SessionChip key={s.id} session={s} disciplines={disciplines} fields={client ? ['time', 'staff'] : ['time', 'client']} compact onOpen={onOpen} selected={s.id === selectedId} />
+                {list.slice(0, shown).map((s) => (
+                  <SessionChip key={s.id} session={s} disciplines={disciplines} fields={client ? ['time', 'staff'] : ['time', 'client']} compact className="py-0.5" onOpen={onOpen} selected={s.id === selectedId} />
                 ))}
                 {more > 0 && (
                   <button

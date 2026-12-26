@@ -6,7 +6,7 @@ import { setup, signIn, type TestCtx } from './helpers.ts';
 /** The checks and windows that used to be fixed in code, at their defaults. */
 const CHECKS = {
   checkHours: true, checkWorkLocation: true, checkPendingTimeOff: true, checkClientAvailability: true,
-  warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21, regularWeeks: 0, markTimeOffSessions: true, groupStaffIds: [],
+  warningWeeks: 4, goalToleranceMinutes: 5, proposalCheckWeeks: 4, resumeReminderDays: 7, leavingSoonDays: 30, hoursEndSoonDays: 21, regularWeeks: 0, markTimeOffSessions: true, groupStaffIds: [], idleSignOutMinutes: 15,
 };
 const WS = 'ws-clinic-settings';
 const pw = 'password-1234';
@@ -94,5 +94,15 @@ describe('clinic settings', () => {
     expect((await req('GET', '/api/settings', h.scheduler!)).json()).toMatchObject({ autoSessionWeeks: 8 });
     expect((await audits()).at(-1)).toEqual({ changed: ['autoSessionWeeks'], autoSessionWeeks: 8 });
     await req('PUT', '/api/settings', h.admin!, { autoSessionWeeks: 5 });
+  });
+
+  it('takes 15 to 720 minutes for the inactivity sign-out, or 0 for off, audited', async () => {
+    for (const bad of [1, 14, 721, 15.5, null]) expect((await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: bad })).statusCode).toBe(400);
+    expect((await req('PUT', '/api/settings', h.scheduler!, { idleSignOutMinutes: 0 })).statusCode).toBe(403);
+    for (const n of [30, 720, 0]) {
+      expect((await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: n })).json()).toMatchObject({ idleSignOutMinutes: n });
+      expect((await audits()).at(-1)).toEqual({ changed: ['idleSignOutMinutes'], idleSignOutMinutes: n });
+    }
+    await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: 15 });
   });
 });

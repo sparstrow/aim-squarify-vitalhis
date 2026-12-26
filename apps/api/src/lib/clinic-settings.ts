@@ -1,5 +1,6 @@
 import {
   DEFAULT_GOAL_TOLERANCE,
+  DEFAULT_IDLE_SIGN_OUT,
   DEFAULT_NAME_RULES,
   DEFAULT_TRAVEL_GAP,
   DEFAULT_STATUS_BILLING,
@@ -51,10 +52,11 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     regular_weeks: number;
     mark_time_off_sessions: boolean;
     group_staff_ids: string[];
+    idle_sign_out_minutes: number;
     name_rules: unknown;
     status_billing: unknown;
   }>(
-    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, group_staff_ids, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
+    `SELECT where_they_work, notice_days, proposal_hold_days, auto_session_weeks, travel_gap_minutes, check_hours, check_work_location, check_pending_time_off, check_client_availability, warning_weeks, goal_tolerance_minutes, proposal_check_weeks, resume_reminder_days, leaving_soon_days, hours_end_soon_days, regular_weeks, mark_time_off_sessions, group_staff_ids, idle_sign_out_minutes, assistant_coverage, siblings_together, ai_chat, gender_rule, name_rules, status_billing FROM clinic_settings WHERE id`,
   );
   return {
     whereTheyWork: rows[0]?.where_they_work ?? false,
@@ -75,6 +77,7 @@ export async function loadClinicSettings(q: DbClient): Promise<ClinicSettings> {
     regularWeeks: rows[0]?.regular_weeks ?? 0,
     markTimeOffSessions: rows[0]?.mark_time_off_sessions ?? true,
     groupStaffIds: rows[0]?.group_staff_ids ?? [],
+    idleSignOutMinutes: rows[0]?.idle_sign_out_minutes ?? DEFAULT_IDLE_SIGN_OUT,
     assistantCoverage: rows[0]?.assistant_coverage ?? 'whole',
     siblingsTogether: rows[0]?.siblings_together ?? true,
     aiChat: rows[0]?.ai_chat ?? false,
