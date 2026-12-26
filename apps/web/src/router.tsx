@@ -1,10 +1,11 @@
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
+import type { SessionResponse } from '@vitalhis/shared';
 import { Toaster } from '@/components/ui/sonner';
 import { AppShell } from '@/components/app-shell';
 import { NotFound } from '@/components/states';
-import { forgetEverything, sessionQuery } from '@/lib/session';
+import { forgetEverything, ownSessionsOnly, sessionQuery } from '@/lib/session';
 import { LoginPage } from '@/pages/login';
 import { AcceptInvitePage } from '@/pages/accept-invite';
 import { HomePage } from '@/pages/home';
@@ -12,7 +13,7 @@ import { AuditLogPage } from '@/pages/audit-log';
 import { TimeOffPage, TIME_OFF_TABS } from '@/pages/time-off';
 import { RolesPage } from '@/pages/roles';
 import { UsersPage } from '@/pages/users';
-import { AskSettingsPage, CancellationsSettingsPage, HolidaysSettingsPage, NameRulesSettingsPage, NotificationSettingsPage, SchedulingSettingsPage } from '@/pages/settings';
+import { AskSettingsPage, CancellationsSettingsPage, HolidaysSettingsPage, NameRulesSettingsPage, NotificationSettingsPage, SchedulingSettingsPage, SignInSettingsPage } from '@/pages/settings';
 import { ScheduledJobsPage } from '@/pages/scheduled-jobs';
 import { SettingsIndex, SettingsLayout } from '@/components/settings/settings-layout';
 import { KnowledgePage } from '@/pages/knowledge';
@@ -57,8 +58,8 @@ const loginRoute = createRoute({
     reason: z.enum(['idle', 'expired', 'signed-out']).optional(),
   }),
   beforeLoad: async ({ context }) => {
-    if (await context.queryClient.ensureQueryData(sessionQuery)) throw redirect({ to: '/' });
-    forgetEverything(context.queryClient);
+    // Already signed in: the page itself goes back to where this tab was.
+    if (!(await context.queryClient.ensureQueryData(sessionQuery))) forgetEverything(context.queryClient);
   },
   component: LoginPage,
 });
@@ -72,7 +73,7 @@ const appRoute = createRoute({
   id: 'app',
   beforeLoad: async ({ context, location }) => {
     const session = await context.queryClient.ensureQueryData(sessionQuery);
-    if (!session) throw redirect({ to: '/login', search: { redirect: location.href } });
+    if (!session) throw redirect({ to: '/login', search: { redirect: location.href }, state: { returnTo: { href: location.href, state: location.state } } });
     return { session };
   },
   component: AppShell,
@@ -132,9 +133,13 @@ const staffProfileRoute = createRoute({
   component: StaffProfilePage,
 });
 // Calendar screens: no search params; the date and the selected session live in page state.
+// Staff view and Client view compare people: someone who sees only their own sessions has just the calendar.
+const wholeClinicOnly = ({ context }: { context: { session: SessionResponse } }) => {
+  if (ownSessionsOnly(context.session.user.permissions)) throw redirect({ to: '/calendar', replace: true });
+};
 const calendarRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar', component: SchedulePage });
-const calendarStaffRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/staff', component: StaffViewPage });
-const calendarClientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/clients', component: ClientViewPage });
+const calendarStaffRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/staff', beforeLoad: wholeClinicOnly, component: StaffViewPage });
+const calendarClientsRoute = createRoute({ getParentRoute: () => appRoute, path: '/calendar/clients', beforeLoad: wholeClinicOnly, component: ClientViewPage });
 // Location and unit ids are settings, not PHI, so they may sit in the URL.
 const locationsRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -152,6 +157,7 @@ const settingsIndexRoute = createRoute({ getParentRoute: () => settingsRoute, pa
 const usersRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/users', component: UsersPage });
 const rolesRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/roles', component: RolesPage });
 const auditLogRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/audit-log', component: AuditLogPage });
+const signInSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/sign-in', component: SignInSettingsPage });
 const schedulingSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/scheduling', component: SchedulingSettingsPage });
 const holidaysSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/holidays', component: HolidaysSettingsPage });
 const cancellationsSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: '/cancellations', component: CancellationsSettingsPage });
@@ -206,7 +212,7 @@ const chatRoute = createRoute({
 // Notes page: no search params; filters stay in state and travel in the POST body.
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: '/notes', component: NotesPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, acceptInviteRoute, appRoute.addChildren([homeRoute, calendarRoute, calendarStaffRoute, calendarClientsRoute, appointmentsRoute, standingRoute, programsRoute, programDetailRoute, clientsRoute, clientProfileRoute, servicesRoute, staffRoute, staffProfileRoute, locationsRoute, notesRoute, chatRoute, notificationsRoute, settingsRoute.addChildren([settingsIndexRoute, usersRoute, rolesRoute, auditLogRoute, signInSettingsRoute, schedulingSettingsRoute, holidaysSettingsRoute, cancellationsSettingsRoute, notificationSettingsRoute, nameRulesRoute, askSettingsRoute, scheduledJobsRoute]), oldUsersRoute, oldRolesRoute, oldAuditLogRoute, knowledgeRoute, proceduresRoute, slotFinderRoute, coverRoute, proposalsRoute, timeOffRoute])]);
 
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });

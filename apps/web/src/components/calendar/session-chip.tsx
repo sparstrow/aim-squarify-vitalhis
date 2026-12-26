@@ -12,7 +12,9 @@ import { insteadText, OUTCOME_SHORT, outcomeText, outcomeTone } from '@/componen
 import { CALENDAR_HELP } from './help';
 import { conflictText, useSessionConflict, useSessionWrongSetting, wrongSettingText } from './availability';
 
-export type ChipField = 'time' | 'client' | 'service' | 'staff' | 'room';
+/** `range`: start and end instead of the start only. `place`: location and room. */
+export type ChipField = 'time' | 'range' | 'client' | 'service' | 'staff' | 'room' | 'place';
+const isTime = (f: ChipField) => f === 'time' || f === 'range';
 
 /** Full description for the tooltip and screen readers. */
 export function describeSession(s: CalendarSession): string {
@@ -62,10 +64,12 @@ export function SessionChip({
   const tone = toneFor(disciplines, s.disciplineId);
   const text: Record<ChipField, string | null> = {
     time: formatTime(s.startAt),
+    range: formatTimeRange(s.startAt, s.endAt),
     client: s.clientName,
     service: s.serviceName,
     staff: s.staffName,
     room: s.room,
+    place: [s.location, s.room].filter(Boolean).join(' · ') || null,
   };
   const parts = fields.map((f) => ({ f, v: text[f] })).filter((p) => p.v);
   // Booked while the therapist is away or outside their hours: a red outline, and said in the label.
@@ -92,7 +96,7 @@ export function SessionChip({
   const other = statusKind === 'other';
   const covers = s.type === 'coverage';
   const statusMark = off ? s.status!.label : cancelled ? 'Cancelled' : unconfirmed ? 'To confirm' : other ? s.status!.label : covers ? 'Coverage' : null;
-  const primaryField = fields.find((f) => f !== 'time');
+  const primaryField = fields.find((f) => !isTime(f));
   // Always the top right corner, so it lines up from card to card. Its meaning is in the label. Left out of a very narrow card, where the time needs the room.
   const repeats = s.recurring ? <Repeat className="ml-auto hidden size-3 shrink-0 opacity-70 @min-[4.5rem]:block" aria-hidden="true" /> : null;
   const markClass = (tone: string) => cn(compact ? 'max-w-[55%] shrink-0' : 'max-w-full', 'truncate rounded px-1 text-[9.5px] leading-tight font-semibold', tone);
@@ -159,7 +163,7 @@ export function SessionChip({
         <span className="flex items-center gap-1">
           <span className={cn('min-w-0 truncate', cancelled && 'line-through')}>
             {parts.map((p, i) => (
-              <span key={p.f} className={cn(p.f === 'time' && 'font-semibold tabular-nums')}>
+              <span key={p.f} className={cn(isTime(p.f) && 'font-semibold tabular-nums')}>
                 {i > 0 && ' · '}
                 {p.v}
               </span>
@@ -171,9 +175,9 @@ export function SessionChip({
       ) : (
         parts.map((p, i) => {
           const isPrimary = p.f === primaryField;
-          const struck = cancelled && (p.f === 'time' || isPrimary);
+          const struck = cancelled && (isTime(p.f) || isPrimary);
           const lineClass = cn(
-            p.f === 'time' ? 'font-semibold tabular-nums' : isPrimary ? 'font-medium' : 'opacity-80',
+            isTime(p.f) ? 'font-semibold tabular-nums' : isPrimary ? 'font-medium' : 'opacity-80',
             struck && 'line-through',
           );
           return (
@@ -211,27 +215,46 @@ export function SessionChip({
 }
 
 /** Colour key: one swatch per discipline, plus "No discipline" and the running-timer outline. */
-export function DisciplineLegend({ disciplines, className, draft }: { disciplines: CalendarResponse['disciplines']; className?: string; /** Draft mode: key the draft outline. */ draft?: boolean }) {
+export function DisciplineLegend({
+  disciplines,
+  className,
+  draft,
+  only,
+}: {
+  disciplines: CalendarResponse['disciplines'];
+  className?: string;
+  /** Draft mode: key the draft outline. */
+  draft?: boolean;
+  /** Key only what these sessions use (one person's calendar); left out, everything. */
+  only?: readonly CalendarSession[];
+}) {
+  const uses = (test: (s: CalendarSession) => boolean) => !only || only.some(test);
   return (
     <ul className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground', className)} aria-label="Colour key">
-      {disciplines.map((d) => (
+      {disciplines.filter((d) => uses((s) => s.disciplineId === d.id)).map((d) => (
         <li key={d.id} className="flex items-center gap-1.5">
           <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, d.id).dot)} aria-hidden="true" />
           {d.name}
         </li>
       ))}
-      <li className="flex items-center gap-1.5">
-        <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, null).dot)} aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.disciplineColours}>No discipline</HelpTarget>
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
-      </li>
-      <li className="flex items-center gap-1.5">
-        <Repeat className="size-3" aria-hidden="true" />
-        <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
-      </li>
+      {uses((s) => !s.disciplineId) && (
+        <li className="flex items-center gap-1.5">
+          <span className={cn('size-2.5 rounded-sm', toneFor(disciplines, null).dot)} aria-hidden="true" />
+          <HelpTarget help={CALENDAR_HELP.disciplineColours}>No discipline</HelpTarget>
+        </li>
+      )}
+      {uses((s) => !s.endAt) && (
+        <li className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm border border-dashed border-muted-foreground" aria-hidden="true" />
+          <HelpTarget help={CALENDAR_HELP.timerRunning}>Timer running</HelpTarget>
+        </li>
+      )}
+      {uses((s) => !!s.recurring) && (
+        <li className="flex items-center gap-1.5">
+          <Repeat className="size-3" aria-hidden="true" />
+          <HelpTarget help={CALENDAR_HELP.repeats}>Repeats weekly</HelpTarget>
+        </li>
+      )}
       {draft && (
         <li className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm border-2 border-dashed border-primary/70" aria-hidden="true" />

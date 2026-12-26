@@ -28,14 +28,14 @@ BAA/hosting is out of scope for now, but code must be compliant by construction:
 - Never log request bodies, PHI, cookies or tokens. Error messages sent to the client never echo input values.
 - PHI tables get `created_at`/`updated_at`/`deleted_at` (soft delete) and stay referenced by the audit log.
 - Secrets only in server env vars. Nothing sensitive in the web bundle, URLs or localStorage.
-- Sessions: httpOnly SameSite=Strict cookie, server-side idle timeout + client auto-logoff, CSRF header on unsafe methods.
+- Sessions: httpOnly SameSite=Strict cookie, server-side idle timeout + client auto-logoff (minutes are a clinic setting, `idleSignOutMinutes`), CSRF header on unsafe methods.
 
 ## Settings, not hardcoded policy
 Clinic **policy** belongs in settings; only **technical** limits belong in code.
 - Before writing a number, a list, a name to match or an on/off rule, ask: *would the clinic manager ever want to change this?* If yes, it's a setting. Examples: notice days, hold days, "leaving soon" windows, max dyads, default open hours, contact relationships, exclusion reasons. Anything read from a Clockify service or tag name goes through the name rules (`packages/shared/src/name-rules.ts`): never match a name in code.
 - Clinic-wide settings live in the one-row `clinic_settings` table (new migration per column, `NOT NULL DEFAULT <today's value>` + a `CHECK` range), the Zod schema in `packages/shared/src/clinic-settings.ts`, `loadClinicSettings()` on the server and a control on `/settings` with an ⓘ help. Changes go through `PUT /api/settings` (`users.manage`) and audit `settings.updated` (keys changed only, never values that could be PHI). A group of word lists edited together (like `name_rules`) can be one `jsonb` column validated by its Zod schema; lists whose items have a life of their own (reasons, relationships) get their own small table.
 - The server reads the setting; never duplicate the value in the web app — the client gets it from `GET /api/settings`.
-- Deployment/infra values (DB, Clockify keys and field ids, cron, session timeout, SMTP, AI keys, time zone) stay in env (`apps/api/src/config.ts`). Pure technical limits (page sizes, batch sizes, retries, timeouts, max lengths) stay as named constants.
+- Deployment/infra values (DB, Clockify keys and field ids, cron, longest sign-in, SMTP, AI keys, time zone) stay in env (`apps/api/src/config.ts`). Pure technical limits (page sizes, batch sizes, retries, timeouts, max lengths) stay as named constants.
 - Don't add settings speculatively: when a feature has a policy value, ship it with today's value as the default and **tell the user it could be a setting** — they decide. Only build the settings the user asks for.
 - The prototype's Settings (`prototype/ui_kits/vitalhis_app/pages/Settings.jsx`, `SettingsCatalog.jsx`) is the reference for how the page grows: areas (Organization, Scheduling, Clients, People & access, Notifications, Security & data) with a left rail. Use its layout, not its feature list.
 

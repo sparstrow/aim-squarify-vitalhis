@@ -3,6 +3,8 @@
 ## Overview
 Three read-only screens of sessions from Clockify, under **Calendar** in the sidebar. A link row at the top switches between them. Clicking a session opens the same details pane as on Appointments. From there, **Edit** opens the existing appointment edit sheet, and saving refreshes the calendar.
 
+Accounts that see only their own sessions (`appointments.read_own`) get one screen instead: [My calendar](#my-calendar).
+
 Sessions can't be created or dragged here, because Clockify owns them. The prototype's create, drag-to-move, floor plan, time-off and recurrence features are left out.
 
 - **Schedule** (`/calendar`): Day / Week / Month / Agenda. The chosen view is kept in the browser (`localStorage`, the view name only).
@@ -32,6 +34,15 @@ Sessions can't be created or dragged here, because Clockify owns them. The proto
 - **Clinic holidays** (from [holidays](../holidays/README.md)): closed days or part-day closures for the whole clinic or a location are shown on the calendar.
 - **Draft mode** (Staff and Client week views, `schedule.plan` only): a **Draft** switch shows the week's draft sessions (dashed blue outline) with the Clockify ones, a Draft week bar to start, add to or discard the draft, and counts (goals, hours, summary) that include drafts. Clicking a draft opens the draft sheet, not the session details. Draft sessions with warnings (step 6) get the same red outline as booked sessions that clash, with the reasons in the tooltip, and the summary adds "· N to check". See [scheduling-assistant](../scheduling-assistant/README.md).
 - **New session from an empty cell** (Staff and Client week views): clicking the empty space in a cell (or its **+**, shown on hover and keyboard focus) opens **New session** with that day, 9:00 AM, and the row's therapist (Staff view) or client (Client view) filled in. In draft mode, when the week has a draft, it opens **Add a draft session** instead. Staff Day view's empty time slots do the same, at the clicked time. Needs `appointments.create` (or `schedule.plan` for drafts).
+
+### My calendar
+What a therapist's account (`appointments.read_own` without `appointments.read`) sees at `/calendar`. It is the Schedule laid out for one person (`own` on `ScheduleCalendar`):
+- No Schedule / Staff view / Client view links, since those compare people. `/calendar/staff` and `/calendar/clients` redirect to `/calendar`, and the command palette leaves them out.
+- **Week and Day** always show the sessions themselves, never hourly counts. Cards say the start and end, client, service, and location and room. Sessions at the same time are listed under each other when side by side would cut the names short (`stackLanes` on `TimeColumns`). It opens scrolled to the first session.
+- Each day's header has its session count and hours. The **weekly hours goal** (Week view) is beside the week's totals.
+- **Now and next**: the session under way and the next one (`NextUp`), worked out from the dates already loaded, so there is no extra read. Shown only when those dates include today. Cancelled sessions and ones marked as time off are left out.
+- Their own hours and time off are marked, with "Not working" in grey instead of red. An account linked to more than one Clockify user has no hours marked and no goal.
+- The key lists only what is on screen. **Filter** has no Staff list, and shows only when there is more than one discipline or location.
 
 **Layout.** Each screen fills the window and only its grid or list scrolls (the header and toolbar stay put).
 
@@ -78,7 +89,7 @@ No new tables. The screens read `clockify_time_entries` (synced from Clockify), 
 
 ## Access & audit
 - **Owner and admin** see every session.
-- **Staff-role accounts** (`appointments.read_own`) get only their linked staff's sessions. The staff list is only themselves, and the clients list is only clients from those sessions. These limits are applied on the server.
+- **Staff-role accounts** (`appointments.read_own`) get only their linked staff's sessions. The staff list is only themselves, and the clients list is only clients from those sessions. These limits are applied on the server; [My calendar](#my-calendar) is only how it looks.
 - **Audit:** every query writes `calendar.viewed` on `clockify_time_entries` with `{ view, from, to, sessions, clients, staff, truncated, scope: 'all' | 'own' }`. It holds counts and dates only, never names.
 - Nothing about clients is stored in the browser. Only the chosen view name (`vitalhis.calendar.view`, `vitalhis.calendar.staffMode`) is kept in `localStorage`.
 

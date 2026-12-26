@@ -7,6 +7,29 @@ export const CALENDAR_HELP = {
     body: 'The sessions logged in Clockify, shown three ways: the Schedule (day, week, month or agenda), the Staff view (one row per therapist) and the Client view (one row per client). Click a session to see its details.',
     note: 'Sessions live in Clockify: New session books them there, and edits are saved there. Staff accounts see only their own sessions.',
   },
+  mine: {
+    title: 'My calendar',
+    body: 'Your own sessions, by day, week, month or as a list (Agenda). Click a session for its details. Your time off and the hours you don’t work are marked too, when they are set.',
+    note: 'Something wrong or missing? Tell the scheduling team: sessions are booked and changed by them.',
+  },
+  upNext: {
+    title: 'Now and next',
+    body: 'The session you are in now, if any, and the next one in the dates shown. Cancelled sessions and ones marked as your time off are left out.',
+  },
+  myHours: {
+    title: 'Not working',
+    body: 'Hatched time is outside your weekly hours, or before your first day or after your last.',
+    note: 'If your hours are wrong, tell the scheduling team.',
+  },
+  myTimeOff: {
+    title: 'Your time off',
+    body: 'A red band is time off that has been approved. An amber dashed mark is time off you asked for that is still waiting for an answer.',
+    note: 'Ask for time off on the Time off page.',
+  },
+  myBookedUnavailable: {
+    title: 'Booked when unavailable',
+    body: 'A red outline on a session means it falls in your time off, outside your hours or at a location you don’t work at that day. Hover it to see why, and check with the scheduling team.',
+  },
   screens: {
     title: 'Calendar screens',
     body: 'Schedule shows every session by time. Staff view lays the week out by therapist, and Client view by client, so you can see who is busy and who still needs sessions.',

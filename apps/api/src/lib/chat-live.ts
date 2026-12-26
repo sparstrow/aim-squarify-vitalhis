@@ -2,6 +2,7 @@ import type { ServerResponse } from 'node:http';
 import type { FastifyBaseLogger } from 'fastify';
 import pg from 'pg';
 import type { ChatLiveEvent } from '@vitalhis/shared';
+import { sessionOverSql } from '../auth/sessions.ts';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
 import { chatUserSql } from './chat.ts';
@@ -57,9 +58,9 @@ export function createChatLive({ config, db, log }: { config: Config; db: Db; lo
     const known = [...connections];
     const { rows } = await db.query<{ token_hash: string }>(
       `SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - make_interval(secs => $2)
+        WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND NOT ${sessionOverSql('s')}
           AND ${chatUserSql('u')}`,
-      [known.map((c) => c.tokenHash), config.session.idleSeconds],
+      [known.map((c) => c.tokenHash)],
     );
     const valid = new Set(rows.map((r) => r.token_hash));
     for (const c of known) if (!valid.has(c.tokenHash)) drop(c);

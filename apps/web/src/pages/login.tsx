@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useRouter, useSearch } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Info, Loader2 } from 'lucide-react';
 import type { SessionResponse } from '@vitalhis/shared';
@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LogoMark } from '@/components/logo';
 import { api, ApiRequestError } from '@/lib/api';
-import { forgetEverything, safeRedirect, sessionQuery } from '@/lib/session';
+import { announceSessionChange, comeBack, useSessionChange } from '@/lib/return-to';
+import { forgetEverything, sessionQuery, useSession } from '@/lib/session';
 import { useTabTitle } from '@/lib/tab-title';
 
 const REASONS = {
@@ -22,21 +23,29 @@ const REASONS = {
 export function LoginPage() {
   useTabTitle('Sign in');
   const search = useSearch({ from: '/login' });
-  const navigate = useNavigate();
+  const router = useRouter();
+  const { data: session } = useSession();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   const login = useMutation({
     mutationFn: () => api<SessionResponse>('/auth/login', { method: 'POST', body: { email, password } }),
-    onSuccess: async (session) => {
+    onSuccess: (session) => {
       forgetEverything(queryClient);
-      queryClient.setQueryData(sessionQuery.queryKey, session);
       setPassword('');
-      await navigate({ to: safeRedirect(search.redirect) });
+      queryClient.setQueryData(sessionQuery.queryKey, session);
+      announceSessionChange();
     },
     onError: () => setPassword(''),
   });
+
+  // Signed in here, or in another tab: back to the page this tab was on.
+  useSessionChange(() => {}, { onFocus: true });
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (userId) comeBack(router, userId, search.redirect);
+  }, [router, userId, search.redirect]);
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -44,6 +53,8 @@ export function LoginPage() {
   };
 
   const error = login.error instanceof ApiRequestError ? login.error.message : login.error ? 'Something went wrong. Please try again.' : null;
+
+  if (userId) return null;
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/40 p-4">
