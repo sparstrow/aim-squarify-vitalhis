@@ -74,7 +74,7 @@ export function IdleSignOutCard({ settings, disabled, onSave }: { settings: { da
           <DialogHeader>
             <DialogTitle>Turn off sign-out after inactivity?</DialogTitle>
             <DialogDescription>
-              This is for every account, not only yours. A computer left open keeps showing client information to anyone who walks up to it, until the browser is closed or the sign-in ends (at least once a day).
+              This is for every account, not only yours. A computer left open keeps showing client information to anyone who walks up to it, for as long as the browser stays open. There is no daily limit either.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

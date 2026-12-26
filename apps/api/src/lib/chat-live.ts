@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http';
 import type { FastifyBaseLogger } from 'fastify';
 import pg from 'pg';
 import type { ChatLiveEvent } from '@vitalhis/shared';
-import { idleTooLongSql } from '../auth/sessions.ts';
+import { sessionOverSql } from '../auth/sessions.ts';
 import type { Config } from '../config.ts';
 import type { Db, DbClient } from '../db/pool.ts';
 import { chatUserSql } from './chat.ts';
@@ -58,7 +58,7 @@ export function createChatLive({ config, db, log }: { config: Config; db: Db; lo
     const known = [...connections];
     const { rows } = await db.query<{ token_hash: string }>(
       `SELECT s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND s.expires_at > now() AND NOT ${idleTooLongSql('s')}
+        WHERE s.token_hash = ANY($1::text[]) AND s.revoked_at IS NULL AND NOT ${sessionOverSql('s')}
           AND ${chatUserSql('u')}`,
       [known.map((c) => c.tokenHash)],
     );

@@ -58,8 +58,8 @@ const loginRoute = createRoute({
     reason: z.enum(['idle', 'expired', 'signed-out']).optional(),
   }),
   beforeLoad: async ({ context }) => {
-    if (await context.queryClient.ensureQueryData(sessionQuery)) throw redirect({ to: '/' });
-    forgetEverything(context.queryClient);
+    // Already signed in: the page itself goes back to where this tab was.
+    if (!(await context.queryClient.ensureQueryData(sessionQuery))) forgetEverything(context.queryClient);
   },
   component: LoginPage,
 });
@@ -73,7 +73,7 @@ const appRoute = createRoute({
   id: 'app',
   beforeLoad: async ({ context, location }) => {
     const session = await context.queryClient.ensureQueryData(sessionQuery);
-    if (!session) throw redirect({ to: '/login', search: { redirect: location.href } });
+    if (!session) throw redirect({ to: '/login', search: { redirect: location.href }, state: { returnTo: { href: location.href, state: location.state } } });
     return { session };
   },
   component: AppShell,

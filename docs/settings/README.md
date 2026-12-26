@@ -23,10 +23,11 @@
 - The map lives in one place: `apps/web/src/components/settings/nav.ts` (`SETTINGS_AREAS`). The layout is `settings-layout.tsx`; routes are children of `/settings` in `router.tsx`. A new settings page is a row in `SETTINGS_AREAS` plus a child route. Only add an area or group when a real page needs it.
 
 ### Sign-in security
-**Sign out after inactivity** (`idleSignOutMinutes`, migration 0097, 15): minutes without activity before everyone is signed out. 5 to 720, or 0 for off; the page offers 5 minutes to 8 hours, and Off. It replaced the `SESSION_IDLE_MINUTES` environment variable, which is no longer read.
-- The server checks it on every request (`idleTooLongSql` in `auth/sessions.ts`, also for chat's live connection), so a change covers sign-ins already open.
+**Sign out after inactivity** (`idleSignOutMinutes`, migration 0097, 15): minutes without activity before everyone is signed out. 15 to 720, or 0 for off; the page offers 15 minutes to 12 hours, and Off. It replaced the `SESSION_IDLE_MINUTES` environment variable, which is no longer read.
+- The server checks it on every request (`sessionOverSql` in `auth/sessions.ts`, also for chat's live connection), so a change covers sign-ins already open.
 - `GET /api/auth/session` returns it as `idleTimeoutSeconds` (null = off). Open tabs get the new value with their regular ping, and ask once more before signing anyone out (`lib/idle.ts`), so a tab with the old value doesn't end the sign-in for the others.
-- **Off** asks for confirmation and leaves a warning on the page. A sign-in still ends when the browser closes, and after `SESSION_MAX_HOURS` (12, at most 24); an open screen is signed out then too.
+- **Off** asks for confirmation and leaves a warning on the page. It means no time limit at all: `SESSION_MAX_HOURS` (12 hours after signing in) counts only while a time is set. Signing out, closing the browser or turning the account off still ends a sign-in. Setting a time again ends sign-ins older than `SESSION_MAX_HOURS` at once.
+- **Signing in again** brings every tab back to its page (`lib/return-to.ts`). A tab sent to the sign-in page keeps its address and history state in its own history entry, never in the URL or localStorage, because a client profile's client id is in there. Signing in or out on one tab tells the others through localStorage (only the time). Each tab remembers whose it was (`sessionStorage`, an account id), so if a different person signs in, the tabs start at Home.
 - Automatic logoff is a HIPAA safeguard: off is meant for setting the app up, not for daily use.
 
 ### Scheduling rules

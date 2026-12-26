@@ -34,8 +34,12 @@ export interface AuthedUser {
 
 /** The clinic's inactivity limit in minutes (Settings → Sign-in security); 0 = off. */
 const IDLE_MINUTES_SQL = `coalesce((SELECT idle_sign_out_minutes FROM clinic_settings WHERE id), ${DEFAULT_IDLE_SIGN_OUT})`;
-/** SQL: has this sign-in gone without activity for longer than the clinic allows? */
-export const idleTooLongSql = (alias: string) => `(${IDLE_MINUTES_SQL} > 0 AND ${alias}.last_seen_at <= now() - make_interval(mins => ${IDLE_MINUTES_SQL}))`;
+/**
+ * SQL: is this sign-in over by time: no activity for longer than the clinic allows, or past the longest
+ * sign-in (SESSION_MAX_HOURS)? With the clinic's limit off, neither ends it.
+ */
+export const sessionOverSql = (alias: string) =>
+  `(${IDLE_MINUTES_SQL} > 0 AND (${alias}.expires_at <= now() OR ${alias}.last_seen_at <= now() - make_interval(mins => ${IDLE_MINUTES_SQL})))`;
 
 export async function loadIdleTimeoutSeconds(db: DbClient): Promise<number | null> {
   const { rows } = await db.query<{ minutes: number }>(`SELECT ${IDLE_MINUTES_SQL} AS minutes`);
@@ -57,7 +61,7 @@ export async function lookupSession(db: DbClient, token: string): Promise<Sessio
     Omit<AuthedUser, 'permissions'> & { permissions: string[]; expired: boolean; stale: boolean }
   >(
     `SELECT u.id, u.email, u.name, u.role, ${rolePermissionsSql('u.role')} AS permissions,
-            (s.expires_at <= now() OR ${idleTooLongSql('s')}) AS expired,
+            ${sessionOverSql('s')} AS expired,
             (s.last_seen_at <= now() - make_interval(secs => $2)) AS stale
        FROM sessions s
        JOIN users u ON u.id = s.user_id

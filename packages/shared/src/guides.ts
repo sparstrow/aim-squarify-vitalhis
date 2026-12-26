@@ -1958,7 +1958,7 @@ export const GUIDES: Guide[] = [
     area: 'Admin',
     title: 'Change when people are signed out for inactivity',
     summary:
-      'The app signs people out when nobody has used it for a while, so client information doesn’t stay on an empty desk. It starts at 15 minutes. Owners and admins can make it shorter or longer for the whole clinic, or turn it off while setting the app up.',
+      'The app signs people out when nobody has used it for a while, so client information doesn’t stay on an empty desk. It starts at 15 minutes. Owners and admins can make it longer for the whole clinic, or turn it off while setting the app up.',
     who: 'Owners and admins',
     steps: [
       {
@@ -1978,7 +1978,10 @@ export const GUIDES: Guide[] = [
       { when: 'Nobody has touched the app for almost that long', shows: '“You’ll be signed out in 1 minute because of inactivity.” Click Stay signed in, or just move the mouse.' },
       { when: 'You have several tabs open', shows: 'Using one tab keeps all of them signed in.' },
       { when: 'You change the time while people are signed in', shows: 'It counts for them too. Tabs already open follow within a few minutes.' },
-      { when: 'It’s off', shows: 'You stay signed in until you sign out, close the browser, or reach the longest sign-in (12 hours). Then you sign in again.' },
+      { when: 'It’s off', shows: 'You stay signed in until you sign out or close the browser. There is no daily limit.' },
+      { when: 'A time is set and you’ve been signed in for 12 hours', shows: '“Your session ended. Please sign in again.”, even if you were active.' },
+      { when: 'You sign in again after being signed out', shows: 'Every tab goes back to the page it was on, with fresh information. You only sign in on one of them.' },
+      { when: 'Someone else signs in on that browser', shows: 'All tabs start at Home, not at the pages you had open.' },
     ],
   },
   {

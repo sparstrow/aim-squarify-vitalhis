@@ -19,7 +19,7 @@ export type SessionUser = z.infer<typeof sessionUserSchema>;
 
 export const sessionResponseSchema = z.object({
   user: sessionUserSchema,
-  /** Seconds of inactivity before the server ends the session (clinic setting); null = never for inactivity. */
+  /** Seconds of inactivity before the server ends the session (clinic setting); null = no time limit. */
   idleTimeoutSeconds: z.number().int().positive().nullable(),
 });
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;

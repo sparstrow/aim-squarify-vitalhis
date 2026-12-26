@@ -108,7 +108,7 @@ describe('sessions', () => {
     expect((await lastAudit('auth.session.expired')).actor_email).toBe(OWNER.email);
   });
 
-  it('follows the clinic’s inactivity setting at once, and off still ends at the longest sign-in', async () => {
+  it('follows the clinic’s inactivity setting at once, and off means no time limit', async () => {
     const setIdle = (minutes: number) => t.db.query('UPDATE clinic_settings SET idle_sign_out_minutes = $1 WHERE id', [minutes]);
     const awayFor = (minutes: number) => t.db.query(`UPDATE sessions SET last_seen_at = now() - make_interval(mins => $1) WHERE revoked_at IS NULL`, [minutes]);
     const token = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
@@ -126,11 +126,14 @@ describe('sessions', () => {
       await awayFor(45);
       await setIdle(30);
       expect((await session()).statusCode).toBe(401);
-      // Off again, but past the longest sign-in.
-      await setIdle(0);
+      // Past the longest sign-in: goes on while off, and ends once there's a limit again.
       const other = sessionCookie(await login(OWNER.email, OWNER.password), t.config.cookie.name)!;
-      await t.db.query(`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE revoked_at IS NULL`);
-      expect((await t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(other) })).statusCode).toBe(401);
+      const otherStatus = async () => (await t.app.inject({ method: 'GET', url: '/api/auth/session', headers: cookieHeader(other) })).statusCode;
+      await t.db.query(`UPDATE sessions SET expires_at = now() - interval '3 days' WHERE revoked_at IS NULL`);
+      await setIdle(0);
+      expect(await otherStatus()).toBe(200);
+      await setIdle(720);
+      expect(await otherStatus()).toBe(401);
     } finally {
       await setIdle(15);
     }

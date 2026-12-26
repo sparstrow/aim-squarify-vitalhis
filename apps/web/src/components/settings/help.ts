@@ -15,7 +15,7 @@ export const SETTINGS_HELP = {
   idleSignOut: {
     title: 'Sign out after inactivity',
     body: 'After this long without moving the mouse, typing or touching the screen, everyone is signed out. They get a warning one minute before. Activity in one tab counts for all the tabs open in that browser.',
-    note: 'Off: only closing the browser, signing out or the daily limit ends a sign-in.',
+    note: 'With a time set, a sign-in also ends after 12 hours. Off: there is no time limit, and only signing out or closing the browser ends it.',
   },
   page: {
     title: 'Scheduling rules',

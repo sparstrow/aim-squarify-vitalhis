@@ -96,10 +96,10 @@ describe('clinic settings', () => {
     await req('PUT', '/api/settings', h.admin!, { autoSessionWeeks: 5 });
   });
 
-  it('takes 5 to 720 minutes for the inactivity sign-out, or 0 for off, audited', async () => {
-    for (const bad of [1, 4, 721, 15.5, null]) expect((await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: bad })).statusCode).toBe(400);
+  it('takes 15 to 720 minutes for the inactivity sign-out, or 0 for off, audited', async () => {
+    for (const bad of [1, 14, 721, 15.5, null]) expect((await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: bad })).statusCode).toBe(400);
     expect((await req('PUT', '/api/settings', h.scheduler!, { idleSignOutMinutes: 0 })).statusCode).toBe(403);
-    for (const n of [5, 720, 0]) {
+    for (const n of [30, 720, 0]) {
       expect((await req('PUT', '/api/settings', h.admin!, { idleSignOutMinutes: n })).json()).toMatchObject({ idleSignOutMinutes: n });
       expect((await audits()).at(-1)).toEqual({ changed: ['idleSignOutMinutes'], idleSignOutMinutes: n });
     }

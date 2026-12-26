@@ -17,8 +17,8 @@ const CHECK_TIMEOUT_MS = 10_000;
  * it pings the server so the server-side idle timer stays in step.
  *
  * The limit is a clinic setting, so it can change while a tab is open: each ping brings the
- * current one, and it is asked for once more before signing out. `null` = off: only pings then,
- * so a screen left open still closes when the sign-in itself ends.
+ * current one, and it is asked for once more before signing out. `null` = off: only pings then, so a
+ * screen left open still closes when the account is turned off or the clinic sets a limit again.
  */
 export function useIdleLogout(timeoutSeconds: number | null, onTimeout: (reason: 'idle' | 'expired') => void) {
   const queryClient = useQueryClient();
