@@ -105,7 +105,7 @@ describe('Ask VitalHIS', () => {
   it('gives a therapist only their own sessions, and no scheduling lookups', async () => {
     script.calls = [{ tool: 'find_sessions', input: week }, { tool: 'who_is_away', input: week }];
     await ask('staff');
-    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'open_page', 'recurring_sessions', 'who_is_away']);
+    expect(prompts[0]!.tools.sort()).toEqual(['find_sessions', 'how_to', 'open_page', 'recurring_sessions', 'who_is_away']);
     expect(seen()).toContain('"matching":1');
     expect(seen()).toContain('Tue, Mar 2, 2027');
     expect(seen()).toContain('10:00 AM');
@@ -455,7 +455,7 @@ describe('Ask VitalHIS reads the pages a person can open', () => {
 
   it('gives a therapist only their own sessions, hours and time off, even when the AI asks for everything', async () => {
     const { offered, seen: told } = await run('staff', EVERYTHING);
-    expect(offered.sort()).toEqual(['find_sessions', 'open_page', 'recurring_sessions', 'who_is_away']);
+    expect(offered.sort()).toEqual(['find_sessions', 'how_to', 'open_page', 'recurring_sessions', 'who_is_away']);
     expect(told).toContain('Zed Client');
     expect(told).toContain('Back on the 4th');
     expect(told).not.toMatch(/Yan Client|Bob Baker|Pat Parent|Prefers mornings|987|777|@example\.test/);

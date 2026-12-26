@@ -8,6 +8,7 @@ import {
   can,
   GENDER_LABELS,
   GUIDES,
+  canUseGuide,
   PROCEDURES,
   procedureText,
   SESSION_TYPE_LABELS,
@@ -384,13 +385,14 @@ export function createLookups(app: FastifyInstance, req: FastifyRequest, timeZon
 
   addPageLookups(kit, granted);
 
+  const guides = GUIDES.filter((g) => canUseGuide(g, granted));
   if (can(granted, 'knowledge.read')) {
     add(
       'how_to',
-      `A step-by-step guide to doing something in the app. Guides: ${GUIDES.map((g) => `${g.id} (${g.title})`).join('; ')}.`,
+      `A step-by-step guide to doing something in the app. Guides: ${guides.map((g) => `${g.id} (${g.title})`).join('; ')}.`,
       z.object({ guide: z.string().describe('The guide’s id from the list') }),
       async (i) => {
-        const g = GUIDES.find((x) => x.id === i.guide);
+        const g = guides.find((x) => x.id === i.guide);
         if (!g) throw new LookupError('There is no guide with that id.');
         return {
           source: { label: g.title, to: '/knowledge', guide: g.id },

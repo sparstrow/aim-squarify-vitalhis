@@ -9,8 +9,8 @@ import { Input } from '@/components/ui/input';
 import { EmptyState, NoAccess, PageHeader } from '@/components/states';
 import { HelpTarget } from '@/components/help/help-target';
 import { KNOWLEDGE_HELP } from '@/components/knowledge/help';
-import { GUIDE_AREAS, GUIDES, type Guide, type GuideShot } from '@vitalhis/shared';
-import { useCan } from '@/lib/session';
+import { canUseGuide, GUIDE_AREAS, GUIDES, type Guide, type GuideShot } from '@vitalhis/shared';
+import { useCan, useSession } from '@/lib/session';
 import { usePhone } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
 
@@ -26,16 +26,20 @@ export function KnowledgePage() {
   const canProcedures = useCan('procedures.read');
   const [query, setQuery] = useState('');
 
+  // Only the guides for what this person can use.
+  const permissions = useSession().data?.user.permissions;
+  const mine = useMemo(() => GUIDES.filter((g) => canUseGuide(g, permissions ?? [])), [permissions]);
+
   const matches = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return GUIDES;
-    return GUIDES.filter((g) => {
+    if (!words.length) return mine;
+    return mine.filter((g) => {
       const text = [g.title, g.summary, g.area, ...g.steps.map((s) => s.text), ...g.situations.flatMap((s) => [s.when, s.shows])].join(' ').toLowerCase();
       return words.every((w) => text.includes(w));
     });
-  }, [query]);
-  const picked = selected ? GUIDES.find((g) => g.id === selected) : undefined;
-  const guide = picked ?? matches[0] ?? GUIDES[0]!;
+  }, [query, mine]);
+  const picked = selected ? mine.find((g) => g.id === selected) : undefined;
+  const guide = picked ?? matches[0] ?? mine[0]!;
   const open = (id: string) => {
     void navigate({ search: { guide: id }, replace: true });
     // The app's main panel is the scroller, not the window.
@@ -115,16 +119,16 @@ export function KnowledgePage() {
           </nav>
         )}
         {showGuide &&
-          (GUIDES.length ? <GuideView guide={guide} onOpen={open} onBack={phone ? backToList : undefined} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />)}
+          (mine.length ? <GuideView guide={guide} mine={mine} onOpen={open} onBack={phone ? backToList : undefined} /> : <EmptyState icon={<BookOpen />} title="No guides yet" />)}
       </div>
     </div>
   );
 }
 
-function GuideView({ guide, onOpen, onBack }: { guide: Guide; onOpen: (id: string) => void; onBack?: () => void }) {
+function GuideView({ guide, mine, onOpen, onBack }: { guide: Guide; mine: readonly Guide[]; onOpen: (id: string) => void; onBack?: () => void }) {
   const [zoom, setZoom] = useState<GuideShot | null>(null);
-  // A prerequisite whose guide id doesn't exist keeps its text but loses the link, so a typo never breaks the page.
-  const prereqs = (guide.prereqs ?? []).map((p) => ({ text: p.text, target: GUIDES.find((g) => g.id === p.guide) }));
+  // A prerequisite whose guide id doesn't exist keeps its text but loses the link, as does one this person doesn't use.
+  const prereqs = (guide.prereqs ?? []).map((p) => ({ text: p.text, target: mine.find((g) => g.id === p.guide) }));
   return (
     <article className="min-w-0 space-y-6" aria-labelledby="guide-title">
       {onBack && (

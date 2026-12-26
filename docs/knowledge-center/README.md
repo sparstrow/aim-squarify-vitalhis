@@ -24,7 +24,7 @@ None: static content in `packages/shared`, used by the page and by [Ask VitalHIS
 None.
 
 ## Access & audit
-`knowledge.read`, on Roles & access: every role but Therapist by default. It gates the page, links to it and Ask VitalHIS's `how_to`. It shows no clinic data, and the guides and pictures are static files of the web app. Guides name made-up people only and contain no PHI.
+`knowledge.read`, on Roles & access: every role by default. Someone sees only the guides for what they can use: each guide says which permission that is (`needs`, or `everyone`), and `canUseGuide` checks it on the page, on links from the procedures and in Ask VitalHIS's `how_to`. So a therapist gets a handful, and changing a role on Roles & access changes its guides. A new guide doesn't compile without `needs`; `apps/api/test/guides.test.ts` lists what a therapist sees. It shows no clinic data, and the guides and pictures are static files of the web app. Guides name made-up people only and contain no PHI.
 
 ## Notes
 - A missing image shows "Screenshot not found" instead of breaking the page; a search with no match says so.

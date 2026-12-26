@@ -13,6 +13,7 @@ export const GUIDES: Guide[] = [
     summary:
       'A client’s profile has a short header and a row of tabs. The header says who they are and, in chips, what is switched on for them. Overview has a Summary in plain English and the notes, Schedule the calendar with all their sessions, then Agreed schedule (with their services), Availability and Proposal for planning, Preferences for the flags and who to avoid, and Billing for what they pay.',
     who: 'Anyone who can read clients (some tabs need more access)',
+    needs: 'clients.read',
     steps: [
       {
         text: 'Open Clients (Cards is the default view, with a List switch in the toolbar for the table). Tap a card to open the client’s profile, or in List view double-click a row or click it and choose View profile. The card at the top has their status (click it to change it), parents and contacts, date of birth with their age, last day, and last and next session. Chips beside the name show what is switched on: Notice first, Keeps a therapist, Dyad, siblings. Click one to jump to the Flags card on the Preferences tab. The services follow, three at a time.',
@@ -56,6 +57,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Scheduling works better the more it knows about a client. The Clients table shows what is filled in, what says “Not set”, and how much is missing for each client. Open a client and Overview lists what’s missing; click an item to go straight to where it’s filled in.',
     who: 'Anyone who can read clients. Filling things in needs “Edit clients”; therapists for services, weekly goals, recurring sessions, availability and service locations need schedule planning access.',
+    needs: 'clients.read',
     steps: [
       {
         text: 'Open Clients and switch to List. Missing info shows how many things are missing for each client, and which. Point at it to see them all. Click the column title to put the clients with the most missing first. In Cards, each card says how many are missing.',
@@ -101,6 +103,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The clinic writes to parents, not the child. Save each client’s parents or guardians with their email and phone number; the Clients table shows the first one beside the child. When an email comes in, paste the address into the Clients search to find the child.',
     who: 'Owners, admins, schedulers and accountants (anyone who can edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open Clients. Parent name and Parent email sit beside each child. “+1” means there is one more parent: click the client to see them all.',
@@ -140,6 +143,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Every client, staff member, location, service and appointment has a notes thread where the team can leave timestamped notes. Notes can’t be edited or deleted—if a note is wrong, mark it invalid with a reason so the full history stays intact.',
     who: 'Anyone who can see the record',
+    needs: ['clients.read', 'staff.read', 'locations.read', 'services.read', 'appointments.read'],
     steps: [
       {
         text: 'Open Clients and click a row. Find Notes in the pane (or on the profile’s Overview tab), type your note and click Add note (or press Ctrl+Enter).',
@@ -208,6 +212,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Some clients need a therapist assistant with a service. You switch that on once for the client; booking then saves the therapist’s session and the assistant’s session from one form, each with its own charge.',
     who: 'Owners, admins and schedulers',
+    needs: 'appointments.create',
     steps: [
       {
         text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, click the pencil on each service that needs one, switch on Needs a therapist assistant and click Save. Preferred assistants then appear under the services: add them, and the first one is filled in for you when booking.',
@@ -237,6 +242,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The service list follows the therapist and client you picked: it shows only the services on the client’s profile that the therapist offers. Every therapist, client and service list can be searched by typing.',
     who: 'Owners, admins and schedulers',
+    needs: 'appointments.create',
     steps: [
       {
         text: 'Open New session (Calendar or Appointments). Pick the therapist, then the client. Type part of a name in any list to find it quickly.',
@@ -261,6 +267,7 @@ export const GUIDES: Guide[] = [
     title: 'Set a session’s start, end and duration',
     summary: 'Type how long a session lasts in hours and minutes, and the end time follows. Start, end and duration always agree, so you only fill in the two you know.',
     who: 'Owners, admins and schedulers',
+    needs: ['appointments.create', 'appointments.edit'],
     steps: [
       {
         text: 'Open New session, or open a session and click Edit. Type the Start time, then the Duration: hours in the first box, minutes in the second. The End moves by itself.',
@@ -292,6 +299,7 @@ export const GUIDES: Guide[] = [
     summary:
       'For a client who has some services at one clinic and some at another. Booking then fills in the right location for the service and warns you if you pick a different one.',
     who: 'Owners, admins and schedulers',
+    needs: 'schedule.plan',
     steps: [
       {
         text: 'Open the client’s profile and go to the Agreed schedule tab. Under Services, switch on Different locations per service. A pop-up asks where they have each one: pick a location, or No fixed location for in-home and online. Click Switch on. To change one later, click the pencil on the service.',
@@ -317,6 +325,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Download a table as an Excel (.xlsx) spreadsheet: Clients, Staff, Appointments, Services, a location’s rooms, Notes, the audit log, or Roles & access. You pick which rows, and the file matches what you see on screen.',
     who: 'Owners and admins by default (anyone with Export to Excel on Roles & access)',
+    needs: 'data.export',
     steps: [
       {
         text: 'Open the page with the table. Set up the tab, search, filters, sort and visible columns you want, then click Export. On Locations the button is above the rooms table.',
@@ -347,6 +356,7 @@ export const GUIDES: Guide[] = [
     summary:
       'A staff profile is laid out like a client’s: a short header and a row of tabs. The header says who they are, Overview what needs a look, and each of the other tabs holds one thing: their sessions, hours, services, clients, time off, chats and app access.',
     who: 'Anyone who can read staff (some tabs need more access)',
+    needs: 'staff.read',
     steps: [
       {
         text: 'Open Staff and tap a card, or in List view double-click a row. The card at the top has their status (click it to change it), job title, any badge such as No new clients, and the services they offer. The row under it has their locations, gender, time at the clinic, experience, app account, and first and last session. Edit details changes their name, job title, dates and booking.',
@@ -380,6 +390,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Summary at the top of Overview says what’s on a profile in a few short sentences, so you don’t have to open every tab. The app writes it from what’s on the profile each time you open it. No AI is used, and nothing is sent anywhere.',
     who: 'Anyone who can read clients or staff',
+    needs: ['clients.read', 'staff.read'],
     steps: [
       {
         text: 'Open a client’s profile. The Summary says who they are, their usual week, how this week compares with the hours agreed, what’s coming up, what needs a look, what to keep in mind, and the latest note.',
@@ -406,6 +417,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Wherever you see a client’s or therapist’s name, a small button beside it (a square with an arrow) opens their profile in a new browser tab. The page you were on stays as it was, so you don’t lose your place or type the name again.',
     who: 'Anyone who can read clients or staff',
+    needs: ['clients.read', 'staff.read'],
     steps: [
       {
         text: 'On a calendar, click a session. In Appointment details, click the button beside the client’s name, or the one beside the therapist’s name under Staff.',
@@ -431,6 +443,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Booking works better the more it knows about a therapist. The Staff table shows their availability and weekly hours goal, or “Not set”, and how much is missing for each person. Open someone’s profile and Overview lists what’s missing; click an item to go straight to where it’s filled in.',
     who: 'Anyone who can read staff. Filling things in needs “Edit staff”.',
+    needs: 'staff.read',
     steps: [
       {
         text: 'Open Staff and switch to List. Missing info shows how many things are missing for each person, and which. Point at it to see them all. Click the column title to put the people with the most missing first. In Cards, each card says how many are missing.',
@@ -470,6 +483,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a therapist is leaving, enter their last day once. The app stops new clients being booked for them right away, and the day after their last day it sets them to inactive, turns their app account off and tells owners and admins.',
     who: 'Admins and owners (anyone who can edit staff)',
+    needs: 'staff.edit',
     steps: [
       {
         text: 'Open the therapist’s profile (Staff, then their name) and click Edit details. Enter the Last day. If their booking is Open, the Booking field says it will change to No new clients. Click Save.',
@@ -518,6 +532,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Clients tab on a therapist’s profile shows who would need someone else if they left, and who they only covered. When a therapist is leaving, hand their clients to others from a day you pick. If a therapist has left and nobody took over a client who has only them, the client’s Overview says so until you choose someone.',
     who: 'Scheduling team, admins and owners (schedule planning access)',
+    needs: 'schedule.plan',
     prereqs: [{ guide: 'standing-sessions', text: 'Clients’ recurring sessions are entered: they’re what makes a client regular for a therapist.' }],
     steps: [
       {
@@ -580,6 +595,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Every list sorts by any of its columns and filters on any of them: Clients, Appointments, Weekly recurring sessions, Staff, Services, Notes, the audit log and a location’s rooms.',
     who: 'Everyone, on the pages they can open',
+    needs: 'everyone',
     steps: [
       {
         text: 'Click a column’s name to sort by it. An arrow shows which way; click again to turn it around. On Clients, the tabs above the table also narrow the list: Active, New, On hold, Stopped service, Archived and All.',
@@ -616,6 +632,7 @@ export const GUIDES: Guide[] = [
     title: 'Fill in a new client',
     summary: 'A client added in Clockify appears here with the status New, so you can see whose details still need filling in.',
     who: 'Admins and owners (anyone who can edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open Clients. New clients carry a green New badge in the Status column. To see only them, click the New tab above the table.',
@@ -640,6 +657,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a family tells you their last day, enter it once. The day after it, the app sets the client to Stopped service and tells owners and admins.',
     who: 'Admins and owners (anyone who can edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open Clients and click the client (or open their profile). Under Status, pick the date in Last day and click Save. On the profile, click the pencil beside Last day in the top card.',
@@ -673,6 +691,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Enter the date of birth once, from the registration form. The app works out the age from it and keeps it right, so nobody has to update it after a birthday.',
     who: 'Admins and owners (anyone who can edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open the client’s profile. Date of birth is in the top card, with their age today beside it. On a phone it’s on the Details tab, and it’s also in the pane on the Clients page.',
@@ -701,6 +720,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The day a client starts service. Their recurring sessions start from it, and the sessions made ahead every week never come before it.',
     who: 'Admins and owners (anyone who can edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open the client’s profile and click the pencil beside Start date in the top card (or use Start date above Last day in the Clients page pane). Pick the day and click Save.',
@@ -722,6 +742,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Staff show with the name Clockify gives them (often a first name or a short name). Add their full name on the profile: it heads the profile and shows under the Clockify name on the Staff page.',
     who: 'Owners, admins and anyone who can edit staff',
+    needs: 'staff.edit',
     steps: [
       { text: 'On Staff (Cards is the default view; switch to List in the toolbar for the table), click the staff member’s card to open their profile (or double-click their row in List view), then click Edit details.' },
       { text: 'Type their full name in Full name and click Save. The Clockify name stays as it is: it can only be changed in Clockify.' },
@@ -739,6 +760,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Users page lists everyone who can sign in. Add someone, pick a role, and they choose their own password with a link. Then connect therapists to their staff profile so they see their own sessions.',
     who: 'Owners and admins (Manage accounts and access)',
+    needs: 'users.manage',
     steps: [
       {
         text: 'Open Settings in the sidebar, choose Organization, then Users, and click Add user. Type their name and email, and pick a role. The box under the role lists what it can do. Click Add user.',
@@ -777,6 +799,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Admin (no billing) role can run the office like an Admin, but never sees a rate, a session amount, a price group, or whether a session is billable.',
     who: 'Owners and admins (Manage accounts and access)',
+    needs: 'users.manage',
     steps: [
       {
         text: 'Open Settings, Organization, Users and click Add user. Type their name and email, and pick Admin (no billing) as the role. For someone who already has an account, click their name and change the role instead.',
@@ -806,6 +829,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Claude can book, change and cancel sessions, sort out the sessions of a therapist who is away, edit clients and the services they take, and plan recurring sessions, weekly goals, when a client can come, therapists’ hours, services and time off. It can look at everything else, including dollar values, Settings and the audit log, but not change it. It works as its own account, so you choose what it can do and the audit log shows what it did. It can’t delete anything.',
     who: 'Owners (with access to the app’s server)',
+    needs: 'users.manage',
     prereqs: [
       { text: 'Check that your agreement with the AI provider covers client health information. Claude can read client names, dates of birth, sessions, notes and parents’ contact details.' },
       { text: 'Make the assistant’s account and key on the server. The key is shown once. Never paste it into a chat or an email.' },
@@ -851,6 +875,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Keep a staff member’s email on their profile without inviting them yet. When you’re ready, Invite now sends the invite to that address, and the account it makes is linked to them.',
     who: 'Owners and admins (Manage users)',
+    needs: 'users.manage',
     steps: [
       {
         text: 'On Staff, click the staff member. In the Access section, click Add email.',
@@ -879,6 +904,7 @@ export const GUIDES: Guide[] = [
     title: 'See a therapist’s or client’s usual week on their profile',
     summary: 'See one person’s recurring sessions as a list or as a week calendar, without leaving their profile.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [{ guide: 'standing-sessions', text: 'Their recurring sessions are entered: those are what show here.' }],
     steps: [
       {
@@ -908,6 +934,7 @@ export const GUIDES: Guide[] = [
     summary:
       'See every client’s regular weekly sessions in one table, find the ones that need attention, and add, change, end or remove them, one at a time or several at once.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     steps: [
       {
         text: 'Open Weekly recurring sessions in the sidebar. Current shows the sessions still running, To check the ones with a warning, Ended those whose Until date has passed. Narrow the list with Search, Filter and Group by.',
@@ -958,6 +985,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Recommend looks at this week’s draft and works out up to three ways to fix it. The recurring sessions you agreed with families and therapists come first. Then sessions with a problem, such as a therapist on time off, and clients short of their weekly goal. You see every change first, and one click undoes it.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { guide: 'standing-sessions', text: 'Recurring sessions, on each client’s Agreed schedule tab. They’re what the week should have, so they’re added first and stay where they are.' },
       { text: 'Therapists’ weekly hours and the services they offer, on their profiles. Without them a therapist is never suggested.' },
@@ -1004,6 +1032,7 @@ export const GUIDES: Guide[] = [
     summary:
       'You don’t have to finish the whole week before anything goes to Clockify. Look over one therapist or one client, publish only their sessions, then go on to the next. Everyone else stays in the draft.',
     who: 'Scheduling team, admins and owners (Plan schedules; publishing also needs Publish weeks to Clockify)',
+    needs: 'schedule.plan',
     prereqs: [{ text: 'Recurring sessions, on each client’s Agreed schedule tab: a draft is usually built from them.' }],
     steps: [
       {
@@ -1040,6 +1069,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Schedule tab on a client’s or therapist’s profile can show their sessions in the week’s draft together with what is already booked, so you can plan one person’s week without leaving their profile.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     steps: [
       {
         text: 'Open the profile, go to the Schedule tab and switch on Draft. Pick the week with the arrows. Draft sessions have a dashed blue outline, and a red one if there is something to check. The Draft week bar counts this person’s draft sessions.',
@@ -1069,6 +1099,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Every Sunday the app creates the coming weeks’ sessions in Clockify from each client’s recurring sessions, five weeks ahead by default. When a cancellation, a day off or a note arrives by email, change that session straight away: there is nothing to remember until the week is planned.',
     who: 'Owners and admins switch it on; the scheduling team works with the sessions it makes',
+    needs: 'schedule.plan',
     prereqs: [
       { guide: 'standing-sessions', text: 'Check the recurring sessions first: the job copies them into Clockify exactly as they are.' },
       { guide: 'client-start-date', text: 'Give new clients a start date, so nothing is made for them before they begin.' },
@@ -1115,6 +1146,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Overview of every client and therapist lists their coming appointments that have a problem, such as time off, a double booking or a closed day. Open one, fix it, and it leaves the list. Owners and admins choose which checks give a warning.',
     who: 'Scheduling team, admins and owners',
+    needs: 'schedule.plan',
     steps: [
       {
         text: 'Open a client or a staff profile. On Overview, Upcoming appointment warnings lists the appointments to check, soonest first, with the reason in red.',
@@ -1152,6 +1184,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Sessions made ahead from a recurring session belong together. When you change or delete one, the app asks how far the change goes: this event, this and following events (which also changes the recurring session), all events, or the ones you tick.',
     who: 'Scheduling team, admins and owners (Plan schedules and edit appointments)',
+    needs: 'schedule.plan',
     prereqs: [{ guide: 'make-sessions-ahead', text: 'This applies to sessions the weekly job made from recurring sessions.' }],
     steps: [
       {
@@ -1188,6 +1221,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Appointments shows the hours of the sessions you picked, split into billable and non-billable, and what they come to. When other people can see your screen, one button hides every dollar value in the app.',
     who: 'Totals: everyone who sees sessions. Amounts and the hide button: people who can see dollar values',
+    needs: ['appointments.read', 'appointments.read_own'],
     steps: [
       {
         text: 'Open Appointments and pick the dates, for example Last week. The line above the sessions shows the Total, Billable and Non-billable hours and the Amount. It counts every session that matches, not just the ones on this page.',
@@ -1221,6 +1255,7 @@ export const GUIDES: Guide[] = [
     summary:
       'VitalHIS works out what each session costs from its own copy of the prices. The Amounts check compares that with Clockify, week by week, and says why a session differs. When several weeks in a row match, VitalHIS is ready to take over the amounts.',
     who: 'People who can see dollar values and everyone’s sessions',
+    needs: 'billing.read',
     prereqs: [{ text: 'Every client needs a price group, on the Billing tab of their profile. Services shows how many have none, and can assign them for you.' }],
     steps: [
       {
@@ -1256,6 +1291,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Therapists open Calendar and see only their own sessions: who, when, where, and what comes next. There is nothing to filter or look up first.',
     who: 'Therapists (accounts that see only their own sessions)',
+    needs: ['appointments.read_own', 'users.manage'],
     prereqs: [{ text: 'Your account must be linked to your name in Clockify. An owner or admin does this on your staff profile.' }],
     steps: [
       {
@@ -1273,6 +1309,10 @@ export const GUIDES: Guide[] = [
       {
         text: 'Pick Day, Week, Month or Agenda at the top right. Agenda is a plain list of the month. The app remembers your choice. The arrows and Today move through the dates.',
         shot: { src: 'my-calendar-agenda.png', caption: 'Agenda: the month as a list.' },
+      },
+      {
+        text: 'For the sessions you have every week, open Weekly recurring sessions in the sidebar. Calendar shows them as a usual week, with no dates; List shows them day by day. You can look but not change them: ask the scheduling team. My calendar shows the same when you change Booked sessions to Recurring sessions.',
+        shot: { src: 'my-recurring.png', caption: 'A therapist’s usual week.' },
       },
     ],
     situations: [
@@ -1292,6 +1332,7 @@ export const GUIDES: Guide[] = [
     summary:
       'A weekly session is a recurring session: the app books it for the coming weeks and keeps adding more. Its sessions show a repeat symbol after the client’s name. When you edit or delete one, the app asks whether it’s for this event, this and following events, all events, or the appointments you select, and checks the sessions it reaches before you save.',
     who: 'Scheduling team, admins and owners (Plan schedules, with the right to book, edit or delete sessions)',
+    needs: 'schedule.plan',
     prereqs: [{ guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for the later weeks to be booked by themselves.' }],
     steps: [
       {
@@ -1360,6 +1401,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Scheduled jobs lists the work the app does on its own: making sessions ahead, bringing in Clockify, and acting on last days. Each can be switched off, given another time, or run now.',
     who: 'Owners and admins',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Open Settings, then Organization → Scheduled jobs. Each job says what it does, when it runs, when it runs next and how its last run went. Recent runs lists the last ten.',
@@ -1384,6 +1426,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Plan a camp or multi-day program (its days, therapists and clients) in one place, then book therapist hours and regular client sessions in Clockify. For a group that repeats every week, see Run a group every week.',
     who: 'Scheduling team, admins and owners (Plan schedules); therapists see their own days',
+    needs: 'schedule.plan',
     prereqs: [
       { text: 'The program’s shared project, service and tag must already exist in Clockify.' },
     ],
@@ -1437,6 +1480,7 @@ export const GUIDES: Guide[] = [
     summary:
       'For a group that keeps going, such as a school skills group every Monday. Set its day, time and lead therapist once and add the clients who come. The app makes each week’s date with the same therapist and clients, and books it.',
     who: 'Scheduling team, admins and owners (Plan schedules). Deleting sessions that are already booked needs an owner or admin.',
+    needs: 'schedule.plan',
     prereqs: [
       { text: 'The group’s shared project, service and tag must already exist in Clockify.' },
       { guide: 'make-sessions-ahead', text: 'Make sessions ahead must be switched on for new dates to be added by themselves. While it’s off, the group has an Add coming dates button.' },
@@ -1490,6 +1534,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When the family says yes, accept the proposed schedule with a start date. The app checks every session again for that date, then makes the client’s recurring sessions in one step.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { guide: 'propose-schedule', text: 'The schedule must be marked as proposed: you can only accept a proposal that has been offered to the family.' },
     ],
@@ -1521,6 +1566,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Offer the family the schedule you built, hold the therapists’ times while they decide, record what they said, and make a new version when they ask for changes. Every version stays, with its reply.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { guide: 'recommend-schedule', text: 'Start a proposal and fill it with sessions: a therapist on every session, and a draft schedule to offer.' },
     ],
@@ -1566,6 +1612,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Start a proposal on a new client’s profile and let the app build a weekly schedule from their goals and the times they can come, checking every slot like the Slot Finder. Then change any session, with the checks re-run each time.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { guide: 'client-availability', text: 'Set when the client can come: Recommend only places sessions inside those times.' },
       { text: 'Set the client’s weekly goals on the Agreed schedule tab: they say how many hours of each service to place.' },
@@ -1607,6 +1654,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Record the weekly times a family says the client can come, where (clinic, in-home…), and the therapists they prefer. Booking, recurring sessions, drafts and the Slot Finder then warn on a session outside those times.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     steps: [
       {
         text: 'Open the client’s profile and go to the Agreed schedule tab. Each weekly goal shows its session shape, for example “6 h a week · 2 h sessions (3 a week)”, or “any length” when no length is set. Then open the Availability tab and, under Client availability, click Add.',
@@ -1660,6 +1708,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a therapist works at more than one location (for example Mississauga and Brampton), the clinic sets how many minutes they need to travel between them. A session at another location, closer than that to their nearest session, is flagged everywhere sessions are planned.',
     who: 'Admins and owners (the setting); the scheduling team (the warnings)',
+    needs: ['schedule.plan', 'settings.access'],
     prereqs: [{ text: 'Add the therapist’s hours for each location on their staff profile, in the Availability tab: one card per location.' }],
     steps: [
       { text: 'Open Settings, Scheduling rules. Under Travel time between locations, set the minutes (45 by default). Set 0 to turn the warning off.' },
@@ -1683,6 +1732,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The Slot Finder checks every active therapist against a day, time and service (and, if you pick one, a client), then lists who fits, who almost fits and why, and who can’t. Book or add to a draft from the result.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: the Slot Finder only suggests people who work then and offer the service.' },
     ],
@@ -1729,6 +1779,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a therapist calls in sick, Sick-day cover lists each of their sessions that day with who could take it, and who else is off. For sessions marked “Therapist time off” you can decide right there; for the others you make the change yourself.',
     who: 'Scheduling team, admins and owners (Plan schedules)',
+    needs: 'schedule.plan',
     prereqs: [
       { text: 'Therapists’ weekly hours and the services they offer are set on their staff profiles: only people who work then and offer the service are suggested.' },
     ],
@@ -1778,6 +1829,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a therapist is off, their sessions stay on the calendar marked “Therapist time off”. For each one you record what the family wants: another therapist covers it, it moves to another day, or no cover. You can also record that the clinic cancelled it. The tile then shows who has it, and changes by itself if the cover changes.',
     who: 'Scheduling team, admins and owners (anyone who can edit and book appointments)',
+    needs: 'appointments.edit',
     prereqs: [
       { text: 'Clockify’s Session Status field has the option “Therapist time off”. Without it, sessions can’t be marked.' },
       { guide: 'time-off-requests', text: 'The time off is entered and ready to approve.' },
@@ -1835,6 +1887,7 @@ export const GUIDES: Guide[] = [
     summary:
       'A family sometimes pauses only one service (“ABA is on hold until January, no speech or OT”). Pause or end each service on its own, so the others carry on. A paused service is left out of new drafts, and a reminder is raised before its return date (a week, unless changed in Settings) so you can confirm with the family before resuming.',
     who: 'Scheduling team, admins and owners (edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open the client’s profile, go to the Agreed schedule tab and find the Services list. Under the service, click Pause. Pick the day they expect to restart (you can leave it empty if nobody knows yet). If sessions are still booked or drafted until then, the pop-up lists them and asks what should happen: cancel them for the client, delete them, or keep them. Then click Pause.',
@@ -1878,6 +1931,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The clinic doesn’t book a male therapist with a female client. With the rule on, the app greys those therapists out when booking, leaves them out of the Slot Finder and proposals, and flags any session that already breaks it. It only works for people whose gender is set on their profile.',
     who: 'Scheduling team; admins and owners set the rule',
+    needs: ['schedule.plan', 'settings.access'],
     steps: [
       {
         text: 'Open Settings, Scheduling rules and find No male therapists for female clients. It’s on from the start. Under the switch you see how many sessions ahead break the rule, and how many people have no gender set. Click Show them to open that list.',
@@ -1917,6 +1971,7 @@ export const GUIDES: Guide[] = [
     summary:
       'In a group program the clients are often booked under one shared account, and the therapist who runs it is booked separately. Put that account on the Group program accounts list and any number of clients can be booked under it at the same time without a double-booking warning.',
     who: 'Owners and admins for the list; the scheduling team for the sessions',
+    needs: ['schedule.plan', 'settings.access'],
     steps: [
       {
         text: 'Go to Settings → Configuration → Scheduling rules and find Group program accounts. Under Add an account, pick the shared account from the staff list. It’s saved straight away, for everyone.',
@@ -1946,6 +2001,7 @@ export const GUIDES: Guide[] = [
     summary:
       'A dyad is one therapist with two clients at the same time in a service that allows dyads (such as ABA Direct). Say on each client’s profile whether they can, and who said no. The app then stops calling a dyad double-booked, warns when someone who said no is paired, and suggests dyads on a sick day.',
     who: 'Scheduling team, admins and owners (edit clients, edit services)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Check which services allow dyads on the Services page. Click a service to open its details pane and toggle Can be a dyad. ABA Direct - Clinic and ABA Direct - In home are on by default; speech, OT, supervision and group programs stay one-on-one.',
@@ -1983,6 +2039,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Give notice before a change reminds you to tell the family. On each service you can list the client’s therapists and switch on Only them, which rules everyone else out for that service: sick-day cover suggests nobody else.',
     who: 'Scheduling team, admins and owners (edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open the client’s profile and go to the Preferences tab. Under Flags, switch on Give notice before a change if the family wants to hear first. Nothing is saved yet: the card says “Not saved yet”.',
@@ -2014,6 +2071,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Link brothers and sisters so they are picked up at the same time, and say whether a client’s OT and speech stack with other sessions or take a day apart from ABA. Siblings can have any services before the pick-up, and arrive at different times, so nobody waits. The app warns; it never moves or blocks a session.',
     who: 'Scheduling team, admins and owners (edit clients)',
+    needs: 'clients.edit',
     steps: [
       {
         text: 'Open the client’s profile and go to the Preferences tab. Under Flags, pick Session days if the family has asked: Stack on the same day, or OT and speech one day, ABA another. Under Siblings, link a brother or sister. Click Save (or Cancel to undo); once saved, the link shows on both profiles.',
@@ -2052,6 +2110,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Therapists ask for days (or part of a day) away on the Time off page. The scheduling team approves or declines each request; approved time off shows on the calendars and warns when booking.',
     who: 'Therapists ask · Scheduling team, admins and owners approve',
+    needs: ['time_off.request', 'time_off.approve'],
     steps: [
       {
         text: 'Therapist: open Time off in the sidebar (on the My time off tab if you see tabs). In My time off, click Request time off.',
@@ -2094,6 +2153,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When a therapist asks for time off by email or in person, enter it on their profile with the day they asked. It waits while you check with the owner, shows on the calendars as requested, and you approve or decline it when you hear back.',
     who: 'Scheduling team, admins and owners',
+    needs: 'time_off.approve',
     steps: [
       {
         text: 'Open the therapist’s profile (Staff, then their name) and the Time off tab. In Now and upcoming, click Add time off.',
@@ -2140,6 +2200,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Settings holds everything owners and admins set up for the clinic, in two areas: Organization (users, roles, sign-in security, the audit log and scheduled jobs) and Configuration (scheduling rules, holidays, notifications, Clockify names and Ask VitalHIS). Each area has its own menu beside the page.',
     who: 'Owners and admins only',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Click Settings at the foot of the sidebar and pick an area: Organization or Configuration.',
@@ -2172,6 +2233,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The app signs people out when nobody has used it for a while, so client information doesn’t stay on an empty desk. It starts at 15 minutes. Owners and admins can make it longer for the whole clinic, or turn it off while setting the app up.',
     who: 'Owners and admins',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Open Settings, choose Organization, then Sign-in security. Pick a time under Time without activity. It is saved right away, for everyone.',
@@ -2203,6 +2265,7 @@ export const GUIDES: Guide[] = [
     summary:
       'The clinic asks for two weeks’ notice for time off and new hours. The number of days is a clinic setting: requests sent later are marked “Short notice”, and new hours can’t start sooner.',
     who: 'Owners and admins',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Open Settings in the sidebar and choose Configuration. Scheduling rules opens first.',
@@ -2226,6 +2289,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Settings → Holidays keeps one list of closed days for the whole clinic or one location, all day or part of it. Nothing can be booked, moved or published during a holiday, new drafts and Slot Finder skip it, and the calendar shows it. Sessions already booked are never changed automatically.',
     who: 'Owners and admins',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Open Settings in the sidebar, choose Configuration, then Holidays. You see the list of upcoming and past holidays, with how many sessions are still booked on each upcoming one.',
@@ -2263,6 +2327,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Each appointment has a Session type. Recurring is the client’s regular weekly session, One-time is just that day, and Coverage is a therapist standing in for someone else. From it the app knows which clients need a new therapist when someone leaves, and doesn’t repeat one-offs the next week.',
     who: 'Scheduling team, admins and owners (anyone who can book or edit appointments)',
+    needs: ['appointments.create', 'appointments.edit'],
     steps: [
       {
         text: 'Booking a session just for that day? Leave Session type on One-time. If there’s a reason, such as a time change that week, add it as a note on the appointment afterwards.',
@@ -2300,6 +2365,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Use Session Status to record when a session didn’t happen, won’t happen or still needs confirming. Nobody needs to mark each session completed—only mark the exceptions.',
     who: 'Owners, admins and schedulers (anyone who can edit appointments)',
+    needs: 'appointments.edit',
     steps: [
       {
         text: 'Open Appointments (or click a session on the calendar), click the row to open its details, and click Edit. Pick the Status (such as No Show, a cancellation option, or To Be Confirmed) and click Save changes.',
@@ -2346,6 +2412,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When the cancellation policy is on, picking a Session Status in this app also sets whether the session is billed and switches to the matching cancellation fee service when needed. It is off by default, and changes made in Clockify never trigger it.',
     who: 'Owners and admins for the settings; owners, admins and schedulers for picking a status',
+    needs: ['appointments.edit', 'settings.access'],
     prereqs: [{ text: 'Know how to set a session’s status in Appointments or on the calendar.', guide: 'session-status' }],
     steps: [
       {
@@ -2402,6 +2469,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Clockify can’t say which service is the therapist assistant’s, which sessions were cancelled, or where a session is. The app reads these from service, tag and Session Status names, using rules the clinic sets in Settings.',
     who: 'Owners and admins',
+    needs: 'settings.access',
     steps: [
       {
         text: 'Open Settings in the sidebar, choose Configuration, then Clockify names. Each box shows what the app looks for today.',
@@ -2442,6 +2510,7 @@ export const GUIDES: Guide[] = [
     summary:
       'List the services a therapist offers, and from when until when. In home, in clinic and online are separate services, so this is also where you say how they work. Sessions never change the list: the app asks you instead.',
     who: 'Admins and owners (anyone who can edit staff)',
+    needs: 'staff.edit',
     steps: [
       {
         text: 'Open the therapist’s profile (Staff, then their name) and click the Services tab. Under each service you can see how many sessions it has and when the last one was. Click its regular clients to see who they are.',
@@ -2485,6 +2554,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Enter when a therapist can work and where, including someone who works at more than one location. If sessions still to come would fall outside the new hours, the app lists them first. You can always save.',
     who: 'Admins and owners (anyone who can edit staff)',
+    needs: 'staff.edit',
     steps: [
       {
         text: 'Open the therapist’s profile (Staff, then their name) and click the Availability tab. If the hours start later, click New schedule and give it a start date. If there are no hours yet, click Add hours.',
@@ -2526,6 +2596,7 @@ export const GUIDES: Guide[] = [
     summary:
       'When your availability changes (a new term, school, a second job), send your new weekly hours from a date. They wait for the scheduling team and only count once approved.',
     who: 'Therapists (accounts linked to their name)',
+    needs: 'time_off.request',
     prereqs: [
       { guide: 'notice-rule', text: 'The clinic’s notice days decide the earliest start date you can pick.' },
     ],
@@ -2570,6 +2641,7 @@ export const GUIDES: Guide[] = [
     summary:
       'New hours from therapists wait on the Time off page (and on their profile’s Availability tab). Approving replaces their hours from the first day; you can also lock hours so they can’t be changed for a while.',
     who: 'Scheduling team, admins and owners',
+    needs: 'time_off.approve',
     prereqs: [
       { guide: 'send-new-hours', text: 'A therapist has to send their new hours first: there is nothing to approve until they do.' },
     ],
@@ -2607,6 +2679,7 @@ export const GUIDES: Guide[] = [
     summary:
       'On a computer, a bar sits across the top of the screen. It shows where you are, lets you jump to any page, switch between light and dark, check notifications and open your account menu.',
     who: 'Everyone',
+    needs: 'everyone',
     steps: [
       {
         text: 'Look at the left of the bar to see where you are, such as VitalHIS > Staff or Calendar > Staff view. Click VitalHIS (or a parent name like Calendar or Settings) to go back.',
@@ -2639,6 +2712,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Type a question in your own words and get an answer from the app: clients and what’s missing on their profile, staff, sessions, recurring sessions, time off, locations, who is free, how to do something, or what to update when something happens. It reads the pages your role can open and nothing else, and it can’t change anything.',
     who: 'Everyone, once an owner or admin turns it on',
+    needs: 'ai_chat.use',
     steps: [
       {
         text: 'Owners and admins: open Settings in the sidebar, choose Configuration, then Ask VitalHIS, and turn on Let staff ask questions. Do this only once the clinic has a signed health-privacy agreement with the AI provider named there.',
@@ -2685,7 +2759,8 @@ export const GUIDES: Guide[] = [
     title: 'Know what to update in each situation',
     summary:
       'Scheduling procedures is a tree of everything that can happen: a therapist is away, a family cancels, a client starts. Pick what happened, follow the branch, and it says what to update on the therapist’s profile, the client’s profile and the schedule, in order.',
-    who: 'Everyone',
+    who: 'The admin team (Scheduling procedures on Roles & access)',
+    needs: 'procedures.read',
     steps: [
       {
         text: 'Open Scheduling procedures in the sidebar and click what happened. Below the tree are the rules for every situation, what each warning means, and a weekly check.',
@@ -2712,6 +2787,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Message anyone in the clinic one to one or in a group, reply, react, mention people, and share an appointment, client or staff member right in the conversation.',
     who: 'Everyone',
+    needs: 'chat.use',
     steps: [
       {
         text: 'Open Team chat in the sidebar. Your chats are on the left, with a search box at the top and a bell button to turn phone alerts on or off. On a phone, tapping a chat fills the screen; use the back arrow at the top left to return to the list.',
@@ -2780,6 +2856,7 @@ export const GUIDES: Guide[] = [
     summary:
       'Every page works on a phone, with the same information and the same buttons as on a computer. Wide tables turn into cards, and the calendar shows one day at a time.',
     who: 'Everyone',
+    needs: 'everyone',
     steps: [
       {
         text: 'Open VitalHIS in your phone’s browser and sign in as usual. Tap the three lines at the top left for the menu. Your account and Sign out are at the bottom of it.',

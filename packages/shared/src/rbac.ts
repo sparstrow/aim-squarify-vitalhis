@@ -174,7 +174,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     hint: 'The AI chat. It reads every page this role can open and nothing else: no dollar values without “See dollar values”. What it reads goes to the AI provider.',
   },
   'procedures.read': { group: 'help', label: 'Scheduling procedures', hint: 'What to update in each scheduling situation. For the admin team.' },
-  'knowledge.read': { group: 'help', label: 'Knowledge center', hint: 'Step-by-step guides to the app, with pictures.' },
+  'knowledge.read': { group: 'help', label: 'Knowledge center', hint: 'Step-by-step guides with pictures, only for what this role can use.' },
   'chat.use': { group: 'chat', label: 'Use Team chat', hint: 'Message anyone in the clinic and take part in groups.' },
   'chat.create_groups': { group: 'chat', label: 'Create groups', hint: 'Start a new group. Its admins choose who is in it.' },
   'chat.read_all': { group: 'chat', label: 'Read every chat', hint: 'Reads chats they aren’t in, without posting. Only Owners, and each time is in the audit log.' },
@@ -219,7 +219,7 @@ export function permissionDependents(permission: Permission): Permission[] {
 /** Everyone who works here can chat and start groups. */
 const CHAT: readonly Permission[] = ['chat.use', 'chat.create_groups'];
 
-/** The admin team's instructions: not for therapists. */
+/** The admin team's instructions. Therapists get the Knowledge center only: it lists the guides for what they can open. */
 const GUIDES: readonly Permission[] = ['procedures.read', 'knowledge.read'];
 
 const SCHEDULER: readonly Permission[] = [
@@ -271,7 +271,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use', ...GUIDES, ...CHAT],
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...GUIDES, ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
-  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', ...CHAT],
+  staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', 'knowledge.read', ...CHAT],
   // Works on sessions, clients, schedules and therapists' hours; only looks at the rest. No delete: sessions are cancelled by status.
   assistant: normalizePermissions([
     'appointments.read', 'appointments.create', 'appointments.edit', 'clients.read', 'clients.edit', 'services.read', 'staff.read', 'staff.hours', 'staff.scheduling', 'locations.read',

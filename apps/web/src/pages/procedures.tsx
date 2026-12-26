@@ -3,6 +3,7 @@ import { Link, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Sparkles, UserCog, Users, type LucideIcon } from 'lucide-react';
 import {
   GUIDES,
+  canUseGuide,
   PROCEDURE_GROUPS,
   PROCEDURE_RULES,
   PROCEDURE_WARNINGS,
@@ -15,7 +16,7 @@ import {
 import { HelpTarget } from '@/components/help/help-target';
 import { PROCEDURES_HELP } from '@/components/procedures/help';
 import { EmptyState, NoAccess, PageHeader } from '@/components/states';
-import { useCan } from '@/lib/session';
+import { useCan, useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -198,8 +199,9 @@ function Overview() {
 
 function Situation({ p }: { p: Procedure }) {
   const canGuides = useCan('knowledge.read');
+  const permissions = useSession().data?.user.permissions ?? [];
   const group = PROCEDURE_GROUPS.find((g) => g.procedures.includes(p))!;
-  const guides = p.guides.flatMap((id) => GUIDES.find((g) => g.id === id) ?? []);
+  const guides = p.guides.flatMap((id) => GUIDES.find((g) => g.id === id && canUseGuide(g, permissions)) ?? []);
   return (
     <article className="space-y-5" aria-labelledby="situation-title">
       <Button asChild variant="outline" size="sm">
