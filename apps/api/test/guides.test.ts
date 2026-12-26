@@ -14,8 +14,8 @@ describe('Knowledge center guides', () => {
     expect(seen('owner')).toHaveLength(GUIDES.length);
     const scheduler = seen('scheduler');
     expect(scheduler).toEqual(expect.arrayContaining(['recommend-draft', 'sick-day-cover', 'scheduling-procedures', 'approve-new-hours', 'client-new']));
-    for (const id of ['find-settings', 'users', 'amounts-check', 'export-excel', 'therapist-hours']) expect(scheduler).not.toContain(id);
-    expect(seen('accountant')).toContain('amounts-check');
+    for (const id of ['invoices', 'find-settings', 'users', 'amounts-check', 'export-excel', 'therapist-hours']) expect(scheduler).not.toContain(id);
+    expect(seen('accountant')).toEqual(expect.arrayContaining(['amounts-check', 'invoices']));
     expect(seen('admin_no_billing')).not.toContain('amounts-check');
   });
 
