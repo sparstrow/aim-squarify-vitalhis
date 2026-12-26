@@ -1100,7 +1100,7 @@ export const CONNECTOR_TOOLS: readonly ConnectorTool[] = [
       serviceId: id.optional().describe('The service’s id in client_schedule (not the one from get_booking_options)'),
       unit: z.enum(GOAL_UNITS).optional(),
       amount: z.number().positive().optional().describe('A week: hours in quarter hours up to 80, or whole sessions up to 40'),
-      sessionMinutes: z.number().int().min(5).max(720).nullable().optional().describe('The agreed length of each session; null = flexible'),
+      sessionMinutes: z.number().int().min(5).max(720).multipleOf(5).nullable().optional().describe('The agreed length of each session, in whole 5 minutes; null = flexible'),
       startsOn: day.optional(),
       endsOn: day.nullable().optional().describe('null = ongoing'),
       note: z.string().trim().max(200).nullable().optional(),

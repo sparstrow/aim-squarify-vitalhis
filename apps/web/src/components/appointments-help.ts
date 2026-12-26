@@ -122,7 +122,7 @@ export const APPOINTMENTS_HELP = {
   },
   duration: {
     title: 'Start, end and duration',
-    body: 'These move together. Changing the start keeps the duration and moves the end; changing the end or the duration updates the other. An end at or before the start means the next day.',
+    body: 'These move together. Type the duration in hours and minutes and the end moves; change the start and the duration stays; change the end and the duration follows. An end at or before the start means the next day.',
   },
   detailsBilling: {
     title: 'Billing',

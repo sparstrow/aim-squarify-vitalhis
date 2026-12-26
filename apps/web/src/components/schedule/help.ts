@@ -116,6 +116,10 @@ export const SCHEDULE_HELP = {
     body: 'These sessions were cancelled for the client on days they won’t be away any more. Ticked ones are booked again as they were, billing included.',
     note: 'Check first that the therapist is still free: somebody else may have been given the time.',
   },
+  sessionLength: {
+    title: 'Start, end and length',
+    body: 'These move together. Type the length in hours and minutes and the end moves; change the start and the length stays; change the end and the length follows. Times go in steps of 5 minutes, up to 12 hours, and the session must end by midnight.',
+  },
   sessionShape: {
     title: 'Session shape',
     body: 'How the weekly goal is split into sessions, from the goal’s session length: 6 h a week of 2 h sessions is 3 sessions. With no length set, any length is fine, and Recommend schedule picks one.',

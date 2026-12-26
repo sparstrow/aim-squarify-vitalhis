@@ -21,8 +21,8 @@ import { travelGapSchema } from './travel.ts';
 export const GOAL_UNITS = ['hours', 'sessions'] as const;
 export type GoalUnit = (typeof GOAL_UNITS)[number];
 export const GOAL_NOTE_MAX = 200;
-/** Session lengths offered in the form (minutes). */
-export const GOAL_SESSION_LENGTHS = [30, 45, 60, 90, 120, 150, 180, 240] as const;
+/** How long a planned session can be, typed in hours and minutes: weekly goals, recurring and draft sessions. */
+const plannedMinutes = z.number().int().min(5, 'At least 5 minutes').max(720, 'At most 12 hours').multipleOf(5, 'Use whole 5 minutes');
 
 const isoDate = z.iso.date();
 
@@ -48,7 +48,7 @@ export const clientGoalInputSchema = z
     serviceId: z.string().uuid(),
     unit: z.enum(GOAL_UNITS),
     amount: z.number().positive(),
-    sessionMinutes: z.number().int().min(5).max(720).nullable(),
+    sessionMinutes: plannedMinutes.nullable(),
     startsOn: isoDate,
     endsOn: isoDate.nullable(),
     note: z
@@ -393,7 +393,7 @@ export const standingSessionInputSchema = z
     staffId: z.string().uuid(),
     weekday: z.number().int().min(1).max(7),
     start: startTime,
-    minutes: z.number().int().min(5).max(720).multipleOf(5),
+    minutes: plannedMinutes,
     location: placeText,
     room: placeText,
     startsOn: isoDate,
@@ -765,7 +765,7 @@ const draftFields = {
   staffId: z.string().uuid(),
   date: isoDate,
   start: startTime,
-  minutes: z.number().int().min(5).max(720).multipleOf(5),
+  minutes: plannedMinutes,
   location: placeText,
   room: placeText,
 };
