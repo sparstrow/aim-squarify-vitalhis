@@ -30,6 +30,9 @@ The **Services** page (`/services`) has two parts.
 
 States: loading, no services yet, error with retry, no matches, and no access.
 
+## Dated prices
+Each sync also remembers when a price changed (`service_prices`), so earlier sessions keep their old price in the [Amounts check](../amounts-check/README.md). A service's details show since when, and what it was before.
+
 ## How a client's Clockify rates are matched
 On each sync, each client's active task rates are compared with each template's. Only services both of them price are compared. Extra tasks, such as the old "Cancellation Fee - Regular", are ignored.
 - **template:** every shared rate equals exactly one template's. That template is suggested.

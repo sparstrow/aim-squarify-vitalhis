@@ -4,7 +4,6 @@ import { addDays, format, startOfDay } from 'date-fns';
 import { AlertTriangle, CalendarSearch, CalendarX2, SearchX } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { setSlotFinderPrefill } from '@/lib/slot-finder';
-import { useNameRules } from '@/lib/clinic-settings';
 import {
   APPOINTMENT_READ_PERMISSIONS,
   CALENDAR_SESSION_LIMIT,
@@ -33,7 +32,7 @@ import { formatHours } from '@/lib/format';
 import { useCan, useCanAny } from '@/lib/session';
 import { OpenStaffProfile } from '@/components/open-profile-button';
 import { PhoneMore } from '@/components/phone-more';
-import { DraftBar, DraftSessionSheet, DraftSwitch, draftToCalendar, unpublished, useDraftMode, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
+import { DraftBar, DraftSessionSheet, DraftSwitch, unpublished, useDraftMode, useDraftsToCalendar, useDraftWeek, type DraftSheetState } from '@/components/schedule/draft-week';
 import { cn } from '@/lib/utils';
 
 type StaffMode = 'week' | 'day';
@@ -218,7 +217,7 @@ function StaffViewSkeleton({ mode }: { mode: StaffMode }) {
 
 /** Staff view (`/calendar/staff`): per-therapist Week matrix and Day resource columns. */
 export function StaffViewPage() {
-  const rules = useNameRules();
+  const draftsToCalendar = useDraftsToCalendar();
   const canRead = useCanAny(APPOINTMENT_READ_PERMISSIONS);
   const canOpenStaff = useCan('staff.read');
   const [mode, setMode] = useState<StaffMode>(readStoredMode);
@@ -294,8 +293,8 @@ export function StaffViewPage() {
   const draft = useDraftWeek(draftWeekStart, canRead && draftOn);
   const draftData = draftOn && draft.data?.weekStart === draftWeekStart ? draft.data : undefined;
   const drafts = useMemo(
-    () => unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey).map((d) => draftToCalendar(d, rules)),
-    [draftData, mode, targetDayKey, rules],
+    () => draftsToCalendar(unpublished(draftData).filter((s) => mode === 'week' || s.date === targetDayKey)),
+    [draftData, mode, targetDayKey, draftsToCalendar],
   );
   // An empty cell: a draft session in draft mode (when the week has a draft), else a new session in Clockify.
   const addToDraft = !!draftData?.week && draftData.week.status !== 'ready';

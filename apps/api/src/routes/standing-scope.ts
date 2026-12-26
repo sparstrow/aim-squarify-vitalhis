@@ -288,6 +288,7 @@ export function createStandingScope(kit: EditKit) {
       ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: config.clockify.workspaceIds,
+      timeZone: config.timeZone,
       staff: { clockifyUserId: st.clockify_user_id, name: st.name },
       project: { id: target.projectId, name: row.project_name },
       task: { id: target.taskId, name: taskName },

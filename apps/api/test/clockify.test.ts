@@ -203,7 +203,7 @@ describe('appointments API', () => {
     expect(body.appointments.map((a: { clientName: string }) => a.clientName)).toEqual(['Client Alpha (CA)', 'Client Beta (CB)', 'Client Alpha (CA)']);
     expect(body.appointments[0]).toMatchObject({ serviceName: 'Speech Therapy - Clinic', staffName: 'Therapist One', durationSeconds: 3600, amountCents: 16000, billable: true, tags: ['in-person'] });
     expect(body.appointments[0]).not.toHaveProperty('description');
-    expect(body.summary).toEqual({ count: 3, totalSeconds: 10800, billableAmountCents: 41000, currency: 'CAD' });
+    expect(body.summary).toEqual({ count: 3, totalSeconds: 10800, billableSeconds: 10800, billableAmountCents: 41000, currency: 'CAD' });
   });
 
   it('filters by search text, and pages by number', async () => {

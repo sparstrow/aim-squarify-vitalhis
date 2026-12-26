@@ -1,4 +1,5 @@
 import type { DbClient } from '../db/pool.ts';
+import { priceEntry } from '../lib/pricing.ts';
 import type { ApiEntry, EntryUpdate } from './client.ts';
 
 /**
@@ -10,6 +11,8 @@ export async function mirrorCreatedEntry(
   tx: DbClient,
   a: {
     workspaceId: string;
+    /** The clinic's, for the price on the session's day. */
+    timeZone: string;
     created: ApiEntry;
     staff: { clockifyUserId: string; name: string };
     project: { id: string; name: string };
@@ -76,5 +79,7 @@ export async function mirrorCreatedEntry(
       a.type ?? null,
     ],
   );
+  // Our own amount until the sync brings Clockify's.
+  await priceEntry(tx, a.timeZone, rows[0]!.id);
   return rows[0]!.id;
 }

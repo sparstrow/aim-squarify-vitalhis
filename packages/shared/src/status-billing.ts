@@ -32,6 +32,8 @@ export const statusBillingSchema = z
     clientCancelStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - More than 24hr Notice (Non-Billable)'),
     /** The status saved when there isn't. The late-cancellation rules above then decide free or fee. */
     clientLateStatus: z.string().trim().min(1).max(NAME_RULE_WORD_MAX).default('Cancellation - Less than 24hr Notice (Billable)'),
+    /** What a late cancellation costs, as a percentage of the normal price, in the amounts VitalHIS works out. Clockify's fee services have their own rates. */
+    latePercent: z.number().int().min(0).max(100).default(50),
     /** Which fee service replaces which service (service: start of its name; the longest match wins). */
     fees: z.array(z.object({ service: name, fee: name }).strict()).max(FEE_RULES_MAX),
   })
@@ -49,6 +51,7 @@ export const DEFAULT_STATUS_BILLING: StatusBilling = {
   noticeHours: 24,
   clientCancelStatus: 'Cancellation - More than 24hr Notice (Non-Billable)',
   clientLateStatus: 'Cancellation - Less than 24hr Notice (Billable)',
+  latePercent: 50,
   fees: [
     { service: 'ABA Direct - Clinic', fee: 'Cancellation Fee - ABA Clinic' },
     { service: 'ABA Direct - In home', fee: 'Cancellation Fee - ABA In home' },

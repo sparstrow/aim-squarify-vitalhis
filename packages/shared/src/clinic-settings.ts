@@ -64,6 +64,11 @@ export const clinicSettingsSchema = z.object({
   regularWeeks: z.number().int().min(0).max(REGULAR_WEEKS_OF),
   /** Sessions made during approved time off (Make sessions ahead, publishing a week) get the "Therapist time off" status. */
   markTimeOffSessions: z.boolean(),
+  /**
+   * Sessions made while the client is away go on the schedule with the client's cancellation status
+   * (statusBilling.clientCancelStatus), when they said so in time. Off: they're left out.
+   */
+  markClientAwaySessions: z.boolean(),
   /** How much of a session a therapist assistant attends (only the whole session for now). */
   assistantCoverage: z.enum(ASSISTANT_COVERAGE),
   /** Linked siblings are picked up at the same time, so no child waits for another. */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Bell, Keyboard, LogOut, Moon, PanelLeft, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
+import { Bell, Eye, EyeOff, Keyboard, LogOut, Moon, PanelLeft, Sun, UserCog, Users, type LucideIcon } from 'lucide-react';
 import { allowedTo, APPOINTMENT_READ_PERMISSIONS, type Permission } from '@vitalhis/shared';
 import {
   CommandDialog,
@@ -12,7 +12,8 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
-import { useSession } from '@/lib/session';
+import { toggleAmountsHidden, useAmountsHidden } from '@/lib/amounts';
+import { useCan, useSession } from '@/lib/session';
 import { SETTINGS_AREAS, type SettingsPath } from '@/components/settings/nav';
 import { OPEN_COMMAND_EVENT, openShortcutsDialog, toggleSidebarEvent } from '@/lib/shortcuts';
 import { useTheme } from '@/lib/theme';
@@ -28,6 +29,7 @@ type NavPath =
   | '/schedule-proposals'
   | '/clients'
   | '/services'
+  | '/amounts-check'
   | '/staff'
   | '/time-off'
   | '/locations'
@@ -59,6 +61,8 @@ export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; 
   const [open, setOpen] = useState(false);
   const { data } = useSession();
   const { resolved, setTheme } = useTheme();
+  const seesMoney = useCan('billing.read');
+  const amountsHidden = useAmountsHidden();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -128,6 +132,13 @@ export function CommandPalette({ nav, onSignOut }: { nav: readonly PageEntry[]; 
             <span>Switch to {resolved === 'dark' ? 'light' : 'dark'} theme</span>
             <CommandShortcut>⇧D</CommandShortcut>
           </CommandItem>
+          {seesMoney && (
+            <CommandItem onSelect={() => run(toggleAmountsHidden)}>
+              {amountsHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+              <span>{amountsHidden ? 'Show amounts' : 'Hide amounts'}</span>
+              <CommandShortcut>⇧H</CommandShortcut>
+            </CommandItem>
+          )}
           <CommandItem onSelect={() => run(openShortcutsDialog)}>
             <Keyboard aria-hidden="true" />
             <span>Keyboard shortcuts</span>

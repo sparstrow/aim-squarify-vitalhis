@@ -2,6 +2,15 @@ import type { HelpMap } from '@/components/help/types';
 
 /** Help for sessions during a therapist's time off. Never client names or notes. */
 export const TIME_OFF_SESSIONS_HELP = {
+  coverAgain: {
+    title: 'A cover that was cancelled',
+    body: 'This session stood in for a therapist who is away, and then its own therapist cancelled. Find cover again opens the same choices as on the original session. Once somebody has it, this says who.',
+  },
+  cancelledNotAway: {
+    title: 'Cancelled, or away?',
+    body: 'A therapist’s cancellation only ends this session: they still show as free at that time. Their time off is what says they can’t be booked, for example when they’re sick.',
+    note: 'With time off entered, they aren’t offered as cover, in the Slot Finder or in Recommend for those hours.',
+  },
   outcome: {
     title: 'Therapist time off',
     body: 'The therapist is away then, so this session isn’t happening with them and isn’t billed. It stays on their calendar to show what was decided: covered by someone else, moved to another day, or not covered because the family didn’t want it or the clinic cancelled it.',

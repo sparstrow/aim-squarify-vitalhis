@@ -47,7 +47,26 @@ export const SCHEDULE_HELP = {
   draftWeekPerson: {
     title: 'Draft week',
     body: 'This person’s sessions in the week’s draft. The draft is one plan for the whole clinic, kept in VitalHIS until it’s published to Clockify; here you see and change only their part.',
-    note: 'Marking the week ready, publishing and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
+    note: 'You can publish this person’s sessions on their own, also while the rest of the week is still being planned. Marking the week ready, publishing it all and discarding it are in the Calendar’s Staff and Client views, because they affect everyone.',
+  },
+  recommend: {
+    title: 'Recommend',
+    body: 'Works out up to three ways to fix this week’s draft. The recurring sessions agreed with families and therapists come first: missing ones are added, and what is in their way moves. Then it looks at sessions with a problem and at clients short of their weekly goal. It uses the same checks as the warnings. You see every change and the reason first.',
+    note: 'It changes the draft only. Undo recommendation, in this bar, puts the draft back in one click. It can only suggest therapists whose hours and services are filled in, and other times only when it knows when the client can come.',
+  },
+  recommendLeft: {
+    title: 'Still to check',
+    body: 'What this option doesn’t solve, and why. These need a person: for example, asking the family, approving time off, or filling in when the client can come. A session that only doesn’t suit siblings’ pick-up or therapy days is always listed here, and keeps its warning.',
+  },
+  publishOneByOne: {
+    title: 'Publish one by one',
+    body: 'Everyone who still has sessions in this week’s draft, by therapist or by client. Publishing someone creates only their sessions in Clockify; the week doesn’t have to be marked ready first.',
+    note: 'A session has a client and a therapist, so publishing a therapist also publishes those sessions for their clients. Nothing is created twice.',
+  },
+  addMissing: {
+    title: 'Add missing recurring',
+    body: 'Adds the recurring sessions this week’s draft doesn’t have yet, such as people you left out when you started it, or a recurring session added since. On a profile it adds only that person’s.',
+    note: 'A session you removed from this draft isn’t added again.',
   },
   newDraft: {
     title: 'New draft',
@@ -68,6 +87,11 @@ export const SCHEDULE_HELP = {
     title: 'Draft session',
     body: 'One session in this week’s draft: client, service, therapist, day, time, length and place. It isn’t in Clockify yet.',
   },
+  draftStatus: {
+    title: 'Status when published',
+    body: 'Somebody is away then, so the session gets this Session Status by itself when the week is published. It’s worked out from the time off, so it changes if the time off does.',
+    note: 'A therapist’s time off counts once it’s approved. A client’s counts when the family told you with enough notice for your cancellation policy.',
+  },
   draftChecks: {
     title: 'To check',
     body: 'Each draft session is checked like a booking: the therapist’s hours, location, time off, first and last day and booking status; other sessions the therapist or client already has then (in the draft or in Clockify); and whether the room has space. Sessions with a problem get a red outline; hover one to see why.',
@@ -75,8 +99,22 @@ export const SCHEDULE_HELP = {
   },
   clientTimeOff: {
     title: 'Time off',
-    body: 'Days, or part of one day, the family says the client is away. New drafts leave out the sessions that fall then, the week views show the client as Away, and a goal that week reads Away instead of short.',
-    note: 'Booking or adding a draft session then still works, with a warning, so a make-up can be booked. Past time off isn’t listed.',
+    body: 'Days, or part of one day, the family says the client is away. Their recurring sessions then still go on the schedule, as cancelled by the client and not billed, the week views show the client as Away, and a goal that week reads Away instead of short.',
+    note: 'Told with less notice than your cancellation policy asks? Then the session stays as usual with a warning, so you decide if it’s a late cancellation. Settings can leave these sessions out instead.',
+  },
+  clientOffOnTime: {
+    title: 'Enough notice',
+    body: 'Sessions booked in Clockify while the client is away, far enough ahead that nothing is charged. Ticked ones are cancelled for the client and stay on the calendar, shown as cancelled.',
+    note: 'Untick a session that is going ahead anyway. The hours of notice and the status are set in Settings, under Cancellations.',
+  },
+  clientOffLate: {
+    title: 'Short notice',
+    body: 'These start so soon that cancelling is a late cancellation, which your policy may bill. That’s why they aren’t ticked for you: tick the ones the family agreed to.',
+  },
+  clientOffRestore: {
+    title: 'Back to normal',
+    body: 'These sessions were cancelled for the client on days they won’t be away any more. Ticked ones are booked again as they were, billing included.',
+    note: 'Check first that the therapist is still free: somebody else may have been given the time.',
   },
   sessionLength: {
     title: 'Start, end and length',
@@ -129,7 +167,7 @@ export const SCHEDULE_HELP = {
   },
   weekStatus: {
     title: 'Week status',
-    body: 'Draft: still being planned. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
+    body: 'Draft: still being planned; some people may be published already. Ready: planning is done and it’s waiting to be published (move it back to draft to change it). Published: its sessions were created in Clockify. The published count is how many this week’s publishes created; a session deleted in Clockify later still counts, and isn’t published again.',
     note: 'Sessions added to a published week stay drafts until they’re published on their own. Published sessions are changed from the calendar’s session details, like any other.',
   },
   publishError: {

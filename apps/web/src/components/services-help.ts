@@ -12,6 +12,11 @@ export const SERVICES_HELP = {
     body: 'Sets of hourly rates, one per Clockify “Project Template” project, plus Custom rates for clients whose rates were changed by hand. Each card shows how many clients are on the group; click it to see them.',
     note: 'Only people with billing access see this section.',
   },
+  rates: {
+    title: 'Rates (per hour)',
+    body: 'What an hour of this service costs in each price group, from Clockify. When a price changes, VitalHIS remembers the day and the old price, so earlier sessions keep theirs in the Amounts check.',
+    note: 'The day is when the sync first saw the new price.',
+  },
   assignSuggested: {
     title: 'Assign from Clockify rates',
     body: 'Some clients have no price group yet. Their Clockify rates are compared with each template, and “Assign price groups” puts each of them on the group that matches.',

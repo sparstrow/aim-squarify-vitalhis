@@ -584,6 +584,28 @@ describe('booking new sessions', () => {
     expect(syncRequests).toEqual([{ userId: expect.any(String), delaySeconds: 20 }]);
   });
 
+  it('shows our own amount straight away, on a new session and after a change of service', async () => {
+    const one = async (sql: string, params: unknown[] = []) => (await t.db.query(sql, params)).rows[0]?.id as string;
+    const group = await one(`INSERT INTO price_groups (workspace_id, name, kind, clockify_project_id) VALUES ($1, 'Own prices', 'template', 'tpl-own') RETURNING id`, [WS]);
+    await t.db.query(`INSERT INTO clients (workspace_id, clockify_project_id, name) VALUES ($1, 'p2', 'Client Beta (CB)') ON CONFLICT DO NOTHING`, [WS]);
+    await t.db.query(`UPDATE clients SET price_group_id = $1 WHERE clockify_project_id = 'p2'`, [group]);
+    const names = (await fake.listTasks(WS, 'p2')).filter((x) => ['t2', 't3'].includes(x.id)).sort((a, b) => a.id.localeCompare(b.id)).map((x) => x.name);
+    for (const [i, name] of names.entries()) {
+      await t.db.query(`INSERT INTO services (workspace_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [WS, name]);
+      await t.db.query(`INSERT INTO service_prices (price_group_id, service_id, rate_cents, currency) SELECT $1, id, $3, 'CAD' FROM services WHERE name = $2`, [group, name, [16000, 9000][i]]);
+    }
+    const id = (await book({ sessions: [{ start: ahead(9), end: ahead(9, 1.5) }] })).json().results[0].id;
+    const money = async () => (await t.db.query(`SELECT rate_cents::int AS rate, amount_cents::int AS amount FROM clockify_time_entries WHERE id = $1`, [id])).rows[0];
+    expect(await money()).toEqual({ rate: 16000, amount: 24000 });
+
+    fake.entries.set('new1', { id: 'new1', description: '', projectId: 'p2', taskId: 't2', billable: true, tagIds: ['g1'], start: ahead(9), end: ahead(9, 1.5), custom: [{ customFieldId: LOC, value: 'Brampton' }] });
+    const res = await patch(id, { ...base, projectId: 'p2', taskId: 't3', tagIds: ['g1'], start: ahead(9), end: ahead(9, 1.5) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().amountCents).toBe(13500);
+    expect(await money()).toEqual({ rate: 9000, amount: 13500 });
+    await t.db.query(`UPDATE clients SET price_group_id = NULL WHERE clockify_project_id = 'p2'`);
+  });
+
   it('creates a weekly series one by one, with a summary audit', async () => {
     const sessions = [0, 7, 14, 21].map((d) => ({ start: ahead(10 + d), end: ahead(10 + d, 1.5) }));
     const body = (await book({ sessions })).json();

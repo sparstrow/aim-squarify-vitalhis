@@ -368,7 +368,18 @@ export function SlotFinderPage() {
             {closedLine && <p className="text-sm text-muted-foreground">{closedLine}</p>}
           </div>
 
-          {result.client && (!result.client.takesService || result.client.away.length > 0 || result.client.booked.length > 0 || result.client.outside.length > 0) && (
+          {result.noRoom.length > 0 && (
+            <Alert>
+              <AlertTitle>
+                <HelpTarget help={SLOT_FINDER_HELP.noRoom}>No room free then</HelpTarget>
+              </AlertTitle>
+              <AlertDescription>
+                Every room for this service at {options.data?.locations.find((l) => l.value === asked!.location)?.name ?? asked!.location} is full{result.dates.length > 1 && result.noRoom.length < result.dates.length ? `: ${result.noRoom.map(day).join(', ')}` : ''}. Pick another time or location.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {result.client && (!result.client.takesService || result.client.away.length > 0 || result.client.booked.length > 0 || result.client.outside.length > 0 || result.client.grouping.length > 0) && (
             <Alert>
               <AlertTitle>
                 <HelpTarget help={SLOT_FINDER_HELP.clientNotes}>About the client</HelpTarget>
@@ -386,6 +397,12 @@ export function SlotFinderPage() {
                       Outside when they can come{result.client.outside.length < result.dates.length ? `: ${result.client.outside.map(day).join(', ')}` : ''}
                     </li>
                   )}
+                  {result.client.grouping.map((g) => (
+                    <li key={g.text}>
+                      {g.text}
+                      {g.dates.length < result.dates.length ? `: ${g.dates.map(day).join(', ')}` : ''}
+                    </li>
+                  ))}
                   {result.client.booked.length > 0 && <li>Already has a session then: {result.client.booked.map(day).join(', ')}</li>}
                 </ul>
               </AlertDescription>

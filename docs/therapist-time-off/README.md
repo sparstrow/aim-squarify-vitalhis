@@ -5,7 +5,7 @@ A therapist who is away keeps their sessions on the calendar, marked **Therapist
 
 **1. Marked.** A session gets the Session Status `Therapist time off` and stops being billed when:
 - **time off is approved**, added as already approved, or its dates change: a pop-up lists the sessions booked then (those starting within the notice hours are called out) and marks the ticked ones;
-- **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default);
+- **it is made during approved time off**, by *Make sessions ahead* or by publishing a week: setting **Mark sessions during time off** (Settings, Scheduling rules; on by default). A draft week shows the status before it's published (`draftStatus` in `packages/shared/src/schedule.ts`), and still counts the session as *to check*;
 - someone picks the status by hand.
 
 Time off still waiting for approval never marks anything.
@@ -23,7 +23,9 @@ The new session has the same client, service, length, tags and billing. The away
 
 **3. Followed.** The tile is worked out from the new session each time it's shown:
 - moved or given to someone else: the tile shows it;
-- cancelled by its therapist, or deleted: **Cover fell through, needs a decision**;
+- cancelled by its therapist, or deleted: **Cover fell through, needs a decision**. The cancelled session has a **Find cover again** button too, for the same decision, and later says who has it now;
+  - the therapist who cancelled is still free then: only their time off says they aren't. They're offered last, marked *Cancelled this session*. If they take it after all, their own session goes ahead again instead of a second one being booked;
+  - picking a therapist's cancellation as a status reminds you to add their time off when they're away;
 - its therapist goes on time off too: that session is marked and asks for the decision, so there's only one to make;
 - cancelled by the family: **Family cancelled the cover**. The [cancellation policy](../cancellation-policy/README.md) applies to that session as to any other.
 
@@ -37,7 +39,7 @@ Coverage booked the usual way at an overlapping time, for the same client, is fo
 - *Therapist time off: decide who covers it* (`time_off_undecided`);
 - *Marked as therapist time off, but they aren't away then* (`not_time_off`): a week duplicated in Clockify copies the status too, or the time off was removed without putting the session back.
 
-**Copying a week** in VitalHIS brings the away session back as a normal one, and leaves out the session that stood in for it.
+**Copying a week** in VitalHIS brings the away session back as a normal one, and leaves out the sessions that stood in for it, also a cover that was cancelled.
 
 ## Setup
 Add the option `Therapist time off` to Clockify's **Session Status** field. No new field is needed. Another name can be set in Settings, Clockify names, **Therapist time off status**. Until the option exists the pop-up says so, and sessions are made as before.
@@ -47,6 +49,8 @@ Add the option `Therapist time off` to Clockify's **Session Status** field. No n
 - The state (`undecided`, `covered`, `moved`, `declined`, `clinic_cancelled`, `cancelled`) is never stored: `apps/api/src/lib/time-off-sessions.ts`.
 - `clockify_time_entries.status_undo` keeps the billing from before the mark.
 - A decision follows its session when a therapist change makes Clockify replace the entry, and is dropped at the next sync if the status was changed in Clockify.
+
+Migration 0100 adds `fell_ids`: covers whose therapist cancelled before somebody else took the session, so each still says whose it was for (`insteadOf.now`).
 
 Shared: `packages/shared/src/time-off-sessions.ts`.
 

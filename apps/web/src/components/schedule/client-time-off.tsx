@@ -19,14 +19,15 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { HelpTarget } from '@/components/help/help-target';
+import { useClientOffChange } from '@/components/schedule/client-off-sessions';
 import { SCHEDULE_HELP } from '@/components/schedule/help';
 import { EndTimeField, TimeField, offStep } from '@/components/time-field';
 import { api } from '@/lib/api';
 
 /**
  * Client time off (scheduling plan, "Client time off"): days, or part of one day, the client is away.
- * New drafts leave out standing sessions that fall in it; goals show "Away"; booking and draft checks
- * warn. Part of the agreed schedule (needs `schedule.plan`).
+ * Recurring sessions that fall in it go on the schedule as cancelled by them; goals show "Away"; booking
+ * and draft checks warn. Saving it asks what to do with sessions already booked (client-off-sessions.tsx). Part of the agreed schedule (needs `schedule.plan`).
  */
 
 const dateText = (iso: string) => new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${iso}T00:00:00`));
@@ -46,6 +47,8 @@ type Editing = { entry: ClientTimeOff | null } | null;
 
 export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId: string; schedule: AgreedSchedule; onSaved: (next: AgreedSchedule) => void }) {
   const [editing, setEditing] = useState<Editing>(null);
+  /** The one being removed, for its spinner. */
+  const [going, setGoing] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const headingId = useId();
   const refresh = (next: AgreedSchedule) => {
@@ -60,8 +63,8 @@ export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId
       refresh(next);
       toast.success('Time off removed');
     },
-    onError: (err) => toast.error(err.message),
   });
+  const removing = useClientOffChange(clientId);
 
   return (
     <section className="space-y-3" aria-labelledby={headingId}>
@@ -76,7 +79,7 @@ export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId
         </Button>
       </div>
       {schedule.timeOff.length === 0 ? (
-        <p className="text-sm text-muted-foreground">None coming up. Add the days the family says they’re away, so drafts leave those sessions out.</p>
+        <p className="text-sm text-muted-foreground">None coming up. Add the days the family says they’re away, so those sessions show as cancelled.</p>
       ) : (
         <ul className="space-y-2">
           {schedule.timeOff.map((t) => (
@@ -97,16 +100,20 @@ export function ClientTimeOffSection({ clientId, schedule, onSaved }: { clientId
                   size="icon"
                   className="size-7 text-muted-foreground"
                   aria-label="Remove this time off"
-                  disabled={remove.isPending && remove.variables?.id === t.id}
-                  onClick={() => remove.mutate(t)}
+                  disabled={removing.checking || remove.isPending}
+                  onClick={() => {
+                    setGoing(t.id);
+                    removing.start({ timeOffId: t.id, to: null, verb: 'Remove time off', save: () => remove.mutateAsync(t) });
+                  }}
                 >
-                  {remove.isPending && remove.variables?.id === t.id ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+                  {(removing.checking || remove.isPending) && going === t.id ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
                 </Button>
               </div>
             </li>
           ))}
         </ul>
       )}
+      {removing.dialog}
       {editing && <TimeOffDialog clientId={clientId} entry={editing.entry} onSaved={refresh} onClose={() => setEditing(null)} />}
     </section>
   );
@@ -148,6 +155,8 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
     },
   });
 
+  const booked = useClientOffChange(clientId);
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (timeError) return;
@@ -164,8 +173,10 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
       return;
     }
     setError(null);
-    save.mutate(parsed.data);
+    const { startsOn: from, endsOn: to, start: a, end: b } = parsed.data;
+    booked.start({ timeOffId: entry?.id, to: { startsOn: from, endsOn: to, start: a, end: b }, verb: entry ? 'Save' : 'Add time off', save: () => save.mutateAsync(parsed.data) });
   };
+  if (booked.asking) return booked.dialog;
 
   return (
     <Dialog open onOpenChange={(o) => !o && !save.isPending && onClose()}>
@@ -173,7 +184,7 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <DialogHeader>
             <DialogTitle>{entry ? 'Change time off' : 'Add time off'}</DialogTitle>
-            <DialogDescription>Days the family says the client is away. New drafts leave those sessions out.</DialogDescription>
+            <DialogDescription>Days the family says the client is away. If sessions are booked then, you’re asked what to do with them.</DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
             <div className="space-y-2">
@@ -275,8 +286,8 @@ function TimeOffDialog({ clientId, entry, onSaved, onClose }: { clientId: string
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending || !!timeError}>
-              {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+            <Button type="submit" disabled={booked.checking || !!timeError}>
+              {booked.checking && <Loader2 className="animate-spin" aria-hidden="true" />}
               {entry ? 'Save' : 'Add time off'}
             </Button>
           </DialogFooter>

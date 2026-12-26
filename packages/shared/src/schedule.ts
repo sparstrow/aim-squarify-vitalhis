@@ -1,3 +1,4 @@
+import type { ClinicSettings } from './clinic-settings.ts';
 import { z } from 'zod';
 import { notOfferedSchema, serviceDatesSchema } from './offered-services.ts';
 import { agreedAssistantSchema } from './assistant.ts';
@@ -123,6 +124,32 @@ export const clientTimeOffInputSchema = z
   .refine((t) => t.start === null || t.startsOn === t.endsOn, { message: 'Times only go with a single day', path: ['start'] })
   .refine((t) => t.start === null || t.end === null || t.start < t.end, { message: 'The end must be after the start', path: ['end'] });
 export type ClientTimeOffInput = z.input<typeof clientTimeOffInputSchema>;
+
+/**
+ * POST /api/clients/:id/time-off/preview: what time off does to the client's booked sessions, before it's
+ * saved. `to`: the days as they will be, null when it's removed. `timeOffId`: the entry being changed.
+ */
+export const clientOffPreviewSchema = z
+  .object({
+    timeOffId: z.string().uuid().optional(),
+    to: z.object({ startsOn: isoDate, endsOn: isoDate, start: awayTime.nullable(), end: awayTime.nullable() }).refine((t) => t.endsOn >= t.startsOn).nullable(),
+  })
+  .strict();
+const clientOffSessionSchema = z.object({ id: z.string().uuid(), startAt: z.string(), endAt: z.string(), serviceName: z.string().nullable(), staffName: z.string().nullable() });
+export type ClientOffSession = z.infer<typeof clientOffSessionSchema>;
+export const clientOffPlanSchema = z.object({
+  /** Booked then, with enough notice to cancel at no charge, and with less than that. */
+  onTime: z.array(clientOffSessionSchema),
+  late: z.array(clientOffSessionSchema),
+  /** Cancelled by the client then, though they won't be away any more. */
+  restore: z.array(clientOffSessionSchema),
+  /** Sessions in drafts not published yet. */
+  drafts: z.number().int(),
+  noticeHours: z.number().int(),
+  /** The Session Statuses they get: enough notice, less, and back to normal. */
+  statuses: z.object({ onTime: z.string(), late: z.string(), normal: z.string() }),
+});
+export type ClientOffPlan = z.infer<typeof clientOffPlanSchema>;
 
 /** Away dates without the reason or note: what everyone who sees sessions gets (the calendar's "Away"). */
 export const clientAwaySchema = z.object({ clientId: z.string().uuid(), startsOn: isoDate, endsOn: isoDate, start: z.string().nullable(), end: z.string().nullable() });
@@ -254,8 +281,13 @@ export const OUTSIDE_AVAILABILITY_TEXT = 'Outside when the client can come';
 /** A session outside the times the client can come. */
 export const outsideAvailabilityWarningSchema = z.object({ kind: z.literal('outside_availability') });
 
-/** A draft or standing session falls in the client's time off. */
-export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS) });
+/**
+ * A draft or standing session falls in the client's time off. `marked`: nothing to do, it goes on the
+ * schedule as cancelled by the client (they said so in time, and Settings says to).
+ */
+export const clientAwayWarningSchema = z.object({ kind: z.literal('client_away'), reason: z.enum(CLIENT_AWAY_REASONS), marked: z.literal(true).optional() });
+/** What the app says when nothing has to be done about it. */
+export const clientAwayMarkedText = (reason: ClientAwayReason) => `Client away (${CLIENT_AWAY_REASON_LABELS[reason]}): goes on the schedule as cancelled by the client`;
 /** The client's service is paused (until a day, or not known) or has ended: no session should happen for it then. */
 export const serviceHeldWarningSchema = z.object({ kind: z.literal('service_held'), until: isoDate.nullable() });
 export const serviceEndedWarningSchema = z.object({ kind: z.literal('service_ended'), endedOn: isoDate });
@@ -269,7 +301,7 @@ export const clientExcludedWarningSchema = z.object({ kind: z.literal('client_ex
 export const genderRuleWarningSchema = z.object({ kind: z.literal('gender_rule') });
 
 /** Warnings that are only worth knowing: they don't count as something to check. */
-export const isWarningNote = (w: { kind: string }) => w.kind === 'no_hours' || w.kind === 'dyad';
+export const isWarningNote = (w: { kind: string; marked?: boolean }) => w.kind === 'no_hours' || w.kind === 'dyad' || w.marked === true;
 
 /**
  * Why a standing session may not work out, checked on its next date (warnings only, never blocking).
@@ -595,6 +627,18 @@ export type DraftWarning = z.infer<typeof draftWarningSchema>;
 /** Warnings that count as "to check" (everything but the no-hours note). */
 export const draftToCheck = (warnings: readonly DraftWarning[]) => warnings.some((w) => !isWarningNote(w));
 
+/**
+ * The Session Status a draft session gets by itself when it's published, for its time off: cancelled by
+ * the client, or its therapist's time off. Null: the usual one. Same rule as `publishWeek`.
+ */
+export function draftStatus(warnings: readonly DraftWarning[], s: Pick<ClinicSettings, 'markTimeOffSessions' | 'statusBilling' | 'nameRules'>): { by: 'client' | 'therapist'; status: string } | null {
+  // Not published at all.
+  if (warnings.some((w) => w.kind === 'clinic_closed' || w.kind === 'client_excluded' || w.kind === 'gender_rule')) return null;
+  if (warnings.some((w) => w.kind === 'client_away' && w.marked)) return { by: 'client', status: s.statusBilling.clientCancelStatus };
+  if (s.markTimeOffSessions && warnings.some((w) => w.kind === 'time_off' && w.status === 'approved')) return { by: 'therapist', status: s.nameRules.therapistOffStatus };
+  return null;
+}
+
 export const draftSessionSchema = z.object({
   id: z.string().uuid(),
   /** The standing session it came from; "from now on" changes go back to it. */
@@ -624,6 +668,9 @@ export const draftSessionSchema = z.object({
 });
 export type DraftSession = z.infer<typeof draftSessionSchema>;
 
+/** One client's or one therapist's part of the clinic-wide draft: to plan and publish people one by one. */
+export const draftPersonSchema = z.object({ kind: z.enum(['client', 'staff']), id: z.string().uuid() }).strict();
+export type DraftPerson = z.infer<typeof draftPersonSchema>;
 /** GET /api/schedule/weeks/:weekStart (and the result of every change). */
 export const draftWeekSchema = z.object({
   weekStart: isoDate,
@@ -636,8 +683,12 @@ export const draftWeekSchema = z.object({
       publishedAt: z.string().nullable(),
     })
     .nullable(),
+  /** The newest auto scheduling recommendation that can still be undone (auto-schedule.ts). */
+  undo: z.object({ id: z.string().uuid(), strategy: z.enum(['fewest_changes', 'familiar', 'even_hours']), changes: z.number().int(), person: draftPersonSchema.nullable() }).nullable().optional(),
   /** By date then start time. */
   sessions: z.array(draftSessionSchema),
+  /** Only after adding missing recurring sessions: how many were added. */
+  added: z.number().int().optional(),
   /** Only when just created: standing or copied sessions already in Clockify that week, so not drafted again. */
   linked: z.number().int().optional(),
   /** Only when just created by copying: sessions that were only for their day, left out; and coverage given back to who was covered. */
@@ -645,6 +696,8 @@ export const draftWeekSchema = z.object({
   givenBack: z.number().int().optional(),
   /** Only when just created: sessions left out because the client has time off then. */
   away: z.number().int().optional(),
+  /** Create and fill: added though the client is away then. They're saved as cancelled when published. */
+  clientAway: z.number().int().optional(),
   /** Starting a draft: sessions left out because the clinic is closed then. */
   closed: z.number().int().optional(),
 });
@@ -678,15 +731,24 @@ export const draftPublishResultSchema = draftWeekSchema.extend({
 });
 export type DraftPublishResult = z.infer<typeof draftPublishResultSchema>;
 
+/** Undoing a recommendation: the week, how many sessions went back, and how many were left because they changed since. */
+export const draftUndoResultSchema = draftWeekSchema.extend({ restored: z.number().int(), kept: z.number().int() });
+export type DraftUndoResult = z.infer<typeof draftUndoResultSchema>;
+
 /** GET /api/schedule/weeks: the draft weeks there are (for "Copy of an earlier draft"). Counts only. */
 export const draftWeekListSchema = z.object({
   weeks: z.array(z.object({ weekStart: isoDate, status: z.enum(WEEK_STATUSES), sessions: z.number().int() })),
 });
 export type DraftWeekList = z.infer<typeof draftWeekListSchema>;
 
+/** Body of .../fill and .../publish. Left out: everyone. */
+export const draftScopeOfPeopleSchema = z.object({ person: draftPersonSchema.optional() }).strict();
+
 export const draftWeekCreateSchema = z
   .object({
     weekStart: weekStartSchema,
+    /** Only this person's sessions of the source. Left out: everyone's. */
+    person: draftPersonSchema.optional(),
     source: z.enum(DRAFT_SOURCES),
     /** With source 'draft': the draft week to copy. */
     copyFrom: weekStartSchema.optional(),

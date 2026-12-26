@@ -51,7 +51,8 @@ import { PlacePicker } from '@/components/locations/place-picker';
 import { conflictText, wrongSettingText } from '@/components/calendar/availability';
 import { api, ApiRequestError } from '@/lib/api';
 import { addDays, firstDayOfWeek, fromInputDate, toInputDate } from '@/lib/date-ranges';
-import { formatDuration, formatMoney } from '@/lib/format';
+import { Money } from '@/lib/amounts';
+import { formatDuration } from '@/lib/format';
 import { useCan } from '@/lib/session';
 import { SessionTypeField } from '@/components/session-type';
 import { narrowServices } from '@/lib/service-therapists';
@@ -714,16 +715,16 @@ function CreateForm({ defaults, onDone, onDirty }: { defaults: CreateDefaults; o
                   </p>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-muted-foreground">{serviceName}</span>
-                    <span>{serviceChargeCents !== null ? formatMoney(serviceChargeCents, null) : 'Not set'}</span>
+                    <span>{serviceChargeCents !== null ? <Money cents={serviceChargeCents} /> : 'Not set'}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-muted-foreground">{assistantTask?.name ?? rules.assistantService}</span>
-                    <span>{assistantChargeCents !== null ? formatMoney(assistantChargeCents, null) : 'Not set'}</span>
+                    <span>{assistantChargeCents !== null ? <Money cents={assistantChargeCents} /> : 'Not set'}</span>
                   </div>
                   {serviceChargeCents !== null && assistantChargeCents !== null && (
                     <div className="mt-1 flex items-center justify-between gap-2 border-t pt-1 font-medium">
                       <span>Total</span>
-                      <span>{formatMoney(serviceChargeCents + assistantChargeCents, null)}</span>
+                      <span><Money cents={serviceChargeCents + assistantChargeCents} /></span>
                     </div>
                   )}
                 </div>

@@ -262,8 +262,8 @@ describe('deciding', () => {
 });
 
 describe('when the cover changes', () => {
-  const covered = async () => {
-    const { id, off } = await marked();
+  const covered = async (extra: object = {}) => {
+    const { id, off } = await marked(extra);
     await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) });
     return { id, off, cover: (await state(id))!.by!.id };
   };
@@ -287,6 +287,68 @@ describe('when the cover changes', () => {
     expect(again).toMatchObject({ state: 'covered', by: { staffName: 'Cat' } });
     await send('DELETE', `/api/appointments/${again.by!.id}`);
     expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Ann, fellThrough: true });
+  });
+
+  // Scenario 14 in docs/auto-scheduling/README.md.
+  it('A is off, B covers and cancels, C covers: B is only unavailable with time off', async () => {
+    await t.db.query(`INSERT INTO staff_services (staff_id, service_id) SELECT st.id, sv.id FROM staff st, services sv WHERE sv.name = 'OT - Clinic' ON CONFLICT DO NOTHING`);
+    for (const s of Object.values(staff)) {
+      const sch = (await t.db.query<{ id: string }>(`INSERT INTO staff_availability_schedules (staff_id) VALUES ($1) RETURNING id`, [s])).rows[0]!.id;
+      await t.db.query(`INSERT INTO staff_availability (staff_id, schedule_id, weekday, start_time, end_time) VALUES ($1, $2, 1, '08:00', '18:00')`, [s, sch]);
+    }
+    const offered = async () => {
+      const r = (await send('POST', '/api/cover', { staffId: staff.Ann, date: W })).json() as CoverResult;
+      return r.sessions[0]!.candidates.map((c) => [c.name, c.group, !!c.cancelledThis]);
+    };
+    const { id, cover } = await covered({ type: null });
+    expect((await detail(cover)).insteadOf).toMatchObject({ id, staffName: 'Ann' });
+    expect((await detail(cover)).insteadOf!.now).toBeUndefined();
+    await patch(cover, { status: 'Therapist Cancellation' });
+    // Both say so: Ann's session, and Ben's cancelled one.
+    expect(await state(id)).toEqual({ state: 'undecided', staffId: staff.Ann, fellThrough: true });
+    expect((await detail(cover)).insteadOf).toMatchObject({ id, now: { state: 'undecided', fellThrough: true } });
+
+    // No time off: Ben is free then, for this one (after the others, and it says he cancelled) and for others.
+    expect(await offered()).toEqual([['Cat', 'fits', false], ['Ben', 'fits', true]]);
+    const s = await at(W, '09:00');
+    const elsewhere = async () =>
+      (await send('POST', '/api/staff-availability/check-many', { staffId: staff.Ben, projectId: 'p2', sessions: [{ start: s.toISOString(), end: new Date(s.getTime() + 3_600_000).toISOString() }] })).json().results[0];
+    expect(await elsewhere()).toMatchObject({ booked: 0, conflict: null });
+    // Sick: with time off entered he isn't.
+    await addOff(W, 'Ben', { kind: 'sick' });
+    expect((await offered()).find((c) => c[0] === 'Ben')![1]).not.toBe('fits');
+    expect((await elsewhere()).conflict).toMatchObject({ kind: 'time_off' });
+
+    // Cat takes it and it goes on as normal. Ben's session still says whose it was, and who has it.
+    await decide(id, { action: 'cover', staffId: staff.Cat, ...(await inPlace(W, '09:00')) });
+    const now = (await state(id))!;
+    expect(now).toMatchObject({ state: 'covered', by: { staffName: 'Cat' } });
+    expect(await clockify(now.by!.id)).toMatchObject({ user: 'u-Cat', billable: true, status: 'Completed', type: 'Coverage' });
+    expect((await detail(cover)).insteadOf).toMatchObject({ id, now: { state: 'covered', by: { staffName: 'Cat' } } });
+    expect((await clockify(cover)).status).toBe('Therapist Cancellation');
+
+    // Copying the week brings back Ann's session only: neither cover.
+    const next = addDaysIso(W, 7);
+    const { rows } = await t.db.query<{ id: string }>(`INSERT INTO schedule_weeks (week_start, source) VALUES ($1, 'last_week') RETURNING id`, [next]);
+    await fillWeek(t.db, t.config, { id: rows[0]!.id, weekStart: next }, 'last_week', { userId: null });
+    expect((await t.db.query(`SELECT s.name FROM draft_sessions d JOIN staff s ON s.id = d.staff_id WHERE d.week_id = $1`, [rows[0]!.id])).rows).toEqual([{ name: 'Ann' }]);
+    await t.db.query(`DELETE FROM draft_sessions WHERE week_id = $1`, [rows[0]!.id]);
+    await t.db.query(`DELETE FROM schedule_weeks WHERE id = $1`, [rows[0]!.id]);
+    await t.db.query(`DELETE FROM staff_services`);
+    await t.db.query(`DELETE FROM staff_availability`);
+    await t.db.query(`DELETE FROM staff_availability_schedules`);
+  });
+
+  it('the one who cancelled can take it after all: their session goes ahead again', async () => {
+    const { id, cover } = await covered();
+    await patch(cover, { status: 'Therapist Cancellation' });
+    expect((await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) })).statusCode).toBe(200);
+    expect(await state(id)).toMatchObject({ state: 'covered', by: { id: cover, staffName: 'Ben' } });
+    expect(await clockify(cover)).toMatchObject({ status: 'Completed', billable: true });
+    expect((await detail(cover)).insteadOf!.now).toBeUndefined();
+    // One the family cancelled stays cancelled.
+    await patch(cover, { status: 'Cancellation - More than 24hr Notice' });
+    expect((await decide(id, { action: 'cover', staffId: staff.Ben, ...(await inPlace(W, '09:00')) })).json()).toMatchObject({ error: { code: 'duplicate_cancelled' } });
   });
 
   it('asks once when the one covering goes on time off too', async () => {

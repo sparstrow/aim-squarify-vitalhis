@@ -17,8 +17,8 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 - on the client's avoid list;
 - where they work (only while the Where they work setting is on);
 - before their first day or after their last; time off (approved or asked for); their approved hours that day (no hours set is a problem: we can't say they're free); hours at another location;
-- already has a session in Clockify then;
-- over their weekly maximum with this slot (booked hours that week in Clockify + the slot).
+- already has a session in Clockify then, or a recurring session. A cancelled one, or a recurring one whose client is away that day, keeps nobody busy. Unpublished drafts aren't looked at;
+- over their weekly maximum with this slot (booked hours that week in Clockify, without cancelled sessions, + the slot).
 
 **Results**, in three groups:
 - **Fits**: no problem on any day asked.
@@ -27,7 +27,11 @@ Its own page, **Slot Finder** (`/slot-finder`, sidebar under Appointments and in
 
 Within a group, best first: already sees this client, wants more hours (under their weekly minimum), fits more days, fewer problems, least booked against their maximum, then by name. Each row shows the hours booked that week and the weekly goal.
 
-**About the client** (when one is chosen): a note above the groups when the client is away at that time, already has a session then, or doesn't take this service. Days when the clinic or chosen location is closed for a [holiday](../holidays/README.md) are left out of the days checked and listed in `closed`.
+**About the client** (when one is chosen): a note above the groups when the client is away at that time, already has a session then, or doesn't take this service, or when the time doesn't suit siblings' pick-up or their therapy days ([siblings and session days](../client-grouping/README.md)). Days when the clinic or chosen location is closed for a [holiday](../holidays/README.md) are left out of the days checked and listed in `closed`.
+
+**No room free then** (when a location is picked): every room there that suits the service's discipline is full at that time (`noRoom`, the days). A therapist assistant or supervisor shares the room of the session they join, so for those it's only checked with a client.
+
+**The same answer everywhere:** who is free, weekly hours, rooms and siblings follow the draft checks that [Recommend](../auto-scheduling/README.md) and the warnings use, here and in [Sick-day cover](../sick-day-cover/README.md). `apps/api/test/same-answers.test.ts` asks all three about the same therapists.
 
 **Actions:** **Book** opens the booking form with the therapist, client, service (matched by name once the client's services load), day, start, length and (for a weekly slot) a weekly series of that many sessions filled in. **Add to draft** (when a client is chosen and the first day's week has a draft) puts the session in that week's draft. Nothing is booked from the finder itself.
 

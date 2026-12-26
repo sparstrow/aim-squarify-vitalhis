@@ -33,11 +33,6 @@ export function formatHours(seconds: number): string {
   return `${(seconds / 3600).toLocaleString(undefined, { maximumFractionDigits: 1 })} h`;
 }
 
-export function formatMoney(cents: number | null, currency: string | null): string {
-  if (cents === null) return '—';
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency ?? 'CAD' }).format(cents / 100);
-}
-
 export function formatRelative(iso: string): string {
   const diffSec = (new Date(iso).getTime() - Date.now()) / 1000;
   const abs = Math.abs(diffSec);

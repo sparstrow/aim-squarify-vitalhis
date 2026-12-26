@@ -28,7 +28,7 @@ import { closedMessage, loadClosedDays } from '../lib/holidays.ts';
 import type { StatusFieldOptions } from '../lib/session-status.ts';
 import type { TypeLabels } from '../lib/session-type.ts';
 import { undoBefore, type StatusUndo } from '../lib/status-billing.ts';
-import { during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
+import { byTherapistSql, during, loadApprovedOff, loadTimeOffInfo, offOption, saveTimeOffDecision, therapistOffSql } from '../lib/time-off-sessions.ts';
 import { rawTags } from '../lib/clockify-entry.ts';
 import { followProgramRow } from '../lib/program-booking.ts';
 import type { EntryRow, Target } from './appointment-edit.ts';
@@ -326,6 +326,7 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
       ctx: auditContext(req),
       workspaceId: row.workspace_id,
       workspaceIds: ws,
+      timeZone: config.timeZone,
       staff: { clockifyUserId: staff.clockify_user_id, name: staff.name },
       project: { id: row.clockify_project_id, name: row.project_name },
       task: { id: row.clockify_task_id, name: row.task_name },
@@ -344,13 +345,20 @@ export function timeOffSessionRoutes(app: FastifyInstance, kit: TimeOffKit) {
     if (res.status === 'failed') throw new HttpError(res.code === 'clockify_failed' ? 502 : 409, res.code, res.message);
     if (res.status === 'created') return res.id;
     // Booked already (by hand, or an answer Clockify gave late): that one is the cover, unless it isn't happening.
-    const { rows: taken } = await db.query<{ off: boolean; used: boolean }>(
-      `SELECT ${cancelledSql('e', settings.nameRules)} AS off, EXISTS (SELECT 1 FROM session_time_off_decisions x WHERE x.replacement_id = e.id AND x.deleted_at IS NULL AND x.entry_id <> $2) AS used
+    const { rows: taken } = await db.query<{ off: boolean; by_therapist: boolean; used: boolean }>(
+      `SELECT ${cancelledSql('e', settings.nameRules)} AS off, ${byTherapistSql('e', settings.nameRules)} AS by_therapist, EXISTS (SELECT 1 FROM session_time_off_decisions x WHERE x.replacement_id = e.id AND x.deleted_at IS NULL AND x.entry_id <> $2) AS used
          FROM clockify_time_entries e WHERE e.id = $1`,
       [res.entry.id, row.id],
     );
-    if (taken[0]?.off) throw new HttpError(409, 'duplicate_cancelled', 'There’s a cancelled session with this therapist at that time. Change its status instead, or pick another time.');
     if (taken[0]?.used) throw new HttpError(409, 'duplicate', 'That session already stands in for another one. Pick another time.');
+    if (taken[0]?.off && taken[0].by_therapist) {
+      // They had it, cancelled, and can take it after all: that session goes ahead again.
+      const back = await kit.loadRow(res.entry.id);
+      const billing = undoBefore(back) ?? { taskId: back.clockify_task_id, billable: before.billable };
+      await kit.apply(req, back, { ...asItIs(back), ...billing, location: d.location, room: d.room, status }, settings, { via: 'time_off' }, null);
+      return back.id;
+    }
+    if (taken[0]?.off) throw new HttpError(409, 'duplicate_cancelled', 'There’s a cancelled session with this therapist at that time. Change its status instead, or pick another time.');
     return res.entry.id;
   }
 

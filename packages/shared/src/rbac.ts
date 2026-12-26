@@ -142,7 +142,7 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
     label: 'Plan schedules',
     hint: 'Clients’ agreed schedules (weekly goals), recurring sessions and weekly drafts. Drafts are never shown to therapists.',
   },
-  'schedule.publish': { group: 'scheduling', label: 'Publish weeks to Clockify', hint: 'Creates a reviewed week’s draft sessions in Clockify.' },
+  'schedule.publish': { group: 'scheduling', label: 'Publish weeks to Clockify', hint: 'Creates a week’s draft sessions in Clockify, all together or one client or therapist at a time.' },
   'billing.status': {
     group: 'billing',
     label: 'See billable or non-billable',

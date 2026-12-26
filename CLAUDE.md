@@ -14,6 +14,11 @@ The user decides which features are needed, one by one. Build only what they ask
 - `packages/shared` — Zod schemas, types, RBAC (`rbac.ts`) used by both sides.
 - pnpm workspaces. Background jobs (Clockify sync) will use `pg-boss` when that feature lands.
 
+## Moving off Clockify: every feature works in both modes
+VitalHIS will replace Clockify (`docs/standalone-plan.md`): one codebase, the same live database, and a one-way server switch for where sessions are kept. Until then:
+- New features read sessions, clients, staff and prices from our own tables, and reach Clockify only through `ClockifyClient` (`apps/api/src/clockify/client.ts`), never directly.
+- When a step of the plan ships or a decision changes, update the plan in the same change.
+
 ## Database: portable Postgres
 Supabase is used **only as a hosted Postgres** today; the plan is to move to AWS RDS. So:
 - No Supabase Auth, PostgREST/supabase-js, Edge Functions, Storage, Realtime, or `auth.uid()` RLS.
@@ -47,6 +52,13 @@ Any feature that changes data that can affect appointments (sessions, drafts, st
 - **Validate on the server** against the appointments it touches (booked sessions in Clockify, draft sessions, standing sessions), in the same request as the change. A UI-only check doesn't count. Warn, never silently drop or move sessions; refuse only what the product already refuses.
 - **Show the result as warnings** on the appointments: add or reuse a warning kind in the shared warning schema (`packages/shared/src/schedule.ts`) and produce it where the others are (`checkDrafts` for appointments, drafts and programs, `agreed-schedule.ts` for standing sessions, the booking checks in `routes/staff-profile.ts`), so the appointments table and the session warnings list flag a later problem, not only the moment of the change. Add a test for each place.
 - **Pop up the affected appointments while the change is being made**: before saving, list what is affected (counts, the late or risky ones called out, what will happen to each) and ask what to do (cancel, delete, keep). Check again when saving, because time passes. Reference: the pause/end pop-up in `apps/web/src/components/service-hold.tsx` and `apps/api/src/lib/service-hold.ts`.
+
+## Auto scheduling: it learns every confirmed scenario (always)
+The goal is a schedule that plans itself. Auto scheduling (`docs/auto-scheduling/README.md`) is kept up to date with how the clinic really schedules:
+- **Notice new scenarios.** Whenever the work or the user brings up a scheduling situation that isn't in its *Scenarios* table (a new rule, an exception, a warning, a fix somebody made by hand), say so and suggest what auto scheduling should do.
+- **Ask whether it's right.** Only what the user confirms becomes a rule. Never turn a one-off, or a guess, into one.
+- **Update it in the same change.** A confirmed scenario gets its row in the table, the rule in the auto scheduling code and a test. A new scheduling check or warning is used by auto scheduling too. Until the code exists, or if the rule can't be built yet, add the row as confirmed and not built, and tell the user.
+- Clinic policy in a rule is a setting, and it uses the app's own checks, never a copy of them. It changes drafts only, says why for every change, and can be undone.
 
 ## Every feature ships with
 - Server: Zod-validated routes, permission check, audit events, integration tests (`apps/api/test`, real Postgres).

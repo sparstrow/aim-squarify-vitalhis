@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { clientAvailableAt, clientAwayAt, closedAt, isAssistantService, sessionSetting, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
+import { clientAvailableAt, clientAwayAt, closedAt, goTogether, isAssistantService, isSupervisionService, sessionSetting, slotFinderQuerySchema, type SlotFinderOptions, type SlotFinderResult } from '@vitalhis/shared';
 import { loadNameRules } from '../lib/clinic-settings.ts';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/pool.ts';
@@ -9,7 +9,10 @@ import { HttpError } from '../lib/errors.ts';
 import { addDaysIso, clientTakes } from '../lib/agreed-schedule.ts';
 import { loadClientTimeOff } from '../lib/client-time-off.ts';
 import { loadClientAvailability } from '../lib/client-availability.ts';
+import { clinicInstant } from '../lib/clinic-time.ts';
+import { slotGrouping } from '../lib/draft-checks.ts';
 import { loadClosedDays } from '../lib/holidays.ts';
+import { noRoomFree } from './locations.ts';
 import { evaluateSlot, isoWeekday, toMin, type SlotClient } from '../lib/slot-finder.ts';
 
 /**
@@ -95,6 +98,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
           away: [],
           outside: [],
           booked: [],
+          grouping: [],
         };
         await writeAudit(db, {
           ...auditContext(req),
@@ -105,7 +109,7 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
           metadata: { days: 0, closed: closed.length, fits: 0, almost: 0, dyads: 0 },
         });
       }
-      return { dates: [], closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates: [] };
+      return { dates: [], closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, noRoom: [], candidates: [] };
     }
 
     const evaluated = await evaluateSlot(db, config, { dates, start: q.start, end: q.end, serviceId: q.serviceId, location: q.location, client });
@@ -120,7 +124,6 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
     if (client) {
       const away = await loadClientTimeOff(db, [client.id], dates[0]!, dates[dates.length - 1]!);
       const windows = await loadClientAvailability(db, [client.id]);
-      const searchAssist = isAssistantService(service.name, rules);
       clientNotes = {
         id: client.id,
         name: client.name,
@@ -136,9 +139,18 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
               b.d === d &&
               b.workspace_id === client!.workspace_id &&
               b.clockify_project_id === client!.clockify_project_id &&
-              isAssistantService(b.task_name, rules) === searchAssist,
+              !goTogether(b.task_name, service.name, rules),
           ),
         ),
+        grouping: await slotGrouping(db, ws, config.timeZone, {
+          clientId: client.id,
+          serviceName: service.name,
+          discipline: (await db.query<{ name: string }>(`SELECT d.name FROM services s JOIN disciplines d ON d.id = s.discipline_id AND d.deleted_at IS NULL WHERE s.id = $1`, [service.id])).rows[0]?.name ?? null,
+          start: q.start,
+          minutes: endMin - startMin,
+          location: q.location,
+          dates,
+        }),
       };
       await writeAudit(db, {
         ...auditContext(req),
@@ -156,6 +168,14 @@ export async function slotFinderRoutes(app: FastifyInstance, { config, db }: { c
       });
     }
 
-    return { dates, closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, candidates };
+    // An assistant or supervisor shares the room of the session they join, known only with the client.
+    const noRoom: string[] = [];
+    if (q.location && (client || !(isAssistantService(service.name, rules) || isSupervisionService(service.name, rules))))
+      for (const d of dates) {
+        const slot = { serviceId: service.id, client: client?.clockify_project_id ?? null, start: clinicInstant(config.timeZone, d, startMin), end: clinicInstant(config.timeZone, d, endMin), location: q.location };
+        if (await noRoomFree(db, ws, slot)) noRoom.push(d);
+      }
+
+    return { dates, closed, service: { id: service.id, name: service.name, setting }, client: clientNotes, noRoom, candidates };
   });
 }

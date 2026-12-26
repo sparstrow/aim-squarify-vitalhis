@@ -106,6 +106,8 @@ export const slotCandidateSchema = z.object({
   maxWeekHours: z.number().nullable(),
   /** Sick-day cover: times they covered this client before, in the last year, and the last day. */
   coveredBefore: z.object({ count: z.number().int(), lastOn: z.string() }).optional(),
+  /** Sick-day cover: they had this session and cancelled it. Still free then: only time off says they aren't. */
+  cancelledThis: z.literal(true).optional(),
   /** Booked with one other client then, and both can be in a dyad: the scheduler's call. */
   dyadWith: z.object({ clientName: z.string(), start: z.string(), end: z.string() }).optional(),
 });
@@ -128,8 +130,12 @@ export const slotFinderResultSchema = z.object({
       booked: z.array(z.string()),
       /** Days the slot is outside when they can come (their availability is set). */
       outside: z.array(z.string()),
+      /** What it does to the family's week: siblings' pick-up, therapies on the same or separate days. */
+      grouping: z.array(z.object({ text: z.string(), dates: z.array(z.string()) })),
     })
     .nullable(),
+  /** Days every room that suits the service at the chosen location is full then. */
+  noRoom: z.array(z.string()),
   candidates: z.array(slotCandidateSchema),
 });
 export type SlotFinderResult = z.infer<typeof slotFinderResultSchema>;

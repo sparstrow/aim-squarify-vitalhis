@@ -3,6 +3,7 @@ import {
   availabilityConflict,
   clientAvailableAt,
   clientAwayAt,
+  goTogether,
   isAssistantService,
   normName,
   isOtherLocation,
@@ -26,9 +27,9 @@ import {
 import type { Config } from '../config.ts';
 import type { DbClient } from '../db/pool.ts';
 import { HttpError } from './errors.ts';
-import { clinicToday } from './clinic-time.ts';
+import { clinicInstant, clinicToday } from './clinic-time.ts';
 import { loadScheduleHours } from '../routes/staff-profile.ts';
-import { byClient, loadClientTimeOff } from './client-time-off.ts';
+import { awayRule, byClient, cancelledByAway, loadClientTimeOff } from './client-time-off.ts';
 import { keptInsteadBetween, loadClientFlags } from './client-flags.ts';
 import { standingGrouping } from './client-grouping.ts';
 import { loadClientAvailability } from './client-availability.ts';
@@ -149,7 +150,8 @@ interface StandingRow {
   dyad: DyadSetting | null;
   /** The therapist's other standing sessions at the same weekday and time. */
   therapist_others: { client: string; dyad: DyadSetting | null; service: string; dyadAllowed: boolean; start: number; minutes: number; location: string | null; from: string; to: string | null }[];
-  client_clash: number;
+  /** Services the client has with someone else at the same weekday and time. */
+  client_others: string[];
 }
 
 /**
@@ -185,20 +187,19 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
                 AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS therapist_others,
-            (SELECT count(*)::int FROM standing_sessions o
+            ARRAY(SELECT osv.name FROM standing_sessions o
               JOIN services osv ON osv.id = o.service_id
               WHERE o.deleted_at IS NULL AND o.id <> ss.id AND o.client_id = ss.client_id AND o.staff_id <> ss.staff_id AND o.weekday = ss.weekday
-                AND (${normNameSql('sv.name')} = $3) = (${normNameSql('osv.name')} = $3)
                 AND o.start_time < ss.start_time + make_interval(mins => ss.minutes)
                 AND ss.start_time < o.start_time + make_interval(mins => o.minutes)
                 AND o.starts_on <= coalesce(ss.ends_on, 'infinity'::date) AND ss.starts_on <= coalesce(o.ends_on, 'infinity'::date)
-                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS client_clash
+                AND coalesce(o.ends_on, 'infinity'::date) >= $2::date) AS client_others
        FROM standing_sessions ss
        JOIN services sv ON sv.id = ss.service_id
        JOIN staff st ON st.id = ss.staff_id
       WHERE ss.client_id = ANY($1::uuid[]) AND ss.deleted_at IS NULL
       ORDER BY ss.weekday, ss.start_time, lower(sv.name)`,
-    [clientIds, today, normName(rules.assistantService)],
+    [clientIds, today],
   );
   if (!rows.length) return [];
 
@@ -325,7 +326,8 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
         if (pair.refused.length) warnings.push({ kind: 'dyad_refused', by: pair.refused });
       }
       warnings.push(...(grouped.get(r.id) ?? []));
-      if (r.client_clash) warnings.push({ kind: 'client_clash', count: r.client_clash });
+      const clash = r.client_others.filter((o) => !goTogether(o, r.service_name, rules)).length;
+      if (clash) warnings.push({ kind: 'client_clash', count: clash });
       const travel = travelGapConflict(
         span,
         r.location,
@@ -353,7 +355,10 @@ export async function loadStanding(q: DbClient, config: Config, clients: readonl
       const home = isAssistantService(r.service_name, rules) ? undefined : usual.get(`${r.client_id}|${r.service_id}`);
       if (home && isOtherLocation(r.location, home.value)) warnings.push({ kind: 'other_location', location: home.name });
       const off = clientAwayAt(away.get(r.client_id) ?? [], checkedOn, span.startMin, span.endMin);
-      if (off) warnings.push({ kind: 'client_away', reason: off.reason });
+      if (off) {
+        const marked = cancelledByAway(away.get(r.client_id)!, awayRule(settings), { ...span, startAt: clinicInstant(config.timeZone, checkedOn, span.startMin) });
+        warnings.push({ kind: 'client_away', reason: off.reason, ...(marked ? { marked: true } : {}) });
+      }
       const hold = holds.get(`${r.client_id}|${r.service_id}`);
       if (hold?.onHold) warnings.push({ kind: 'service_held', until: hold.until });
       else if (hold?.endedOn && (r.ends_on === null || r.ends_on > hold.endedOn)) warnings.push({ kind: 'service_ended', endedOn: hold.endedOn });
@@ -459,7 +464,7 @@ export async function loadSchedule(q: DbClient, config: Config, client: AgreedCl
       serviceIds: s.service_ids,
       serviceDates: s.service_dates,
     })),
-    timeOff: timeOff.map(({ clientId: _c, ...t }) => t),
+    timeOff: timeOff.map(({ clientId: _c, toldAt: _t, ...t }) => t),
     excludedStaffIds: excluded.rows.map((r) => r.staff_id),
     genderBlockedStaffIds: await genderBlockedStaff(q, client.id),
     availability: availability.map(({ clientId: _c, ...w }) => w),

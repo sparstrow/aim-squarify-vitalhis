@@ -381,7 +381,7 @@ describe('Ask VitalHIS reads the pages a person can open', () => {
     { tool: 'notes', input: {} },
     { tool: 'audit_log', input: {} },
     { tool: 'find_sessions', input: { ...week, groupBy: 'client' } },
-    ...['services', 'locations', 'holidays', 'programs', 'schedule_proposals', 'time_off_requests', 'hours_requests', 'my_time_off', 'my_hours', 'notifications', 'clinic_settings', 'users', 'roles', 'notification_settings', 'scheduled_jobs'].map((page) => ({ tool: 'open_page', input: { page } })),
+    ...['services', 'amounts_check', 'locations', 'holidays', 'programs', 'schedule_proposals', 'time_off_requests', 'hours_requests', 'my_time_off', 'my_hours', 'notifications', 'clinic_settings', 'users', 'roles', 'notification_settings', 'scheduled_jobs'].map((page) => ({ tool: 'open_page', input: { page } })),
     { tool: 'open_page', input: { page: 'room_use', ...week } },
   ];
   let zed: string;

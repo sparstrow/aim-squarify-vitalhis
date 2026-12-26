@@ -42,6 +42,7 @@ Pausing or ending one of a client's services can cancel its booked sessions for 
   - Adds `clockify_time_entries.status_undo jsonb` (`{"before": {"taskId", "billable"}, "after": {"taskId", "billable"}}`, or `null` when there is nothing to undo).
 - Shared (`packages/shared/src/status-billing.ts`, `packages/shared/src/clinic-settings.ts`):
   - `statusBillingSchema`, `DEFAULT_STATUS_BILLING`, `FREE_COVERS` (`'day' | 'session'`), `FEE_RULES_MAX` (`40`).
+  - `latePercent` (0–100, default 50): what a late cancellation costs in the amounts VitalHIS works out itself, also while the policy is off. See [amounts-check](../amounts-check/README.md).
   - `noticeHours`, `clientCancelStatus`, `clientLateStatus` (older saved policies get 24 and the default status names), `feeServiceFor(service, fees)`, `freeLeft(usedDays, day, rules)`, `decideStatusBilling(...)`, `STATUS_OUTCOMES`, `statusPreviewSchema`, `statusPreviewResponseSchema`.
   - `clinicSettingsSchema.statusBilling` and `clinicSettingsUpdateSchema`.
 

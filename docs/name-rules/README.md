@@ -6,6 +6,7 @@ Clockify has no field for "this is the therapist assistant's service", "this ses
 | Rule | Default | Used for |
 |---|---|---|
 | **Therapist assistant service** (exact name) | Therapy Assistance | Telling assistant sessions from therapy sessions: the "needs a therapist assistant" warnings, booking the assistant with the therapist, preferred assistants, dyad / room counting, siblings, Slot Finder and cover. |
+| **Supervision: services starting with** | ABA Supervision | A supervising therapist who sits in on the client's session (`supervisionServices`, `goTogether`): the two aren't a double booking when they're the same therapy, on booked, draft and recurring sessions, in Slot Finder, Recommend and Recommend schedule. Empty: they are. |
 | **Cancelled: services starting with** | Cancellation fee | A cancelled session: no cover needed, the therapist is free, not counted in draft and sibling checks, flagged in Ask VitalHIS. |
 | **Cancelled: tags starting with** | Cancel | Same; "Cancel" matches "Cancellation - 24hr Notice (Non-Billable)". |
 | **Other fees: services starting with** | Late pick-up, Late pickup | Not a therapy service: services fill skips them, and they have no setting. Cancellation fees count as fees too. |
@@ -24,7 +25,7 @@ Matching ignores case and punctuation: everything that isn't a letter or digit c
 The defaults are exactly what the code read before, so nothing changed for the clinic when this shipped. (One small difference: a service starting "Cancellation" but not "Cancellation fee" now gets its setting read like any other service.)
 
 ## Data model
-`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, `holidayStatus` in migration 0064, and `therapistOffStatus` and `therapistCancelStatuses` in migration 0089), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
+`clinic_settings.name_rules jsonb` (migration 0061, extended with `completedStatus`, `cancelledStatuses`, and `unconfirmedStatuses` in migration 0062, `holidayStatus` in migration 0064, `therapistOffStatus` and `therapistCancelStatuses` in migration 0089, and `supervisionServices` in migration 0099), `NOT NULL` with the defaults above, `CHECK (jsonb_typeof = 'object')`. The shape is validated by `nameRulesSchema` in `packages/shared/src/name-rules.ts` on every write; a stored value that doesn't parse falls back to the defaults on read, so a request never fails over it.
 
 Shared (`packages/shared/src/name-rules.ts`): `NameRules`, `DEFAULT_NAME_RULES`, `normName`, `isAssistantService(name, rules)`, `isCancelledSession(service, tags, rules, status)`, `shownStatus(session, rules)`, `SESSION_STATUS_KINDS`, `isFeeService(name, rules)`, `sessionSetting(service, tags, rules)`. Every helper takes the rules explicitly: there is no fixed name left in code.
 

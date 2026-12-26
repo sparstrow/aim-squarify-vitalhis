@@ -52,6 +52,11 @@ function Candidate({ c, showProblems }: { c: SlotCandidate; showProblems?: boole
         ) : (
           c.seesClient && <Badge variant="secondary">Sees this client</Badge>
         )}
+        {c.cancelledThis && (
+          <Badge variant="outline" className="border-warning/50 text-amber-800 dark:text-warning">
+            Cancelled this session
+          </Badge>
+        )}
         {wantsMore && <Badge variant="secondary">Wants more hours</Badge>}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
@@ -151,6 +156,11 @@ function SessionCard({ s }: { s: CoverSession }) {
           {s.clientAway && (
             <HelpTarget help={COVER_HELP.clientAway}>
               <Badge variant="outline">Client away</Badge>
+            </HelpTarget>
+          )}
+          {s.roomFull && (
+            <HelpTarget help={COVER_HELP.roomFull}>
+              <Badge variant="outline">Room full</Badge>
             </HelpTarget>
           )}
           {s.closed && (
