@@ -22,7 +22,13 @@ import {
   WARNINGS_MAX_WEEKS,
   ageText,
   type AgreedSchedule,
+  INVOICE_PROBLEM_LABELS,
+  INVOICE_STATUS_LABELS,
+  LEFT_OFF_LABELS,
   type AmountsCheck,
+  type Invoice,
+  type InvoiceList,
+  type InvoiceWeek,
   type AmountWeek,
   type AmountWeekDetail,
   type AiChatSource,
@@ -69,6 +75,7 @@ const FULL_ROWS = 40;
 const MAX_ROWS = 200;
 const MAX_NOTES = 50;
 const MAX_TO_CHECK = 25;
+const MAX_INVOICES = 60;
 export const FILL_IN = 'Open their profile. On the Overview tab, click the item under Missing information.';
 
 const inList = <T extends string>(values: readonly T[]) => z.enum(values as [T, ...T[]]);
@@ -411,6 +418,28 @@ export function addPageLookups(kit: LookupKit, granted: readonly Permission[]) {
         }
         const { weeks, ...rest } = await read<AmountsCheck>('GET /api/amounts-check');
         return { data: say({ ...rest, weeks: weeks.map(week) }) };
+      },
+    },
+    invoices: {
+      about: 'client invoices made in VitalHIS that are drafts or unpaid, or one week’s: what is ready to invoice, what was made, what was left out and why (send from: its Monday)',
+      allowed: can(granted, 'invoices.read'),
+      source: { label: 'Invoices', to: '/invoices' },
+      get: async ({ from }) => {
+        const made = (i: Invoice) => ({ client: i.clientName, number: i.number, for: i.kind === 'late_fees' ? 'Late cancellation fees' : i.group, week: i.week, status: INVOICE_STATUS_LABELS[i.status], overdue: i.overdue, dueDate: i.dueDate, amount: i.totalCents / 100, paid: i.paidCents / 100 });
+        if (!from) {
+          const { invoices } = await read<InvoiceList>('GET /api/invoices');
+          return { data: say({ total: invoices.length, invoices: invoices.slice(0, MAX_INVOICES).map(made) }) };
+        }
+        const w = await read<InvoiceWeek>(`GET /api/invoices/weeks/${from}`);
+        return {
+          data: say({
+            from: w.from,
+            to: w.to,
+            readyToInvoice: { total: w.proposed.length, amount: w.proposed.reduce((n, p) => n + p.totalCents, 0) / 100, invoices: w.proposed.slice(0, MAX_INVOICES).map((p) => ({ client: p.clientName, for: p.kind === 'late_fees' ? 'Late cancellation fees' : p.group, hours: p.hours, amount: p.totalCents / 100, toCheck: p.problems.map((x) => INVOICE_PROBLEM_LABELS[x]) })) },
+            made: { total: w.invoices.length, invoices: w.invoices.slice(0, MAX_INVOICES).map(made) },
+            leftOut: w.leftOff.slice(0, MAX_INVOICES).map((l) => ({ client: l.clientName, start: l.startAt, service: l.serviceName, why: LEFT_OFF_LABELS[l.reason] })),
+          }),
+        };
       },
     },
     locations: {

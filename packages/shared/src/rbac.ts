@@ -73,6 +73,12 @@ export const PERMISSIONS = [
   'billing.read',
   /** Change which price group a client is on. */
   'billing.edit',
+  /** Client invoices: the weekly billing run and what is paid. */
+  'invoices.read',
+  /** Make draft invoices in Square, link clients to Square customers, cancel an invoice. */
+  'invoices.prepare',
+  /** Send invoices: Square emails them to families. */
+  'invoices.send',
   /** Invite people, set their role, turn accounts off, edit what roles can do. */
   'users.manage',
   /** The whole Settings area: Users, Roles & access, Audit log, Holidays, Notifications and Configuration. Owner and Admin only. */
@@ -155,6 +161,9 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   },
   'billing.read': { group: 'billing', label: 'See dollar values', hint: 'Session amounts, rates and price groups. Without it they are left out.' },
   'billing.edit': { group: 'billing', label: 'Change client price groups', hint: 'Including bulk edit and assigning from Clockify rates.' },
+  'invoices.read': { group: 'billing', label: 'See invoices', hint: 'The Invoices page: what is ready to invoice, sent and paid.' },
+  'invoices.prepare': { group: 'billing', label: 'Prepare invoices', hint: 'Make drafts in Square, link clients to Square customers, and cancel invoices.' },
+  'invoices.send': { group: 'billing', label: 'Send invoices', hint: 'Square emails them to families.' },
   'users.manage': {
     group: 'admin',
     label: 'Manage accounts and access',
@@ -180,6 +189,9 @@ export const PERMISSION_INFO: Record<Permission, { group: PermissionGroup; label
   'chat.read_all': { group: 'chat', label: 'Read every chat', hint: 'Reads chats they aren’t in, without posting. Only Owners, and each time is in the audit log.' },
 };
 
+/** Invoices show sessions, clients and amounts. */
+const INVOICES: readonly Permission[] = ['appointments.read', 'clients.read', 'billing.status', 'billing.read'];
+
 /** A permission is only useful together with these; granting it grants them too. */
 export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission[]>> = {
   'appointments.create': ['appointments.read'],
@@ -193,6 +205,9 @@ export const PERMISSION_REQUIRES: Partial<Record<Permission, readonly Permission
   'locations.edit': ['locations.read'],
   'billing.read': ['billing.status'],
   'billing.edit': ['billing.read', 'billing.status'],
+  'invoices.read': INVOICES,
+  'invoices.prepare': ['invoices.read', ...INVOICES],
+  'invoices.send': ['invoices.prepare', 'invoices.read', ...INVOICES],
   'time_off.approve': ['staff.read'],
   'time_off.read': ['staff.read'],
   'time_off.edit': ['staff.read'],
@@ -268,7 +283,7 @@ export const DEFAULT_GRANTS: Record<Role, readonly Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS.filter((p) => !OWNER_ONLY.includes(p)),
   admin_no_billing: ALL_PERMISSIONS.filter((p) => !NEVER_GRANTED.admin_no_billing!.includes(p)),
-  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'ai_chat.use', ...GUIDES, ...CHAT],
+  accountant: [...SCHEDULER, 'billing.read', 'billing.edit', 'invoices.read', 'invoices.prepare', 'invoices.send', 'ai_chat.use', ...GUIDES, ...CHAT],
   scheduler: normalizePermissions([...SCHEDULER, 'time_off.approve', 'schedule.plan', 'schedule.publish', 'ai_chat.use', ...GUIDES, ...CHAT]),
   // Only the sessions of the Clockify staff their account is linked to (Staff page), without amounts.
   staff: ['appointments.read_own', 'time_off.request', 'billing.status', 'ai_chat.use', 'knowledge.read', ...CHAT],

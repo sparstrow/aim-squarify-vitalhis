@@ -294,6 +294,43 @@ export const SETTINGS_HELP = {
     body: 'The exact Clockify Session Status name saved on a session cancelled inside the notice hours (for example, “Cancellation - Less than 24hr Notice (Billable)”). The late-cancellation rules then decide whether it is free or billed a fee.',
     note: 'Must match a choice in Clockify’s Session Status field.',
   },
+  invoicing: {
+    title: 'Invoices',
+    body: 'What client invoices say, when they’re due, and which sessions stay off them. The invoices themselves are on the Invoices page.',
+  },
+  invoiceBasics: {
+    title: 'Every invoice',
+    body: 'The title, due date and rounding used for each new draft.',
+  },
+  invoiceTitle: {
+    title: 'Title',
+    body: 'The heading families see in Square, for example “ABA Therapy Week of March 23 2026”.',
+    note: 'VitalHIS uses the title to notice an invoice that is already in Square. While the local invoicing app is still in use, keep both titles the same.',
+  },
+  invoiceFeeTitle: {
+    title: 'Title for late cancellation fees',
+    body: 'Late cancellations and no-shows go on their own invoice with this title. Its lines always say they are a fee, because no therapy took place.',
+  },
+  invoiceDueDays: {
+    title: 'Days until it’s due',
+    body: 'Counted from the day the draft is made. If a draft is sent after its due date, the date is counted again from the day it’s sent.',
+  },
+  invoiceRounding: {
+    title: 'Round time to',
+    body: 'Each session’s time is rounded to the nearest step on the invoice. At 15 minutes, 1 h 5 min is billed as 1 h. The session keeps its real time.',
+  },
+  invoiceSkip: {
+    title: 'Never on an invoice',
+    body: 'Sessions with one of these tags, or one of these services, are listed under “Not on an invoice” instead of being billed.',
+  },
+  invoiceGroups: {
+    title: 'Invoice groups',
+    body: 'Which services go together on one invoice, and what each is called there. A client with ABA and OT gets two invoices a week.',
+  },
+  invoiceDescription: {
+    title: 'Text on the invoice',
+    body: 'Printed on every invoice of this group, such as the supervisor’s name and registration number that insurance and funding ask for.',
+  },
   cancellationFees: {
     title: 'Cancellation fee services',
     body: 'Maps each therapy service to the cancellation fee service that replaces it when a late cancellation is billed. The 50% rate lives on that fee service in Clockify.',

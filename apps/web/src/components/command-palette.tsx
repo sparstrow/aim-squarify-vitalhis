@@ -29,6 +29,7 @@ type NavPath =
   | '/schedule-proposals'
   | '/clients'
   | '/services'
+  | '/invoices'
   | '/amounts-check'
   | '/staff'
   | '/time-off'
